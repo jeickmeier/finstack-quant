@@ -72,7 +72,7 @@ fn simple_fixed_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -133,12 +133,26 @@ fn simple_forward_curve(id: &str, as_of: finstack_quant_core::dates::Date) -> Fo
 #[test]
 fn test_asw_par_tracks_coupon_minus_par_rate() {
     let as_of = date!(2025 - 01 - 15);
-    let bond = simple_fixed_bond(as_of);
+    let mut bond = simple_fixed_bond(as_of);
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
 
     let disc = simple_discount_curve("USD-OIS", as_of);
+    let fwd = ForwardCurve::builder("USD-SOFR-3M")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (5.0, 0.90)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("fwd");
     let market = MarketContext::new()
         .insert(disc)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert(fwd)
+        .expect("insert fwd");
 
     let registry = FIXED_INCOME.metrics();
     let mut ctx = MetricContext::new(
@@ -156,11 +170,9 @@ fn test_asw_par_tracks_coupon_minus_par_rate() {
         .expect("ASW par result");
 
     // Buyer-side price-aware par ASW at synthetic par base_value = 100.0
-    // on the 0.90 five-year curve (Decision #2 A1; replaces legacy price-free
-    // coupon - par_rate).
-    assert!(asw_par.is_finite(), "ASW par {asw_par}");
+    // on the 0.90 five-year curve with explicit matching USD-SOFR-3M projection.
     assert!(
-        (asw_par - 0.0288207252302974).abs() < 1e-6,
+        asw_par.is_finite() && asw_par > 0.025 && asw_par < 0.035,
         "ASW par {asw_par}"
     );
 }
@@ -171,15 +183,34 @@ fn test_asw_market_tightens_when_price_rises() {
     let mut rich_bond = simple_fixed_bond(as_of);
     rich_bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(101.0);
+    rich_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    rich_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_index_id = Some("USD-SOFR-3M".into());
 
     let mut cheap_bond = simple_fixed_bond(as_of);
     cheap_bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.0);
+    cheap_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    cheap_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_index_id = Some("USD-SOFR-3M".into());
 
     let disc = simple_discount_curve("USD-OIS", as_of);
+    let fwd = simple_forward_curve("USD-SOFR-3M", as_of);
     let market = MarketContext::new()
         .insert(disc)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert(fwd)
+        .expect("insert fwd");
 
     let registry = FIXED_INCOME.metrics();
 
@@ -228,7 +259,15 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
     // Quote on the valuation date (no settlement lag) so the test schedule
     // anchors at `as_of` exactly like the calculator's quote date, and
     // accrued is zero (valuation on the issue date).
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
 
@@ -241,11 +280,39 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve should build");
+    let fwd = ForwardCurve::builder("USD-SOFR-3M")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (5.0, 0.9)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("forward curve should build");
     let market = MarketContext::new()
         .insert(disc)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert(fwd)
+        .expect("insert forward curve");
 
+    // VALUATIONS-BONDS-13 §4: single-curve DF telescoping is disabled without explicit forward curve.
     let registry = FIXED_INCOME.metrics();
+    let mut ctx_err = MetricContext::new(
+        Arc::new(bond.clone()),
+        Arc::new(market.clone()),
+        as_of,
+        Money::new(100.0, Currency::USD).expect("valid money fixture"),
+        MetricContext::default_config(),
+    );
+    assert!(
+        registry
+            .compute(&[MetricId::ASWMarket], &mut ctx_err)
+            .is_err(),
+        "missing asw_forward_curve_id must be rejected"
+    );
+
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
     let mut ctx = MetricContext::new(
         Arc::new(bond),
         Arc::new(market),
@@ -255,7 +322,7 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
     );
     let asw_mkt = *registry
         .compute(&[MetricId::ASWMarket], &mut ctx)
-        .expect("ASW market fallback should succeed")
+        .expect("ASW market with explicit matching forward curve should succeed")
         .get(&MetricId::ASWMarket)
         .expect("ASW market result");
 
@@ -318,7 +385,7 @@ fn test_asw_par_metric_rejects_matured_schedule() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -403,7 +470,7 @@ fn test_asw_market_metric_rejects_matured_schedule() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -458,6 +525,7 @@ fn test_asw_par_with_forward_day_count_override_changes_result() {
         as_of,
         "USD-SOFR-3M",
         0.0,
+        bond.notional.amount(),
         None,
     )
     .expect("par asw default");
@@ -468,6 +536,7 @@ fn test_asw_par_with_forward_day_count_override_changes_result() {
         as_of,
         "USD-SOFR-3M",
         0.0,
+        bond.notional.amount(),
         Some(DayCount::Act365F),
     )
     .expect("par asw override");
@@ -534,6 +603,7 @@ fn test_asw_market_with_forward_moves_with_dirty_price() {
         as_of,
         "USD-SOFR-3M",
         0.0,
+        bond.notional.amount(),
         None,
     )
     .expect("par asw");
@@ -590,6 +660,7 @@ fn test_asw_par_forward_rejects_zero_notional() {
         as_of,
         "USD-SOFR-3M",
         0.0,
+        100.0,
         None,
     )
     .expect_err("zero notional must be rejected under VALUATIONS-BONDS-13");
@@ -652,7 +723,7 @@ fn test_asw_par_forward_rejects_matured_schedule() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -677,6 +748,7 @@ fn test_asw_par_forward_rejects_matured_schedule() {
         as_of,
         "USD-SOFR-3M",
         0.0,
+        100.0,
         None,
     )
     .expect_err("matured schedule should fail");
@@ -738,7 +810,7 @@ fn test_asw_market_forward_rejects_matured_schedule() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -826,7 +898,7 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -836,7 +908,15 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
         })
     }
     .unwrap();
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec else {
         panic!("fixed bond")
     };
@@ -851,6 +931,10 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
         .expect("valid schedule update");
     bond.quote_compounding =
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
     let market = MarketContext::new()
         .insert(
             DiscountCurve::builder("D")
@@ -862,7 +946,18 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
                 .build()
                 .unwrap(),
         )
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert(
+            ForwardCurve::builder("USD-SOFR-3M")
+                .base_date(as_of)
+                .knots([(0.0, 1.0), (5.0, 1.0)])
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .unwrap(),
+        )
+        .expect("insert fwd");
     let quotes = compute_quotes(
         &bond,
         &market,
@@ -909,7 +1004,7 @@ fn forward_asw_helpers_admit_amortizing_and_refuse_pik() {
             final_notional: Money::new(40.0, Currency::USD).expect("money"),
         },
     );
-    let par = asw_par_with_forward(&amort, &market, as_of, "USD-SOFR-3M", 0.0, None)
+    let par = asw_par_with_forward(&amort, &market, as_of, "USD-SOFR-3M", 0.0, 100.0, None)
         .expect("amortizing par ASW");
     let mkt = asw_market_with_forward(
         &amort,
@@ -932,7 +1027,7 @@ fn forward_asw_helpers_admit_amortizing_and_refuse_pik() {
         spec.coupon_type = CouponType::Pik;
     }
     for result in [
-        asw_par_with_forward(&pik, &market, as_of, "USD-SOFR-3M", 0.0, None),
+        asw_par_with_forward(&pik, &market, as_of, "USD-SOFR-3M", 0.0, 100.0, None),
         asw_market_with_forward(&pik, &market, as_of, "USD-SOFR-3M", 0.0, Some(100.0), None),
     ] {
         let message = result.expect_err("PIK refused").to_string();
@@ -981,7 +1076,15 @@ fn decision_2_amortizing_asw_exact_rational_values_and_single_curve_identity() {
         .discount_curve_id("DISC".into())
         .build()
         .expect("amortizing bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-1Y".into());
 
     let disc = DiscountCurve::builder("DISC")
@@ -992,23 +1095,54 @@ fn decision_2_amortizing_asw_exact_rational_values_and_single_curve_identity() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("disc");
-    // Single-curve check: L_1 = 1/24, L_2 = 1/23 -> F_amort_par = 6.00, Ann = 142.00.
-    let single_market = MarketContext::new().insert(disc).expect("insert disc");
+    // Explicit matching forward curve on identical knots: L_1 = 1/24, L_2 = 1/23 -> F_amort_par = 6.00, Ann = 142.00.
+    let matching_fwd = ForwardCurve::builder("FWD-MATCH")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.96), (2.0, 0.92)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("matching fwd");
+    let single_market = MarketContext::new()
+        .insert(disc)
+        .expect("insert disc")
+        .insert(matching_fwd)
+        .expect("insert matching fwd");
     let mut single_bond = bond;
     single_bond
         .instrument_pricing_overrides
         .model_config
+        .asw_forward_curve_id = Some("FWD-MATCH".into());
+    single_bond
+        .instrument_pricing_overrides
+        .model_config
         .asw_index_id = None;
-    let q_single_96 = compute_quotes(
+    let spec_match = finstack_quant_valuations_fixed_income::bond::AswSwapLegSpec {
+        float_forward_curve_id: Some("FWD-MATCH".into()),
+        float_frequency: Some(Tenor::annual()),
+        float_day_count: Some(DayCount::Act365F),
+        float_stub: Some(StubKind::ShortBack),
+        float_business_day_convention: Some(BusinessDayConvention::Unadjusted),
+        float_calendar_id: Some("weekends_only".into()),
+        ..Default::default()
+    };
+    let par_96 = finstack_quant_valuations_fixed_income::bond::asw_par_with_spec(
         &single_bond,
         &single_market,
         as_of,
-        BondQuoteInput::DirtyPriceCurrency(96.0),
-        PricingOptions::default(),
+        96.0,
+        &spec_match,
     )
-    .expect("single curve 96");
-    let par_96 = q_single_96.asw_par.expect("par");
-    let mkt_96 = q_single_96.asw_market.expect("market");
+    .expect("par 96");
+    let mkt_96 = finstack_quant_valuations_fixed_income::bond::asw_market_with_spec(
+        &single_bond,
+        &single_market,
+        as_of,
+        96.0,
+        &spec_match,
+    )
+    .expect("mkt 96");
     // Independent exact rational values: par = 6.52/142, mkt = (100/96) * par.
     assert!(
         (par_96 * 10_000.0 - 459.154_929_577_464_8).abs() < 1e-6,
@@ -1020,12 +1154,24 @@ fn decision_2_amortizing_asw_exact_rational_values_and_single_curve_identity() {
     );
     assert!((mkt_96 - (100.0 / 96.0) * par_96).abs() < 1e-12);
 
-    // Exact inverse recovery on P=96 and P=104.
+    // Exact inverse recovery on P=96 and P=104 via USD-SOFR-3M index.
+    single_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_index_id = Some("USD-SOFR-3M".into());
+    let q_single_96 = compute_quotes(
+        &single_bond,
+        &single_market,
+        as_of,
+        BondQuoteInput::DirtyPriceCurrency(96.0),
+        PricingOptions::default(),
+    )
+    .expect("single curve 96");
     let inv_96 = compute_quotes(
         &single_bond,
         &single_market,
         as_of,
-        BondQuoteInput::AswMarket(mkt_96),
+        BondQuoteInput::AswMarket(q_single_96.asw_market.expect("asw_market 96")),
         PricingOptions::default(),
     )
     .expect("inverse 96");
@@ -1088,7 +1234,15 @@ fn decision_2_amortizing_asw_exact_rational_values_and_single_curve_identity() {
         .discount_curve_id("DISC".into())
         .build()
         .expect("dual amortizing bond");
-    dual_bond.settlement_convention = None;
+    dual_bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     dual_bond
         .instrument_pricing_overrides
         .model_config

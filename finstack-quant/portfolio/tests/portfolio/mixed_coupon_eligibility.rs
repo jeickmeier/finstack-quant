@@ -66,7 +66,7 @@ fn mixed_coupon_menu_retains_dv01_and_only_requests_margin_on_the_floater() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -79,6 +79,11 @@ fn mixed_coupon_menu_retains_dv01_and_only_requests_margin_on_the_floater() {
     frn.id = "FRN".into();
     frn.issue_date = issue;
     frn.maturity = maturity;
+    // Set T+3 settlement so the Dec 27 trade settles on Jan 2 (>= issue_date Jan 1)
+    // without relying on silent pre-issue settlement clamping (VALUATIONS-BONDS-02 §1).
+    if let Some(conv) = frn.settlement_convention.as_mut() {
+        conv.settlement_days = 3;
+    }
     let mut book = Portfolio::builder("MIXED")
         .base_currency(Currency::USD)
         .entity(Entity::new("E"))

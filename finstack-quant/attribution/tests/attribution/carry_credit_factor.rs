@@ -187,7 +187,7 @@ fn build_bond_with_issuer() -> Bond {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -328,9 +328,11 @@ fn run_metrics_based_with_model(model: Option<CreditFactorModel>) -> PnlAttribut
 // on a QuantLib Federal Reserve calendar give a 1.821695% terminal ACT/360
 // hazard at 110 bp. Use 40% recovery and continuous 5% discounting to
 // price the surviving cash plus integrated recovery of par. T+1 Street
-// yield uses semiannual 30/360 on USD 919,532.998868 after carrying the
-// opening PV to Jan 2 and deducting the detached USD 25,000 coupon.
-// Allow a cent for bootstrap and yield-solver error on USD 1m.
+// yield uses semiannual 30/360 on the buyer claim at Jan 2 settlement
+// (excluding the detached USD 25,000 Jan 2 coupon) and direct horizon
+// constant-yield repricing `VY = F_H * Q_H(y)` at Feb 3 T+1 settlement
+// (VALUATIONS-BONDS-19 §4–§5). Allow a cent for bootstrap and yield-solver
+// error on USD 1m.
 #[test]
 fn carry_coupon_total_equals_rates_plus_credit() {
     let attribution = run_metrics_based_with_model(Some(make_model()));
@@ -352,8 +354,8 @@ fn carry_roll_down_total_equals_rates_plus_credit() {
     let attribution = run_metrics_based_with_model(Some(make_model()));
     let detail = attribution.carry_detail.expect("carry");
     let roll = detail.roll_down.expect("roll");
-    assert_usd(roll.total, -96.11466118785029);
-    assert_usd(roll.rates_part.expect("roll rates"), -96.11466118785029);
+    assert_usd(roll.total, 20.431622068979777);
+    assert_usd(roll.rates_part.expect("roll rates"), 20.431622068979777);
     assert_usd(roll.credit_part.expect("roll credit"), 0.);
 }
 
@@ -363,22 +365,22 @@ fn credit_carry_total_equals_generic_levels_and_adder() {
     let cc = attribution
         .credit_carry_decomposition
         .expect("credit carry");
-    assert_usd(cc.credit_carry_total, 839.607621587458);
+    assert_usd(cc.credit_carry_total, 818.7005597310081);
     // The 111 bp spread comprises 55 bp generic, 27 bp rating,
     // 21 bp region and 8 bp idiosyncratic.
     let by = cc.credit_by_level;
-    assert_usd(by.generic, 416.021794480272);
+    assert_usd(by.generic, 405.662_439_506_355_3);
     assert_eq!(by.levels.len(), 2);
     for (line, (level, key, amount)) in by.levels.iter().zip([
-        ("rating", "IG", 204.22888092667898),
-        ("region", "IG.EU", 158.84468516519473),
+        ("rating", "IG", 199.143379394029),
+        ("region", "IG.EU", 154.889_295_084_244_8),
     ]) {
         assert_eq!(line.level_name, level);
         assert_usd(line.total, amount);
         assert_eq!(line.by_bucket.len(), 1);
         assert_usd(line.by_bucket[key], amount);
     }
-    assert_usd(by.adder_total, 60.51226101531228);
+    assert_usd(by.adder_total, 59.00544574637896);
     assert!(by.adder_by_issuer.is_none());
 }
 
@@ -393,11 +395,11 @@ fn rates_carry_total_matches_gross_rates_source_lines() {
     assert_usd(detail.total, 4584.272681524162);
     assert_usd(
         detail.pull_to_par.expect("pull to par"),
-        -20_319.612657287988,
+        -20_436.158940544818,
     );
     assert_usd(detail.funding_cost.expect("funding"), 0.);
-    assert_usd(cc.rates_carry_total, 3744.665059936704);
-    assert_usd(cc.credit_carry_total, 839.607621587458);
+    assert_usd(cc.rates_carry_total, 3765.572121793154);
+    assert_usd(cc.credit_carry_total, 818.7005597310081);
 }
 
 #[test]
@@ -408,12 +410,12 @@ fn carry_no_model_keeps_scalar_source_lines() {
     assert_usd(detail.total, 4584.272681524162);
     assert_usd(
         detail.pull_to_par.expect("pull to par"),
-        -20_319.612657287988,
+        -20_436.158940544818,
     );
     assert_usd(detail.funding_cost.expect("funding"), 0.);
     for (line, amount) in [
         (detail.coupon_income.expect("coupon"), 25_000.),
-        (detail.roll_down.expect("roll"), -96.11466118785029),
+        (detail.roll_down.expect("roll"), 20.431622068979777),
     ] {
         assert_usd(line.total, amount);
         assert!(line.rates_part.is_none());
@@ -431,8 +433,8 @@ fn invariant4_holds_when_s_model_is_subnormal() {
         let cc = attribution
             .credit_carry_decomposition
             .expect("credit carry");
-        assert_usd(cc.credit_carry_total, 839.607621587458);
-        assert_usd(cc.rates_carry_total, 3744.665059936704);
+        assert_usd(cc.credit_carry_total, 818.7005597310081);
+        assert_usd(cc.rates_carry_total, 3765.572121793154);
         let by = cc.credit_by_level;
         assert_usd(by.generic, 0.);
         assert_eq!(by.levels.len(), 2);
@@ -440,7 +442,7 @@ fn invariant4_holds_when_s_model_is_subnormal() {
         assert_usd(by.levels[1].total, 0.);
         assert_usd(by.levels[0].by_bucket["IG"], 0.);
         assert_usd(by.levels[1].by_bucket["IG.EU"], 0.);
-        assert_usd(by.adder_total, 839.607621587458);
+        assert_usd(by.adder_total, 818.7005597310081);
     }
 }
 /// A bare `Money` value is not a valid source line.

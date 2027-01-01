@@ -248,11 +248,9 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
         let __maturity = __schedule.get_meta().maturity.unwrap_or(
             __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
         );
-        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
-            0.0,
-            finstack_quant_core::dates::Tenor::semi_annual(),
-            finstack_quant_core::dates::DayCount::Act365F,
-        )?;
+        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::custom(
+            __schedule,
+        );
         let __overrides =
             finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default();
         __overrides.validate()?;
@@ -265,7 +263,6 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
             .build()
     })
 }

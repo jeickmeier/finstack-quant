@@ -94,7 +94,7 @@ fn test_bond_price_vs_yield() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -174,7 +174,7 @@ fn test_bond_price_coupon_relationship() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -231,7 +231,7 @@ fn test_bond_price_coupon_relationship() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -309,7 +309,7 @@ fn test_bond_price_maturity_relationship() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -365,7 +365,7 @@ fn test_bond_price_maturity_relationship() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -456,7 +456,7 @@ fn test_bond_price_zero_coupon() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -538,7 +538,7 @@ fn test_bond_theta_time_decay() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -618,6 +618,7 @@ fn test_bond_settlement_date_impact() {
         .settlement_convention_opt(Some(
             finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                 settlement_days: 2,
+                settlement_calendar_id: Some("usny".into()),
                 ..Default::default()
             },
         ))
@@ -687,7 +688,7 @@ fn test_bond_matured_or_near_zero_value() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -762,7 +763,7 @@ fn test_bond_near_maturity_pricing() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -840,7 +841,7 @@ fn test_bond_curve_parallel_shift() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -942,7 +943,7 @@ fn test_bond_price_consistency() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -1017,7 +1018,7 @@ fn test_bond_notional_scaling() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -1073,7 +1074,7 @@ fn test_bond_notional_scaling() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),

@@ -427,7 +427,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -436,7 +436,13 @@ mod tests {
     })
 }
         .expect("valid bond");
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: date!(2028 - 01 - 15),
@@ -453,6 +459,7 @@ mod tests {
             .with_quoted_oas(0.002);
         bond.instrument_pricing_overrides.model_config.tree_model =
             Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+        bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
         let market = MarketContext::new()
             .insert(
                 finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
@@ -566,7 +573,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -575,7 +582,13 @@ mod tests {
     })
 }
         .expect("valid bond");
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
 
         let market = MarketContext::new()
             .insert(
@@ -692,7 +705,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -701,7 +714,13 @@ mod tests {
     })
 }
         .expect("valid bond");
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
         bond.credit_curve_id = Some("ISSUER-HZD".into());
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {

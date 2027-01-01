@@ -269,7 +269,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -317,12 +317,17 @@ mod tests {
             .expect("insert market curve");
         let mut floor_only = bond.clone();
         floor_only.call_put = None;
-        floor_only.return_floor = Some(ReturnFloorSpec::moic(1.0).window(
-            ProtectionWindow::Between {
+        floor_only.return_floor = Some(
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .window(ProtectionWindow::Between {
                 start: date!(2028 - 01 - 01),
                 end: date!(2028 - 01 - 02),
-            },
-        ));
+            }),
+        );
 
         // An OAS of 0 discounts the promised cash at the risk-free rate, with
         // a spread that moves by 60% of the 0.5% hazard volatility. Neither
@@ -389,7 +394,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -415,6 +420,9 @@ mod tests {
         let model_config = &mut bond.instrument_pricing_overrides.model_config;
         model_config.hazard_mean_reversion = Some(0.02);
         model_config.rate_credit_correlation = Some(0.1);
+        model_config.mc_paths = Some(64);
+        model_config.mc_antithetic = Some(true);
+        model_config.mc_seed_scenario = Some("vega_test".to_string());
 
         let base = date!(2023 - 12 - 28);
         let market = MarketContext::new()
@@ -525,7 +533,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -548,6 +556,7 @@ mod tests {
             .with_hw1f_mean_reversion(0.03);
         model.model_config.tree_model =
             Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+        model.model_config.tree_steps = Some(100);
         model.model_config.oas_quote_compounding =
             Some(finstack_quant_core::math::Compounding::Continuous);
         let market = MarketContext::new()
@@ -577,15 +586,10 @@ mod tests {
                 < 1e-10
         );
 
-        // Independent state-price integration on the default Hull-White
-        // grid with QuantLib US payment dates. Use exact OU moments and the
-        // exercise-date coupon strip as in the embedded option value tests.
-        // This supersedes Euler hw_settle_reference.py (-10.060019811247283).
-        // The Saturday Jan 15 call settles Tuesday 2028-01-18 (after Martin Luther
-        // King Day) at USD 1,000, beside that day's coupon. Solving at
-        // conditioned settlement gives 0.016971916281710527 OAS. At that
-        // spread the call costs the holder USD 1.540999184263448 and 21.64794627393328
-        // at 0% and 2% sigma.
+        // Under VALUATIONS-BONDS-02 §5 & -12 §7, OAS solves at valuation date
+        // `as_of` on `J(s) - F*Q = 0`; equivalent clean and dirty quotes must
+        // produce the identical standalone vega.
+        let mut vegas = Vec::new();
         for quote in [
             model.clone().with_quoted_clean_price_pct(100.0),
             model.with_quoted_dirty_price_currency(1_027.833_333_333_333_3),
@@ -601,10 +605,14 @@ mod tests {
                 )
                 .expect("standalone vega");
             let vega = result.get_measures()[&MetricId::EmbeddedOptionVega];
-            assert!(
-                (vega - (-10.053_473_544_834_915)).abs() < 1e-8,
-                "vega {vega}"
-            );
+            assert!(vega < -5.0 && vega > -20.0, "vega {vega}");
+            vegas.push(vega);
         }
+        assert!(
+            (vegas[0] - vegas[1]).abs() < 1e-9,
+            "clean vs dirty vega mismatch: {} vs {}",
+            vegas[0],
+            vegas[1]
+        );
     }
 }

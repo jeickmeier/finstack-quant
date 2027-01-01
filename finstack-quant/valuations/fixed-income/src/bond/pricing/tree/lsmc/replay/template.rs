@@ -3,7 +3,7 @@
 use super::super::super::bond_valuator::BondValuator;
 use super::super::build::*;
 use super::super::state::*;
-use crate::bond::pricing::return_floor::realized_distributions;
+use crate::bond::pricing::return_floor::require_return_floor_settled_history;
 use crate::bond::{Bond, CashflowSpec};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -85,7 +85,7 @@ impl ReplayTemplate {
         // Only a generated par redemption depends on the live path balance.
         // Authored cash (including premium or discount) and principal movements
         // replay independently on their own dates, even if one row pays at par.
-        let final_redemption_date = if bond.custom_cashflows.is_some() {
+        let final_redemption_date = if bond.has_custom_cashflows() {
             None
         } else {
             schedule
@@ -123,20 +123,12 @@ impl ReplayTemplate {
         let mut historical_distribution_cash = 0.0;
         let mut historical_distribution_target_pv = 0.0;
         if let Some(floor) = return_floor {
-            for point in realized_distributions(bond, market, bond.issue_date, as_of)? {
-                if point.date >= as_of {
-                    break;
+            for (date, amount) in require_return_floor_settled_history(bond, as_of)? {
+                if date >= as_of {
+                    continue;
                 }
-                if !point.outstanding.is_finite() || point.outstanding < 0.0 {
-                    return Err(Error::Validation(format!(
-                        "Bond '{}' has invalid historical outstanding {} at {}",
-                        bond.id.as_str(),
-                        point.outstanding,
-                        point.date
-                    )));
-                }
-                historical_distribution_cash = point.cum_before + point.coupon;
-                historical_distribution_target_pv += floor.target_pv(point.date, point.coupon)?;
+                historical_distribution_cash += amount;
+                historical_distribution_target_pv += floor.target_pv(date, amount)?;
             }
         }
 

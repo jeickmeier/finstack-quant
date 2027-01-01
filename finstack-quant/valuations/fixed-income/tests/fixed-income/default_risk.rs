@@ -111,7 +111,7 @@ fn bond_with_coupon(coupon: f64) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -121,7 +121,15 @@ fn bond_with_coupon(coupon: f64) -> Bond {
         })
     }
     .expect("bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
     bond
 }
@@ -136,7 +144,15 @@ fn zero_coupon() -> Bond {
         "USD-OIS",
     )
     .expect("zero");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
     bond
 }
@@ -314,6 +330,11 @@ fn rates_credit_callable_is_hazard_priced() {
     bond.instrument_pricing_overrides
         .model_config
         .hazard_mean_reversion = Some(0.0);
+    bond.instrument_pricing_overrides.model_config.mc_paths = Some(20_000);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("default_risk_lsmc".to_string());
     let market = market();
     let pv = bond.value_raw(&market, AS_OF).expect("pv");
     let jump = measure(&bond, &market, MetricId::JumpToDefault);

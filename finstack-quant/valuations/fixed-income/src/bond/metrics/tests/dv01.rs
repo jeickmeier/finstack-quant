@@ -77,7 +77,7 @@ fn fixed_bond() -> Bond {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -196,7 +196,7 @@ fn one_year_zero_concentrates_discount_risk_in_the_one_year_bucket() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -396,6 +396,7 @@ fn callable_schedule_reuse_preserves_the_tree_and_rebuilds_for_new_markets() {
         .with_hw1f_mean_reversion(0.03);
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     let market = market();
     let shifted = market
         .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())

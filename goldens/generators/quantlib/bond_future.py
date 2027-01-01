@@ -174,6 +174,7 @@ def build_bond_future() -> dict[str, Any]:
                                 "credit_curve_id": None,
                                 "call_put": None,
                                 "settlement_days": 0,
+                                "settlement_calendar_id": "weekends_only",
                                 "ex_coupon_days": 0,
                                 "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                             },

@@ -56,12 +56,44 @@ fn rate_index_defaults(forward_curve_id: &CurveId) -> Option<RateIndexConvention
     registry.require_rate_index(&id).ok().cloned()
 }
 
+/// Couponless (zero-coupon) principal-only bond specification
+/// (VALUATIONS-BONDS-01 §1–§2).
+///
+/// Compiles only the contractual principal exchange (initial draw and literal
+/// maturity redemption) without synthesizing a `0.0` fixed coupon schedule.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ZeroCouponSpec {
+    /// Day count convention used for yield and quote-time measurement.
+    pub day_count: DayCount,
+    /// Nominal yield compounding reference frequency (e.g., `Tenor::annual()`).
+    pub frequency: Tenor,
+    /// Business-day convention for settlement / exercise date adjustments.
+    pub business_day_convention: BusinessDayConvention,
+    /// Optional holiday calendar identifier for business-day adjustments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
+}
+
+/// Supplied validated cashflow schedule (single tagged election replacing the
+/// competing `Bond::custom_cashflows` override per VALUATIONS-BONDS-01 §1, §3).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CustomCashflowSpec {
+    /// Pre-built validated contractual cashflow schedule.
+    pub schedule: CashFlowSchedule,
+    /// Optional explicit schedule conventions (day count, nominal frequency,
+    /// BDC, calendar) for downstream quote/yield/settlement consumers. Never
+    /// inferred from modal payment gaps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conventions: Option<finstack_quant_cashflows::builder::ScheduleParams>,
+}
+
 /// Thin facade over canonical builder coupon specs for bond cashflows.
 ///
-/// Wraps `FixedCouponSpec` and `FloatingCouponSpec` from the cashflow builder,
-/// providing convenience constructors with sensible defaults for common bond use cases.
-/// This ensures parity with all builder features (floors/caps, BDC, calendars, PIK, etc.)
-/// while keeping the bond API simple.
+/// Wraps `FixedCouponSpec`, `FloatingCouponSpec`, `StepUpCouponSpec`,
+/// amortizing structures, genuine couponless (`ZeroCoupon`), and supplied
+/// schedules (`Custom`) as one single tagged election on [`crate::bond::Bond`].
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CashflowSpec {
@@ -81,6 +113,13 @@ pub enum CashflowSpec {
         /// Amortization schedule.
         schedule: AmortizationSpec,
     },
+
+    /// Couponless (zero-coupon) principal-only bond (no synthetic zero coupon).
+    ZeroCoupon(ZeroCouponSpec),
+
+    /// Pre-built validated cashflow schedule (single tagged election replacing
+    /// the retired `Bond::custom_cashflows` field).
+    Custom(Box<CustomCashflowSpec>),
 }
 
 /// Coupon schedule shared by the convenience constructors: Following,
@@ -421,59 +460,192 @@ impl CashflowSpec {
         }
     }
 
+    /// Create a genuine couponless (zero-coupon) specification without
+    /// synthesizing a `0.0` fixed coupon leg (VALUATIONS-BONDS-01 §2).
+    ///
+    /// # Arguments
+    ///
+    /// * `day_count` - Day count convention for quote/yield time measurement.
+    /// * `frequency` - Nominal yield compounding reference frequency.
+    /// * `business_day_convention` - Business-day adjustment convention.
+    /// * `calendar_id` - Optional holiday calendar identifier.
+    pub fn zero_coupon(
+        day_count: DayCount,
+        frequency: Tenor,
+        business_day_convention: BusinessDayConvention,
+        calendar_id: Option<finstack_quant_core::types::CalendarId>,
+    ) -> Self {
+        Self::ZeroCoupon(ZeroCouponSpec {
+            day_count,
+            frequency,
+            business_day_convention,
+            calendar_id,
+        })
+    }
+
+    /// Create a supplied validated cashflow schedule specification without
+    /// explicit quote/yield schedule conventions.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - Pre-built validated contractual cashflow schedule.
+    pub fn custom(schedule: CashFlowSchedule) -> Self {
+        Self::Custom(Box::new(CustomCashflowSpec {
+            schedule,
+            conventions: None,
+        }))
+    }
+
+    /// Create a supplied validated cashflow schedule specification with
+    /// explicit quote/yield/settlement schedule conventions.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - Pre-built validated contractual cashflow schedule.
+    /// * `conventions` - Explicit schedule parameters (day count, frequency,
+    ///   BDC, calendar) for downstream quote/settlement consumers.
+    pub fn custom_with_conventions(
+        schedule: CashFlowSchedule,
+        conventions: finstack_quant_cashflows::builder::ScheduleParams,
+    ) -> Self {
+        Self::Custom(Box::new(CustomCashflowSpec {
+            schedule,
+            conventions: Some(conventions),
+        }))
+    }
+
+    /// Return the supplied schedule when this spec is [`CashflowSpec::Custom`].
+    pub fn custom_schedule(&self) -> Option<&CashFlowSchedule> {
+        match self {
+            Self::Custom(spec) => Some(&spec.schedule),
+            _ => None,
+        }
+    }
+
+    /// Whether this spec is a supplied custom cashflow schedule.
+    pub fn is_custom(&self) -> bool {
+        matches!(self, Self::Custom(_))
+    }
+
+    /// Whether this spec is a genuine couponless zero-coupon bond.
+    pub fn is_zero_coupon(&self) -> bool {
+        matches!(self, Self::ZeroCoupon(_))
+    }
+
+    /// Get the payment/reference frequency from this specification, if defined.
+    ///
+    /// Returns `None` for a bare [`CashflowSpec::Custom`] without explicit
+    /// `conventions` (frequency is never inferred from modal payment gaps).
+    pub fn try_frequency(&self) -> Option<Tenor> {
+        match self {
+            Self::Fixed(spec) => Some(spec.schedule.get_frequency()),
+            Self::Floating(spec) => Some(spec.schedule.get_frequency()),
+            Self::StepUp(spec) => Some(spec.schedule.get_frequency()),
+            Self::Amortizing { base, .. } => base.try_frequency(),
+            Self::ZeroCoupon(spec) => Some(spec.frequency),
+            Self::Custom(spec) => spec.conventions.as_ref().map(|s| s.get_frequency()),
+        }
+    }
+
     /// Get the payment frequency from this specification.
     ///
-    /// # Returns
-    ///
-    /// The payment frequency (e.g., `Tenor::semi_annual()`).
-    ///
-    /// For amortizing bonds, returns the frequency from the base specification.
+    /// For bare [`CashflowSpec::Custom`] specs without explicit conventions,
+    /// prefer [`Self::try_frequency`].
     pub fn frequency(&self) -> Tenor {
+        self.try_frequency().unwrap_or_else(Tenor::annual)
+    }
+
+    /// Get the day count convention from this specification, if defined.
+    ///
+    /// Returns `None` for a bare [`CashflowSpec::Custom`] without explicit
+    /// `conventions`.
+    pub fn try_day_count(&self) -> Option<DayCount> {
         match self {
-            Self::Fixed(spec) => spec.schedule.get_frequency(),
-            Self::Floating(spec) => spec.schedule.get_frequency(),
-            Self::StepUp(spec) => spec.schedule.get_frequency(),
-            Self::Amortizing { base, .. } => base.frequency(),
+            Self::Fixed(spec) => Some(spec.schedule.get_day_count()),
+            Self::Floating(spec) => Some(spec.schedule.get_day_count()),
+            Self::StepUp(spec) => Some(spec.schedule.get_day_count()),
+            Self::Amortizing { base, .. } => base.try_day_count(),
+            Self::ZeroCoupon(spec) => Some(spec.day_count),
+            Self::Custom(spec) => spec.conventions.as_ref().map(|s| s.get_day_count()),
         }
     }
 
     /// Get the day count convention from this specification.
     ///
-    /// # Returns
-    ///
-    /// The day count convention (e.g., `DayCount::Thirty360`).
-    ///
-    /// For amortizing bonds, returns the day count from the base specification.
+    /// For bare [`CashflowSpec::Custom`] specs without explicit conventions,
+    /// prefer [`Self::try_day_count`].
     pub fn day_count(&self) -> DayCount {
+        self.try_day_count().unwrap_or(DayCount::Act365F)
+    }
+
+    /// Business-day convention of the cashflow specification, if defined.
+    pub(crate) fn business_day_convention(&self) -> Option<BusinessDayConvention> {
         match self {
-            Self::Fixed(spec) => spec.schedule.get_day_count(),
-            Self::Floating(spec) => spec.schedule.get_day_count(),
-            Self::StepUp(spec) => spec.schedule.get_day_count(),
-            Self::Amortizing { base, .. } => base.day_count(),
+            Self::Fixed(spec) => Some(spec.schedule.get_business_day_convention()),
+            Self::Floating(spec) => Some(spec.schedule.get_business_day_convention()),
+            Self::StepUp(spec) => Some(spec.schedule.get_business_day_convention()),
+            Self::Amortizing { base, .. } => base.business_day_convention(),
+            Self::ZeroCoupon(spec) => Some(spec.business_day_convention),
+            Self::Custom(spec) => spec
+                .conventions
+                .as_ref()
+                .map(|s| s.get_business_day_convention()),
+        }
+    }
+
+    /// Calendar identifier of the cashflow specification, if defined.
+    pub(crate) fn calendar_id(&self) -> Option<&str> {
+        match self {
+            Self::Fixed(spec) => spec.schedule.get_calendar_id().map(|id| id.as_str()),
+            Self::Floating(spec) => spec.schedule.get_calendar_id().map(|id| id.as_str()),
+            Self::StepUp(spec) => spec.schedule.get_calendar_id().map(|id| id.as_str()),
+            Self::Amortizing { base, .. } => base.calendar_id(),
+            Self::ZeroCoupon(spec) => spec.calendar_id.as_deref(),
+            Self::Custom(spec) => spec
+                .conventions
+                .as_ref()
+                .and_then(|s| s.get_calendar_id().map(|id| id.as_str())),
         }
     }
 
     /// Schedule conventions of the coupon leg (the base leg for amortizing
-    /// specs).
-    pub(crate) fn schedule(&self) -> &finstack_quant_cashflows::builder::ScheduleParams {
+    /// specs), when this spec carries a coupon schedule.
+    pub fn try_schedule(&self) -> Option<&finstack_quant_cashflows::builder::ScheduleParams> {
         match self {
-            Self::Fixed(spec) => &spec.schedule,
-            Self::Floating(spec) => &spec.schedule,
-            Self::StepUp(spec) => &spec.schedule,
-            Self::Amortizing { base, .. } => base.schedule(),
+            Self::Fixed(spec) => Some(&spec.schedule),
+            Self::Floating(spec) => Some(&spec.schedule),
+            Self::StepUp(spec) => Some(&spec.schedule),
+            Self::Amortizing { base, .. } => base.try_schedule(),
+            Self::ZeroCoupon(_) => None,
+            Self::Custom(spec) => spec.conventions.as_ref(),
         }
     }
 
+    /// Require schedule conventions for calculations that depend on a
+    /// contractual coupon grid (e.g., ICMA, Moosmüller, generated period roll).
+    pub(crate) fn require_schedule(
+        &self,
+    ) -> finstack_quant_core::Result<&finstack_quant_cashflows::builder::ScheduleParams> {
+        self.try_schedule().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "bond cashflow specification does not carry a contractual coupon schedule"
+                    .to_string(),
+            )
+        })
+    }
+
     /// Mutable schedule conventions of the coupon leg (the base leg for
-    /// amortizing specs).
-    pub(crate) fn schedule_mut(
+    /// amortizing specs), when this spec carries one.
+    pub(crate) fn try_schedule_mut(
         &mut self,
-    ) -> &mut finstack_quant_cashflows::builder::ScheduleParams {
+    ) -> Option<&mut finstack_quant_cashflows::builder::ScheduleParams> {
         match self {
-            Self::Fixed(spec) => &mut spec.schedule,
-            Self::Floating(spec) => &mut spec.schedule,
-            Self::StepUp(spec) => &mut spec.schedule,
-            Self::Amortizing { base, .. } => base.schedule_mut(),
+            Self::Fixed(spec) => Some(&mut spec.schedule),
+            Self::Floating(spec) => Some(&mut spec.schedule),
+            Self::StepUp(spec) => Some(&mut spec.schedule),
+            Self::Amortizing { base, .. } => base.try_schedule_mut(),
+            Self::ZeroCoupon(_) => None,
+            Self::Custom(spec) => spec.conventions.as_mut(),
         }
     }
 
@@ -484,6 +656,7 @@ impl CashflowSpec {
             Self::Floating(spec) => spec.coupon_type,
             Self::StepUp(spec) => spec.coupon_type,
             Self::Amortizing { base, .. } => base.coupon_type(),
+            Self::ZeroCoupon(_) | Self::Custom(_) => CouponType::Cash,
         }
     }
 
@@ -502,6 +675,7 @@ impl CashflowSpec {
             Self::Floating(spec) => spec.coupon_type = CouponType::Cash,
             Self::StepUp(spec) => spec.coupon_type = CouponType::Cash,
             Self::Amortizing { base, .. } => base.make_cash_pay(),
+            Self::ZeroCoupon(_) | Self::Custom(_) => {}
         }
     }
 
@@ -511,7 +685,7 @@ impl CashflowSpec {
         match self {
             Self::Floating(spec) => Some(spec),
             Self::Amortizing { base, .. } => base.floating_coupon_spec(),
-            Self::Fixed(_) | Self::StepUp(_) => None,
+            Self::Fixed(_) | Self::StepUp(_) | Self::ZeroCoupon(_) | Self::Custom(_) => None,
         }
     }
 
@@ -521,7 +695,7 @@ impl CashflowSpec {
         match self {
             Self::Fixed(spec) => Some(spec),
             Self::Amortizing { base, .. } => base.fixed_coupon_spec(),
-            Self::Floating(_) | Self::StepUp(_) => None,
+            Self::Floating(_) | Self::StepUp(_) | Self::ZeroCoupon(_) | Self::Custom(_) => None,
         }
     }
 
@@ -563,6 +737,16 @@ impl CashflowSpec {
             Self::StepUp(spec) => {
                 let _ = builder.step_up_cf(spec.clone())?;
             }
+            Self::ZeroCoupon(_) => {
+                // Genuine couponless principal-only generation: literal
+                // `(issue, maturity)` principal exchange with zero synthetic
+                // coupon rows (VALUATIONS-BONDS-01 §2).
+            }
+            Self::Custom(_) => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "custom cashflow schedule does not compile a generated plan".to_string(),
+                ));
+            }
             Self::Amortizing { .. } => {
                 return Err(finstack_quant_core::Error::Validation(
                     "amortizing cashflow spec cannot nest another amortizing spec".to_string(),
@@ -586,8 +770,9 @@ impl CashflowSpec {
     ///
     /// - `Some(rate)` for fixed-rate bonds (the coupon as a decimal, e.g. `0.05`).
     /// - `Some(initial_rate)` for step-up bonds (the rate in force at issue).
-    /// - `Some(..)` for amortizing bonds whose base leg is fixed/step-up.
-    /// - `None` for floating-rate bonds, which have no contractual fixed coupon.
+    /// - `Some(0.0)` for genuine zero-coupon bonds.
+    /// - `Some(..)` for amortizing bonds whose base leg is fixed/step-up/zero-coupon.
+    /// - `None` for floating-rate and bare custom-schedule bonds.
     ///
     /// This is used by conventions (e.g. the CME bond-future conversion factor)
     /// that require the security's stated annual coupon.
@@ -595,15 +780,16 @@ impl CashflowSpec {
         match self {
             Self::Fixed(spec) => f64::try_from(spec.rate).ok(),
             Self::StepUp(spec) => f64::try_from(spec.initial_rate).ok(),
-            Self::Floating(_) => None,
+            Self::ZeroCoupon(_) => Some(0.0),
+            Self::Floating(_) | Self::Custom(_) => None,
             Self::Amortizing { base, .. } => base.fixed_coupon_rate(),
         }
     }
 
-    /// Stated coupon of a plain `Fixed` spec as a decimal (`0.05` = 5%).
+    /// Stated coupon of a plain `Fixed` or `ZeroCoupon` spec as a decimal (`0.05` = 5%).
     ///
-    /// Returns `Ok(None)` for step-up, floating and amortizing specs, so
-    /// callers choose whether those shapes are an error or fall back.
+    /// Returns `Ok(None)` for step-up, floating, amortizing, and custom specs,
+    /// so callers choose whether those shapes are an error or fall back.
     ///
     /// # Errors
     ///
@@ -617,7 +803,10 @@ impl CashflowSpec {
                     spec.rate
                 ))
             }),
-            Self::Floating(_) | Self::StepUp(_) | Self::Amortizing { .. } => Ok(None),
+            Self::ZeroCoupon(_) => Ok(Some(0.0)),
+            Self::Floating(_) | Self::StepUp(_) | Self::Amortizing { .. } | Self::Custom(_) => {
+                Ok(None)
+            }
         }
     }
 }

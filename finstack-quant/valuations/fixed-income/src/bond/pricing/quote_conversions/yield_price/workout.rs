@@ -694,7 +694,22 @@ pub fn price_from_ytw(
 /// Convert an I-spread quote on an explicitly identified fixed workout path
 /// into settlement dirty price with forward reproduction check
 /// (VALUATIONS-BONDS-11 §6 & VALUATIONS-BONDS-12 §6).
-pub(crate) fn price_from_i_spread_on_path(
+///
+/// # Arguments
+///
+/// * `bond` - Bond supplying schedule conventions, day count, and discount curve id.
+/// * `curves` - Market context supplying the discount curve and any forward curve.
+/// * `quote_date` - Settlement date where the quote and swap benchmark begin.
+/// * `path_flows` - Entitled dated cashflows of the explicitly selected fixed exit path.
+/// * `horizon` - Terminal redemption date of the selected path.
+/// * `i_spread` - I-spread as a decimal (e.g. `0.015` for 150 bp).
+///
+/// # Errors
+///
+/// Returns a validation error when `i_spread` is non-finite, the swap
+/// benchmark is unavailable, the resulting dirty price is non-positive, or
+/// forward yield/spread reproduction fails.
+pub fn price_from_i_spread_on_path(
     bond: &Bond,
     curves: &MarketContext,
     quote_date: Date,
@@ -702,14 +717,14 @@ pub(crate) fn price_from_i_spread_on_path(
     horizon: Date,
     i_spread: f64,
 ) -> finstack_quant_core::Result<f64> {
-    use super::super::curve_par_rate;
+    use super::super::swap_par_rate;
     if !i_spread.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "I-spread must be finite, got {i_spread}"
         )));
     }
     let disc = curves.get_discount(&bond.discount_curve_id)?;
-    let par = curve_par_rate(bond, disc.as_ref(), quote_date, horizon)?;
+    let par = swap_par_rate(bond, curves, disc.as_ref(), quote_date, horizon)?;
     let target_yield = i_spread + par;
     let price = price_workout_path_from_yield(bond, path_flows, quote_date, target_yield)?;
     if !price.is_finite() || price <= 0.0 {
@@ -734,22 +749,18 @@ pub(crate) fn price_from_i_spread_on_path(
     Ok(price)
 }
 
-/// Convert an I-spread quote into settlement dirty price.
+/// Convert an I-spread quote into settlement dirty price on a fixed maturity
+/// path (VALUATIONS-BONDS-11 §6 & VALUATIONS-BONDS-12 §6).
 ///
-/// The inverse of `ISpreadCalculator`: for a bullet the price is the Street
-/// YTM price at `i_spread + par(quote_date → maturity)`. For a bond with
-/// exercise rights every issuer-admissible workout path `k` (excluding
-/// voluntary holder puts) is priced at `i_spread + par(quote_date → T_k)` and
-/// verified for strict forward self-consistency (`ytw(P)` selects path `k` and
-/// reproduces `i_spread` within tolerance); when no path is self-consistent, an
-/// explicit validation error is returned (no non-reproducing lowest-price
-/// fallback per VALUATIONS-BONDS-11 §6).
+/// Option-bearing bonds must identify an explicit fixed exit path via
+/// [`price_from_i_spread_on_path`]; automatic price-dependent workout
+/// selection during I-spread inversion is disabled.
 ///
 /// # Arguments
 ///
-/// * `bond` - Bond whose schedule, exercise rights and conventions define the
-///   yield paths and the proxy swap leg.
-/// * `curves` - Market context with the bond's discount curve.
+/// * `bond` - Non-optioned bond whose schedule and conventions define the
+///   maturity path and swap benchmark.
+/// * `curves` - Market context with the bond's discount curve and swap benchmark.
 /// * `as_of` - Valuation date; settlement and coupon entitlement follow the
 ///   bond's quote convention.
 /// * `i_spread` - I-spread as a decimal (e.g. `0.015` for 150 bp).
@@ -765,67 +776,23 @@ pub(crate) fn price_from_i_spread(
         )));
     }
     let effective_bond = bond.effective_for_pricing(curves, as_of)?;
+    if effective_bond.has_exercise_rights() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "I-spread price inversion for option-bearing bond '{}' requires an explicit fixed workout \
+             path via price_from_i_spread_on_path; automatic price-dependent workout inversion is disabled",
+            bond.id.as_str()
+        )));
+    }
     let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
     let flows = quote_ctx.entitled_flows(bond, curves, as_of)?;
-    let quote_date = quote_ctx.quote_date;
-    if !effective_bond
-        .call_put
-        .as_ref()
-        .is_some_and(|cp| cp.has_options())
-    {
-        return price_from_i_spread_on_path(
-            bond,
-            curves,
-            quote_date,
-            &flows,
-            bond.maturity,
-            i_spread,
-        );
-    }
-
-    let disc = curves.get_discount(&bond.discount_curve_id)?;
-    let schedule = effective_bond.full_cashflow_schedule(curves, as_of)?;
-    let paths = workout_cashflow_paths(&effective_bond, curves, &flows, quote_date, &schedule)?;
-    let mut candidates = Vec::with_capacity(paths.len());
-    for path in paths {
-        if path.exit.kind == WorkoutExitKind::Put {
-            continue;
-        }
-        let horizon = path.flows.last().map_or(bond.maturity, |(date, _)| *date);
-        let par = super::super::curve_par_rate(bond, disc.as_ref(), quote_date, horizon)?;
-        let price = price_workout_path_from_yield(
-            &effective_bond,
-            &path.flows,
-            quote_date,
-            i_spread + par,
-        )?;
-        candidates.push((price, horizon, par));
-    }
-    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let spread_tol = 1e-8 * i_spread.abs().max(1.0);
-    for &(price, horizon, par) in &candidates {
-        if !price.is_finite() || price <= 0.0 {
-            continue;
-        }
-        let Ok((reproduced_ytw, workout)) = solve_ytw_from_flows(
-            &effective_bond,
-            curves,
-            &flows,
-            quote_date,
-            Money::from_model_value(price, bond.notional.currency())?,
-            &schedule,
-        ) else {
-            continue;
-        };
-        if workout.last().map(|(date, _)| *date) == Some(horizon)
-            && ((reproduced_ytw - par) - i_spread).abs() <= spread_tol
-        {
-            return Ok(price);
-        }
-    }
-    Err(finstack_quant_core::Error::Validation(
-        "I-spread inversion has no self-consistent fixed workout path".to_string(),
-    ))
+    price_from_i_spread_on_path(
+        bond,
+        curves,
+        quote_ctx.quote_date,
+        &flows,
+        bond.maturity,
+        i_spread,
+    )
 }
 
 #[cfg(test)]

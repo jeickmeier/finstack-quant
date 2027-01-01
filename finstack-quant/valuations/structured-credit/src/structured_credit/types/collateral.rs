@@ -637,5 +637,6 @@ fn bond_economics(spec: &CashflowSpec) -> Result<RowEconomics> {
         CashflowSpec::Floating(floating) => floating_economics(&floating.rate_spec),
         CashflowSpec::StepUp(step_up) => Ok((step_up.initial_rate.as_f64(), None, None, None)),
         CashflowSpec::Amortizing { base, .. } => bond_economics(base),
+        CashflowSpec::ZeroCoupon(_) | CashflowSpec::Custom(_) => Ok((0.0, None, None, None)),
     }
 }

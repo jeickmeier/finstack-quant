@@ -78,7 +78,7 @@ fn test_accrued_uses_settlement_at_issue() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -150,7 +150,7 @@ fn test_accrued_mid_period() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -222,7 +222,7 @@ fn test_quoted_price_accrued_uses_settlement_date() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -294,20 +294,36 @@ fn test_accrued_frn_uses_published_reset() {
         .notional(Money::new(100.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(date!(2026 - 01 - 01))
-        .cashflow_spec(
-            CashflowSpec::floating(
+        .cashflow_spec({
+            let mut spec = CashflowSpec::floating(
                 CurveId::new("USD-SOFR-3M"),
                 0.0,
                 Tenor::quarterly(),
                 DayCount::Act360,
                 Some(0),
             )
-            .expect("finite test rate"),
-        )
+            .expect("finite test rate");
+            if let CashflowSpec::Floating(ref mut f) = spec {
+                f.schedule
+                    .update(|i| {
+                        i.business_day_convention =
+                            finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
+                    })
+                    .expect("unadjusted");
+            }
+            spec
+        })
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .credit_curve_id_opt(None)
         .attributes(Attributes::new())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .unwrap();
 
@@ -396,7 +412,7 @@ fn test_clean_dirty_ex_coupon_parity() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),

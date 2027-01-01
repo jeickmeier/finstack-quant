@@ -79,7 +79,7 @@ fn test_quote_engine_roundtrip_ytm_and_zspread_fixed_bond() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -297,7 +297,7 @@ fn test_quote_engine_roundtrip_oas_and_asw_market_fixed_bond() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -364,9 +364,29 @@ fn test_quote_engine_roundtrip_oas_and_asw_market_fixed_bond() {
 
     // ASW Market → price → ASW Market
     let target_asw_mkt = 0.005; // 50bp
+    let mut bond_asw = bond;
+    bond_asw
+        .instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond_asw
+        .instrument_pricing_overrides
+        .model_config
+        .asw_index_id = Some("USD-SOFR-3M".into());
+    let market_asw = market
+        .insert(
+            finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+                "USD-SOFR-3M",
+                as_of,
+                0.04,
+                DayCount::Act365F,
+            )
+            .expect("fwd"),
+        )
+        .expect("insert fwd");
     let quotes_asw = compute_quotes(
-        &bond,
-        &market,
+        &bond_asw,
+        &market_asw,
         as_of,
         BondQuoteInput::AswMarket(target_asw_mkt),
         finstack_quant_valuations_core::instruments::PricingOptions::default()
@@ -375,12 +395,13 @@ fn test_quote_engine_roundtrip_oas_and_asw_market_fixed_bond() {
     .unwrap();
     let clean_pct_asw = quotes_asw.clean_price_pct;
 
-    let mut bond_with_asw_price = bond;
-    bond_with_asw_price.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_pct_asw);
+    let mut bond_with_asw_price = bond_asw;
+    bond_with_asw_price.instrument_pricing_overrides = bond_with_asw_price
+        .instrument_pricing_overrides
+        .with_quoted_clean_price_pct(clean_pct_asw);
     let res_asw = bond_with_asw_price
         .price_with_metrics(
-            &market,
+            &market_asw,
             as_of,
             &[MetricId::ASWMarket],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
@@ -399,10 +420,8 @@ fn test_quote_engine_roundtrip_oas_and_asw_market_fixed_bond() {
 
 #[test]
 fn test_quote_engine_roundtrip_i_spread_fixed_bond() {
-    use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-
     let as_of = date!(2025 - 01 - 01);
-    let bond = {
+    let mut bond = {
         let __issue = as_of;
         let __maturity = date!(2030 - 01 - 01);
         let __rate: finstack_quant_core::types::Rate =
@@ -447,7 +466,7 @@ fn test_quote_engine_roundtrip_i_spread_fixed_bond() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -457,11 +476,25 @@ fn test_quote_engine_roundtrip_i_spread_fixed_bond() {
         })
     }
     .unwrap();
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
 
     let disc = build_simple_discount_curve(as_of);
     let market = MarketContext::new()
         .insert(disc)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert(
+            finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+                "USD-SOFR-3M",
+                as_of,
+                0.04,
+                DayCount::Act365F,
+            )
+            .expect("fwd"),
+        )
+        .expect("insert fwd");
 
     let target_ispr = 0.0075; // 75bp
     let quotes = compute_quotes(
@@ -476,8 +509,9 @@ fn test_quote_engine_roundtrip_i_spread_fixed_bond() {
     let clean_pct = quotes.clean_price_pct;
 
     let mut bond_with_price = bond;
-    bond_with_price.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_pct);
+    bond_with_price.instrument_pricing_overrides = bond_with_price
+        .instrument_pricing_overrides
+        .with_quoted_clean_price_pct(clean_pct);
     let res = bond_with_price
         .price_with_metrics(
             &market,
@@ -547,7 +581,7 @@ fn test_quote_engine_asw_market_rejects_matured_schedule() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -627,7 +661,7 @@ fn test_quote_engine_spread_and_yield_paths_reprice_to_same_clean_price() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -638,10 +672,25 @@ fn test_quote_engine_spread_and_yield_paths_reprice_to_same_clean_price() {
     }
     .unwrap();
 
+    let mut bond = bond;
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
     let disc = build_simple_discount_curve(as_of);
     let market = MarketContext::new()
         .insert(disc)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert(
+            finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+                "USD-SOFR-3M",
+                as_of,
+                0.04,
+                DayCount::Act365F,
+            )
+            .expect("fwd"),
+        )
+        .expect("insert fwd");
 
     // Start from a market clean-price quote and infer all spread/yield views.
     let base_clean_pct = 99.25;
@@ -758,7 +807,7 @@ fn test_quote_engine_i_spread_rejects_matured_schedule() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -785,7 +834,7 @@ fn test_quote_engine_i_spread_rejects_matured_schedule() {
     .expect_err("I-spread quote inversion should fail for matured schedule");
     let msg = format!("{err}");
     assert!(
-        msg.contains("Invalid date range"),
+        msg.contains("strictly after quote_date") || msg.contains("Invalid date range"),
         "unexpected error: {msg}"
     );
 }

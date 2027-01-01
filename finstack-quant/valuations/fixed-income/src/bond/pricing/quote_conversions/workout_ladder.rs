@@ -15,7 +15,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use serde::{Deserialize, Serialize};
 
 use super::yield_price::{co_minimizing_worst_indices, solve_workout_exits};
-use super::{curve_par_rate, i_spread_horizon};
+use super::{i_spread_horizon, swap_par_rate};
 use crate::bond::Bond;
 use crate::bond::pricing::settlement::{QuoteDateContext, model_dirty_at_quote_date};
 
@@ -321,7 +321,9 @@ pub fn bond_workout_ladder(
         let i_spread = match yield_rate {
             Some(rate) if date > quote_date => {
                 let horizon = i_spread_horizon(bond, has_workout_path.then_some(date));
-                Some(rate - curve_par_rate(bond, disc.as_ref(), quote_date, horizon)?)
+                swap_par_rate(bond, market, disc.as_ref(), quote_date, horizon)
+                    .ok()
+                    .map(|par| rate - par)
             }
             _ => None,
         };

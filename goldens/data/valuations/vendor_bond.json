@@ -97,6 +97,7 @@
           "meta": {},
           "tags": []
         },
+        "settlement_calendar_id": "weekends_only",
         "settlement_days": 0,
         "ex_coupon_days": 0
       }

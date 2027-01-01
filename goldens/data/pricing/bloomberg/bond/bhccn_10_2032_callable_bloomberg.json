@@ -1553,7 +1553,7 @@
           "model_config": {
             "asw_forward_curve_id": "USD-SOFRRATE",
             "asw_index_id": "USD-SOFR-OIS",
-            "tree_steps": 200,
+            "tree_steps": 241,
             "tree_model": "black_derman_toy",
             "bdt_sigma": 0.2223,
             "tree_discount_curve_id": "USD-OAS-S23",
@@ -1616,7 +1616,9 @@
             "schedule_anchor_note": "The executable schedule is anchored on 2025-04-15 to match Bloomberg regular coupon dates and 20-day accrued-interest display after the long first coupon has passed."
           }
         },
-        "settlement_days": 2,
+        "settlement_calendar_id": "weekends_only",
+      "tree_grid_policy": "snapped_steps",
+      "settlement_days": 2,
         "ex_coupon_days": 0
       }
     }

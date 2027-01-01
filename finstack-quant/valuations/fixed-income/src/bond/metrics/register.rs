@@ -99,13 +99,16 @@ pub(crate) fn context_workout_path(
         {
             // Reuse the context's already-evaluated base PV under the selected
             // model rather than invoking a second tree/MC repricing.
-            Some(crate::bond::pricing::settlement::model_dirty_at_quote_date(
-                bond,
-                context.curves.as_ref(),
-                context.as_of,
-                quote_ctx.quote_date,
-                context.base_value.amount(),
-            )?)
+            Some(
+                crate::bond::pricing::settlement::model_dirty_at_quote_date_for_model(
+                    bond,
+                    super::active_model(context, bond),
+                    context.curves.as_ref(),
+                    context.as_of,
+                    quote_ctx.quote_date,
+                    context.base_value.amount(),
+                )?,
+            )
         } else {
             None
         };
@@ -195,19 +198,90 @@ pub(crate) fn yield_risk_basis(
     if let Some(basis) = context.ext::<YieldRiskBasis>() {
         return Ok(basis.clone());
     }
-    let ytm = context.computed_metric(&MetricId::Ytm)?;
-    let workout = context_workout_path(context)?;
     let bond: &crate::bond::Bond = context.instrument_as()?;
+    let elected = bond
+        .yield_risk_compounding
+        .unwrap_or(YieldCompounding::Street);
     let frequency = bond.cashflow_spec.frequency();
     let quote_date = crate::bond::pricing::settlement::settlement_date(bond, context.as_of)?;
-    let (yield_rate, timed, compounding) = match workout {
-        Some(path) => {
-            let (timed, compounding) = street_flow_times(bond, &path.flows, quote_date)?;
-            (path.yield_rate, Arc::new(timed), compounding)
+
+    let (yield_rate, timed, compounding, moosmuller_w) = match elected {
+        YieldCompounding::Street => {
+            let ytm = context.computed_metric(&MetricId::Ytm)?;
+            let workout = context_workout_path(context)?;
+            let bond: &crate::bond::Bond = context.instrument_as()?;
+            match workout {
+                Some(path) => {
+                    let (timed, compounding) = street_flow_times(bond, &path.flows, quote_date)?;
+                    (path.yield_rate, Arc::new(timed), compounding, None)
+                }
+                None => {
+                    let timing = maturity_timing(context, quote_date)?;
+                    (ytm, timing.timed, timing.compounding, None)
+                }
+            }
         }
-        None => {
-            let timing = maturity_timing(context, quote_date)?;
-            (ytm, timing.timed, timing.compounding)
+        YieldCompounding::Moosmuller => {
+            if bond.has_exercise_rights() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Moosmüller yield risk is not defined for option-bearing workout bond '{}'",
+                    bond.id.as_str()
+                )));
+            }
+            let quote_ctx = crate::bond::pricing::settlement::QuoteDateContext::new(
+                bond,
+                &context.curves,
+                context.as_of,
+            )?;
+            let dirty_amount =
+                super::price_yield_spread::quote_date_dirty_target(bond, context, &quote_ctx)?;
+            let dirty_money = Money::from_model_value(dirty_amount, bond.notional.currency())?;
+            let flows = quote_ctx.entitled_flows(bond, &context.curves, context.as_of)?;
+            let (timed, w) = crate::bond::pricing::quote_conversions::moosmuller_flow_times(
+                bond, &flows, quote_date,
+            )?;
+            let spec = crate::bond::pricing::ytm_solver::YtmPricingSpec {
+                day_count: bond.cashflow_spec.day_count(),
+                notional: bond.notional,
+                coupon_rate: bond.cashflow_spec.fixed_coupon_rate().unwrap_or(0.0),
+                compounding: YieldCompounding::Moosmuller,
+                frequency,
+            };
+            let y = crate::bond::pricing::ytm_solver::solve_ytm_timed_with_anchor(
+                &timed,
+                dirty_money,
+                spec,
+                Some(w),
+            )?;
+            (y, Arc::new(timed), YieldCompounding::Moosmuller, Some(w))
+        }
+        YieldCompounding::Rate(rate_comp) => {
+            let quote_ctx = crate::bond::pricing::settlement::QuoteDateContext::new(
+                bond,
+                &context.curves,
+                context.as_of,
+            )?;
+            let dirty_amount =
+                super::price_yield_spread::quote_date_dirty_target(bond, context, &quote_ctx)?;
+            let dirty_money = Money::from_model_value(dirty_amount, bond.notional.currency())?;
+            let flows = quote_ctx.entitled_flows(bond, &context.curves, context.as_of)?;
+            let timed =
+                crate::bond::pricing::quote_conversions::bond_flow_times(bond, &flows, quote_date)?;
+            let eff = YieldCompounding::Rate(rate_comp);
+            let spec = crate::bond::pricing::ytm_solver::YtmPricingSpec {
+                day_count: bond.cashflow_spec.day_count(),
+                notional: bond.notional,
+                coupon_rate: bond.cashflow_spec.fixed_coupon_rate().unwrap_or(0.0),
+                compounding: eff,
+                frequency,
+            };
+            let y = crate::bond::pricing::ytm_solver::solve_ytm_timed_with_anchor(
+                &timed,
+                dirty_money,
+                spec,
+                None,
+            )?;
+            (y, Arc::new(timed), eff, None)
         }
     };
     let price = crate::bond::pricing::quote_conversions::price_from_ytm_timed_with_anchor(
@@ -215,7 +289,7 @@ pub(crate) fn yield_risk_basis(
         frequency,
         yield_rate,
         compounding,
-        None,
+        moosmuller_w,
     )?;
     if !price.is_finite() || price <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(
@@ -227,7 +301,7 @@ pub(crate) fn yield_risk_basis(
         timed,
         compounding,
         price,
-        moosmuller_w: None,
+        moosmuller_w,
     };
     context.set_ext(basis.clone());
     Ok(basis)
@@ -285,8 +359,8 @@ pub fn bond_yield_risk(
             Some(dirty) => dirty,
             None => {
                 let pv = bond.price_for_model_raw(model, curves, as_of)?;
-                crate::bond::pricing::settlement::model_dirty_at_quote_date(
-                    bond, curves, as_of, quote_date, pv,
+                crate::bond::pricing::settlement::model_dirty_at_quote_date_for_model(
+                    bond, model, curves, as_of, quote_date, pv,
                 )?
             }
         };
@@ -409,7 +483,6 @@ pub(crate) fn register_bond_metrics(
     registry: &mut finstack_quant_valuations_core::metrics::MetricRegistry,
 ) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use super::risk_view::InBondRiskView;
-    use finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::CarryDecompositionCalculator;
     use finstack_quant_valuations_core::metrics::sensitivities::cross_factor::{
         CrossFactorCalculator, make_credit_bumper, make_rates_bumper,
     };
@@ -448,7 +521,7 @@ pub(crate) fn register_bond_metrics(
             (ASWMarket, AssetSwapMarketCalculator),
 
             (WAL, BondWalCalculator),
-            (CarryTotal, InBondRiskView(CarryDecompositionCalculator::with_clock(super::carry::BondYieldClock))),
+            (CarryTotal, InBondRiskView(super::carry::BondCarryDecompositionCalculator)),
             (Breakeven, InBondRiskView(super::breakeven::BondBreakevenCalculator)),
 
             (Dv01, BondDv01Calculator),

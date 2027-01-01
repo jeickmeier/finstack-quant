@@ -286,7 +286,7 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
             .discount_curve_id("FLAT".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -295,7 +295,15 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
     })
 }
     .expect("bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     if let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
         spec.schedule
             .update(|input| input.day_count = DayCount::ActActIsma)
@@ -380,7 +388,7 @@ fn b12_dm_inversion_applies_settlement_once() {
                 notional: Money::from((1_000_000_i64, Currency::USD)),
                 forward_curve_id: "USD-SOFR-3M".into(),
                 spread_bp: 150.into(),
-                issue_date: date!(2025 - 01 - 03),
+                issue_date: date!(2025 - 01 - 02),
                 maturity: date!(2028 - 01 - 03),
                 frequency: Tenor::quarterly(),
                 quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
@@ -1165,7 +1173,7 @@ fn b13_unpaid_principal_remains_exposed_to_credit_recovery() {
             .discount_curve_id("D".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1174,7 +1182,15 @@ fn b13_unpaid_principal_remains_exposed_to_credit_recovery() {
     })
 }
     .expect("bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.credit_curve_id = Some("H".into());
     if let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
         spec.schedule

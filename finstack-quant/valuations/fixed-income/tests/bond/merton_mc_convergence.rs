@@ -72,7 +72,7 @@ fn mc_converges_as_paths_increase() {
     let merton = base_merton();
 
     let config_1k =
-        MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
+        MertonMcConfig::new(merton.clone(), 0.40, 12).expect("0.40 recovery should be valid");
     let config_1k_run = MertonMcRun {
         capture: None,
         num_paths: 1_000,
@@ -80,14 +80,14 @@ fn mc_converges_as_paths_increase() {
         antithetic: false,
     };
     let config_5k =
-        MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
+        MertonMcConfig::new(merton.clone(), 0.40, 12).expect("0.40 recovery should be valid");
     let config_5k_run = MertonMcRun {
         capture: None,
         num_paths: 5_000,
         seed: 42,
         antithetic: false,
     };
-    let config_25k = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
+    let config_25k = MertonMcConfig::new(merton, 0.40, 12).expect("0.40 recovery should be valid");
     let config_25k_run = MertonMcRun {
         capture: None,
         num_paths: 25_000,
@@ -143,14 +143,14 @@ fn higher_asset_vol_increases_spread_differential() {
     let merton_high = merton_with_vol(0.40);
 
     let config_low_cash =
-        MertonMcConfig::new(merton_low.clone(), 0.40).expect("0.40 recovery should be valid");
+        MertonMcConfig::new(merton_low.clone(), 0.40, 12).expect("0.40 recovery should be valid");
     let config_low_cash_run = MertonMcRun {
         capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
     };
-    let config_low_pik = MertonMcConfig::new(merton_low, 0.40)
+    let config_low_pik = MertonMcConfig::new(merton_low, 0.40, 12)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_low_pik_run = MertonMcRun {
@@ -160,14 +160,14 @@ fn higher_asset_vol_increases_spread_differential() {
         antithetic: true,
     };
     let config_high_cash =
-        MertonMcConfig::new(merton_high.clone(), 0.40).expect("0.40 recovery should be valid");
+        MertonMcConfig::new(merton_high.clone(), 0.40, 12).expect("0.40 recovery should be valid");
     let config_high_cash_run = MertonMcRun {
         capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
     };
-    let config_high_pik = MertonMcConfig::new(merton_high, 0.40)
+    let config_high_pik = MertonMcConfig::new(merton_high, 0.40, 12)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_high_pik_run = MertonMcRun {
@@ -222,18 +222,18 @@ fn higher_asset_vol_increases_spread_differential() {
     // default buckets. Recovery is 40% of principal at that date, including
     // prior capitalization. Tolerances are four plain Monte Carlo SEs.
     for (actual, expected, tolerance) in [
-        (cash_low.clean_price_pct, 116.90632057070742, 0.40),
-        (pik_low.clean_price_pct, 120.05894210003959, 0.53),
-        (cash_high.clean_price_pct, 83.50071181777798, 1.91),
-        (pik_high.clean_price_pct, 80.71367981770317, 2.23),
+        (cash_low.dirty_price_pct, 116.90632057070742, 0.40),
+        (pik_low.dirty_price_pct, 120.05894210003959, 0.53),
+        (cash_high.dirty_price_pct, 83.50071181777798, 1.91),
+        (pik_high.dirty_price_pct, 80.71367981770317, 2.23),
     ] {
         assert!(
             (actual - expected).abs() < tolerance,
             "{actual} vs {expected}"
         );
     }
-    assert!(pik_low.clean_price_pct > cash_low.clean_price_pct);
-    assert!(pik_high.clean_price_pct < cash_high.clean_price_pct);
+    assert!(pik_low.dirty_price_pct > cash_low.dirty_price_pct);
+    assert!(pik_high.dirty_price_pct < cash_high.dirty_price_pct);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn zero_pik_coupon_matches_zero_coupon_bond() {
     // A full-PIK bond with 0% coupon should behave identically to a
     // cash bond with 0% coupon, because there is nothing to accrete.
     let merton = base_merton();
-    let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
+    let config = MertonMcConfig::new(merton, 0.40, 12).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
         capture: None,
         num_paths: 5000,
@@ -251,7 +251,7 @@ fn zero_pik_coupon_matches_zero_coupon_bond() {
 
     let cash_zero = MertonMcEngine::price(100.0, 0.0, 5.0, 2, &config, &config_run, 0.04)
         .expect("cash zero ok");
-    let config_pik = MertonMcConfig::new(base_merton(), 0.40)
+    let config_pik = MertonMcConfig::new(base_merton(), 0.40, 12)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_pik_run = MertonMcRun {
@@ -264,12 +264,12 @@ fn zero_pik_coupon_matches_zero_coupon_bond() {
         .expect("pik zero ok");
 
     // Prices should be identical (same seed, same zero coupon -> same paths)
-    let price_diff = (cash_zero.clean_price_pct - pik_zero.clean_price_pct).abs();
+    let price_diff = (cash_zero.dirty_price_pct - pik_zero.dirty_price_pct).abs();
     assert!(
         price_diff < 1e-6,
         "Zero-coupon PIK and cash should match: cash={}, pik={}, diff={}",
-        cash_zero.clean_price_pct,
-        pik_zero.clean_price_pct,
+        cash_zero.dirty_price_pct,
+        pik_zero.dirty_price_pct,
         price_diff,
     );
 
@@ -288,7 +288,8 @@ fn zero_pik_coupon_matches_zero_coupon_bond() {
 #[test]
 fn antithetic_and_plain_prices_are_consistent() {
     // Match 10,000 plain paths with 5,000 antithetic pairs.
-    let config = MertonMcConfig::new(base_merton(), 0.40).expect("0.40 recovery should be valid");
+    let config =
+        MertonMcConfig::new(base_merton(), 0.40, 12).expect("0.40 recovery should be valid");
     let config_no_anti_run = MertonMcRun {
         capture: None,
         num_paths: 10_000,
@@ -308,25 +309,25 @@ fn antithetic_and_plain_prices_are_consistent() {
 
     // Both should produce reasonable prices
     assert!(
-        r_no.clean_price_pct > 50.0 && r_no.clean_price_pct < 150.0,
+        r_no.dirty_price_pct > 50.0 && r_no.dirty_price_pct < 150.0,
         "Non-antithetic price unreasonable: {}",
-        r_no.clean_price_pct
+        r_no.dirty_price_pct
     );
     // Discounting an 8% semiannual coupon at a continuous 4% gives
     // a risk-free price near 118. Allow for Monte Carlo noise.
     assert!(
-        r_anti.clean_price_pct > 50.0 && r_anti.clean_price_pct < 120.0,
+        r_anti.dirty_price_pct > 50.0 && r_anti.dirty_price_pct < 120.0,
         "Antithetic price unreasonable: {}",
-        r_anti.clean_price_pct
+        r_anti.dirty_price_pct
     );
 
     // Both methods should produce similar prices (within MC noise)
-    let price_diff = (r_no.clean_price_pct - r_anti.clean_price_pct).abs();
+    let price_diff = (r_no.dirty_price_pct - r_anti.dirty_price_pct).abs();
     assert!(
         price_diff < 3.0,
         "Antithetic and non-antithetic prices should be close: no_anti={}, anti={}, diff={}",
-        r_no.clean_price_pct,
-        r_anti.clean_price_pct,
+        r_no.dirty_price_pct,
+        r_anti.dirty_price_pct,
         price_diff,
     );
 }
@@ -339,9 +340,9 @@ fn default_rate_increases_with_leverage() {
     let merton_high_leverage = merton_with_asset_value(120.0); // V/B = 1.2
 
     let config_low =
-        MertonMcConfig::new(merton_low_leverage, 0.40).expect("0.40 recovery should be valid");
+        MertonMcConfig::new(merton_low_leverage, 0.40, 12).expect("0.40 recovery should be valid");
     let config_high =
-        MertonMcConfig::new(merton_high_leverage, 0.40).expect("0.40 recovery should be valid");
+        MertonMcConfig::new(merton_high_leverage, 0.40, 12).expect("0.40 recovery should be valid");
     let run = MertonMcRun {
         capture: None,
         num_paths: 5000,
@@ -373,10 +374,10 @@ fn default_rate_increases_with_leverage() {
     );
 
     assert!(
-        result_high.clean_price_pct < result_low.clean_price_pct,
+        result_high.dirty_price_pct < result_low.dirty_price_pct,
         "Higher leverage price ({}) should be below lower leverage ({})",
-        result_high.clean_price_pct,
-        result_low.clean_price_pct,
+        result_high.dirty_price_pct,
+        result_low.dirty_price_pct,
     );
 }
 
@@ -385,7 +386,7 @@ fn pik_accrual_increases_terminal_notional() {
     // Full PIK bonds should have higher average terminal notional
     // than cash bonds, because coupons accrete to the notional.
     let merton = base_merton();
-    let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
+    let config = MertonMcConfig::new(merton, 0.40, 12).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
         capture: None,
         num_paths: 5000,
@@ -441,8 +442,8 @@ fn pik_accrual_increases_terminal_notional() {
     let adjusted =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &with_credit_models, &config_run, 0.04)
             .expect("PIK price with endogenous hazard and dynamic recovery");
-    let plain_price = pik.clean_price_pct;
-    let adjusted_price = adjusted.clean_price_pct;
+    let plain_price = pik.dirty_price_pct;
+    let adjusted_price = adjusted.dirty_price_pct;
     assert!(
         plain_price > 0.0 && plain_price < 200.0,
         "Unexpected PIK price {plain_price}"
@@ -463,7 +464,7 @@ fn longer_maturity_increases_expected_loss() {
     // so expected loss should increase.
     let merton = merton_with_asset_value(150.0); // moderate leverage
 
-    let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
+    let config = MertonMcConfig::new(merton, 0.40, 12).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
         capture: None,
         num_paths: 5000,

@@ -42,22 +42,41 @@ fn market(as_of: Date) -> MarketContext {
     MarketContext::new()
         .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F))
         .expect("discount curve")
+        .insert(
+            ForwardCurve::flat("USD-SOFR-3M", as_of, 0.05, DayCount::Act365F)
+                .expect("forward curve"),
+        )
+        .expect("forward curve")
 }
 
 /// 1,000,000 at 4%, repaid by 80,000 each half-year from July 2024 down to
 /// 200,000 in January 2029. Settles two business days after the trade.
 fn amortizing() -> Bond {
-    Bond::example_amortizing().expect("amortizing example")
+    let mut bond = Bond::example_amortizing().expect("amortizing example");
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
+    bond
 }
 
 fn same_day(mut bond: Bond) -> Bond {
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond
 }
 
 fn quoted(mut bond: Bond, clean_price_pct: f64) -> Bond {
-    bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_price_pct);
+    bond.instrument_pricing_overrides = bond
+        .instrument_pricing_overrides
+        .with_quoted_clean_price_pct(clean_price_pct);
     bond
 }
 
@@ -167,17 +186,18 @@ fn a_price_per_100_is_refused_without_a_tracked_principal() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(finstack_quant_valuations_fixed_income::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }
     .expect_err("a schedule alone cannot supply face without tracked principal");
     let mut bond = same_day(amortizing());
-    bond.custom_cashflows = Some(untracked);
+    bond.cashflow_spec =
+        finstack_quant_valuations_fixed_income::bond::CashflowSpec::custom(untracked);
 
     let error = quoted(bond.clone(), 100.0)
         .value(&market, COUPON_DATE)
@@ -271,15 +291,17 @@ fn workout_yields_start_from_the_outstanding_principal() {
 
 #[test]
 fn an_instalment_still_unpaid_at_settlement_stays_in_the_quoted_principal() {
-    // The instalment due Saturday 2028-01-15 is paid on Monday the 17th, so a
-    // buyer on Sunday receives it: 360,000 continuing plus 80,000 unpaid.
-    let sunday = date!(2028 - 01 - 16);
-    let [clean] = measures(
-        &quoted(same_day(amortizing()), 100.0),
-        sunday,
-        [MetricId::CleanPrice],
-    );
-    assert_close(clean, 440_000.0, 1e-6);
+    // Saturday 2028-01-15 instalment rolls ModifiedFollowing to Monday 2028-01-17.
+    // On Friday 2028-01-14 (T+0 business day), the rolled instalment is still unpaid,
+    // so quoted principal stays 440,000. On Sunday 2028-01-16, zero-lag settlement
+    // still applies ModifiedFollowing per VALUATIONS-BONDS-02 §1, rolling settlement
+    // to Monday 2028-01-17 when the 80,000 instalment pays (leaving 360,000).
+    let bond = quoted(same_day(amortizing()), 100.0);
+    let [clean_friday] = measures(&bond, date!(2028 - 01 - 14), [MetricId::CleanPrice]);
+    assert_close(clean_friday, 440_000.0, 1e-6);
+
+    let [clean_sunday] = measures(&bond, date!(2028 - 01 - 16), [MetricId::CleanPrice]);
+    assert_close(clean_sunday, 360_000.0, 1e-6);
 }
 
 #[test]
@@ -324,7 +346,7 @@ fn par_on_a_pik_bond_is_its_accreted_principal() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

@@ -76,9 +76,11 @@ pub fn df_from_yield(
             base.powf(-m * t)
         }
         YieldCompounding::Moosmuller => {
-            let m = bond_frequency.payments_per_year()?.max(1.0);
-            let (w, k_minus_1) = moosmuller_anchor_and_k(t, t, m);
-            moosmuller_df(ytm, m, w, k_minus_1)?
+            return Err(finstack_quant_core::Error::Validation(
+                "Moosmüller discounting requires a dated coupon schedule anchor w; \
+                 use price_from_moosmuller_ytm instead of context-free df_from_yield"
+                    .to_string(),
+            ));
         }
     })
 }

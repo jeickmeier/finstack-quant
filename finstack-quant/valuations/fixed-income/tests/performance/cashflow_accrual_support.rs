@@ -113,8 +113,7 @@ pub(super) fn windowed_bond() -> Bond {
                 finstack_quant_cashflows::builder::ScheduleParamsInput {
                     frequency: finstack_quant_core::dates::Tenor::semi_annual(),
                     day_count: finstack_quant_core::dates::DayCount::Thirty360,
-                    business_day_convention:
-                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    business_day_convention: BusinessDayConvention::Following,
                     calendar_id: Some("usny".into()),
                     stub: StubKind::ShortFront,
                     grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
@@ -145,7 +144,7 @@ pub(super) fn windowed_bond() -> Bond {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(super::fi::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -160,6 +159,7 @@ pub(super) fn windowed_bond() -> Bond {
         .with_tree_steps(100);
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.tree_grid_policy = Some(super::fi::bond::TreeGridPolicy::SnappedSteps);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2030 - 01 - 01),

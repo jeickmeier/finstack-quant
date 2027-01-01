@@ -58,7 +58,7 @@ fn build_callable_credit_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -67,12 +67,26 @@ fn build_callable_credit_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
     })
 }
     .expect("callable credit bond should build");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
+    bond.instrument_pricing_overrides.model_config.mc_paths = Some(20_000);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("bond_hazard_lsmc".to_string());
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2026 - 01 - 01),
@@ -265,7 +279,8 @@ fn test_unquoted_callable_explicit_models_skip_quote_spread_dependencies() {
     let mut tree_bond = bond;
     tree_bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
-        .with_hw1f_mean_reversion(0.03);
+        .with_hw1f_mean_reversion(0.03)
+        .with_tree_steps(100);
     tree_bond
         .instrument_pricing_overrides
         .model_config

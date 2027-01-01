@@ -56,7 +56,8 @@ impl Pricer for BondPricer {
         let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
         if self.model != ModelKey::Discounting
             || !(metrics.contains(&MetricId::BucketedDv01) || metrics.contains(&MetricId::Dv01))
-            || bond.custom_cashflows.is_some()
+            || bond.has_custom_cashflows()
+            || bond.cached_schedule.is_some()
             || bond
                 .instrument_pricing_overrides
                 .market_quotes

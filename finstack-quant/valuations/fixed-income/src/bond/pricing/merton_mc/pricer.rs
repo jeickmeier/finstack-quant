@@ -167,20 +167,31 @@ impl SimpleBondMertonMcPricer {
             let val_stderr_currency =
                 val_result.standard_error / 100.0 * cash_bond.notional.amount();
             let val_residual = cash_val_pv - cal_output.target_pv;
-            let combined_se = val_stderr_currency
-                * (1.0 + val_result.num_paths as f64 / cal_spec.low_paths.max(1) as f64).sqrt();
-            // When `calibration_validation_tolerance_pv` is explicitly supplied
-            // (VALUATIONS-BONDS-09 §7), enforce it directly against `|val_residual|`
-            // without inflating by `5 * combined_se`.
-            let validation_gate = match effective_config.calibration_validation_tolerance_pv {
-                Some(explicit_tol) => explicit_tol,
-                None => cal_spec.tolerance_pv + 5.0 * combined_se,
-            };
+            // Enforce the explicit `calibration_validation_tolerance_pv` gate
+            // directly against `|val_residual|` (VALUATIONS-BONDS-09 §7: no
+            // `tolerance_pv + 5 * combined_se` fallback).
+            let validation_gate = effective_config
+                .calibration_validation_tolerance_pv
+                .ok_or_else(|| {
+                    PricingError::invalid_input_with_context(
+                        "Merton MC calibration requires explicit calibration_validation_tolerance_pv",
+                        ctx.clone(),
+                    )
+                })?;
+            if !validation_gate.is_finite() || validation_gate <= 0.0 {
+                return Err(PricingError::invalid_input_with_context(
+                    format!(
+                        "Merton MC calibration_validation_tolerance_pv must be finite and positive, got {validation_gate}"
+                    ),
+                    ctx.clone(),
+                ));
+            }
             if !val_residual.is_finite() || val_residual.abs() > validation_gate {
                 return Err(PricingError::model_failure_with_context(
                     format!(
                         "Merton MC independent cash-validation residual ({val_residual:.6e}) \
-                         exceeded gate ({validation_gate:.6e}; tolerance_pv={}, combined_se={combined_se:.6e}) \
+                         exceeded calibration_validation_tolerance_pv ({validation_gate:.6e}; \
+                         trial_tolerance_pv={}, val_stderr={val_stderr_currency:.6e}) \
                          for calibrated parameter {}",
                         cal_spec.tolerance_pv, cal_output.solved_parameter
                     ),
@@ -386,9 +397,10 @@ mod tests {
             )
             .expect("valid Merton model"),
             0.40,
+            12,
         )
         .expect("valid Merton MC config");
-        let bond = {
+        let mut bond = {
     let __issue = date!(2024 - 01 - 15);
     let __maturity = date!(2029 - 01 - 15);
     let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.05).expect("valid rate fixture");
@@ -427,7 +439,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -437,6 +449,11 @@ mod tests {
 }
         .expect("valid bond")
         .with_merton_mc_config(config.clone());
+        bond.instrument_pricing_overrides.model_config.mc_paths = Some(5_000);
+        bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+        bond.instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".to_string());
         (bond, config)
     }
 
@@ -470,9 +487,9 @@ mod tests {
             assert_eq!(result.num_paths, 5_000);
             assert_eq!(result.num_simulated_paths, 10_000);
             assert!(
-                (result.clean_price_pct - CASH_BOND_PRICE).abs() < CASH_BOND_TOLERANCE,
+                (result.dirty_price_pct - CASH_BOND_PRICE).abs() < CASH_BOND_TOLERANCE,
                 "clean price was {}",
-                result.clean_price_pct
+                result.dirty_price_pct
             );
             let paths = result.capture.unwrap().paths.unwrap();
             assert_eq!(paths.run.unwrap().seed, Some(seed));
@@ -560,6 +577,7 @@ mod tests {
             )
             .expect("valid Merton model"),
             0.40,
+            12,
         )
         .expect("valid Merton MC config")
     }
@@ -631,7 +649,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -641,6 +659,12 @@ mod tests {
 }
         .expect("valid bond")
         .with_merton_mc_config(default_free_config());
+        let mut bond = bond;
+        bond.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+        bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+        bond.instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("seasoned_merton".to_string());
 
         let dirty_pv = 104.13133133161215;
         // Accrued at April 14 is USD 1.25 per 100 under 30/360.
@@ -667,7 +691,10 @@ mod tests {
             .price_merton_mc(&default_free_config(), r, as_of, None)
             .expect("direct Merton pricing");
         assert!((direct.dirty_price_pct - dirty_pv).abs() < 1e-9);
-        assert!((direct.clean_price_pct - clean_pv).abs() < 1e-9);
+        // Under VALUATIONS-BONDS-09 §5, clean_price_pct is only defined when
+        // quote_date == as_of (here settlement_days = 1 -> quote_date > as_of).
+        assert!(direct.clean_price_pct.is_none());
+        let _ = clean_pv;
     }
 
     /// W1.3: ACT/ACT (ICMA) bonds need the coupon frequency in the day-count
@@ -729,7 +756,10 @@ mod tests {
                             settlement_calendar_id: match __conv {
                                 crate::BondConvention::UsTreasury
                                 | crate::BondConvention::UsAgency => Some("ficc_gsd".into()),
-                                _ => None,
+                                _ => __conv
+                                    .calendar_id()
+                                    .map(Into::into)
+                                    .or_else(|| Some("weekends_only".into())),
                             },
                             ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                             ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
@@ -741,6 +771,12 @@ mod tests {
         }
         .expect("valid gilt")
         .with_merton_mc_config(default_free_config());
+        let mut gilt = gilt;
+        gilt.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+        gilt.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+        gilt.instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("gilt_merton".to_string());
 
         let merton = crate::FIXED_INCOME
             .pricers()
@@ -790,7 +826,7 @@ mod tests {
         let direct = straight
             .price_merton_mc(&config, 0.03, as_of, None)
             .expect("straight Merton pricing remains supported");
-        assert!((direct.clean_price_pct - CASH_BOND_PRICE).abs() < CASH_BOND_TOLERANCE);
+        assert!((direct.dirty_price_pct - CASH_BOND_PRICE).abs() < CASH_BOND_TOLERANCE);
         let registered_straight = crate::FIXED_INCOME
             .pricers()
             .price_with_metrics(
@@ -858,7 +894,11 @@ mod tests {
             }],
             puts: Vec::new(),
         });
-        floored.return_floor = Some(ReturnFloorSpec::moic(1.10));
+        floored.return_floor = Some(ReturnFloorSpec::moic(
+            1.10,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ));
         let floor_error = floored
             .price_merton_mc(&config, 0.03, as_of, None)
             .expect_err("typed Merton pricing must reject return floors");

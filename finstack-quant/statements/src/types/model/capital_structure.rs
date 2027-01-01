@@ -532,7 +532,7 @@ fn replacement_terms(
             Ok((loan.issue_date, loan.currency))
         }
         FinancialStatementInstrument::Bond(bond) => {
-            if bond.custom_cashflows.is_some() {
+            if bond.has_custom_cashflows() {
                 return Err("it has custom cashflows.");
             }
             if let CashflowSpec::Amortizing { schedule, .. } = &bond.cashflow_spec
@@ -660,7 +660,10 @@ impl FinancialStatementInstrument {
         fn cashflow_spec_is_floating(spec: &CashflowSpec) -> bool {
             match spec {
                 CashflowSpec::Floating(_) => true,
-                CashflowSpec::Fixed(_) | CashflowSpec::StepUp(_) => false,
+                CashflowSpec::Fixed(_)
+                | CashflowSpec::StepUp(_)
+                | CashflowSpec::ZeroCoupon(_)
+                | CashflowSpec::Custom(_) => false,
                 CashflowSpec::Amortizing { base, .. } => cashflow_spec_is_floating(base),
             }
         }

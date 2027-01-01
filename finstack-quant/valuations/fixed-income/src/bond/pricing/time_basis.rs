@@ -25,7 +25,7 @@ use finstack_quant_models::rates::clock::{ModelDiscountCurve, model_time};
 ///
 /// * `bond` - Bond supplying schedule conventions or coupon-owned accrual metadata.
 pub(crate) fn bond_coupon_dates(bond: &Bond) -> Result<Vec<(Date, Date, Date)>> {
-    if let Some(schedule) = &bond.custom_cashflows {
+    if let Some(schedule) = bond.custom_schedule() {
         let mut periods = Vec::new();
         for flow in schedule.get_flows() {
             if !(flow.get_kind().is_coupon() || flow.get_kind() == CFKind::Pik) {
@@ -69,8 +69,11 @@ pub(crate) fn bond_coupon_dates(bond: &Bond) -> Result<Vec<(Date, Date, Date)>> 
         return Ok(periods);
     }
     use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
+    let Some(schedule_params) = bond.cashflow_spec.try_schedule() else {
+        return Ok(Vec::new());
+    };
     Ok(build_periods(BuildPeriodsParams::from_schedule(
-        bond.cashflow_spec.schedule(),
+        schedule_params,
         bond.issue_date,
         bond.maturity,
         None,
@@ -442,7 +445,15 @@ mod tests {
                 flow.date = bond.maturity;
             }
         });
-        let custom_bond = bond.clone().with_cached_schedule(custom.clone());
+        let mut custom_bond = bond.clone();
+        let fixed_schedule = match &bond.cashflow_spec {
+            crate::bond::CashflowSpec::Fixed(fixed) => fixed.schedule.clone(),
+            _ => unreachable!(),
+        };
+        custom_bond.cashflow_spec = crate::bond::CashflowSpec::custom_with_conventions(
+            custom.clone(),
+            fixed_schedule.clone(),
+        );
         let custom_periods = bond_coupon_periods(&custom_bond).expect("explicit coupon periods");
         assert_eq!(custom_periods, periods);
         assert!(
@@ -523,7 +534,10 @@ mod tests {
                 flow.accrual = None;
             }
         });
-        assert!(bond_coupon_periods(&bond.clone().with_cached_schedule(bare)).is_err());
+        let mut bare_bond = bond.clone();
+        bare_bond.cashflow_spec =
+            crate::bond::CashflowSpec::custom_with_conventions(bare, fixed_schedule.clone());
+        assert!(bond_coupon_periods(&bare_bond).is_err());
         let overlap = with_edited_rows(&custom, |flow| {
             if let Some(accrual) = &mut flow.accrual
                 && accrual.get_start() == bond.issue_date
@@ -532,7 +546,10 @@ mod tests {
                     .expect("coupon period");
             }
         });
-        assert!(bond_coupon_periods(&bond.with_cached_schedule(overlap)).is_err());
+        let mut overlap_bond = bond;
+        overlap_bond.cashflow_spec =
+            crate::bond::CashflowSpec::custom_with_conventions(overlap, fixed_schedule);
+        assert!(bond_coupon_periods(&overlap_bond).is_err());
     }
 
     #[test]

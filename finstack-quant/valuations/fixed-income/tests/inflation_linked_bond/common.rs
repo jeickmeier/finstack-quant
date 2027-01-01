@@ -129,7 +129,15 @@ pub fn sample_tips() -> InflationLinkedBond {
         })
     }
     .expect("valid nominal benchmark bond");
-    benchmark.settlement_convention = None;
+    benchmark.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     benchmark
         .instrument_pricing_overrides
         .market_quotes

@@ -19,6 +19,10 @@ fn explicit_registry_model_matrix_preserves_rates_and_credit_boundaries() {
     let mut callable = bullet.clone();
     callable.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(100);
     callable.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: exercise,
@@ -248,6 +252,10 @@ fn stochastic_rates_credit_bullet_surfaces_reproducibility_diagnostics() {
         .model_config
         .hazard_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(8);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("hazard_bullet".to_string());
     bond.instrument_pricing_overrides.model_config.tree_steps = Some(4);
     let market = MarketContext::new()
         .insert(build_flat_discount(issue))

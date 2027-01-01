@@ -181,16 +181,23 @@ fn paired_effective_stencil_cis(
 /// Calculate both effective duration and convexity in one pass (three
 /// pricings) using parallel curve bumps across all active rate sources.
 ///
-/// Honors `BumpConfig.rate_bump_bp` when `shock_bp` is `None`.
+/// Honors `bond.effective_shocks_bp` when set (unequal-grid three-node stencil
+/// per VALUATIONS-BONDS-15 §6), falling back to symmetric
+/// `BumpConfig.rate_bump_bp` when `shock_bp` is `None`.
 fn effective_duration_convexity(
     context: &MetricContext,
     shock_bp: Option<f64>,
 ) -> Result<EffectiveDurationResult> {
-    let shock_bp = match shock_bp {
-        Some(bp) => bp,
-        None => bump_config::resolve(context)?.rate_bump_bp,
+    let bond: &Bond = context.instrument_as()?;
+    let (down_bp, up_bp) = match (shock_bp, bond.effective_shocks_bp) {
+        (Some(bp), _) => (bp, bp),
+        (None, Some((down, up))) => (down, up),
+        (None, None) => {
+            let bp = bump_config::resolve(context)?.rate_bump_bp;
+            (bp, bp)
+        }
     };
-    effective_duration_convexity_with_shocks(context, shock_bp, shock_bp)
+    effective_duration_convexity_with_shocks(context, down_bp, up_bp)
 }
 
 /// Unequal-grid three-node effective duration and convexity with explicit

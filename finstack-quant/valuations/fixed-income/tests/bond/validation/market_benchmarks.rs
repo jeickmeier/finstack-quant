@@ -55,7 +55,15 @@ fn test_bond_ytm_benchmark_1() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .unwrap();
@@ -143,7 +151,15 @@ fn test_bond_ytm_benchmark_2_par_bond() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .unwrap();
@@ -202,7 +218,15 @@ fn test_bond_macaulay_duration_benchmark() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .unwrap();
@@ -261,7 +285,15 @@ fn test_bond_modified_duration_benchmark() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .unwrap();
@@ -324,7 +356,15 @@ fn test_bond_yield_dv01_market_standard() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .unwrap();
@@ -380,7 +420,15 @@ fn test_bond_price_yield_relationship() {
             .maturity(maturity)
             .discount_curve_id("USD_DISC".into())
             .call_put_opt(None)
-            .custom_cashflows_opt(None)
+            .settlement_convention(
+                finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                    settlement_days: 0,
+                    settlement_calendar_id: Some("weekends_only".into()),
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: None,
+                },
+            )
             .attributes(Default::default())
             .build()
             .unwrap();
@@ -439,7 +487,15 @@ fn test_bond_zero_coupon_duration() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .unwrap();
@@ -494,7 +550,15 @@ fn test_bond_convexity_positive() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .unwrap();

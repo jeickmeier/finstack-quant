@@ -256,13 +256,16 @@ pub(crate) struct TreePricerConfig {
 /// dynamics from `resolve_rates_credit_config`, and the rates-only tree
 /// resolves its model in [`bond_tree_config`].
 pub(crate) fn bond_tree_settings(bond: &Bond) -> TreePricerConfig {
-    tree_config_with_model(
-        bond,
-        TreeModelChoice::HullWhite {
+    let model = &bond.instrument_pricing_overrides.model_config;
+    TreePricerConfig {
+        tree_steps: model.tree_steps.unwrap_or(0),
+        tree_model: TreeModelChoice::HullWhite {
             kappa: 0.0,
             sigma: 0.0,
         },
-    )
+        tree_discount_curve_id: model.tree_discount_curve_id.clone(),
+        tree_compounding: Compounding::Continuous,
+    }
 }
 
 /// Get the rates-only tree pricer configuration for a bond.
@@ -433,7 +436,7 @@ pub(crate) fn bond_tree_config(
             }
         }
     };
-    Ok(tree_config_with_model(bond, tree_model))
+    tree_config_with_model(bond, tree_model)
 }
 
 /// Hull-White tree with an explicit zero short-rate volatility.
@@ -462,8 +465,26 @@ fn deterministic_hull_white(bond: &Bond) -> finstack_quant_core::Result<TreeMode
     }
 }
 
-fn tree_config_with_model(bond: &Bond, tree_model: TreeModelChoice) -> TreePricerConfig {
+fn tree_config_with_model(
+    bond: &Bond,
+    tree_model: TreeModelChoice,
+) -> finstack_quant_core::Result<TreePricerConfig> {
     let model = &bond.instrument_pricing_overrides.model_config;
+    let tree_steps = match model.tree_steps {
+        Some(0) => {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Bond '{}' rates-only tree requires positive instrument_pricing_overrides.model_config.tree_steps (got 0)",
+                bond.id.as_str()
+            )));
+        }
+        Some(steps) => steps,
+        None => {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Bond '{}' rates-only tree requires explicit instrument_pricing_overrides.model_config.tree_steps (no implicit default)",
+                bond.id.as_str()
+            )));
+        }
+    };
     // Both lognormal lattices use the money-market (simple) per-node
     // convention of the Bloomberg lognormal OAS model, so Black-Karasinski
     // tends to the Black-Derman-Toy price as its mean reversion vanishes.
@@ -473,12 +494,12 @@ fn tree_config_with_model(bond: &Bond, tree_model: TreeModelChoice) -> TreePrice
         }
         TreeModelChoice::HullWhite { .. } => Compounding::Continuous,
     };
-    TreePricerConfig {
-        tree_steps: model.tree_steps.unwrap_or(100),
+    Ok(TreePricerConfig {
+        tree_steps,
         tree_model,
         tree_discount_curve_id: model.tree_discount_curve_id.clone(),
         tree_compounding,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -531,7 +552,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -552,6 +573,7 @@ mod tests {
         bond.instrument_pricing_overrides.model_config.tree_model =
             Some(ShortRateTreeModel::BlackDermanToy);
         bond.instrument_pricing_overrides.model_config.bdt_sigma = Some(0.20);
+        bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
 
         let config = bond_tree_config(&bond, &MarketContext::new())
             .expect("explicit vol should produce a config");
@@ -603,7 +625,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -631,7 +653,8 @@ mod tests {
         let bond = black_karasinski_bond(serde_json::json!({
             "tree_model": "black_karasinski",
             "bk_sigma": 0.20,
-            "bk_mean_reversion": 0.03
+            "bk_mean_reversion": 0.03,
+            "tree_steps": 100
         }));
         let config = bond_tree_config(&bond, &MarketContext::new())
             .expect("complete Black-Karasinski inputs should produce a config");
@@ -770,7 +793,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -840,7 +863,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -849,7 +872,11 @@ mod tests {
     })
 }
         .expect("fixed bond should build");
-        bond.return_floor = Some(ReturnFloorSpec::moic(1.0));
+        bond.return_floor = Some(ReturnFloorSpec::moic(
+            1.0,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ));
         bond.instrument_pricing_overrides.model_config.tree_model =
             Some(ShortRateTreeModel::BlackDermanToy);
 
@@ -861,6 +888,7 @@ mod tests {
         );
 
         bond.instrument_pricing_overrides.model_config.bdt_sigma = Some(0.20);
+        bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
         let config =
             bond_tree_config(&bond, &MarketContext::new()).expect("floor-only option config");
         assert!(matches!(

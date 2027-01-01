@@ -85,7 +85,7 @@ fn build_plain_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -97,21 +97,21 @@ fn build_plain_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
     .expect("plain fixed bond should build")
 }
 
-// Offline ACT/365F discounting of twenty Federal Reserve calendar coupons.
-// Columns show USD per basis point for a quoted bond with its settlement
-// Z-spread held fixed and an unquoted bond. Apply triangular zero-rate
-// weights to the market discount factors at each cash date. Both totals
-// are fixed independently of the buckets reported by the engine.
+// Offline 50-digit Python Decimal ACT/365F discounting of twenty Federal Reserve
+// calendar coupons on the Hagan-West MonotoneConvex curve.
+// Columns show USD per basis point for (1) a quoted bond anchored on valuation-
+// origin Periodic(2) OAS `J(s) - F*Q = 0` (VALUATIONS-BONDS-15 §2; note 3m is
+// strictly 0 because no cashflow precedes 6m), and (2) an unquoted bond.
 const BUCKETS: [(&str, f64, f64); 11] = [
-    ("3m", 0.009851899929344654, 0.0),
-    ("6m", -10.411112603731453, -10.386098358780146),
-    ("1y", -35.39941977802664, -35.25441597402096),
-    ("2y", -77.80805984511971, -77.33229545876384),
-    ("3y", -182.42291609290987, -180.71423881873488),
-    ("5y", -337.7070935377851, -333.1970366174355),
-    ("7y", -558.7516981689259, -548.2040344281122),
-    ("10y", -7019.7674642317, -6845.3629685090855),
-    ("15y", -7.348850659094751, -7.165366504341364),
+    ("3m", 0.0, 0.0),
+    ("6m", -10.411293676418673, -10.386098358780146),
+    ("1y", -35.399_975_600_791_52, -35.25441597402096),
+    ("2y", -77.809_124_440_679_77, -77.33229545876384),
+    ("3y", -182.424_816_750_275_48, -180.71423881873488),
+    ("5y", -337.709_255_291_910_6, -333.1970366174355),
+    ("7y", -558.752_152_020_740_4, -548.2040344281122),
+    ("10y", -7019.730542531556, -6845.3629685090855),
+    ("15y", -7.348811085822317, -7.165366504341364),
     ("20y", 0.0, 0.0),
     ("30y", 0.0, 0.0),
 ];
@@ -136,16 +136,15 @@ fn test_plain_bond_quoted_price_bucketed_dv01_nonzero() {
         )
         .expect("quoted-price bond bucketed DV01 should compute");
 
-    // March 18 settlement. After retiring bond_risk_basis (VALUATIONS-BONDS-15),
-    // both scalar DV01 (parallel central FD) and bucketed DV01 (sum of triangular
-    // key-rate shocks) shock the discount curve directly. The ~6.33e-5 difference
-    // is the central-FD cubic term t³h³(1 - Σwᵢ³)/6, matching the unquoted bond below.
+    // March 18 settlement. Under VALUATIONS-BONDS-15 §2, plain quoted bond
+    // curve risk anchors on valuation-origin model OAS `J(s) - F*Q = 0`
+    // (-24.59110769 bp Periodic(2)), while ZSpread remains settlement-origin.
     assert!((result.get_measures()["z_spread"] + 0.0024615594980830213).abs() < 1e-11);
     let dv01 = result.get_measures()["dv01"];
     let bdv01 = result.get_measures()["bucketed_dv01"];
-    assert!((dv01 + 8229.606826347299).abs() < 1e-6, "dv01={dv01}");
+    assert!((dv01 + 8229.58603474198).abs() < 1e-6, "dv01={dv01}");
     assert!(
-        (bdv01 + 8229.606763017364).abs() < 1e-6,
+        (bdv01 + 8229.585971398195).abs() < 1e-6,
         "bucketed_dv01={bdv01}"
     );
     for (tenor, expected, _) in BUCKETS {

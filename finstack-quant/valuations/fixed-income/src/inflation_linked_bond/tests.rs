@@ -1180,7 +1180,13 @@ fn real_yield_conventions_and_breakeven_vs_bond() -> Result<()> {
                 .build()
         })
     }?;
-    nom_bond.settlement_convention = None;
+    nom_bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 0,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: None,
+    });
     let disc = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)

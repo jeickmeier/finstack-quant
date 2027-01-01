@@ -327,7 +327,7 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -535,7 +535,7 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -687,7 +687,7 @@ fn trace_names_the_reason_when_no_decomposition_exists() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -699,7 +699,8 @@ fn trace_names_the_reason_when_no_decomposition_exists() {
     // The rates-only tree requires an explicit model and a positive Hull-White pair.
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
-        .with_hw1f_mean_reversion(0.03);
+        .with_hw1f_mean_reversion(0.03)
+        .with_tree_steps(100);
     bond.instrument_pricing_overrides.model_config.tree_model = Some(
         finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
     );
@@ -784,7 +785,7 @@ fn scenario_price_shock_scales_cashflow_rows_and_total_once() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -888,7 +889,7 @@ fn seasoned_instrument_discount_factors_use_correct_time_origin() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1004,7 +1005,7 @@ fn rejects_unsupported_model_for_equity_option_style_instrument() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1149,7 +1150,9 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
                 }
             }
         }
-        assert!(saw_coupon && saw_redemption);
+        // Under VALUATIONS-BONDS-01 §2, `Bond::zero_coupon` uses genuine
+        // `CashflowSpec::ZeroCoupon` with no synthetic 0.0 fixed coupon row.
+        assert!(!saw_coupon && saw_redemption);
         assert!(intervals.next().is_none());
         assert!((priced.value.amount() - total).abs() < 1e-7);
         let annual = envelope.calendar_year_ladder_by_currency().expect("ladder");
@@ -1241,7 +1244,7 @@ fn balance_bond(id: &str) -> Bond {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1319,7 +1322,7 @@ fn tracked_export_preserves_principal_cents_beyond_binary64_resolution() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

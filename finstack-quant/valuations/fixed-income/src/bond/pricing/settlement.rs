@@ -97,11 +97,9 @@ pub fn resolve_settlement_date_strict(
     Ok(adjusted)
 }
 
-/// Advance `as_of` by optional `settlement_days` on the settlement calendar and
-/// apply the given business-day convention, clamping the result to `issue_date`.
-///
-/// A configured but unknown calendar is an error; settlement never silently
-/// falls back to a weekday-only calendar.
+/// Advance `as_of` by `settlement_days` on an explicit settlement calendar and
+/// apply `business_day_convention` (including at 0-lag), rejecting settlements
+/// earlier than `issue_date` (VALUATIONS-BONDS-02 §1).
 pub(crate) fn resolve_settlement_date(
     settlement_days: Option<u32>,
     calendar_id: &str,
@@ -109,53 +107,41 @@ pub(crate) fn resolve_settlement_date(
     issue_date: Date,
     as_of: Date,
 ) -> Result<Date> {
-    let Some(sd_u32) = settlement_days else {
-        return Ok(as_of.max(issue_date));
-    };
-
-    let sd = i32::try_from(sd_u32).map_err(|_| {
-        finstack_quant_core::Error::Validation(format!(
-            "settlement_days {sd_u32} exceeds the supported range"
-        ))
-    })?;
-    let cal = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
-    // GSD accepts regular-way trades from a shortened cash-market session
-    // on its next processing day. See CME BrokerTec's March 30, 2026 notice.
-    let start = if sd == 1
-        && calendar_id.trim().eq_ignore_ascii_case("ficc_gsd")
-        && !as_of.is_weekend()
-        && !cal.is_business_day(as_of)?
-        && finstack_quant_core::dates::calendar_by_id_strict("sifma")?.is_business_day(as_of)?
-    {
-        as_of.add_business_days(1, cal)?
-    } else {
-        as_of
-    };
-    let advanced = start.add_business_days(sd, cal)?;
-    let adjusted = adjust(advanced, business_day_convention, cal)?;
-    Ok(adjusted.max(issue_date))
+    resolve_settlement_date_strict(
+        settlement_days.unwrap_or(0),
+        calendar_id,
+        business_day_convention,
+        issue_date,
+        as_of,
+    )
 }
 
-/// Compute the settlement date from a trade/valuation date.
+/// Compute the settlement date strictly from a trade/valuation date
+/// (VALUATIONS-BONDS-02 §1).
 ///
-/// Advances on the settlement calendar when supplied or the payment calendar
-/// otherwise, then clamps the result to the issue date. A configured but
-/// unknown calendar is an error; settlement never silently falls back to a
-/// weekday-only calendar.
+/// Requires an explicit `settlement_calendar_id` on `bond.settlement_convention`
+/// (no silent payment-calendar substitution), applies `business_day_convention`
+/// even at zero lag, and rejects settlements preceding `issue_date`.
 pub(crate) fn settlement_date(bond: &Bond, as_of: Date) -> Result<Date> {
-    let schedule = bond.cashflow_spec.schedule();
     let calendar_id = bond
         .settlement_convention
         .as_ref()
         .and_then(|convention| convention.settlement_calendar_id.as_deref())
-        .or_else(|| schedule.get_calendar_id().map(|id| id.as_str()))
         .ok_or_else(|| {
-            finstack_quant_core::Error::Validation("bond settlement requires a calendar".into())
+            finstack_quant_core::Error::Validation(format!(
+                "Bond '{}' settlement requires an explicit settlement_convention.settlement_calendar_id \
+                 (payment-calendar substitution is disabled)",
+                bond.id.as_str()
+            ))
         })?;
+    let business_day_convention = bond
+        .cashflow_spec
+        .business_day_convention()
+        .unwrap_or(BusinessDayConvention::Unadjusted);
     resolve_settlement_date(
         bond.settlement_days(),
         calendar_id,
-        schedule.get_business_day_convention(),
+        business_day_convention,
         bond.issue_date,
         as_of,
     )
@@ -246,7 +232,7 @@ impl QuoteDateContext {
     }
 
     /// Build a [`QuoteDateContext`] and holder entitled cashflows using a single
-    /// schedule build (or zero builds when `bond` already has `custom_cashflows`).
+    /// schedule build (or zero builds when `bond` already has a custom schedule).
     pub(crate) fn new_with_entitled_flows(
         bond: &Bond,
         curves: &MarketContext,
@@ -255,7 +241,7 @@ impl QuoteDateContext {
         let schedule = bond.full_cashflow_schedule(curves, as_of)?;
         let ctx = Self::from_schedule(bond, &schedule, as_of)?;
         let quote_date = ctx.quote_date;
-        let flows = if bond.custom_cashflows.is_some() {
+        let flows = if bond.has_custom_cashflows() {
             bond.pricing_dated_cashflows_at(curves, as_of, quote_date)?
         } else {
             let cached = bond.clone().with_cached_schedule(schedule);
@@ -264,14 +250,38 @@ impl QuoteDateContext {
         Ok((ctx, flows))
     }
 
-    /// Keep trade-date information when the OAS model prices on the settlement date.
-    pub(crate) fn oas_market(
+    /// Whether the active discount curve starts strictly after `as_of`
+    /// (Owner Decision #29 Part 3: e.g. vendor OAS screens stripped at
+    /// settlement `S > V` whose curves do not cover `as_of`).
+    pub(crate) fn curve_starts_after_as_of(
+        bond: &Bond,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> bool {
+        let curve_id = if model == finstack_quant_valuations_core::pricer::ModelKey::Tree {
+            bond.instrument_pricing_overrides
+                .model_config
+                .tree_discount_curve_id
+                .as_ref()
+                .unwrap_or(&bond.discount_curve_id)
+        } else {
+            &bond.discount_curve_id
+        };
+        curves
+            .get_discount(curve_id.as_str())
+            .is_ok_and(|c| c.base_date() > as_of)
+    }
+
+    /// Preserve `as_of` fixing knowledge when a vendor curve starts at
+    /// `quote_date > as_of` (Owner Decision #29 Part 3).
+    pub(crate) fn vendor_settlement_origin_market(
         &self,
         bond: &Bond,
         market: &MarketContext,
         as_of: Date,
     ) -> Result<MarketContext> {
-        if self.quote_date == as_of {
+        if self.quote_date <= as_of {
             return Ok(market.clone());
         }
         let schedule = bond.full_cashflow_schedule(market, as_of)?;
@@ -470,12 +480,9 @@ fn quote_carry(
     })
 }
 
-/// Forward-value a model NPV from `as_of` to the quote/settlement date.
-///
-/// The conversion removes cashflows owned by the `as_of` holder but not by
-/// the settlement-date buyer, then divides the residual by
-/// `DF(as_of → quote_date)`. This handles intervening payments and ex-coupon
-/// entitlement changes rather than assuming the settlement window is empty.
+/// Forward-value a deterministic `Discounting` model NPV from `as_of` to the
+/// quote/settlement date using the additive financing-and-entitlement bridge
+/// `Q = (H − Δ_disc) / F`.
 pub(crate) fn model_dirty_at_quote_date(
     bond: &Bond,
     curves: &MarketContext,
@@ -487,12 +494,113 @@ pub(crate) fn model_dirty_at_quote_date(
     Ok((pv_as_of - carry.detached_pv_as_of) / carry.settlement_df)
 }
 
-/// Carry a settlement-date dirty quote back to the valuation date.
+/// Whether the risk-free `Tree` holder claim at `as_of` and buyer claim at
+/// `quote_date` contain the exact same future cashflows and exercise rights.
 ///
-/// The returned value is the `as_of` NPV required by
-/// [`finstack_quant_valuations_core::instruments::Instrument::value`]:
-/// the financed settlement amount plus any cashflows owned by the current
-/// holder but detached before the settlement buyer's entitlement begins.
+/// When both claim sets are identical (no intervening payment or ex-coupon
+/// detachment in `(as_of, quote_date]` and no option exercise on or before
+/// `quote_date`), `H_tree(s) == J_tree(s)` identically for every spread `s`,
+/// so `H_tree(s*) == F * Q` and `Q == H_tree(s) / F` hold by exact identity
+/// without calibrating a lattice.
+pub(crate) fn tree_claims_identical_across_settlement(
+    bond: &Bond,
+    curves: &MarketContext,
+    as_of: Date,
+    quote_date: Date,
+) -> Result<bool> {
+    if let Some(cp) = bond.call_put.as_ref() {
+        for right in cp.calls.iter().chain(cp.puts.iter()) {
+            if right.end >= as_of && right.start <= quote_date {
+                return Ok(false);
+            }
+        }
+    }
+    if let Some(rf) = bond.return_floor.as_ref() {
+        let overlaps_settlement_window = match rf.window {
+            crate::bond::ProtectionWindow::From(start) => start <= quote_date,
+            crate::bond::ProtectionWindow::Between { start, end } => {
+                end >= as_of && start <= quote_date
+            }
+            crate::bond::ProtectionWindow::Full => true,
+        };
+        if overlaps_settlement_window {
+            return Ok(false);
+        }
+    }
+    let holder_flows = bond.pricing_dated_cashflows_at(curves, as_of, as_of)?;
+    let buyer_flows = bond.pricing_dated_cashflows_at(curves, as_of, quote_date)?;
+    Ok(holder_flows == buyer_flows)
+}
+
+/// Forward-value a model NPV from `as_of` to `quote_date` using the selected
+/// model's own buyer-claim bridge (VALUATIONS-BONDS-02 §5).
+///
+/// - `quote_date == as_of`: returns `pv_as_of` directly for all models.
+/// - `Discounting`: additive financing bridge `(H - Δ_disc) / F`.
+/// - `HazardRate`: evaluates model-owned `J_hazard(s) / F` directly at `as_of`.
+/// - `Tree`: evaluates model-owned `J_tree(s) / F` directly at `as_of` (rejecting
+///   exercises on or before `quote_date`), or exact `H / F` when holder and buyer
+///   claims are identical across `(as_of, quote_date]`.
+/// - `RatesCredit` / `MertonMc`: rejects when `quote_date > as_of` (no generic
+///   additive bridge for contingent joint/structural models).
+pub(crate) fn model_dirty_at_quote_date_for_model(
+    bond: &Bond,
+    model: finstack_quant_valuations_core::pricer::ModelKey,
+    curves: &MarketContext,
+    as_of: Date,
+    quote_date: Date,
+    pv_as_of: f64,
+) -> Result<f64> {
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    if quote_date == as_of {
+        return Ok(pv_as_of);
+    }
+    match model {
+        ModelKey::Discounting => {
+            model_dirty_at_quote_date(bond, curves, as_of, quote_date, pv_as_of)
+        }
+        ModelKey::HazardRate => {
+            let f_df = financing_df(bond, curves, as_of, quote_date)?;
+            let spread = bond.curve_fit_spread.unwrap_or(0.0);
+            let buyer_claim =
+                crate::bond::pricing::hazard::PreparedHazardBond::prepare_buyer_claim(
+                    bond, curves, as_of, quote_date,
+                )?
+                .price_with_spread(curves, spread)?;
+            Ok(buyer_claim / f_df)
+        }
+        ModelKey::Tree => {
+            if QuoteDateContext::curve_starts_after_as_of(bond, model, curves, as_of) {
+                return model_dirty_at_quote_date(bond, curves, as_of, quote_date, pv_as_of);
+            }
+            let f_df = financing_df(bond, curves, as_of, quote_date)?;
+            if tree_claims_identical_across_settlement(bond, curves, as_of, quote_date)? {
+                return Ok(pv_as_of / f_df);
+            }
+            let cfg = crate::bond::pricing::tree::bond_tree_config(bond, curves)?;
+            let oas_bp = bond
+                .instrument_pricing_overrides
+                .market_quotes
+                .quoted_oas
+                .unwrap_or(0.0)
+                * 10_000.0;
+            let buyer_claim = crate::bond::pricing::tree::TreePricer::with_config(cfg)
+                .prepare_buyer_claim(bond, curves, as_of, quote_date)?
+                .price(oas_bp)?
+                .amount;
+            Ok(buyer_claim / f_df)
+        }
+        _ => Err(finstack_quant_core::Error::Validation(format!(
+            "Bond '{}' contingent settlement quote bridge is unavailable for model '{}' when settlement_date ({quote_date}) != as_of ({as_of})",
+            bond.id.as_str(),
+            model.as_str()
+        ))),
+    }
+}
+
+/// Carry a settlement-date dirty quote back to `as_of` under deterministic
+/// `Discounting` (`H = F·Q + Δ_disc`).
 pub(crate) fn quote_dirty_at_as_of(
     bond: &Bond,
     curves: &MarketContext,
@@ -502,6 +610,63 @@ pub(crate) fn quote_dirty_at_as_of(
 ) -> Result<f64> {
     let carry = quote_carry(bond, curves, as_of, quote_date)?;
     Ok(dirty_at_quote * carry.settlement_df + carry.detached_pv_as_of)
+}
+
+/// Carry a settlement-date dirty quote `Q` back to the valuation date `as_of`
+/// using the selected model's own buyer-claim bridge (VALUATIONS-BONDS-02 §5 &
+/// VALUATIONS-BONDS-03 §2).
+pub(crate) fn quote_dirty_at_as_of_for_model(
+    bond: &Bond,
+    model: finstack_quant_valuations_core::pricer::ModelKey,
+    curves: &MarketContext,
+    as_of: Date,
+    quote_date: Date,
+    dirty_at_quote: f64,
+) -> Result<f64> {
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    if quote_date == as_of {
+        return Ok(dirty_at_quote);
+    }
+    match model {
+        ModelKey::Discounting => {
+            quote_dirty_at_as_of(bond, curves, as_of, quote_date, dirty_at_quote)
+        }
+        ModelKey::HazardRate => {
+            let f_df = financing_df(bond, curves, as_of, quote_date)?;
+            let target_j = f_df * dirty_at_quote;
+            let buyer = crate::bond::pricing::hazard::PreparedHazardBond::prepare_buyer_claim(
+                bond, curves, as_of, quote_date,
+            )?;
+            let spread_bp = crate::oas_solve::solve_oas_bp(
+                |s_bp| buyer.price_with_spread(curves, s_bp / 10_000.0),
+                target_j,
+            )?;
+            crate::bond::pricing::hazard::PreparedHazardBond::prepare(bond, curves, as_of)?
+                .price_with_spread(curves, spread_bp / 10_000.0)
+        }
+        ModelKey::Tree => {
+            if QuoteDateContext::curve_starts_after_as_of(bond, model, curves, as_of) {
+                return quote_dirty_at_as_of(bond, curves, as_of, quote_date, dirty_at_quote);
+            }
+            let f_df = financing_df(bond, curves, as_of, quote_date)?;
+            let target_j = f_df * dirty_at_quote;
+            if tree_claims_identical_across_settlement(bond, curves, as_of, quote_date)? {
+                return Ok(target_j);
+            }
+            let cfg = crate::bond::pricing::tree::bond_tree_config(bond, curves)?;
+            let pricer = crate::bond::pricing::tree::TreePricer::with_config(cfg);
+            let buyer = pricer.prepare_buyer_claim(bond, curves, as_of, quote_date)?;
+            let oas_bp =
+                crate::oas_solve::solve_oas_bp(|s_bp| Ok(buyer.price(s_bp)?.amount), target_j)?;
+            Ok(pricer.prepare(bond, curves, as_of)?.price(oas_bp)?.amount)
+        }
+        _ => Err(finstack_quant_core::Error::Validation(format!(
+            "Bond '{}' contingent settlement quote bridge is unavailable for model '{}' when settlement_date ({quote_date}) != as_of ({as_of})",
+            bond.id.as_str(),
+            model.as_str()
+        ))),
+    }
 }
 
 /// Replay principal claims on cash dates, retaining economic PIK/default dates.
@@ -603,6 +768,7 @@ mod tests {
         .expect("bond");
         bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
             settlement_days: 2,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         });
         bond
@@ -681,9 +847,11 @@ mod tests {
     fn settlement_never_precedes_issue_date() {
         let bond = t2_bond();
         let before_issue = date!(2024 - 12 - 20);
-        assert_eq!(
-            settlement_date(&bond, before_issue).expect("settlement"),
-            date!(2025 - 01 - 01)
+        // Live settlement_date follows strict Rec 02 §1 rules: rejects pre-issue
+        // settlement instead of silently clamping to issue_date.
+        assert!(
+            settlement_date(&bond, before_issue).is_err(),
+            "pre-issue settlement must be rejected"
         );
         // Strict Rec 02 §1 resolver rejects pre-issue settlement instead of clamping
         // and applies BDC adjustment even when `settlement_days == 0`.
@@ -774,7 +942,10 @@ mod tests {
                                 settlement_calendar_id: match __conv {
                                     crate::BondConvention::UsTreasury
                                     | crate::BondConvention::UsAgency => Some("ficc_gsd".into()),
-                                    _ => None,
+                                    _ => __conv
+                                        .calendar_id()
+                                        .map(Into::into)
+                                        .or_else(|| Some("weekends_only".into())),
                                 },
                                 ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                                 ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
@@ -871,6 +1042,7 @@ mod tests {
         .expect("bond");
         bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
             settlement_days: 1,
+            settlement_calendar_id: Some("usny".into()),
             ex_coupon_days: 7,
             ..Default::default()
         });

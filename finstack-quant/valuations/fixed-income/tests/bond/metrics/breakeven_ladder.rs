@@ -81,7 +81,7 @@ fn bullet(id: &str) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -91,7 +91,15 @@ fn bullet(id: &str) -> Bond {
         })
     }
     .expect("bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond
 }
 
@@ -225,7 +233,7 @@ fn one_year_zero_linear_breakeven_has_the_expected_basis_points() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -235,7 +243,15 @@ fn one_year_zero_linear_breakeven_has_the_expected_basis_points() {
         })
     }
     .unwrap();
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     let result = bond_breakeven_ladder(
         &bond,
         &market(),
@@ -507,7 +523,7 @@ fn note_2035(clean_price_pct: Option<f64>) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -557,18 +573,18 @@ fn note_rows(
 #[test]
 fn quoted_bond_breakeven_holds_the_spread_the_quote_implies() {
     // carry, breakeven in bp at 1M and 12M.
-    // VALUATIONS-BONDS-19: plain-rate ZSpread bumps in `bond.quote_compounding`
-    // (Periodic(2)), carried back from settlement to `rolled_date` via
-    // `quote_dirty_at_as_of` to match `carry_total` dollars.
+    // VALUATIONS-BONDS-15 §2 & -19: quoted-bond carry holds valuation-origin
+    // Periodic(2) OAS (120.199813 bp) on the rolled curve, while ZSpread shock
+    // slope bumps in `bond.quote_compounding` (Periodic(2)) from base Z-spread.
     // Offline 60-digit Python Decimal references
     // (1M m_H: -756.576051910908, 12M m_H: -702.916798817227):
     let linear = [
-        (4_384.894_934_966_677, 5.795_709_398_800),
-        (51_444.026_500_260_89, 73.186_508_825_545),
+        (4_321.106_618_535_628, 5.711_397_562_243),
+        (51_441.537_489_344_93, 73.182_967_850_397),
     ];
     let iterative = [
-        (4_384.894_934_966_677, 5.811_479_968_410),
-        (51_444.026_500_260_89, 75.589_296_761_586),
+        (4_321.106_618_535_628, 5.726_711_872_564),
+        (51_441.537_489_344_93, 75.585_518_386_661),
     ];
     for (mode, expected) in [
         (BreakevenMode::Linear, linear),

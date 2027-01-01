@@ -108,7 +108,8 @@ impl BondQuoteSet {
 /// | `Rate(Annual)` | Annual bond yields | `(1 + y)^(-t)` |
 /// | `Rate(Periodic(m))` | Explicit periods per year | `(1 + y/m)^(-m*t)` |
 /// | `Rate(Continuous)` | Theoretical/academic | `exp(-y*t)` |
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum YieldCompounding {
     /// A plain rate basis from the canonical core [`Compounding`].
     Rate(Compounding),

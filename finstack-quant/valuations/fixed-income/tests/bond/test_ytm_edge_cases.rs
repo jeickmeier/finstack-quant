@@ -97,7 +97,7 @@ fn test_deep_discount_bond_ytm() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -154,6 +154,13 @@ fn test_zero_coupon_bond_ytm() {
         .issue_date(issue)
         .maturity(maturity)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("zero-coupon YTM test bond should build");
 
@@ -221,6 +228,13 @@ fn test_odd_first_coupon_ytm() {
         .issue_date(issue)
         .maturity(maturity)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("short-front-stub YTM test bond should build");
 
@@ -314,7 +328,10 @@ fn test_eom_february_maturity_ytm() {
                             | finstack_quant_valuations_fixed_income::BondConvention::UsAgency => {
                                 Some("ficc_gsd".into())
                             }
-                            _ => None,
+                            _ => __conv
+                                .calendar_id()
+                                .map(Into::into)
+                                .or_else(|| Some("weekends_only".into())),
                         },
                         ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                         ex_coupon_after_record: __conv
@@ -421,6 +438,13 @@ fn test_long_first_coupon_ytm() {
         .issue_date(issue)
         .maturity(maturity)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("long-front-stub YTM test bond should build");
 
@@ -500,7 +524,7 @@ fn test_premium_bond_ytm_solver_convergence() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -595,7 +619,7 @@ fn test_very_long_maturity_bond() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -691,7 +715,7 @@ fn test_near_maturity_bond_ytm() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -784,7 +808,7 @@ fn test_negative_ytm_extreme_premium() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),

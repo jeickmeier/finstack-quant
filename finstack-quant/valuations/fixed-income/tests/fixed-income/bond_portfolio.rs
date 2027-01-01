@@ -118,7 +118,7 @@ fn build_bond_portfolio(as_of: Date) -> Vec<Bond> {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -178,7 +178,7 @@ fn build_bond_portfolio(as_of: Date) -> Vec<Bond> {
             .discount_curve_id("EUR-OIS".into())
             .settlement_convention(finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -238,7 +238,7 @@ fn build_bond_portfolio(as_of: Date) -> Vec<Bond> {
             .discount_curve_id("GBP-OIS".into())
             .settlement_convention(finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -447,7 +447,7 @@ fn test_dataframe_export_metric_keys() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),

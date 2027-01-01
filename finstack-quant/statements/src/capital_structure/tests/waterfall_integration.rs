@@ -313,11 +313,9 @@ mod period_flow_waterfall_integration {
         let __maturity = __schedule.get_meta().maturity.unwrap_or(
             __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
         );
-        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
-            0.0,
-            finstack_quant_core::dates::Tenor::semi_annual(),
-            finstack_quant_core::dates::DayCount::Act365F,
-        )?;
+        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::custom(
+            __schedule,
+        );
         let __overrides =
             finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default();
         __overrides.validate()?;
@@ -330,7 +328,6 @@ mod period_flow_waterfall_integration {
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
             .build()
     })
 }
@@ -448,23 +445,9 @@ mod period_flow_waterfall_integration {
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
-                finstack_quant_cashflows::builder::FixedCouponSpec {
-                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                    rate: __dec_rate,
-                    schedule: __schedule,
-                },
-            ))
-            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-            .discount_curve_id(CurveId::new("USD-OIS"))
-            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
-                settlement_days: 1,
-                settlement_calendar_id: None,
-                ex_coupon_days: 0,
-                ex_coupon_after_record: false,
-                ex_coupon_calendar_id: Some("usny".into()),
-            })
-            .custom_cashflows_opt(Some(schedule(
+            .cashflow_spec(
+                finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::custom_with_conventions(
+                    schedule(
                 vec![
                     {
                         let cash =
@@ -499,7 +482,18 @@ mod period_flow_waterfall_integration {
                 // that also held it would double the schedule's balance.
                 0.0,
                 issue,
-            )))
+            ),
+            __schedule,
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: Some("usny".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
             .build()
     })
 }

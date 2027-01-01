@@ -41,10 +41,10 @@ fn create_test_bond() -> Bond {
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.5),
         )
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
         .attributes(Default::default())
         .settlement_convention_opt(Some(crate::bond::BondSettlementConvention {
             settlement_days: 2,
+            settlement_calendar_id: Some("weekends_only".into()),
             ..Default::default()
         }))
         .build()
@@ -62,6 +62,7 @@ fn create_callable_bond() -> Bond {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -84,6 +85,7 @@ fn create_make_whole_callable_bond() -> Bond {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -119,9 +121,10 @@ fn create_test_market_context() -> MarketContext {
 }
 #[test]
 fn test_bond_valuator_creation() {
-    let bond = create_test_bond();
+    let mut bond = create_test_bond();
     let market_context = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator = BondValuator::new(bond, &market_context, as_of, 5.0, 50);
     assert!(valuator.is_ok());
     let valuator = valuator.expect("BondValuator creation should succeed in test");
@@ -140,9 +143,16 @@ fn oas_metric_round_trip(bond: &Bond, oas_bp: f64) -> f64 {
         .expect("quote context");
     let pricer =
         TreePricer::with_config(super::bond_tree_config(bond, &market).expect("tree config"));
-    let dirty = pricer
-        .price_at_oas(bond, &market, quote.quote_date, oas_bp)
-        .expect("price at OAS");
+    let buyer_pv = pricer
+        .prepare_buyer_claim(bond, &market, as_of, quote.quote_date)
+        .expect("prepare buyer claim")
+        .price(oas_bp)
+        .expect("buyer claim at OAS")
+        .amount;
+    let f_df =
+        crate::bond::pricing::settlement::financing_df(bond, &market, as_of, quote.quote_date)
+            .expect("financing df");
+    let dirty = buyer_pv / f_df;
     let mut quoted = bond.clone();
     quoted.instrument_pricing_overrides.market_quotes = Default::default();
     quoted
@@ -165,6 +175,7 @@ fn oas_metric_round_trips_a_tree_price_for_plain_and_callable_bonds() {
     let mut plain = create_test_bond();
     plain.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    plain.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     plain.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     plain
         .instrument_pricing_overrides
@@ -181,9 +192,10 @@ fn oas_metric_round_trips_a_tree_price_for_plain_and_callable_bonds() {
 }
 #[test]
 fn test_bond_valuator_with_calls() {
-    let bond = create_callable_bond();
+    let mut bond = create_callable_bond();
     let market_context = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator = BondValuator::new(bond, &market_context, as_of, 5.0, 50)
         .expect("BondValuator creation should succeed in test");
     assert!(valuator.call_vec.iter().any(|c| c.is_some()));
@@ -211,10 +223,11 @@ fn test_bond_valuator_maps_call_window_to_exercise_candidates() {
                 "puts": []
             }),
         );
-    let bond: Bond = serde_json::from_value(json).expect("bond should accept call periods");
+    let mut bond: Bond = serde_json::from_value(json).expect("bond should accept call periods");
 
     let market_context = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator = BondValuator::new(bond, &market_context, as_of, 5.0, 50)
         .expect("BondValuator creation should succeed in test");
 
@@ -276,9 +289,10 @@ fn test_windowed_call_lowers_pv_vs_endpoint_only_exercise() {
 
 #[test]
 fn test_bond_valuator_make_whole_call_exceeds_floor_when_reference_curve_is_low() {
-    let bond = create_make_whole_callable_bond();
+    let mut bond = create_make_whole_callable_bond();
     let market_context = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator = BondValuator::new(bond, &market_context, as_of, 5.0, 50)
         .expect("BondValuator creation should succeed in test");
 
@@ -310,6 +324,7 @@ fn test_bond_valuator_street_call_redemption_includes_accrued_interest() {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -318,6 +333,7 @@ fn test_bond_valuator_street_call_redemption_includes_accrued_interest() {
 
     let market_context = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator = BondValuator::new(bond, &market_context, as_of, 5.0, 50)
         .expect("BondValuator creation should succeed in test");
 
@@ -345,7 +361,7 @@ fn test_rates_credit_default_lowers_price() {
         RatesCreditConfig, RatesCreditTree,
     };
 
-    let bond = create_test_bond();
+    let mut bond = create_test_bond();
     let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
 
     let discount_curve =
@@ -414,6 +430,7 @@ fn test_rates_credit_default_lowers_price() {
     let steps = 40usize;
 
     let maturity = bond.maturity;
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator_low = BondValuator::new(bond.clone(), &ctx_low, as_of, time_to_maturity, steps)
         .expect("valuator");
     let valuator_high =
@@ -522,8 +539,9 @@ fn bdt_tree_accepts_more_than_one_thousand_steps() {
     bond.instrument_pricing_overrides.model_config.bdt_sigma = Some(0.20);
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::BlackDermanToy);
-    let mut config = super::bond_tree_config(&bond, &create_test_market_context()).expect("config");
-    config.tree_steps = 1200;
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(1200);
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
+    let config = super::bond_tree_config(&bond, &create_test_market_context()).expect("config");
     let market = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let price = TreePricer::with_config(config)
@@ -539,6 +557,7 @@ fn bare_callable_bond() -> Bond {
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default();
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond
 }
 
@@ -633,6 +652,7 @@ fn bond_tree_reads_hw1f_parameters_from_scoped_market_block() {
     let mut bond = bare_callable_bond();
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let market = create_test_market_context()
         .insert_swaption_hw1f(SwaptionHullWhiteModel {
@@ -656,9 +676,11 @@ fn bond_tree_reads_hw1f_parameters_from_scoped_market_block() {
 #[test]
 fn bond_bdt_tree_reads_bdt_sigma() {
     let mut bond = bare_callable_bond();
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     bond.instrument_pricing_overrides.model_config = serde_json::from_value(serde_json::json!({
         "tree_model": "black_derman_toy",
-        "bdt_sigma": 0.20
+        "bdt_sigma": 0.20,
+        "tree_steps": 100
     }))
     .expect("bdt_sigma is a model_config field");
     let pv = bond_tree_price(&bond).expect("BDT tree price");
@@ -723,6 +745,7 @@ fn risk_free_callable_frn(maturity: Date) -> Bond {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond
 }
 

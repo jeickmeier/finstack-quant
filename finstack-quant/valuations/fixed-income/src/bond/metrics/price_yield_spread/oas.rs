@@ -125,35 +125,68 @@ fn spread_from_quote(
     let quoted_oas = quotes
         .quoted_oas
         .filter(|_| factor == CreditFactor::Default);
-    let (dirty_at_quote, quote_date, market_at_quote) = if let Some(oas) = quoted_oas {
-        (
-            value_held_at_oas(bond, context, model, standard_dispatch, oas)?,
-            context.as_of,
-            context.curves.as_ref().clone(),
-        )
-    } else {
-        let Some(dirty) =
-            crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides(
+    // Solve OAS / curve-fit spread at the original valuation date `as_of` on
+    // the valuation-origin buyer-claim identity `J(s) - F*Q = 0` whenever the
+    // curve covers `as_of` (VALUATIONS-BONDS-02 §5 & -12 §7), retaining
+    // settlement-origin OAS ONLY when a vendor curve starts at
+    // `base_date > as_of` (Owner Decision #29 Part 3).
+    let (target_at_origin, origin_date, buyer_quote_date, market_owned) =
+        if let Some(oas) = quoted_oas {
+            (
+                value_held_at_oas(bond, context, model, standard_dispatch, oas)?,
+                context.as_of,
+                context.as_of,
+                None,
+            )
+        } else {
+            let Some(dirty) =
+                crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides(
+                    bond,
+                    context.curves.as_ref(),
+                    context.as_of,
+                    model,
+                    Some(&pricing_dispatch),
+                )?
+            else {
+                return Ok(None);
+            };
+            let quote_context = crate::bond::pricing::settlement::QuoteDateContext::new(
                 bond,
                 context.curves.as_ref(),
                 context.as_of,
-                model,
-                Some(&pricing_dispatch),
-            )?
-        else {
-            return Ok(None);
+            )?;
+            let vendor_settle_origin = quote_context.quote_date > context.as_of
+                && crate::bond::pricing::settlement::QuoteDateContext::curve_starts_after_as_of(
+                    bond,
+                    model,
+                    context.curves.as_ref(),
+                    context.as_of,
+                );
+            if vendor_settle_origin {
+                let mkt = quote_context.vendor_settlement_origin_market(
+                    bond,
+                    context.curves.as_ref(),
+                    context.as_of,
+                )?;
+                (
+                    dirty,
+                    quote_context.quote_date,
+                    quote_context.quote_date,
+                    Some(mkt),
+                )
+            } else {
+                let f_df = crate::bond::pricing::settlement::financing_df(
+                    bond,
+                    context.curves.as_ref(),
+                    context.as_of,
+                    quote_context.quote_date,
+                )?;
+                (f_df * dirty, context.as_of, quote_context.quote_date, None)
+            }
         };
-        let quote_context = crate::bond::pricing::settlement::QuoteDateContext::new(
-            bond,
-            context.curves.as_ref(),
-            context.as_of,
-        )?;
-        (
-            dirty,
-            quote_context.quote_date,
-            quote_context.oas_market(bond, &context.curves, context.as_of)?,
-        )
-    };
+    let as_of = origin_date;
+    let target_at_as_of = target_at_origin;
+    let market_at_as_of = market_owned.as_ref().unwrap_or(context.curves.as_ref());
     let config = crate::bond::pricing::tree::bond_tree_settings(bond);
     let mut trial_template = bond.clone();
     crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut trial_template);
@@ -175,13 +208,15 @@ fn spread_from_quote(
         use finstack_quant_valuations_core::pricer::ModelKey;
         match model {
             ModelKey::Tree | ModelKey::RatesCredit => {
-                trial_template.validate_model_contract(model, context.curves.as_ref())?;
+                trial_template.validate_model_contract(model, market_at_as_of)?;
                 let pricer = if model == ModelKey::Tree {
-                    TreePricer::with_config(bond_tree_config(bond, context.curves.as_ref())?)
+                    TreePricer::with_config(bond_tree_config(bond, market_at_as_of)?)
                 } else {
                     TreePricer::rates_credit(config, factor)
                 };
-                let prepare = |bond: &Bond| pricer.prepare(bond, &market_at_quote, quote_date);
+                let prepare = |bond: &Bond| {
+                    pricer.prepare_buyer_claim(bond, market_at_as_of, as_of, buyer_quote_date)
+                };
                 let limits = friction_limits(&trial_template)
                     .map(|(frictionless, uncalled)| {
                         Ok::<_, finstack_quant_core::Error>((
@@ -193,13 +228,17 @@ fn spread_from_quote(
                 (Some((prepare(&trial_template)?, limits)), None)
             }
             ModelKey::HazardRate if factor == CreditFactor::Default => {
-                trial_template.validate_model_contract(model, context.curves.as_ref())?;
+                trial_template.validate_model_contract(model, market_at_as_of)?;
                 trial_template
                     .instrument_pricing_overrides
                     .market_quotes
                     .validate()?;
-                let prepared =
-                    PreparedHazardBond::prepare(&trial_template, &market_at_quote, quote_date)?;
+                let prepared = PreparedHazardBond::prepare_buyer_claim(
+                    &trial_template,
+                    market_at_as_of,
+                    as_of,
+                    buyer_quote_date,
+                )?;
                 (None, Some(prepared))
             }
             _ => (None, None),
@@ -227,19 +266,19 @@ fn spread_from_quote(
             let oas_bp = if let Some((mut frictionless, uncalled)) = limits {
                 frictionless.set_exercise_today(false);
                 let limits_bp = (
-                    solve_oas_bp(|oas| Ok(frictionless.price(oas)?.amount), dirty_at_quote)?,
-                    solve_oas_bp(|oas| Ok(uncalled.price(oas)?.amount), dirty_at_quote)?,
+                    solve_oas_bp(|oas| Ok(frictionless.price(oas)?.amount), target_at_as_of)?,
+                    solve_oas_bp(|oas| Ok(uncalled.price(oas)?.amount), target_at_as_of)?,
                 );
-                let days = (bond.maturity - quote_date).whole_days();
+                let days = (bond.maturity - as_of).whole_days();
                 largest_oas_bp(
                     &instrument,
                     held_today,
-                    dirty_at_quote,
+                    target_at_as_of,
                     limits_bp,
                     days as f64 / 365.0,
                 )?
             } else {
-                solve_oas_bp(held_today, dirty_at_quote)?
+                solve_oas_bp(held_today, target_at_as_of)?
             };
             if exercise_today {
                 let held_today = held_today(oas_bp)?;
@@ -252,7 +291,7 @@ fn spread_from_quote(
                 check_held_today(
                     &instrument,
                     oas_bp,
-                    dirty_at_quote,
+                    target_at_as_of,
                     held_today,
                     repriced,
                     if callable {
@@ -267,7 +306,42 @@ fn spread_from_quote(
         solve_oas_bp(
             |oas_bp| {
                 if let Some(prepared) = prepared_hazard.as_ref() {
-                    return prepared.price_with_spread(&market_at_quote, oas_bp / 10_000.0);
+                    return prepared.price_with_spread(market_at_as_of, oas_bp / 10_000.0);
+                }
+                if standard_dispatch
+                    && matches!(
+                        model,
+                        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+                            | finstack_quant_valuations_core::pricer::ModelKey::HazardRate
+                    )
+                    && factor == CreditFactor::Spread
+                    && trial_template
+                        .scenario_pricing_overrides
+                        .scenario_spread_shock_bp
+                        .is_none()
+                {
+                    return crate::bond::pricing::discount::price_buyer_claim_with_oas(
+                        &trial_template,
+                        market_at_as_of,
+                        as_of,
+                        buyer_quote_date,
+                        oas_bp / 10_000.0,
+                    );
+                }
+                if buyer_quote_date > as_of
+                    && !crate::bond::pricing::settlement::tree_claims_identical_across_settlement(
+                        &trial_template,
+                        market_at_as_of,
+                        as_of,
+                        buyer_quote_date,
+                    )?
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond '{}' OAS solve requires a model-owned valuation-origin buyer-claim bridge \
+                         for custom/model '{}' when settlement_date ({buyer_quote_date}) > as_of ({as_of})",
+                        bond.id.as_str(),
+                        model.as_str()
+                    )));
                 }
                 let mut trial = trial_template.clone();
                 set_spread(&mut trial, oas_bp / 10_000.0);
@@ -275,11 +349,11 @@ fn spread_from_quote(
                     context,
                     &trial,
                     model,
-                    &market_at_quote,
-                    quote_date,
+                    market_at_as_of,
+                    as_of,
                 )
             },
-            dirty_at_quote,
+            target_at_as_of,
         )
     })?;
     let oas_decimal = oas_bp / 10_000.0;
@@ -295,8 +369,8 @@ fn spread_from_quote(
             context,
             &final_trial,
             model,
-            &market_at_quote,
-            quote_date,
+            market_at_as_of,
+            as_of,
         )?;
     }
 
@@ -401,7 +475,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -410,7 +484,13 @@ mod tests {
     })
 }
         .expect("bond should build");
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
         bond.call_put = Some(crate::bond::CallPutSchedule {
             calls: vec![crate::bond::CallPut {
                 start: date!(2027 - 01 - 15),
@@ -421,11 +501,29 @@ mod tests {
             puts: Vec::new(),
         });
         bond.return_floor = Some(
-            ReturnFloorSpec::moic(1.0).window(ProtectionWindow::Between {
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .window(ProtectionWindow::Between {
                 start: date!(2027 - 01 - 15),
                 end: date!(2027 - 01 - 16),
             }),
         );
+        bond = bond.with_settled_history(crate::bond::SettledCashHistory {
+            through_date: as_of,
+            flows: vec![
+                crate::bond::SettledCashflow {
+                    date: date!(2024 - 07 - 15),
+                    amount: Money::new(30.0, Currency::USD).expect("m"),
+                },
+                crate::bond::SettledCashflow {
+                    date: date!(2025 - 01 - 15),
+                    amount: Money::new(30.0, Currency::USD).expect("m"),
+                },
+            ],
+        });
         bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03)
@@ -526,9 +624,14 @@ mod tests {
             )?))
         };
         let model = ModelKey::Discounting;
-        // The settlement reference has the exact 3M deposit rate required on July 17.
-        let projected_price =
-            price_from_oas(&bond, &with_quote(projected)?, settlement, model, oas)?;
+        // Under VALUATIONS-BONDS-02 §4 & -12 §7, valuation-origin OAS solves
+        // `J(s) - F * Q = 0` at `as_of` (trade), so settlement dirty is
+        // `J(s) / F = price_from_oas(..., trade, ...) / DF(trade, settlement)`.
+        use finstack_quant_core::market_data::traits::Discounting as _;
+        let settle_df = market
+            .get_discount("USD-OIS")?
+            .df_between_dates(trade, settlement)?;
+        let projected_price = price_from_oas(&bond, &market, trade, model, oas)? / settle_df;
         let preloaded = with_quote(0.075)?;
         // Theta crosses the July 15 release on its one-day frozen roll.
         let theta = |snapshot: &MarketContext| -> finstack_quant_core::Result<f64> {
@@ -543,11 +646,12 @@ mod tests {
         let projected_theta = theta(&market)?;
         assert!(projected_theta.abs() > 1e-8);
         assert!((theta(&preloaded)? - projected_theta).abs() < 1e-8);
-        let observed_price = price_from_oas(&bond, &preloaded, settlement, model, oas)?;
-        assert!(observed_price > projected_price);
         let published = preloaded
             .clone()
             .with_published_fixings(trade, vec![index.into()])?;
+        let observed_price = price_from_oas(&bond, &published, trade, model, oas)? / settle_df;
+        assert!(observed_price > projected_price);
+        let _ = projected;
 
         for (snapshot, expected_dirty) in [
             (&market, projected_price),
@@ -631,7 +735,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -641,7 +745,13 @@ mod tests {
 }
         .unwrap();
         bond.credit_curve_id = Some("ACME".into());
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
         let market = MarketContext::new()
             .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
             .unwrap()
@@ -730,7 +840,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -739,7 +849,13 @@ mod tests {
     })
 }
         .expect("valid bond");
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
         bond.instrument_pricing_overrides =
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.0);
         assert_eq!(bond.default_pricing_model(), ModelKey::Discounting);

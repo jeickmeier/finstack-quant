@@ -181,7 +181,7 @@ pub fn price_from_asw_par(
     as_of: Date,
     asw_par: f64,
 ) -> Result<f64> {
-    if bond.custom_cashflows.is_some() || !super::annuity::is_asw_fixed_spec(&bond.cashflow_spec) {
+    if bond.has_custom_cashflows() || !super::annuity::is_asw_fixed_spec(&bond.cashflow_spec) {
         return Err(finstack_quant_core::Error::Validation(
             "ASW par quotes require a deterministic fixed-coupon bond (bullet or amortizing) without custom cashflows"
                 .to_string(),
@@ -221,7 +221,7 @@ pub(super) fn price_from_asw_market(
     as_of: Date,
     asw_market: f64,
 ) -> Result<f64> {
-    if bond.custom_cashflows.is_some() || !super::annuity::is_asw_fixed_spec(&bond.cashflow_spec) {
+    if bond.has_custom_cashflows() || !super::annuity::is_asw_fixed_spec(&bond.cashflow_spec) {
         return Err(finstack_quant_core::Error::Validation(
             "ASW market quotes require a deterministic fixed-coupon bond (bullet or amortizing) without custom cashflows"
                 .to_string(),

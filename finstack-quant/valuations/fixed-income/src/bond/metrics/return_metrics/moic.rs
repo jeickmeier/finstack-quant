@@ -62,12 +62,74 @@ pub(crate) fn cost_basis_for_issue_price(
     Ok((bond.issue_date, v0))
 }
 
-fn cost_basis(bond: &Bond) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
-    let issue_price = bond
-        .return_floor
-        .as_ref()
-        .map_or(IssuePrice::Par, |s| s.issue_price);
-    cost_basis_for_issue_price(bond, issue_price)
+/// Resolve the required explicit original issue investment binding for MOIC
+/// metrics (VALUATIONS-BONDS-20 §1).
+///
+/// Rejects omitted `bond.issue_price` (never defaults to `IssuePrice::Par` and
+/// never silently borrows `return_floor.issue_price`) and rejects any conflict
+/// with an attached `return_floor.issue_price`.
+fn require_bond_issue_cost_basis(
+    bond: &Bond,
+) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
+    let explicit = bond.issue_price.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "MOIC for bond '{}' requires an explicit issue_price binding on Bond \
+             (VALUATIONS-BONDS-20 §1; implicit par and return_floor borrowing are not permitted)",
+            bond.id.as_str()
+        ))
+    })?;
+    resolve_explicit_cost_basis(bond, explicit)
+}
+
+/// Extract covered settled cash receipts from `bond.settled_history` for MOIC
+/// metrics (VALUATIONS-BONDS-20 §2).
+///
+/// At or before issuance (`as_of <= bond.issue_date`), no historical settled
+/// period exists and an empty ledger is returned. On seasoned dates
+/// (`as_of > bond.issue_date`), an explicit `settled_history` covering through
+/// at least `as_of` is required; past receipts are never reconstructed from
+/// live schedule projections.
+fn require_moic_settled_history(
+    bond: &Bond,
+    as_of: finstack_quant_core::dates::Date,
+) -> finstack_quant_core::Result<
+    Vec<(
+        finstack_quant_core::dates::Date,
+        finstack_quant_core::money::Money,
+    )>,
+> {
+    if as_of <= bond.issue_date {
+        return Ok(Vec::new());
+    }
+    let history = bond.settled_history.as_ref().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "seasoned MOIC for bond '{}' at {as_of} (> issue_date {}) requires an explicit \
+             covered settled_history ledger (VALUATIONS-BONDS-20 §2)",
+            bond.id.as_str(),
+            bond.issue_date
+        ))
+    })?;
+    if history.through_date < as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "MOIC settled_history on bond '{}' covers through {}, which precedes as_of {as_of}",
+            bond.id.as_str(),
+            history.through_date
+        )));
+    }
+    let mut entries = Vec::with_capacity(history.flows.len());
+    for entry in &history.flows {
+        if entry.amount.currency() != bond.notional.currency() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "settled history currency ({}) does not match bond notional currency ({})",
+                entry.amount.currency(),
+                bond.notional.currency()
+            )));
+        }
+        if entry.date <= as_of {
+            entries.push((entry.date, entry.amount));
+        }
+    }
+    Ok(entries)
 }
 
 /// Resolve an explicit issue investment binding, rejecting conflicts with an
@@ -90,29 +152,12 @@ fn resolve_explicit_cost_basis(
     Ok((issue_date, v0))
 }
 
-/// Full holder-view contractual cashflows of the lifetime money multiple.
-/// Unlike pricing cashflows, this intentionally retains already-paid coupons
-/// so an issue-date cost basis is matched with an issue-date return horizon.
-fn lifetime_dated_cashflows(
-    bond: &Bond,
-    curves: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-) -> finstack_quant_core::Result<
-    Vec<(
-        finstack_quant_core::dates::Date,
-        finstack_quant_core::money::Money,
-    )>,
-> {
-    lifetime_dated_cashflows_with_history(bond, curves, as_of, None)
-}
-
 /// Combine an authoritative covered settled ledger (`date <= as_of`) with
 /// future scheduled/projected holder cashflows (`date > as_of`)
 /// (VALUATIONS-BONDS-20 §2).
 ///
-/// When `settled_history` is `Some`, historical receipts on or before `as_of`
-/// are taken strictly from `settled_history` (validating native currency) and
-/// never overwritten by live schedule forecasts.
+/// Requires `settled_history` to be supplied when `as_of > bond.issue_date` so
+/// past settled receipts are never reconstructed from live schedule forecasts.
 fn lifetime_dated_cashflows_with_history(
     bond: &Bond,
     curves: &finstack_quant_core::market_data::context::MarketContext,
@@ -129,6 +174,14 @@ fn lifetime_dated_cashflows_with_history(
         finstack_quant_core::money::Money,
     )>,
 > {
+    if as_of > bond.issue_date && settled_history.is_none() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "seasoned MOIC for bond '{}' at {as_of} (> issue_date {}) requires covered \
+             settled_history (VALUATIONS-BONDS-20 §2)",
+            bond.id.as_str(),
+            bond.issue_date
+        )));
+    }
     let schedule = bond.full_cashflow_schedule(curves, as_of)?;
     let mut flows = Vec::new();
     if let Some(history) = settled_history {
@@ -149,7 +202,7 @@ fn lifetime_dated_cashflows_with_history(
         if !Bond::is_holder_cashflow(&cf) {
             continue;
         }
-        if settled_history.is_some() && cf.get_date() <= as_of {
+        if cf.get_date() <= as_of {
             continue;
         }
         flows.push((cf.get_date(), cf.get_amount()));
@@ -298,11 +351,13 @@ struct ExitPaths {
 /// redemption resolution fails.
 fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<ExitPaths> {
     let bond: &Bond = ctx.instrument_as()?;
-    let (t0, v0) = cost_basis(bond)?;
+    let (t0, v0) = require_bond_issue_cost_basis(bond)?;
+    let history = require_moic_settled_history(bond, ctx.as_of)?;
 
     // Lower any return-floor into call_put before enumerating exit paths.
     let eff = bond.effective_for_pricing(&ctx.curves, ctx.as_of)?;
-    let flows = lifetime_dated_cashflows(&eff, &ctx.curves, ctx.as_of)?;
+    let flows =
+        lifetime_dated_cashflows_with_history(&eff, &ctx.curves, ctx.as_of, Some(&history))?;
     let schedule = eff.full_cashflow_schedule(&ctx.curves, ctx.as_of)?;
     let basis = crate::bond::pricing::quote_conversions::RedemptionBasis::new(
         &schedule,
@@ -358,8 +413,10 @@ pub(crate) struct MoicCalculator;
 impl MetricCalculator for MoicCalculator {
     fn calculate(&self, ctx: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = ctx.instrument_as()?;
-        let (t0, v0) = cost_basis(bond)?;
-        let flows = lifetime_dated_cashflows(bond, &ctx.curves, ctx.as_of)?;
+        let (t0, v0) = require_bond_issue_cost_basis(bond)?;
+        let history = require_moic_settled_history(bond, ctx.as_of)?;
+        let flows =
+            lifetime_dated_cashflows_with_history(bond, &ctx.curves, ctx.as_of, Some(&history))?;
         Ok(held_to_maturity_moic(&flows, t0, v0))
     }
 }
@@ -433,7 +490,7 @@ mod tests {
 
     #[test]
     fn lifetime_moic_retains_already_paid_coupons() {
-        let bond = {
+        let mut bond = {
     let __issue = date!(2024 - 01 - 15);
     let __maturity = date!(2026 - 01 - 15);
     let __rate: finstack_quant_core::types::Rate = Rate::from_percent(10.0).expect("valid rate fixture");
@@ -472,7 +529,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -481,16 +538,25 @@ mod tests {
     })
 }
         .expect("bond");
+        bond.issue_price = Some(crate::bond::IssuePrice::Par);
+        let mut seasoned_bond = bond.clone();
+        seasoned_bond.settled_history = Some(crate::bond::SettledCashHistory {
+            through_date: date!(2024 - 08 - 01),
+            flows: vec![crate::bond::SettledCashflow {
+                date: date!(2024 - 07 - 15),
+                amount: Money::new(5.0, Currency::USD).expect("coupon"),
+            }],
+        });
         let curves = Arc::new(MarketContext::new());
         let mut at_issue = MetricContext::new(
-            Arc::new(bond.clone()),
+            Arc::new(bond),
             Arc::clone(&curves),
             date!(2024 - 01 - 15),
             Money::from((100_i64, Currency::USD)),
             MetricContext::default_config(),
         );
         let mut after_coupon = MetricContext::new(
-            Arc::new(bond),
+            Arc::new(seasoned_bond),
             curves,
             date!(2024 - 08 - 01),
             Money::from((100_i64, Currency::USD)),
@@ -546,7 +612,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -554,7 +620,8 @@ mod tests {
             .build()
     })
 }
-        .unwrap();
+        .unwrap()
+        .with_issue_price(crate::bond::IssuePrice::Par);
 
         let curves = Arc::new(MarketContext::new());
         let mut ctx = MetricContext::new(
@@ -584,7 +651,9 @@ mod tests {
         use finstack_quant_core::cashflow::CFKind;
 
         let curves = Arc::new(MarketContext::new());
-        let mut bond = Bond::example_amortizing().expect("amortizing bond");
+        let mut bond = Bond::example_amortizing()
+            .expect("amortizing bond")
+            .with_issue_price(crate::bond::IssuePrice::Par);
         let schedule = bond
             .full_cashflow_schedule(&curves, bond.issue_date)
             .expect("cashflow schedule");
@@ -673,7 +742,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -681,7 +750,8 @@ mod tests {
             .build()
     })
 }
-        .expect("bond");
+        .expect("bond")
+        .with_issue_price(crate::bond::IssuePrice::Par);
         make_whole_bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: call_date,
@@ -798,7 +868,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -807,7 +877,13 @@ mod tests {
     })
 }
         .expect("bond");
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: mid,
@@ -843,7 +919,7 @@ mod tests {
             principal_delta: Some(Money::new(-100.0, Currency::USD).expect("delta")),
         })
         .expect("redemption");
-        bond.custom_cashflows = Some(
+        bond.cashflow_spec = crate::bond::CashflowSpec::custom(
             CashFlowSchedule::from_flows(
                 vec![neg_fee, redemption],
                 Some(Opening {
@@ -855,6 +931,7 @@ mod tests {
             )
             .expect("schedule"),
         );
+        bond.issue_price = Some(crate::bond::IssuePrice::Par);
 
         let curves = Arc::new(MarketContext::new());
         let mut ctx = MetricContext::new(
@@ -916,7 +993,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -989,7 +1066,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -998,6 +1075,7 @@ mod tests {
     })
 }
         .expect("bond");
+        bond.issue_price = Some(crate::bond::IssuePrice::Par);
         bond.call_put = Some(CallPutSchedule {
             calls: Vec::new(),
             puts: vec![CallPut {

@@ -6,6 +6,12 @@
 # An external generator calls an independent library. A snapshot of this
 # repository's own schemas or registries is a `regression_pin`.
 
+[cited_formula.bond_asw_multicurve_reference]
+script = "goldens/generators/academic/bond_asw_multicurve_reference.py"
+files = [
+    "goldens/data/pricing/published/bond/usd_amortizing_multicurve_asw_ref.json",
+]
+
 [cited_formula.cashflows_independent]
 script = "goldens/generators/academic/cashflows_reference.py"
 files = [

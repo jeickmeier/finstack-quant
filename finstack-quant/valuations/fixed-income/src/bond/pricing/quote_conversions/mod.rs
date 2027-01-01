@@ -27,11 +27,11 @@ pub(crate) use types::ExitCandidate;
 pub use types::{BondQuoteSet, YieldCompounding};
 pub use workout_ladder::{BondWorkoutLadder, BondWorkoutRow, WorkoutExitKind, bond_workout_ladder};
 pub use yield_price::discounting::{df_from_yield, price_from_moosmuller_ytm, price_from_ytm};
-pub use yield_price::workout::price_from_ytw;
+pub use yield_price::workout::{price_from_i_spread_on_path, price_from_ytw};
 
 pub(crate) use annuity::{
-    AssetSwapTerms, build_asset_swap_terms, build_asset_swap_terms_with_spec, curve_par_rate,
-    i_spread_horizon, require_asw_principal,
+    AssetSwapTerms, build_asset_swap_terms, build_asset_swap_terms_with_spec, government_par_rate,
+    i_spread_horizon, require_asw_principal, swap_par_rate,
 };
 pub(crate) use compute::{clear_price_driving_overrides, settlement_dirty_from_quote_overrides};
 #[cfg(test)]

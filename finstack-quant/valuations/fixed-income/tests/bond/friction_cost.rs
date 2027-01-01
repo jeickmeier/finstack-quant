@@ -73,7 +73,7 @@ fn callable_bond(as_of: Date) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -95,6 +95,8 @@ fn callable_bond(as_of: Date) -> Bond {
         .market_quotes
         .implied_volatility = Some(0.01);
     bond.call_put = Some(schedule);
+    bond.tree_grid_policy =
+        Some(finstack_quant_valuations_fixed_income::bond::TreeGridPolicy::SnappedSteps);
     bond
 }
 
@@ -212,11 +214,18 @@ fn callable_bond_tree_prices_are_bit_pinned() {
         .model_config
         .tree_model = Some(ShortRateTreeModel::BlackDermanToy);
     bdt_bond.instrument_pricing_overrides.model_config.bdt_sigma = Some(0.20);
+    bdt_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(142);
+    bdt_bond.tree_grid_policy =
+        Some(finstack_quant_valuations_fixed_income::bond::TreeGridPolicy::SnappedSteps);
     let mut hw_bond = callable_bond(as_of);
     hw_bond.instrument_pricing_overrides = hw_bond
         .instrument_pricing_overrides
         .with_hw1f_sigma(0.01)
-        .with_hw1f_mean_reversion(0.03);
+        .with_hw1f_mean_reversion(0.03)
+        .with_tree_steps(100);
     hw_bond.instrument_pricing_overrides.model_config.tree_model =
         Some(ShortRateTreeModel::HullWhite);
     for mut bond in [bdt_bond, hw_bond] {

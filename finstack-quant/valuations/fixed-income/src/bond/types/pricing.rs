@@ -249,14 +249,21 @@ impl Bond {
         }
 
         // Price, yield, and spread quote forms define settlement economics.
-        // They pin the quoted value independently of the selected projection
-        // model, while risk metrics clear the quote and retain this dispatch.
+        // Carry from settlement back to `as_of` via the selected model's
+        // qualified buyer-claim bridge (VALUATIONS-BONDS-02 §5 & -03 §2):
+        // deterministic additive carry applies only to `Discounting`.
         if let Some(dirty_at_quote) = quote_conversions::settlement_dirty_from_quote_overrides(
             self, curves, as_of, model, None,
         )? {
             let quote_date = settlement::settlement_date(self, as_of)?;
-            let amount =
-                settlement::quote_dirty_at_as_of(self, curves, as_of, quote_date, dirty_at_quote)?;
+            let amount = settlement::quote_dirty_at_as_of_for_model(
+                self,
+                model,
+                curves,
+                as_of,
+                quote_date,
+                dirty_at_quote,
+            )?;
             return Ok(TreePriceOutcome { amount, lsmc: None });
         }
 
@@ -340,9 +347,9 @@ impl Bond {
             finstack_quant_core::money::Money,
         )>,
     > {
-        let schedule = match &self.custom_cashflows {
-            Some(schedule) => schedule,
-            None => &self.full_cashflow_schedule(curves, as_of)?,
+        let schedule = match (&self.cached_schedule, self.cashflow_spec.custom_schedule()) {
+            (Some(schedule), _) | (None, Some(schedule)) => schedule,
+            (None, None) => &self.full_cashflow_schedule(curves, as_of)?,
         };
         self.pricing_dated_cashflows_from_schedule(schedule, as_of, entitlement_date)
     }
@@ -512,12 +519,60 @@ impl Bond {
             )
         })?;
 
-        // Validate coupon rate for fixed-rate bonds (including amortizing with fixed base)
-        Self::validate_coupon_rate(&self.cashflow_spec)?;
+        // Validate coupon rate / cashflow spec (including custom schedule currency)
+        Self::validate_coupon_rate(&self.cashflow_spec, self.notional.currency())?;
 
         // Validate call/put prices and exercise date ranges.
         if let Some(ref call_put) = self.call_put {
             call_put.validate_for_life(self.issue_date, self.maturity, "Bond")?;
+        }
+        if let Some((down_bp, up_bp)) = self.effective_shocks_bp
+            && (!down_bp.is_finite() || down_bp <= 0.0 || !up_bp.is_finite() || up_bp <= 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Bond '{}' effective_shocks_bp must contain finite positive values, got ({down_bp}, {up_bp})",
+                self.id.as_str()
+            )));
+        }
+        if let Some(issue_price) = self.issue_price {
+            let v0 = issue_price.resolve(self.notional)?;
+            if let Some(ref return_floor) = self.return_floor {
+                let floor_v0 = return_floor.issue_price.resolve(self.notional)?;
+                if (v0 - floor_v0).abs() > 1e-9 * v0.abs().max(floor_v0.abs()).max(1.0) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond '{}' issue_price ({v0}) conflicts with return_floor.issue_price ({floor_v0})",
+                        self.id.as_str()
+                    )));
+                }
+            }
+        }
+        if let Some(ref history) = self.settled_history {
+            for entry in &history.flows {
+                if entry.amount.currency() != self.notional.currency() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond '{}' settled_history entry on {} has currency {}, expected {}",
+                        self.id.as_str(),
+                        entry.date,
+                        entry.amount.currency(),
+                        self.notional.currency()
+                    )));
+                }
+                if !entry.amount.amount().is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond '{}' settled_history entry on {} has non-finite amount",
+                        self.id.as_str(),
+                        entry.date
+                    )));
+                }
+                if entry.date > history.through_date {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond '{}' settled_history entry on {} exceeds through_date {}",
+                        self.id.as_str(),
+                        entry.date,
+                        history.through_date
+                    )));
+                }
+            }
         }
         if let Some(ref return_floor) = self.return_floor {
             return_floor.validate()?;
@@ -569,7 +624,10 @@ impl Bond {
     /// Exact signed cash-paid rates (including negative coupons) are admitted.
     /// PIK and split-PIK rates remain constrained to be non-negative so
     /// capitalized principal never shrinks via negative PIK accrual.
-    fn validate_coupon_rate(spec: &CashflowSpec) -> Result<()> {
+    fn validate_coupon_rate(
+        spec: &CashflowSpec,
+        notional_currency: finstack_quant_core::currency::Currency,
+    ) -> Result<()> {
         use finstack_quant_cashflows::builder::CouponType;
 
         match spec {
@@ -632,10 +690,35 @@ impl Bond {
                         "amortizing cashflow spec cannot nest another amortizing spec".to_string(),
                     ));
                 }
-                Self::validate_coupon_rate(base)?;
+                if matches!(**base, CashflowSpec::Custom(_)) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "amortizing cashflow spec cannot wrap a custom cashflow schedule"
+                            .to_string(),
+                    ));
+                }
+                Self::validate_coupon_rate(base, notional_currency)?;
             }
-            CashflowSpec::Floating(_) => {
+            CashflowSpec::Floating(_) | CashflowSpec::ZeroCoupon(_) => {
                 // No fixed coupon rate to validate
+            }
+            CashflowSpec::Custom(custom) => {
+                if let Some(opening) = custom.schedule.get_opening()
+                    && opening.balance.currency() != notional_currency
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "custom cashflow schedule opening currency ({}) does not match bond notional currency ({notional_currency})",
+                        opening.balance.currency()
+                    )));
+                }
+                for cf in custom.schedule.get_flows() {
+                    if cf.get_amount().currency() != notional_currency {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "custom cashflow on {} has currency ({}), expected {notional_currency}",
+                            cf.get_date(),
+                            cf.get_amount().currency()
+                        )));
+                    }
+                }
             }
         }
         Ok(())
@@ -695,7 +778,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -706,6 +789,7 @@ mod tests {
         .expect("valid bond");
         bond.settlement_convention = Some(super::super::BondSettlementConvention {
             ex_coupon_days: 7,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         });
         bond
@@ -753,7 +837,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -875,7 +959,10 @@ mod tests {
                             settlement_calendar_id: match __conv {
                                 crate::BondConvention::UsTreasury
                                 | crate::BondConvention::UsAgency => Some("ficc_gsd".into()),
-                                _ => None,
+                                _ => __conv
+                                    .calendar_id()
+                                    .map(Into::into)
+                                    .or_else(|| Some("weekends_only".into())),
                             },
                             ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                             ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
@@ -1014,16 +1101,47 @@ mod tests {
         );
         let base = ex_coupon_bond();
         let invalid = [
-            ReturnFloorSpec::moic(f64::NAN),
-            ReturnFloorSpec::moic(1.0).issue_price(IssuePrice::PctOfPar(f64::NAN)),
-            ReturnFloorSpec::moic(1.0).issue_price(IssuePrice::PctOfPar(0.0)),
-            ReturnFloorSpec::moic(1.0).issue_price(IssuePrice::PctOfPar(-1.0)),
-            ReturnFloorSpec::moic(1.0)
-                .issue_price(IssuePrice::Amount(Money::from((0_i64, Currency::USD)))),
-            ReturnFloorSpec::moic(1.0)
-                .issue_price(IssuePrice::Amount(Money::from((-1_i64, Currency::USD)))),
-            ReturnFloorSpec::moic(1.0)
-                .issue_price(IssuePrice::Amount(Money::from((100_i64, Currency::EUR)))),
+            ReturnFloorSpec::moic(
+                f64::NAN,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            ),
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .issue_price(IssuePrice::PctOfPar(f64::NAN)),
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .issue_price(IssuePrice::PctOfPar(0.0)),
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .issue_price(IssuePrice::PctOfPar(-1.0)),
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .issue_price(IssuePrice::Amount(Money::from((0_i64, Currency::USD)))),
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .issue_price(IssuePrice::Amount(Money::from((-1_i64, Currency::USD)))),
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .issue_price(IssuePrice::Amount(Money::from((100_i64, Currency::EUR)))),
         ];
         for return_floor in invalid {
             let mut bond = base.clone();

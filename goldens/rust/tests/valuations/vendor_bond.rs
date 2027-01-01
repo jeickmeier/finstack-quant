@@ -129,7 +129,7 @@ fn street_yield_uses_may_fifth_settlement_and_unadjusted_cash() {
                 }},
                 "quote_compounding": {"periodic": 2}, "discount_curve_id": "USD",
                 "instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": clean}},
-                "attributes": {"meta": {}, "tags": []}, "settlement_days": 2, "ex_coupon_days": 0
+                "attributes": {"meta": {}, "tags": []}, "settlement_days": 2, "settlement_calendar_id": "weekends_only", "ex_coupon_days": 0
             }}
         });
         let parsed = parse_boxed_instrument_from_json(&input.to_string(), None, None)

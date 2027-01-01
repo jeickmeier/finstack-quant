@@ -241,8 +241,13 @@ pub fn compute_quotes(
         MetricId::MoosmullerYtm,
     ];
 
-    let asset_swap_applicable = bond_for_metrics.custom_cashflows.is_none()
+    let asset_swap_applicable = !bond_for_metrics.has_custom_cashflows()
         && super::annuity::is_asw_fixed_spec(&bond_for_metrics.cashflow_spec)
+        && bond_for_metrics
+            .instrument_pricing_overrides
+            .model_config
+            .asw_forward_curve_id
+            .is_some()
         && super::annuity::has_supported_asw_principal(
             &bond_for_metrics,
             market,
@@ -256,15 +261,17 @@ pub fn compute_quotes(
                 spec.coupon_type,
                 finstack_quant_cashflows::builder::CouponType::Cash
             )
-    ) && bond_for_metrics.custom_cashflows.is_none()
+    ) && !bond_for_metrics.has_custom_cashflows()
         && !bond_for_metrics.has_exercise_rights();
     let moosmuller_applicable =
         super::is_moosmuller_applicable(&bond_for_metrics, quote_ctx.quote_date);
+    let i_spread_applicable = super::annuity::has_i_spread_benchmark(&bond_for_metrics, market);
     for metric_id in &metric_ids {
         // The Tokyo simple yield is defined only for straight level cash-pay bullet bonds.
         if (*metric_id == MetricId::DiscountMargin && !bond_for_metrics.has_floating_coupons())
             || ((*metric_id == MetricId::ASWPar || *metric_id == MetricId::ASWMarket)
                 && !asset_swap_applicable)
+            || (*metric_id == MetricId::ISpread && !i_spread_applicable)
             || (*metric_id == MetricId::JapaneseSimpleYield && !japanese_simple_yield_applicable)
             || (*metric_id == MetricId::MoosmullerYtm && !moosmuller_applicable)
         {
@@ -351,10 +358,44 @@ pub(crate) fn settlement_dirty_from_quote_overrides(
     } else if let Some(z) = quotes.quoted_z_spread {
         price_from_z_spread(bond, curves, as_of, z)?
     } else if let Some(oas) = quotes.quoted_oas {
-        let market_at_quote = quote_ctx.oas_market(bond, curves, as_of)?;
-        match pricing_dispatch {
-            Some(dispatch) => dispatch.price_raw(bond, &market_at_quote, quote_ctx.quote_date)?,
-            None => price_from_oas(bond, &market_at_quote, quote_ctx.quote_date, model, oas)?,
+        let quote_date = quote_ctx.quote_date;
+        if quote_date <= as_of {
+            match pricing_dispatch {
+                Some(dispatch) => dispatch.price_raw(bond, curves, as_of)?,
+                None => price_from_oas(bond, curves, as_of, model, oas)?,
+            }
+        } else if QuoteDateContext::curve_starts_after_as_of(bond, model, curves, as_of) {
+            let market_at_quote = quote_ctx.vendor_settlement_origin_market(bond, curves, as_of)?;
+            match pricing_dispatch {
+                Some(dispatch) => dispatch.price_raw(bond, &market_at_quote, quote_date)?,
+                None => price_from_oas(bond, &market_at_quote, quote_date, model, oas)?,
+            }
+        } else {
+            let f_df =
+                crate::bond::pricing::settlement::financing_df(bond, curves, as_of, quote_date)?;
+            let buyer_claim = match model {
+                ModelKey::Discounting | ModelKey::HazardRate => {
+                    crate::bond::pricing::discount::price_buyer_claim_with_oas(
+                        bond, curves, as_of, quote_date, oas,
+                    )?
+                }
+                ModelKey::Tree => {
+                    let cfg = crate::bond::pricing::tree::bond_tree_config(bond, curves)?;
+                    crate::bond::pricing::tree::TreePricer::with_config(cfg)
+                        .prepare_buyer_claim(bond, curves, as_of, quote_date)?
+                        .price(oas * 10_000.0)?
+                        .amount
+                }
+                _ => {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond '{}' quoted_oas settlement bridge is unavailable for model '{}' \
+                         when settlement_date ({quote_date}) > as_of ({as_of})",
+                        bond.id.as_str(),
+                        model.as_str()
+                    )));
+                }
+            };
+            buyer_claim / f_df
         }
     } else if let Some(dm) = quotes.quoted_discount_margin {
         price_from_dm(bond, curves, as_of, dm)?

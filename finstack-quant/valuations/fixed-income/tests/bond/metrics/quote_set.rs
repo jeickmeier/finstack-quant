@@ -58,7 +58,7 @@ fn market() -> MarketContext {
 
 /// Seasoned, so accrued interest separates the clean and dirty paths.
 fn settled() -> Bond {
-    {
+    let bond = {
         let __issue = date!(2024 - 03 - 15);
         let __maturity = date!(2032 - 03 - 15);
         let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.06).expect("rate");
@@ -102,7 +102,7 @@ fn settled() -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -111,12 +111,26 @@ fn settled() -> Bond {
                 .build()
         })
     }
-    .expect("bond")
+    .expect("bond");
+    let mut bond = bond;
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
+    bond
 }
 
 fn bullet() -> Bond {
     let mut bond = settled();
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond
 }
 
@@ -138,8 +152,13 @@ fn with_calls(calls: Vec<CallPut>) -> Bond {
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond
 }
 
@@ -168,7 +187,19 @@ fn frn() -> Bond {
         finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .expect("frn");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
     bond
 }
 
@@ -342,14 +373,20 @@ fn each_quote_kind_of_a_callable_returns_the_price() {
             ),
             (BondQuoteInput::Ytm(set.ytm.expect("ytm")), YIELD_CLOSE_PCT),
             (BondQuoteInput::Ytw(set.ytw.expect("ytw")), YIELD_CLOSE_PCT),
-            (
-                BondQuoteInput::ISpread(set.i_spread.expect("i_spread")),
-                YIELD_CLOSE_PCT,
-            ),
             (BondQuoteInput::Oas(set.oas.expect("oas")), SPREAD_CLOSE_PCT),
         ] {
             assert_closes(&bond, input, clean, tolerance);
         }
+        // VALUATIONS-BONDS-11 §6 & -12 §6: BondQuoteInput::ISpread is fixed-path-only
+        // and must be rejected on option-bearing bonds.
+        assert!(
+            quotes(
+                &bond,
+                BondQuoteInput::ISpread(set.i_spread.expect("i_spread"))
+            )
+            .is_err(),
+            "BondQuoteInput::ISpread must reject option-bearing bonds"
+        );
         assert_eq!(set.japanese_simple_yield, None);
     }
 }

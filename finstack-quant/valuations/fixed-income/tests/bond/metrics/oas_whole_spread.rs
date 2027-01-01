@@ -46,8 +46,14 @@ fn bond(callable: bool, model_config: ModelConfig) -> Bond {
             }],
             ..Default::default()
         }))
-        .custom_cashflows_opt(None)
         .attributes(Default::default())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond fixture");
     bond.instrument_pricing_overrides.model_config = model_config;
@@ -171,6 +177,8 @@ fn a_moving_spread_prices_the_call_at_the_whole_oas() {
                     hazard_mean_reversion: Some(0.0),
                     rate_credit_correlation: Some(correlation),
                     mc_paths: Some(20_000),
+                    mc_antithetic: Some(true),
+                    mc_seed_scenario: Some("oas_whole_spread".to_string()),
                     ..Default::default()
                 },
             ),

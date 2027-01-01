@@ -551,10 +551,14 @@ pub(super) fn merton_mc_result() -> Result<Vec<Value>> {
             "effective_spread_bp": 485.0,
             "path_statistics": {
                 "default_rate": 0.058,
+                "defaulted_paths": 580,
+                "surviving_paths": 9420,
                 "avg_default_time": 3.4,
                 "avg_terminal_notional": 108.5,
                 "avg_recovery_rate": 0.42,
-                "pik_exercise_rate": 0.22
+                "pik_exercise_rate": 0.22,
+                "pik_event_count": 22000,
+                "eligible_coupon_event_count": 100000
             },
             "num_paths": 10_000,
             "num_simulated_paths": 10_000,

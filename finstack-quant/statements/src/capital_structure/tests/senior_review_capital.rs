@@ -826,7 +826,7 @@ fn bond_issuance_is_funded_once_before_on_and_after_first_period_start() {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1130,23 +1130,21 @@ fn oid_funding_preserves_custom_bond_face_with_separate_cash_dates() {
             .notional(Money::from((100_i64, Currency::USD)))
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
-                finstack_quant_cashflows::builder::FixedCouponSpec {
-                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                    rate: __dec_rate,
-                    schedule: __schedule,
-                },
-            ))
+            .cashflow_spec(
+                finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::custom_with_conventions(
+                    schedule,
+                    __schedule,
+                ),
+            )
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
             })
-            .custom_cashflows_opt(Some(schedule))
             .build()
     })
 }
@@ -1288,23 +1286,21 @@ fn schedule_without_funding_books_issuance_once_and_does_not_resurrect_paid_debt
             .notional(Money::from((100_i64, Currency::USD)))
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
-                finstack_quant_cashflows::builder::FixedCouponSpec {
-                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                    rate: __dec_rate,
-                    schedule: __schedule,
-                },
-            ))
+            .cashflow_spec(
+                finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::custom_with_conventions(
+                    schedule,
+                    __schedule,
+                ),
+            )
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
             })
-            .custom_cashflows_opt(Some(schedule))
             .build()
     })
 }
@@ -1848,23 +1844,21 @@ fn newly_funded_balance_capitalizes_pik_on_its_effective_date() {
             .notional(Money::from((100_i64, Currency::USD)))
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
-                finstack_quant_cashflows::builder::FixedCouponSpec {
-                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                    rate: __dec_rate,
-                    schedule: __schedule,
-                },
-            ))
+            .cashflow_spec(
+                finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::custom_with_conventions(
+                    instrument,
+                    __schedule,
+                ),
+            )
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
             })
-            .custom_cashflows_opt(Some(instrument))
             .build()
     })
 }

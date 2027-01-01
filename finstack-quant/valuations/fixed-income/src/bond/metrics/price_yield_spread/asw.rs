@@ -9,7 +9,6 @@
 //!   `(P / N_0)(F_amort + s · Ann_amort) = C_pv + (1 - P / N_0) · A_pv`.
 
 use crate::bond::Bond;
-use crate::bond::CashflowSpec;
 use crate::bond::pricing::quote_conversions::{
     AswSwapLegSpec, build_asset_swap_terms, build_asset_swap_terms_with_spec, require_asw_principal,
 };
@@ -17,7 +16,6 @@ use crate::bond::pricing::settlement::QuoteDateContext;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
-use rust_decimal::prelude::ToPrimitive;
 
 /// Buyer-side Par Asset Swap spread calculator (`asw_par`).
 ///
@@ -69,11 +67,11 @@ fn build_terms_for_forward(
     Ok((quote_ctx, terms))
 }
 
-/// Compute buyer-side Par ASW at par price (`P = N_0`) using an explicit
-/// forward curve.
+/// Compute buyer-side Par ASW at an explicit whole-position dirty settlement
+/// price using an explicit forward curve (VALUATIONS-BONDS-13 §2 & Decision #2 A1).
 ///
 /// Supports bullet and amortizing bonds (Decision #2 A1); refuses PIK bonds
-/// (C1) and non-positive settlement face.
+/// (C1) and non-positive dirty price or settlement face.
 ///
 /// # Arguments
 ///
@@ -87,20 +85,23 @@ fn build_terms_for_forward(
 ///   curve.
 /// * `float_spread_bp` - Floating-leg contractual spread in basis points,
 ///   added to projected forward coupons.
+/// * `dirty_price_currency` - Whole-position dirty settlement price in bond
+///   currency; must be finite and strictly positive.
 /// * `fixed_leg_day_count` - Retained for signature compatibility; bond coupon
 ///   cash PV uses actual contractual amounts.
 ///
 /// # Errors
 ///
-/// Returns a validation error when the bond pays in kind, has non-positive
-/// settlement face, or fails principal/residual checks, and propagates
-/// missing-market failures.
+/// Returns a validation error when the bond pays in kind, `dirty_price_currency`
+/// is non-positive or non-finite, settlement face is non-positive, or
+/// principal/residual checks fail, and propagates missing-market failures.
 pub fn asw_par_with_forward(
     bond: &Bond,
     market: &MarketContext,
     as_of: Date,
     forward_curve_id: &str,
     float_spread_bp: f64,
+    dirty_price_currency: f64,
     fixed_leg_day_count: Option<DayCount>,
 ) -> finstack_quant_core::Result<f64> {
     let (_, terms) = build_terms_for_forward(
@@ -111,7 +112,7 @@ pub fn asw_par_with_forward(
         float_spread_bp,
         fixed_leg_day_count,
     )?;
-    terms.par_spread(terms.settlement_face)
+    terms.par_spread(dirty_price_currency)
 }
 
 /// Compute buyer-side Par ASW at an explicit whole-position dirty settlement
@@ -301,24 +302,13 @@ fn prepare_metric_terms(
     let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
     let _ = require_asw_principal(bond, &context.curves, context.as_of, quote_ctx.quote_date)?;
 
-    let forward_override = if bond.custom_cashflows.is_some() {
-        match &bond.cashflow_spec {
-            CashflowSpec::Floating(spec) => {
-                let fwd = context
-                    .curves
-                    .get_forward(spec.rate_spec.get_forward_curve_id()?.as_str())?;
-                Some((fwd, spec.rate_spec.spread_bp.to_f64().unwrap_or_default()))
-            }
-            _ => {
-                return Err(finstack_quant_core::InputError::NotFound {
-                    id: "bond.cashflow_spec.floating".to_string(),
-                }
-                .into());
-            }
-        }
-    } else {
-        None
-    };
+    if bond.has_custom_cashflows() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "asset swap metric calculator is not supported for custom cashflow bond '{}'; \
+             use asw_par_with_spec / asw_market_with_spec with explicit floating-leg terms",
+            bond.id.as_str()
+        )));
+    }
 
     let workout_end = workout.and_then(|w| {
         let exit = w.flows.last().map(|(d, _)| *d)?;
@@ -330,9 +320,7 @@ fn prepare_metric_terms(
         &context.curves,
         quote_ctx.quote_date,
         context.as_of,
-        forward_override
-            .as_ref()
-            .map(|(fwd, spread_bp)| (fwd.as_ref(), *spread_bp, None)),
+        None,
         None,
         workout_end,
     )?;

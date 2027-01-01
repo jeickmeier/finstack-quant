@@ -54,11 +54,11 @@ pub(super) fn active_model_consumes_credit(context: &MetricContext, bond: &Bond)
     )
 }
 
-pub(crate) fn plain_rate_quote_requires_z_spread(context: &MetricContext, bond: &Bond) -> bool {
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .has_price_driver()
-        && !bond.uses_oas_risk_view(super::active_model(context, bond))
+pub(crate) fn plain_rate_quote_requires_z_spread(_context: &MetricContext, _bond: &Bond) -> bool {
+    // VALUATIONS-BONDS-15 §2: all non-credit quoted bonds (including plain
+    // discounting bonds) anchor curve risk on valuation-origin model OAS
+    // solved on `J(s) - F*Q = 0`, rather than settlement Z-spread.
+    false
 }
 
 /// The selected model, settlement and source market belong to the original
@@ -110,7 +110,9 @@ fn resolve_pinned_bond(context: &MetricContext) -> finstack_quant_core::Result<O
     let pinned = if active_model_consumes_credit(context, bond) {
         let spread = super::price_yield_spread::oas::curve_fit_spread(bond, context)?;
         super::curve_fit_pinned(bond.clone(), spread)
-    } else if bond.uses_oas_risk_view(super::active_model(context, bond)) {
+    } else {
+        // Anchor all non-credit quoted bonds (callable/putable AND plain) on
+        // valuation-origin model OAS `J(s) - F*Q = 0` (VALUATIONS-BONDS-15 §2).
         let oas = match quotes
             .quoted_oas
             .or_else(|| context.computed.get(&MetricId::Oas).copied())
@@ -126,8 +128,6 @@ fn resolve_pinned_bond(context: &MetricContext) -> finstack_quant_core::Result<O
             }
         };
         super::oas_pinned(bond.clone(), oas)
-    } else {
-        super::z_pinned(bond.clone(), context.computed_metric(&MetricId::ZSpread)?)
     };
     let prepared_hazard = if uses_standard_hazard_fast_path(context, &pinned) {
         Some(Arc::new(PreparedHazardBond::prepare(

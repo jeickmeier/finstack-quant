@@ -57,7 +57,7 @@ fn build_credit_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -106,7 +106,15 @@ fn quoted_credit_risk_matches_the_same_bond_quoted_by_oas_in_every_menu_order() 
     let mut quoted = build_credit_bond(as_of);
     // A price is matched at settlement and an OAS on the valuation date. Without
     // a settlement lag they are the same quote.
-    quoted.settlement_convention = None;
+    quoted.settlement_convention = Some(
+        finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     quoted.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.0);
     let price = |bond: &Bond, menu: &[MetricId]| {

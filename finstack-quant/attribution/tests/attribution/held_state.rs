@@ -428,7 +428,15 @@ fn a_par_bond_does_not_pull_to_par_because_of_its_credit_spread() {
     })
 }
         .unwrap();
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(
+            finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        );
         bond.credit_curve_id = hazard.map(|_| "ISSUER".into());
         let bond: Arc<dyn Instrument> = Arc::new(bond);
         let market = |as_of: Date| {

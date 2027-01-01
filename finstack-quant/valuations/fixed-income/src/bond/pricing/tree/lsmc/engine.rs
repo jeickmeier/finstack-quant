@@ -14,7 +14,7 @@ use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::seed::derive_seed;
 use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
-use finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths;
+use finstack_quant_valuations_core::instruments::pricing::monte_carlo::MAX_MC_PATHS;
 
 thread_local! {
     static ESTIMATOR_CAPTURE: std::cell::RefCell<Option<Vec<f64>>> =
@@ -99,21 +99,15 @@ pub(crate) fn paired_difference(
     })
 }
 
-/// Default independent-estimator budget in each training or pricing stage.
-/// With antithetic sampling each estimator averages two physical factor paths,
-/// so the default produces 40,000 unique factor paths per stage.
-pub(crate) const DEFAULT_BOND_LSMC_PATHS: usize = 20_000;
-
 pub(super) const TRAINING_DOMAIN: &str = "bond_hazard_lsmc_training";
 pub(super) const MAKE_WHOLE_TRAINING_DOMAIN: &str = "bond_hazard_lsmc_make_whole_training";
 pub(super) const PRICING_DOMAIN: &str = "bond_hazard_lsmc_pricing";
-/// Reserved Philox logical base-ID offsets keeping pricing, exercise training
-/// and make-whole training streams strictly disjoint (VALUATIONS-BONDS-07).
-/// Pricing keeps offset `0` to preserve existing independent Philox reference
-/// vectors (`cashflow_references.json`).
-pub(super) const PRICING_BASE_ID_OFFSET: u64 = 0;
+/// Reserved Philox logical base-ID offsets keeping benchmark (make-whole)
+/// training, continuation training, and pricing streams strictly disjoint
+/// per VALUATIONS-BONDS-07 §7 (`0` benchmark, `10M` continuation, `20M` pricing).
+pub(super) const MAKE_WHOLE_BASE_ID_OFFSET: u64 = 0;
 pub(super) const TRAINING_BASE_ID_OFFSET: u64 = 10_000_000;
-pub(super) const MAKE_WHOLE_BASE_ID_OFFSET: u64 = 20_000_000;
+pub(super) const PRICING_BASE_ID_OFFSET: u64 = 20_000_000;
 pub(super) const FEATURE_COUNT: usize = 8;
 /// Decision snapshots one training block may hold before training is split into
 /// checkpointed blocks. A few exercise dates fit in one block, which needs no
@@ -141,37 +135,51 @@ pub(crate) struct BondLsmcConfig {
 }
 
 impl BondLsmcConfig {
-    /// Resolve bond-owned Monte Carlo controls and a stable default seed.
+    /// Resolve explicit bond-owned Monte Carlo controls with no embedded
+    /// defaults (VALUATIONS-BONDS-07 §7).
+    ///
+    /// Requires explicit `mc_paths` in `2..=10_000_000`, explicit
+    /// `mc_antithetic`, and explicit `mc_seed_scenario`.
     pub(crate) fn for_bond(
         bond: &Bond,
         oas: LatticeSpread,
         credit_factor: CreditFactor,
     ) -> Result<Self> {
-        let paths = resolve_mc_paths(
-            bond.instrument_pricing_overrides.model_config.mc_paths,
-            DEFAULT_BOND_LSMC_PATHS,
-        )?;
+        let model = &bond.instrument_pricing_overrides.model_config;
+        let paths = model.mc_paths.ok_or_else(|| {
+            Error::Validation(format!(
+                "Bond '{}' hazard LSMC requires explicit instrument_pricing_overrides.model_config.mc_paths \
+                 in 2..={MAX_MC_PATHS} (VALUATIONS-BONDS-07 §7)",
+                bond.id.as_str()
+            ))
+        })?;
+        if !(2..=MAX_MC_PATHS).contains(&paths) {
+            return Err(Error::Validation(format!(
+                "Bond '{}' hazard LSMC mc_paths must be in 2..={MAX_MC_PATHS}, got {paths}",
+                bond.id.as_str()
+            )));
+        }
+        let antithetic = model.mc_antithetic.ok_or_else(|| {
+            Error::Validation(format!(
+                "Bond '{}' hazard LSMC requires explicit instrument_pricing_overrides.model_config.mc_antithetic \
+                 (VALUATIONS-BONDS-07 §7)",
+                bond.id.as_str()
+            ))
+        })?;
+        let scenario = model.mc_seed_scenario.as_deref().ok_or_else(|| {
+            Error::Validation(format!(
+                "Bond '{}' hazard LSMC requires explicit instrument_pricing_overrides.model_config.mc_seed_scenario \
+                 (VALUATIONS-BONDS-07 §7)",
+                bond.id.as_str()
+            ))
+        })?;
         let config = Self {
             paths,
-            antithetic: bond
-                .instrument_pricing_overrides
-                .model_config
-                .mc_antithetic
-                .unwrap_or(true),
-            seed: derive_seed(
-                &bond.id,
-                bond.instrument_pricing_overrides
-                    .model_config
-                    .mc_seed_scenario
-                    .as_deref()
-                    .unwrap_or("bond_hazard_lsmc"),
-            ),
+            antithetic,
+            seed: derive_seed(&bond.id, scenario),
             oas,
             credit_factor,
-            target_ci_half_width: bond
-                .instrument_pricing_overrides
-                .model_config
-                .mc_target_ci_half_width,
+            target_ci_half_width: model.mc_target_ci_half_width,
         };
         config.validate()?;
         Ok(config)
@@ -286,7 +294,7 @@ fn simulate(
     exercise_today: bool,
 ) -> Result<BondLsmcResult> {
     config.validate()?;
-    if bond.has_exercise_rights() && bond.custom_cashflows.is_some() {
+    if bond.has_exercise_rights() && bond.has_custom_cashflows() {
         return Err(Error::Validation(format!(
             "Bond '{}' cannot use custom cashflows with rates-credit LSMC options because the custom schedule does not preserve the contractual reset, accrual, PIK, and exercise-state decomposition",
             bond.id.as_str()

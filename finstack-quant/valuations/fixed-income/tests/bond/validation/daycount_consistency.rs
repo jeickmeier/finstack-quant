@@ -72,6 +72,13 @@ fn create_bond_with_daycount(
         }))
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .unwrap()
 }
@@ -309,7 +316,15 @@ fn test_dirty_clean_price_consistency() {
         (DayCount::ActAct, 1250.0, 1237.568306, 12.431694),
     ] {
         let mut bond = create_bond_with_daycount(day_count, 0.05, issue, maturity);
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        );
         let disc = build_flat_discount_curve(0.0, issue, "USD-OIS");
         let market = MarketContext::new()
             .insert(disc)

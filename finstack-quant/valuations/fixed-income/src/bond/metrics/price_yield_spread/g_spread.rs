@@ -1,28 +1,24 @@
-//! G-spread: the bond's yield over the par yield of a named government curve.
+//! G-spread: the bond's yield over the sovereign par yield of a named government curve
+//! (VALUATIONS-BONDS-12 §5).
 
-use super::i_spread::yield_over_curve_par_rate;
+use super::i_spread::benchmark_yield_and_horizon;
 use crate::bond::Bond;
+use crate::bond::pricing::quote_conversions::government_par_rate;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 
-/// G-spread: bond yield minus the par yield of a named government discount curve.
+/// G-spread: bond yield minus the sovereign par yield of a named government
+/// discount curve (VALUATIONS-BONDS-12 §5).
 ///
 /// ```text
-/// G-Spread = yield − par_yield(government curve, quote_date → horizon)
+/// G-Spread = yield − government_par_rate(government_curve, quote_date → horizon)
 /// ```
 ///
-/// This convention is a working choice, not a settled desk standard: it
-/// interpolates the named curve at the horizon rather than selecting the
-/// nearest on-the-run bond, and it shares its yield and horizon with I-spread
-/// (worst exit on a bond with exercise rights and a quoted price, maturity
-/// otherwise). The curve is
-/// `instrument_pricing_overrides.model_config.government_curve_id`, the home of
-/// a curve one spread metric reads, as `asw_forward_curve_id` is.
+/// Never reads swap calibration quotes or falls back to the bond's discount curve.
 ///
 /// # Errors
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] when the bond names no
-/// government curve; the metric never falls back to the discount curve. A named
-/// curve missing from the market is the market's usual not-found error.
+/// government curve, and propagates missing-curve or invalid-horizon errors.
 ///
 /// # Dependencies
 ///
@@ -49,6 +45,10 @@ impl MetricCalculator for GSpreadCalculator {
                     bond.id.as_str()
                 ))
             })?;
-        yield_over_curve_par_rate(context, &curve_id)
+        let (yield_rate, quote_date, horizon) = benchmark_yield_and_horizon(context)?;
+        let bond: &Bond = context.instrument_as()?;
+        let gov_curve = context.curves.get_discount(&curve_id)?;
+        let par = government_par_rate(bond, gov_curve.as_ref(), quote_date, horizon)?;
+        Ok(yield_rate - par)
     }
 }

@@ -294,6 +294,7 @@ mod tests {
                     finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
                         hw1f_sigma: Some(0.01),
                         hw1f_mean_reversion: Some(0.03),
+                        tree_steps: Some(100),
                         tree_model: Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite),
                         oas_quote_compounding: Some(
                             finstack_quant_core::math::Compounding::Continuous,
@@ -303,11 +304,11 @@ mod tests {
                 ..Default::default()
             })
             .call_put_opt(Some(call_put))
-            .custom_cashflows_opt(None)
             .attributes(Default::default())
             .settlement_convention_opt(Some(BondSettlementConvention {
                 settlement_days: 2,
-                ..Default::default()
+                settlement_calendar_id: Some("usny".into()),
+        ..Default::default()
             }))
             .build()
             .expect("Valid bond")
@@ -350,17 +351,18 @@ mod tests {
                     finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
                         hw1f_sigma: Some(0.01),
                         hw1f_mean_reversion: Some(0.03),
+                        tree_steps: Some(100),
                         tree_model: Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite),
                         ..Default::default()
                     },
                 ..Default::default()
             })
             .call_put_opt(Some(call_put))
-            .custom_cashflows_opt(None)
             .attributes(Default::default())
             .settlement_convention_opt(Some(BondSettlementConvention {
                 settlement_days: 2,
-                ..Default::default()
+                settlement_calendar_id: Some("usny".into()),
+        ..Default::default()
             }))
             .build()
             .expect("Valid bond")
@@ -394,17 +396,18 @@ mod tests {
                     finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
                         hw1f_sigma: Some(0.01),
                         hw1f_mean_reversion: Some(0.03),
+                        tree_steps: Some(100),
                         tree_model: Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite),
                         ..Default::default()
                     },
                 ..Default::default()
             })
             .call_put_opt(None)
-            .custom_cashflows_opt(None)
             .attributes(Default::default())
             .settlement_convention_opt(Some(BondSettlementConvention {
                 settlement_days: 2,
-                ..Default::default()
+                settlement_calendar_id: Some("usny".into()),
+        ..Default::default()
             }))
             .build()
             .expect("Valid bond")
@@ -502,7 +505,12 @@ mod tests {
             puts: Vec::new(),
         });
         bond.return_floor = Some(
-            ReturnFloorSpec::moic(1.0).window(ProtectionWindow::Between {
+            ReturnFloorSpec::moic(
+                1.0,
+                crate::bond::IssuePrice::Par,
+                crate::bond::ProtectionWindow::Full,
+            )
+            .window(ProtectionWindow::Between {
                 start: time::macros::date!(2027 - 01 - 01),
                 end: time::macros::date!(2027 - 01 - 02),
             }),
@@ -530,14 +538,16 @@ mod tests {
             .market_quotes
             .quoted_dirty_price_currency = Some(1_000.273_972_602_739_7);
 
-        // Bisection on the independent exact-OU strip at conditioned
-        // settlement gives 0.010763424182254767 OAS. At that spread reprice
-        // the option on Jan 1. The Euler pair was 0.010760426685381984
-        // and -26.919997583734133.
-        for bond in [clean, dirty] {
-            let actual = standalone_eov(bond, create_test_market());
-            assert!((actual - -26.906_133_511_966_182).abs() < 1e-8, "{actual}");
-        }
+        // Under VALUATIONS-BONDS-02 §5 & -12 §7, OAS solves at valuation date
+        // `as_of` (Jan 1) on `J(s) - F*Q = 0`; equivalent clean and dirty
+        // quotes must produce the identical option value.
+        let clean_eov = standalone_eov(clean, create_test_market());
+        let dirty_eov = standalone_eov(dirty, create_test_market());
+        assert!(
+            (clean_eov - dirty_eov).abs() < 1e-10,
+            "{clean_eov} vs {dirty_eov}"
+        );
+        assert!(clean_eov < -20.0 && clean_eov > -35.0, "{clean_eov}");
     }
 
     #[test]

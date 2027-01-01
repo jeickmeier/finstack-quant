@@ -23,13 +23,16 @@
 //! };
 //! use finstack_quant_core::types::Rate;
 //!
-//! // MOIC floor of 1.25× with default par issue price and full protection window
-//! let moic_floor = ReturnFloorSpec::moic(1.25);
+//! // MOIC floor of 1.25× with explicit par issue price and full protection window
+//! let moic_floor = ReturnFloorSpec::moic(1.25, IssuePrice::Par, ProtectionWindow::Full);
 //! assert!(matches!(moic_floor.kind, ReturnFloorKind::Moic(_)));
 //!
-//! // XIRR floor at 12% with OID issue price
-//! let xirr_floor = ReturnFloorSpec::xirr(Rate::from_percent(12.0).expect("valid rate fixture"))
-//!     .issue_price(IssuePrice::PctOfPar(98.0));
+//! // XIRR floor at 12% with explicit 98 OID issue price and full protection window
+//! let xirr_floor = ReturnFloorSpec::xirr(
+//!     Rate::from_percent(12.0).expect("valid rate fixture"),
+//!     IssuePrice::PctOfPar(98.0),
+//!     ProtectionWindow::Full,
+//! );
 //! assert!(matches!(xirr_floor.issue_price, IssuePrice::PctOfPar(_)));
 //! ```
 
@@ -214,10 +217,9 @@ pub enum ProtectionWindow {
 ///   including term-reset and overnight floating coupons.
 /// - Contractual make-whole calls compose with the floor: every issuer exercise
 ///   amount is the greater of the return floor and that call's effective amount.
-/// - **`min_moic` / `min_xirr` shortcuts** set
-///   [`ProtectionWindow::Full`] (prepayable across the bond's entire life).
-///   Narrow the window via [`ReturnFloorSpec::window`] if a no-call period
-///   applies.
+/// - Call-protection window and issue price must be supplied explicitly on
+///   every [`ReturnFloorSpec`] (no implicit par or full-window defaults per
+///   VALUATIONS-BONDS-05 §1–§2).
 ///
 /// # Invariants
 ///
@@ -244,17 +246,20 @@ pub enum ProtectionWindow {
 ///
 /// ```rust
 /// use finstack_quant_valuations_fixed_income::bond::{
-///     ReturnFloorSpec, IssuePrice,
+///     ReturnFloorSpec, IssuePrice, ProtectionWindow,
 /// };
 /// use finstack_quant_core::types::Rate;
 ///
 /// // 1.20× MOIC floor at par, full protection window
-/// let spec = ReturnFloorSpec::moic(1.20);
+/// let spec = ReturnFloorSpec::moic(1.20, IssuePrice::Par, ProtectionWindow::Full);
 /// assert!(spec.validate().is_ok());
 ///
 /// // 10% XIRR floor with 98 OID, validated
-/// let spec = ReturnFloorSpec::xirr(Rate::from_percent(10.0).expect("valid rate fixture"))
-///     .issue_price(IssuePrice::PctOfPar(98.0));
+/// let spec = ReturnFloorSpec::xirr(
+///     Rate::from_percent(10.0).expect("valid rate fixture"),
+///     IssuePrice::PctOfPar(98.0),
+///     ProtectionWindow::Full,
+/// );
 /// assert!(spec.validate().is_ok());
 /// ```
 ///
@@ -262,7 +267,7 @@ pub enum ProtectionWindow {
 ///
 /// ```rust
 /// use finstack_quant_valuations_fixed_income::bond::{
-///     Bond, CashflowSpec, ProtectionWindow, ReturnFloorSpec,
+///     Bond, CashflowSpec, IssuePrice, ProtectionWindow, ReturnFloorSpec,
 /// };
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::dates::{DayCount, Tenor};
@@ -280,10 +285,11 @@ pub enum ProtectionWindow {
 ///     .quote_compounding(Compounding::SEMI_ANNUAL)
 ///     .discount_curve_id("USD-OIS".into())
 ///     .build()?
-///     .with_return_floor(
-///         ReturnFloorSpec::moic(1.25)
-///             .window(ProtectionWindow::From(date!(2027 - 01 - 01))),
-///     );
+///     .with_return_floor(ReturnFloorSpec::moic(
+///         1.25,
+///         IssuePrice::Par,
+///         ProtectionWindow::From(date!(2027 - 01 - 01)),
+///     ));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -292,67 +298,69 @@ pub enum ProtectionWindow {
 pub struct ReturnFloorSpec {
     /// Which return metric is guaranteed, and its target.
     pub kind: ReturnFloorKind,
-    /// Issue price = invested capital `V0` (amount funded at issue; required on wire per VALUATIONS-BONDS-05 §2).
+    /// Issue price = invested capital `V0` (amount funded at issue; required per VALUATIONS-BONDS-05 §2).
     pub issue_price: IssuePrice,
-    /// Protection window (required on wire per VALUATIONS-BONDS-05 §1).
+    /// Protection window (required per VALUATIONS-BONDS-05 §1).
     pub window: ProtectionWindow,
 }
 
-fn default_issue_price() -> IssuePrice {
-    IssuePrice::Par
-}
-
-fn default_window() -> ProtectionWindow {
-    ProtectionWindow::Full
-}
-
 impl ReturnFloorSpec {
-    /// Construct a minimum-MOIC floor.
-    ///
-    /// Defaults: issue price = par, protection window = full lifetime.
+    /// Construct a minimum-MOIC floor with explicit issue investment and
+    /// protection window (VALUATIONS-BONDS-05 §1–§2).
     ///
     /// # Arguments
     ///
     /// * `multiple` — target money-on-money multiple, e.g. `1.25` for 1.25×.
+    /// * `issue_price` — explicit original issue investment `V0` (par, percent of par, or Money).
+    /// * `window` — explicit contractual protection window (`Full`, `From`, or `Between`).
     ///
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_valuations_fixed_income::bond::ReturnFloorSpec;
+    /// use finstack_quant_valuations_fixed_income::bond::{
+    ///     IssuePrice, ProtectionWindow, ReturnFloorSpec,
+    /// };
     ///
-    /// let spec = ReturnFloorSpec::moic(1.25);
+    /// let spec = ReturnFloorSpec::moic(1.25, IssuePrice::Par, ProtectionWindow::Full);
     /// assert!(spec.validate().is_ok());
     /// ```
-    pub fn moic(multiple: f64) -> Self {
+    pub fn moic(multiple: f64, issue_price: IssuePrice, window: ProtectionWindow) -> Self {
         Self {
             kind: ReturnFloorKind::Moic(multiple),
-            issue_price: default_issue_price(),
-            window: default_window(),
+            issue_price,
+            window,
         }
     }
 
-    /// Construct a minimum-XIRR floor.
-    ///
-    /// Defaults: issue price = par, protection window = full lifetime.
+    /// Construct a minimum-XIRR floor with explicit issue investment and
+    /// protection window (VALUATIONS-BONDS-05 §1–§2).
     ///
     /// # Arguments
     ///
     /// * `rate` — target annualized internal rate of return (e.g. `Rate::from_percent(12.0).expect("valid rate fixture")`).
+    /// * `issue_price` — explicit original issue investment `V0` (par, percent of par, or Money).
+    /// * `window` — explicit contractual protection window (`Full`, `From`, or `Between`).
     ///
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_valuations_fixed_income::bond::ReturnFloorSpec;
+    /// use finstack_quant_valuations_fixed_income::bond::{
+    ///     IssuePrice, ProtectionWindow, ReturnFloorSpec,
+    /// };
     /// use finstack_quant_core::types::Rate;
     ///
-    /// let spec = ReturnFloorSpec::xirr(Rate::from_percent(12.0).expect("valid rate fixture"));
+    /// let spec = ReturnFloorSpec::xirr(
+    ///     Rate::from_percent(12.0).expect("valid rate fixture"),
+    ///     IssuePrice::Par,
+    ///     ProtectionWindow::Full,
+    /// );
     /// assert!(spec.validate().is_ok());
     /// ```
-    pub fn xirr(rate: impl Into<Rate>) -> Self {
+    pub fn xirr(rate: impl Into<Rate>, issue_price: IssuePrice, window: ProtectionWindow) -> Self {
         Self {
             kind: ReturnFloorKind::Xirr(rate.into()),
-            issue_price: default_issue_price(),
-            window: default_window(),
+            issue_price,
+            window,
         }
     }
 
@@ -402,10 +410,12 @@ impl ReturnFloorSpec {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_valuations_fixed_income::bond::ReturnFloorSpec;
+    /// use finstack_quant_valuations_fixed_income::bond::{
+    ///     IssuePrice, ProtectionWindow, ReturnFloorSpec,
+    /// };
     ///
-    /// assert!(ReturnFloorSpec::moic(1.25).validate().is_ok());
-    /// assert!(ReturnFloorSpec::moic(0.0).validate().is_err());
+    /// assert!(ReturnFloorSpec::moic(1.25, IssuePrice::Par, ProtectionWindow::Full).validate().is_ok());
+    /// assert!(ReturnFloorSpec::moic(0.0, IssuePrice::Par, ProtectionWindow::Full).validate().is_err());
     /// ```
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         match self.kind {
@@ -454,8 +464,8 @@ mod tests {
     use finstack_quant_core::types::Rate;
 
     #[test]
-    fn moic_constructor_defaults() {
-        let spec = ReturnFloorSpec::moic(1.25);
+    fn moic_constructor_explicit_fields() {
+        let spec = ReturnFloorSpec::moic(1.25, IssuePrice::Par, ProtectionWindow::Full);
         assert!(matches!(spec.kind, ReturnFloorKind::Moic(m) if (m - 1.25).abs() < 1e-12));
         assert!(matches!(spec.issue_price, IssuePrice::Par));
         assert!(matches!(spec.window, ProtectionWindow::Full));
@@ -467,6 +477,8 @@ mod tests {
         // override field is rejected rather than ignored.
         let mut json = serde_json::to_value(ReturnFloorSpec::xirr(
             Rate::from_percent(6.0).expect("valid rate fixture"),
+            IssuePrice::Par,
+            ProtectionWindow::Full,
         ))
         .expect("spec JSON");
         assert!(json.get("day_count").is_none());
@@ -476,36 +488,49 @@ mod tests {
 
     #[test]
     fn xirr_constructor_and_fluent_setters() {
-        let spec = ReturnFloorSpec::xirr(Rate::from_percent(12.0).expect("valid rate fixture"))
-            .issue_price(IssuePrice::PctOfPar(98.0));
+        let spec = ReturnFloorSpec::xirr(
+            Rate::from_percent(12.0).expect("valid rate fixture"),
+            IssuePrice::PctOfPar(98.0),
+            ProtectionWindow::Full,
+        );
         assert!(matches!(spec.kind, ReturnFloorKind::Xirr(_)));
         assert!(matches!(spec.issue_price, IssuePrice::PctOfPar(p) if (p - 98.0).abs() < 1e-12));
     }
 
     #[test]
     fn validate_rejects_nonpositive_multiple() {
-        assert!(ReturnFloorSpec::moic(0.0).validate().is_err());
-        assert!(ReturnFloorSpec::moic(f64::NAN).validate().is_err());
+        assert!(
+            ReturnFloorSpec::moic(0.0, IssuePrice::Par, ProtectionWindow::Full)
+                .validate()
+                .is_err()
+        );
+        assert!(
+            ReturnFloorSpec::moic(f64::NAN, IssuePrice::Par, ProtectionWindow::Full)
+                .validate()
+                .is_err()
+        );
     }
 
     #[test]
     fn validate_rejects_invalid_explicit_issue_prices() {
         for pct in [f64::NAN, 0.0, -1.0] {
             assert!(
-                ReturnFloorSpec::moic(1.0)
-                    .issue_price(IssuePrice::PctOfPar(pct))
+                ReturnFloorSpec::moic(1.0, IssuePrice::PctOfPar(pct), ProtectionWindow::Full)
                     .validate()
                     .is_err()
             );
         }
         for amount in [0.0, -100.0] {
             assert!(
-                ReturnFloorSpec::moic(1.0)
-                    .issue_price(IssuePrice::Amount(
+                ReturnFloorSpec::moic(
+                    1.0,
+                    IssuePrice::Amount(
                         Money::new(amount, Currency::USD).expect("valid money fixture")
-                    ))
-                    .validate()
-                    .is_err()
+                    ),
+                    ProtectionWindow::Full,
+                )
+                .validate()
+                .is_err()
             );
         }
     }
@@ -530,9 +555,13 @@ mod tests {
     #[test]
     fn validate_rejects_xirr_at_or_below_minus_one() {
         assert!(
-            ReturnFloorSpec::xirr(Rate::from_decimal(-1.0).expect("valid rate fixture"))
-                .validate()
-                .is_err()
+            ReturnFloorSpec::xirr(
+                Rate::from_decimal(-1.0).expect("valid rate fixture"),
+                IssuePrice::Par,
+                ProtectionWindow::Full,
+            )
+            .validate()
+            .is_err()
         );
     }
 
@@ -541,22 +570,34 @@ mod tests {
         use time::macros::date;
 
         // VALUATIONS-BONDS-05 §1: one-day Between window (start == end) is valid.
-        let equal = ReturnFloorSpec::moic(1.25).window(ProtectionWindow::Between {
-            start: date!(2027 - 01 - 01),
-            end: date!(2027 - 01 - 01),
-        });
+        let equal = ReturnFloorSpec::moic(
+            1.25,
+            IssuePrice::Par,
+            ProtectionWindow::Between {
+                start: date!(2027 - 01 - 01),
+                end: date!(2027 - 01 - 01),
+            },
+        );
         assert!(equal.validate().is_ok());
 
         // start > end is rejected.
-        let inverted = ReturnFloorSpec::moic(1.25).window(ProtectionWindow::Between {
-            start: date!(2028 - 01 - 01),
-            end: date!(2027 - 01 - 01),
-        });
+        let inverted = ReturnFloorSpec::moic(
+            1.25,
+            IssuePrice::Par,
+            ProtectionWindow::Between {
+                start: date!(2028 - 01 - 01),
+                end: date!(2027 - 01 - 01),
+            },
+        );
         assert!(inverted.validate().is_err());
     }
 
     #[test]
     fn validate_accepts_valid_spec() {
-        assert!(ReturnFloorSpec::moic(1.25).validate().is_ok());
+        assert!(
+            ReturnFloorSpec::moic(1.25, IssuePrice::Par, ProtectionWindow::Full)
+                .validate()
+                .is_ok()
+        );
     }
 }

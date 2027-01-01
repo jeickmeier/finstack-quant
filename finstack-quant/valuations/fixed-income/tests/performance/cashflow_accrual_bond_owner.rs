@@ -27,7 +27,13 @@ fn actual_windowed_bond_record() -> Value {
         .expect("full signed schedule");
     let events = BondValuator::exercise_event_dates(&schedule);
     let right = &bond.call_put.as_ref().expect("call schedule").calls[0];
-    let dates = BondValuator::exercise_candidates(right.start, right.end, &events);
+    let dates = BondValuator::right_exercise_dates_for_policy(
+        right,
+        as_of,
+        bond.maturity,
+        &events,
+        bond.tree_grid_policy == Some(fi::bond::TreeGridPolicy::SnappedSteps),
+    );
     assert!(
         dates.len() > 20,
         "windowed consumer must issue repeated queries"

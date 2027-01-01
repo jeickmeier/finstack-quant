@@ -87,6 +87,13 @@ fn unadjusted_fixed_bond(
         }))
         .quote_compounding(Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        })
         .build()
         .expect("bond")
 }
@@ -246,6 +253,7 @@ fn positive_vol_lsmc_matches_60digit_analytical_frp_and_publishes_effective_ci()
     cfg.rate_credit_correlation = Some(0.0);
     cfg.mc_paths = Some(4_000);
     cfg.mc_antithetic = Some(true);
+    cfg.mc_seed_scenario = Some("wave12_lsmc".to_string());
 
     let res = bond
         .price_with_metrics(
@@ -510,6 +518,9 @@ fn merton_calibration_enforces_explicit_validation_tolerance_and_buyer_claim_obj
     });
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(1_000);
     bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("wave12_merton".to_string());
 
     let market = MarketContext::new()
         .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
@@ -539,7 +550,7 @@ fn merton_calibration_enforces_explicit_validation_tolerance_and_buyer_claim_obj
     };
 
     // Passing explicit generous validation tolerance succeeds cleanly.
-    let ok_cfg = MertonMcConfig::new(base_merton.clone(), 0.40)
+    let ok_cfg = MertonMcConfig::new(base_merton.clone(), 0.40, 12)
         .expect("cfg")
         .calibration(cal_spec.clone())
         .calibration_validation_tolerance_pv(2.5)
@@ -558,7 +569,7 @@ fn merton_calibration_enforces_explicit_validation_tolerance_and_buyer_claim_obj
 
     // Passing an impossibly tight explicit validation tolerance (1e-9) MUST fail
     // directly without being inflated by `5 * combined_se` (Rec 09 §7).
-    let tight_cfg = MertonMcConfig::new(base_merton, 0.40)
+    let tight_cfg = MertonMcConfig::new(base_merton, 0.40, 12)
         .expect("cfg")
         .calibration(cal_spec)
         .calibration_validation_tolerance_pv(1e-9)
@@ -708,6 +719,8 @@ fn horizon_constant_yield_and_explicit_moic_issue_basis_behave_per_spec() {
     let floored = bond.with_return_floor(
         finstack_quant_valuations_fixed_income::bond::ReturnFloorSpec::xirr(
             Rate::from_decimal(0.08).expect("rate"),
+            finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+            finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
         )
         .issue_price(IssuePrice::Par),
     );
@@ -839,6 +852,9 @@ fn rates_credit_cs01_recovery01_publish_paired_ci_and_jtd_separates_surviving_cl
         .rate_credit_correlation = Some(0.0);
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(128);
     bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("wave12_rc".to_string());
     bond.instrument_pricing_overrides.model_config.tree_steps = Some(12);
 
     let uncalibrated_market = MarketContext::new()
@@ -1205,5 +1221,318 @@ fn moosmuller_yield_risk_basis_and_settled_oas_roundtrip() {
         (q2.clean_price_pct - 99.5).abs() < 1e-6,
         "settled OAS roundtrip clean_price_pct={} vs 99.5",
         q2.clean_price_pct
+    );
+}
+
+/// #4 & #17 — Independent 50-digit Python Decimal terminal Merton buyer-claim
+/// calibration across BOTH (A) an intervening coupon paid inside
+/// `(as_of, quote_date]` and (B) ex-coupon detachment (`ex_coupon_days = 5`) of
+/// a future coupon strictly after `quote_date`. Verifies `J(θ) - F·Q = 0`
+/// (excluding the detached/intervening coupon from the buyer claim) and strict
+/// enforcement of explicit `calibration_validation_tolerance_pv`.
+#[test]
+fn merton_calibration_intervening_and_ex_coupon_detachment_verifies_j_minus_fq() {
+    let issue = date!(2025 - 01 - 15);
+    let maturity = date!(2027 - 01 - 15);
+
+    let merton = MertonModel::new(
+        200.0,
+        0.25,
+        100.0,
+        0.04,
+        0.0,
+        MertonBarrierType::Terminal,
+        AssetDynamics::GeometricBrownian,
+    )
+    .expect("merton");
+
+    // (label, as_of, ex_coupon_days, offline_j_140, offline_q_dirty)
+    let cases = [
+        (
+            "MERTON-INTERVENING-W13",
+            date!(2025 - 07 - 14),
+            0u32,
+            98.834_265_774_480,
+            98.855_930_453_432,
+        ),
+        (
+            "MERTON-EX-COUPON-W13",
+            date!(2025 - 07 - 10),
+            5u32,
+            98.743_768_587_341,
+            98.787_063_015_492,
+        ),
+    ];
+
+    for (id, as_of, ex_coupon_days, expected_j, q_dirty) in cases {
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
+            .expect("insert disc");
+
+        let cal_spec = MertonMcCalibrationSpec {
+            target: BondQuoteInput::DirtyPriceCurrency(q_dirty),
+            parameter: CalibrationParameter::DebtBarrier,
+            low_paths: 4_000,
+            max_iterations: 35,
+            tolerance_pv: 0.02,
+            bracket: Some((100.0, 180.0)),
+            seed: Some(20_250_715),
+        };
+
+        let mut base_bond =
+            unadjusted_fixed_bond(id, 100.0, issue, maturity, 0.08, DayCount::Act365F);
+        base_bond.settlement_convention = Some(BondSettlementConvention {
+            settlement_days: 2,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: (ex_coupon_days > 0).then(|| "weekends_only".into()),
+        });
+        base_bond.instrument_pricing_overrides = base_bond
+            .instrument_pricing_overrides
+            .with_mc_paths(4_000)
+            .with_mc_antithetic(true)
+            .with_mc_seed_scenario("w13_merton_ex_coupon");
+
+        // 1) Item #17: omitting calibration_validation_tolerance_pv must fail.
+        let cfg_missing_tol = MertonMcConfig::new(merton.clone(), 0.40, 12)
+            .expect("cfg")
+            .calibration(cal_spec.clone());
+        let missing_tol_bond = base_bond.clone().with_merton_mc_config(cfg_missing_tol);
+        let err = missing_tol_bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[],
+                PricingOptions::default().with_model(ModelKey::MertonMc),
+            )
+            .expect_err("calibration without calibration_validation_tolerance_pv must fail")
+            .to_string();
+        assert!(
+            err.contains("calibration_validation_tolerance_pv"),
+            "{id}: {err}"
+        );
+
+        // 2) Direct calibration recovers B_true = 140.0 on J(θ) - F*Q = 0
+        // (whereas H(140) exceeds J(140) by ~3.97 due to the detached/intervening
+        // coupon and would bias B by >15 units).
+        let cfg = MertonMcConfig::new(merton.clone(), 0.40, 12)
+            .expect("cfg")
+            .calibration(cal_spec.clone())
+            .calibration_validation_tolerance_pv(2.5)
+            .expect("valid validation tolerance");
+        let calibrated = finstack_quant_valuations_fixed_income::bond::pricing::merton_mc::calibration::calibrate_parameter_to_market(
+            &base_bond,
+            &market,
+            as_of,
+            0.04,
+            &cfg,
+            &cal_spec,
+        )
+        .expect("buyer-claim Merton calibration");
+        assert!(
+            (calibrated.target_pv - expected_j).abs() < 1e-6,
+            "{id}: target_pv={} vs offline F*Q={expected_j}",
+            calibrated.target_pv
+        );
+        assert!(
+            (calibrated.solved_parameter - 140.0).abs() < 2.5,
+            "{id}: calibrated barrier {} must recover B_true=140.0 on J(θ)=F*Q",
+            calibrated.solved_parameter
+        );
+
+        // 3) Full ModelKey::MertonMc pricing runs with explicit tolerance and
+        // publishes target_pv == F*Q (not holder H).
+        let priced_bond = base_bond.with_merton_mc_config(cfg);
+        let priced = priced_bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[],
+                PricingOptions::default().with_model(ModelKey::MertonMc),
+            )
+            .expect("calibrated ModelKey::MertonMc pricing");
+        let target_pv = priced.get_measures()["calibration_target_pv"];
+        assert!(
+            (target_pv - expected_j).abs() < 1e-6,
+            "{id}: published calibration_target_pv={target_pv} vs offline F*Q={expected_j}"
+        );
+    }
+}
+
+/// #28a — Independent 50-digit Python Decimal positive-volatility
+/// Black–Karasinski (`bk_sigma = 0.25`, `bk_mean_reversion = 0.05`, exact
+/// `N = 365` daily grid) interior-boundary callable bond benchmark.
+///
+/// 1Y 5.25% semiannual 30/360 USD 1,000 bond on flat 5% continuous ACT/365F
+/// curve, callable at par (`100.0`) on day 181 (`2025-07-15`). Independent
+/// 50-digit Decimal Hull–White (1994) BK trinomial tree confirms the call
+/// boundary genuinely binds on interior nodes (183 / 363 nodes exercised,
+/// PV-weighted exercise probability = 57.84%, call option value = $2.071607):
+/// - Straight PV:   `1001.806343286458`
+/// - All-called PV: `1001.117485158323`
+/// - Callable PV:    `999.734736354079`
+#[test]
+fn positive_vol_black_karasinski_interior_boundary_matches_50digit_decimal_tree() {
+    let as_of = date!(2025 - 01 - 15);
+    let call_date = date!(2025 - 07 - 15);
+    let maturity = date!(2026 - 01 - 15);
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("flat 5%"))
+        .expect("insert curve");
+
+    let mut callable = unadjusted_fixed_bond(
+        "BK-INTERIOR-W13",
+        1_000.0,
+        as_of,
+        maturity,
+        0.0525,
+        DayCount::Thirty360,
+    );
+    callable.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: call_date,
+            end: call_date,
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model = Some(ShortRateTreeModel::BlackKarasinski);
+    callable.instrument_pricing_overrides.model_config.bk_sigma = Some(0.25);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .bk_mean_reversion = Some(0.05);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(365);
+
+    let pv = callable
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::Tree),
+        )
+        .expect("BK interior-boundary callable price")
+        .value
+        .amount();
+
+    let expected_straight = 1_001.806_343_286_458;
+    let expected_all_called = 1_001.117_485_158_323;
+    let expected_bk_callable = 999.734_736_354_079;
+
+    assert!(
+        pv < expected_all_called - 1.0 && pv < expected_straight - 1.5,
+        "interior call boundary must bind strictly below both all-called ({expected_all_called}) and straight ({expected_straight}): got {pv}"
+    );
+    // 1e-3 USD (0.01 bp of face) covers the ~0.0005 USD Decision #7 exercise
+    // kink-smoothing contribution at the single interior crossing cell on N=365.
+    assert!(
+        (pv - expected_bk_callable).abs() < 1e-3,
+        "BK interior-boundary PV {pv} vs 50-digit Decimal trinomial control {expected_bk_callable}"
+    );
+}
+
+/// #28b — Independent exact 2-factor OU lattice backward-induction ground truth
+/// for positive-volatility `RatesCredit` LSMC stopping accuracy on an interior
+/// call boundary.
+///
+/// 1Y 4.50% semiannual 30/360 USD 100 bond on flat 3% ACT/365F discount and
+/// flat 2% ACT/365F hazard (`R = 40%`), `hw1f_sigma = 0.02`, `a_r = 0.05`,
+/// `hazard_sigma = 0.03`, `a_h = 0.03`, `rho = -0.25`, callable at par
+/// (`100.0`) on day 181 (`2025-07-15`). Independent exact 2-factor backward
+/// induction confirms the call boundary genuinely binds on 13,595 / 33,124
+/// (41.0%) interior `(r, λ)` lattice nodes with material option value $0.3406:
+/// - Straight PV:   `100.2354643084`
+/// - All-called PV: `100.1373438014`
+/// - Callable PV:    `99.8948587236`
+#[test]
+fn positive_vol_rates_credit_lsmc_interior_boundary_matches_exact_2f_lattice() {
+    let as_of = date!(2025 - 01 - 15);
+    let call_date = date!(2025 - 07 - 15);
+    let maturity = date!(2026 - 01 - 15);
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("disc"))
+        .expect("insert disc")
+        .insert(
+            HazardCurve::flat("ACME-HZD", as_of, 0.02, 0.40, DayCount::Act365F).expect("hazard"),
+        )
+        .expect("insert hazard");
+
+    let mut callable = unadjusted_fixed_bond(
+        "RC-LSMC-INTERIOR-W13",
+        100.0,
+        as_of,
+        maturity,
+        0.045,
+        DayCount::Thirty360,
+    );
+    callable.credit_curve_id = Some(CurveId::new("ACME-HZD"));
+    callable.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: call_date,
+            end: call_date,
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_sigma = Some(0.02);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.05);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_sigma = Some(0.03);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.03);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .rate_credit_correlation = Some(-0.25);
+    callable.instrument_pricing_overrides.model_config.mc_paths = Some(4_000);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .mc_antithetic = Some(true);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("w13_lsmc_interior".to_string());
+
+    let res = callable
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::RatesCredit),
+        )
+        .expect("RatesCredit LSMC interior-boundary price");
+    let pv = res.value.amount();
+
+    let expected_straight = 100.235_464_308_4;
+    let expected_all_called = 100.137_343_801_4;
+    let expected_exact_callable = 99.894_858_723_6;
+
+    assert!(
+        pv < expected_all_called - 0.15 && pv < expected_straight - 0.25,
+        "LSMC interior boundary must bind strictly below both all-called ({expected_all_called}) and straight ({expected_straight}): got {pv}"
+    );
+    assert!(
+        (pv - expected_exact_callable).abs() < 0.05,
+        "RatesCredit LSMC interior-boundary PV {pv} vs exact 2-factor lattice ground truth {expected_exact_callable}"
     );
 }

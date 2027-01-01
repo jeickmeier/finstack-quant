@@ -121,7 +121,15 @@ fn implied_repo_matches_published_examples() {
             treasury("UST", coupon, date!(2000 - 02 - 15), maturity),
             clean,
         );
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        );
         let contract = future(vec![(bond, factor)], delivery, Some(futures));
         let basis = bond_future_basis(
             &contract,

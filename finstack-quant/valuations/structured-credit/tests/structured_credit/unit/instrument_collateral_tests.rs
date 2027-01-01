@@ -52,7 +52,7 @@ fn custom_cashflow_bond() -> Bond {
     let schedule = b
         .raw_cashflow_schedule(&MarketContext::new(), CLOSING)
         .expect("fixed schedule needs no curves");
-    b.custom_cashflows = Some(schedule);
+    b.cashflow_spec = CashflowSpec::custom(schedule);
     b
 }
 

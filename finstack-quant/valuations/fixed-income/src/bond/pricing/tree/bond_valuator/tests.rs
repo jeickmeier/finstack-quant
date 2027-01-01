@@ -68,7 +68,7 @@ fn node_test_valuator(
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -369,7 +369,7 @@ fn call_friction_changes_threshold_but_not_holder_proceeds() {
 }
 
 #[test]
-fn exercise_candidates_are_window_ends_interior_events_and_month_ends() {
+fn exercise_candidates_are_window_ends_and_interior_events_without_month_ends() {
     let dates = BondValuator::exercise_candidates(
         date!(2025 - 01 - 15),
         date!(2025 - 04 - 10),
@@ -380,14 +380,12 @@ fn exercise_candidates_are_window_ends_interior_events_and_month_ends() {
             date!(2025 - 07 - 15),
         ],
     );
+    // VALUATIONS-BONDS-04 §3: no synthetic month-end injection.
     assert_eq!(
         dates,
         vec![
             date!(2025 - 01 - 15),
-            date!(2025 - 01 - 31),
             date!(2025 - 02 - 17),
-            date!(2025 - 02 - 28),
-            date!(2025 - 03 - 31),
             date!(2025 - 04 - 10)
         ]
     );
@@ -444,7 +442,7 @@ fn a_call_on_a_holiday_coupon_date_settles_on_the_coupon_payment_node() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -453,14 +451,7 @@ fn a_call_on_a_holiday_coupon_date_settles_on_the_coupon_payment_node() {
         })
     }
     .expect("bond");
-    assert_eq!(
-        bond.cashflow_spec
-            .schedule()
-            .get_calendar_id()
-            .expect("calendar")
-            .as_str(),
-        "usny"
-    );
+    assert_eq!(bond.cashflow_spec.calendar_id().expect("calendar"), "usny");
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2029 - 01 - 15),
@@ -545,7 +536,7 @@ fn explicit_grid_day_count_controls_event_mapping_when_curve_basis_differs() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -582,6 +573,7 @@ fn explicit_grid_day_count_controls_event_mapping_when_curve_basis_differs() {
     let grid = vec![0.0, 0.49, 0.497, horizon];
 
     let schedule = bond.full_cashflow_schedule(&market, as_of).unwrap();
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator = BondValuator::new_with_time_steps_and_day_count(
         bond,
         &market,
@@ -691,11 +683,11 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(crate::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }
@@ -822,11 +814,11 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(crate::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }
@@ -909,7 +901,7 @@ fn make_whole_reference_value_adds_near_coupon_accrued_once() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -962,6 +954,7 @@ fn make_whole_reference_value_adds_near_coupon_accrued_once() {
         .year_fraction(issue, maturity, DayCountContext::default())
         .expect("maturity time");
 
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let valuator = BondValuator::new_with_time_steps(
         bond,
         &market,
@@ -1024,7 +1017,7 @@ fn incompatible_same_date_put_above_call_is_rejected() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1059,6 +1052,7 @@ fn incompatible_same_date_put_above_call_is_rejected() {
         .insert(curve)
         .expect("insert market curve");
 
+    bond.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
     let error = BondValuator::new(bond, &market, as_of, 1.0, 12)
         .err()
         .expect("crossed barriers must fail");
@@ -1120,7 +1114,7 @@ fn off_grid_nonexercise_cashflows_carry_df_correction() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1158,8 +1152,18 @@ fn off_grid_nonexercise_cashflows_carry_df_correction() {
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let valuator =
-        BondValuator::new(bond, &market, as_of, 7.002739726027397, tree_steps).expect("tree");
+    let valuator = BondValuator::new(
+        {
+            let mut b = bond;
+            b.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
+            b
+        },
+        &market,
+        as_of,
+        7.002739726027397,
+        tree_steps,
+    )
+    .expect("tree");
     // Offline allocation of the annual ACT/365F coupons. Each USD amount
     // reflects its weekend roll and the 0.5 terminal curve knot.
     let expected = [
@@ -1239,7 +1243,7 @@ fn coupon_inside_first_time_step_books_share_at_step_zero() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1276,8 +1280,18 @@ fn coupon_inside_first_time_step_books_share_at_step_zero() {
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let valuator =
-        BondValuator::new(bond, &market, as_of, 10.005479452054795, tree_steps).expect("tree");
+    let valuator = BondValuator::new(
+        {
+            let mut b = bond;
+            b.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
+            b
+        },
+        &market,
+        as_of,
+        10.005479452054795,
+        tree_steps,
+    )
+    .expect("tree");
     // Offline allocation of the annual ACT/365F coupons. Each USD amount
     // reflects its weekend roll and the 0.6 terminal curve knot.
     let expected = [
@@ -1350,7 +1364,7 @@ fn exercise_date_cashflows_are_adjusted_to_snapped_step_time() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1389,8 +1403,18 @@ fn exercise_date_cashflows_are_adjusted_to_snapped_step_time() {
         .expect("insert market curve");
     // January 1, 2027 falls between steps two and three. At the nearest
     // grid date the USD 60 coupon reflects the 55% five-year discount factor.
-    let valuator =
-        BondValuator::new(bond, &market, as_of, 5.002739726027397, tree_steps).expect("tree");
+    let valuator = BondValuator::new(
+        {
+            let mut b = bond;
+            b.tree_grid_policy = Some(crate::bond::TreeGridPolicy::SnappedSteps);
+            b
+        },
+        &market,
+        as_of,
+        5.002739726027397,
+        tree_steps,
+    )
+    .expect("tree");
     assert!(valuator.call_vec[3].is_some());
     let actual = valuator.cashflow_vec[3];
     assert!(

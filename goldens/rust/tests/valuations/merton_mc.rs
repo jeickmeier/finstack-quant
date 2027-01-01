@@ -96,9 +96,8 @@ fn merton_mc_bond_matches_closed_form_risky_bond() {
             AssetDynamics::GeometricBrownian,
         )
         .expect("valid reference model");
-        let config = MertonMcConfig::new(merton, case.recovery)
-            .expect("valid recovery")
-            .steps_per_year(case.steps_per_year);
+        let config = MertonMcConfig::new(merton, case.recovery, case.steps_per_year)
+            .expect("valid Merton MC config");
         let run = MertonMcRun {
             capture: None,
             num_paths: case.num_paths,

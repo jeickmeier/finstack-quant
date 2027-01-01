@@ -175,8 +175,12 @@ fn nesting_does_not_hide_qualified_equity_delta() {
 }
 
 pub(super) fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
+    deposit_and_bullet_with_issue(AS_OF, quoted)
+}
+
+pub(super) fn deposit_and_bullet_with_issue(issue: Date, quoted: bool) -> CompositeInstrument {
     let mut bond = {
-    let __issue = AS_OF;
+    let __issue = issue;
     let __maturity = date!(2030 - 01 - 01);
     let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.05).expect("coupon");
     finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
@@ -214,7 +218,7 @@ pub(super) fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -235,6 +239,7 @@ pub(super) fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
         bond.instrument_pricing_overrides.model_config.tree_model = Some(
             finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
         );
+        bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: date!(2027 - 01 - 01),

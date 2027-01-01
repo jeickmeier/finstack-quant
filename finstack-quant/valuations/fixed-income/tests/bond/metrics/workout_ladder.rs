@@ -33,10 +33,20 @@ fn market() -> MarketContext {
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
+        .insert(
+            finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+                "USD-SOFR-3M",
+                AS_OF,
+                0.04,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )
+            .expect("fwd"),
+        )
+        .expect("insert fwd")
 }
 
 fn bullet(id: &str) -> Bond {
-    {
+    let mut bond = {
         let __issue = date!(2025 - 01 - 15);
         let __maturity = date!(2032 - 01 - 15);
         let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.06).expect("rate");
@@ -80,7 +90,7 @@ fn bullet(id: &str) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -89,7 +99,12 @@ fn bullet(id: &str) -> Bond {
                 .build()
         })
     }
-    .expect("bond")
+    .expect("bond");
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
+    bond
 }
 
 fn call(on: Date, price_pct_of_par: f64) -> CallPut {
@@ -102,8 +117,9 @@ fn call(on: Date, price_pct_of_par: f64) -> CallPut {
 }
 
 fn quoted(mut bond: Bond, clean_price_pct: f64) -> Bond {
-    bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_price_pct);
+    bond.instrument_pricing_overrides = bond
+        .instrument_pricing_overrides
+        .with_quoted_clean_price_pct(clean_price_pct);
     bond
 }
 
@@ -231,8 +247,8 @@ fn a_bond_with_no_exercise_rights_has_one_maturity_row() {
 #[test]
 fn a_rolled_bullet_row_holds_the_metrics_yield_and_spread() {
     // 2034-01-15 is a Sunday, so the final payment rolls past contractual maturity.
-    let plain = {
-        let __issue = date!(2025 - 01 - 15);
+    let mut plain = {
+        let __issue = date!(2024 - 01 - 15);
         let __maturity = date!(2034 - 01 - 15);
         let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.06).expect("rate");
         finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
@@ -275,7 +291,7 @@ fn a_rolled_bullet_row_holds_the_metrics_yield_and_spread() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -285,24 +301,61 @@ fn a_rolled_bullet_row_holds_the_metrics_yield_and_spread() {
         })
     }
     .expect("bond");
+    plain
+        .instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+    plain.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
     let at_price = quoted(plain.clone(), 97.5);
     // A floor whose window has passed lowers to no exit, so the metric has no
     // workout path even though the bond carries a right.
-    let mut expired_floor = at_price
-        .clone()
-        .with_return_floor(
-            ReturnFloorSpec::moic(1.20).window(ProtectionWindow::Between {
-                start: date!(2024 - 01 - 15),
-                end: date!(2024 - 01 - 16),
-            }),
-        );
-    // Attach an authorized historical issuer call on `issue_date` (which is
-    // strictly before `AS_OF`, so it satisfies VALUATIONS-BONDS-05 §1 while
+    let mut expired_floor = at_price.clone().with_return_floor(
+        ReturnFloorSpec::moic(
+            1.20,
+            finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+            finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
+        )
+        .window(ProtectionWindow::Between {
+            start: date!(2024 - 01 - 15),
+            end: date!(2024 - 01 - 16),
+        }),
+    );
+    // Attach an authorized historical issuer call in 2024 (strictly before
+    // `AS_OF = 2025-01-14`, so it satisfies VALUATIONS-BONDS-05 §1 while
     // leaving no live future workout path).
     expired_floor.call_put = Some(CallPutSchedule {
-        calls: vec![call(expired_floor.issue_date, 100.0)],
+        calls: vec![call(date!(2024 - 01 - 15), 100.0)],
         puts: vec![],
     });
+    expired_floor = expired_floor.with_settled_history(
+        finstack_quant_valuations_fixed_income::bond::SettledCashHistory {
+            through_date: AS_OF,
+            flows: vec![
+                finstack_quant_valuations_fixed_income::bond::SettledCashflow {
+                    date: date!(2024 - 07 - 15),
+                    amount: Money::new(30_000.0, Currency::USD).expect("coupon"),
+                },
+            ],
+        },
+    );
+    expired_floor
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model = Some(
+        finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+    );
+    expired_floor
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_sigma = Some(0.01);
+    expired_floor
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    expired_floor
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(100);
     for bond in [plain, at_price, expired_floor] {
         let ladder = bond_workout_ladder(&bond, &market(), AS_OF).expect("ladder");
         let row = worst(&ladder);
@@ -340,7 +393,12 @@ fn exercise_rights_without_a_quote_fail_as_the_metric_does() {
 fn a_return_floor_is_lowered_into_call_rows() {
     let exercise = date!(2026 - 07 - 15);
     let mut floored = quoted(bullet("LADDER-FLOOR"), 104.0).with_return_floor(
-        ReturnFloorSpec::moic(1.20).window(ProtectionWindow::Between {
+        ReturnFloorSpec::moic(
+            1.20,
+            finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+            finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
+        )
+        .window(ProtectionWindow::Between {
             start: exercise,
             end: exercise.next_day().expect("following date"),
         }),
@@ -404,38 +462,76 @@ fn a_make_whole_call_redeems_above_its_strike() {
 #[test]
 fn an_exit_on_the_quote_date_has_no_yield() {
     // Callable today above the price: no future cash on that path, so no yield.
+    // Use T+0 settlement on `SETTLEMENT` so valuation-date Tree PV has no
+    // contingent T+1 exercise-in-settlement gap (VALUATIONS-BONDS-02 §5).
     let mut bond = bullet("LADDER-TODAY");
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("usny".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: Some("usny".into()),
+        },
+    );
     bond.call_put = Some(CallPutSchedule {
         calls: vec![call(SETTLEMENT, 105.0)],
         puts: vec![],
     });
-    let bond = quoted(bond, 100.0);
-    let ladder = bond_workout_ladder(&bond, &market(), AS_OF).expect("ladder");
+    let mut bond = quoted(bond, 100.0);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
+    let ladder = bond_workout_ladder(&bond, &market(), SETTLEMENT).expect("ladder");
     let today = &ladder.rows[0];
     assert_eq!(today.date, SETTLEMENT);
     assert_eq!(today.yield_rate, None);
     assert_eq!(today.i_spread, None);
     assert!(!today.is_worst);
-    assert_eq!(
-        worst(&ladder).yield_rate,
-        Some(measure(&bond, MetricId::Ytw, "ytw"))
-    );
+    let ytw_val = bond
+        .price_with_metrics(
+            &market(),
+            SETTLEMENT,
+            &[MetricId::Ytw],
+            PricingOptions::default(),
+        )
+        .expect("metric")
+        .get_measures()["ytw"];
+    assert_eq!(worst(&ladder).yield_rate, Some(ytw_val));
 
     // The ladder shows the limiting worst path without a numeric yield.
     let mut below = bullet("LADDER-TODAY-BELOW");
+    below.settlement_convention = bond.settlement_convention.clone();
     below.call_put = Some(CallPutSchedule {
         calls: vec![call(SETTLEMENT, 95.0)],
         puts: vec![],
     });
-    let below = quoted(below, 100.0);
-    let ladder = bond_workout_ladder(&below, &market(), AS_OF).expect("ladder");
+    let mut below = quoted(below, 100.0);
+    below.instrument_pricing_overrides.model_config.tree_model =
+        bond.instrument_pricing_overrides.model_config.tree_model;
+    below.instrument_pricing_overrides.model_config.hw1f_sigma =
+        bond.instrument_pricing_overrides.model_config.hw1f_sigma;
+    below
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = bond
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion;
+    below.instrument_pricing_overrides.model_config.tree_steps =
+        bond.instrument_pricing_overrides.model_config.tree_steps;
+    let ladder = bond_workout_ladder(&below, &market(), SETTLEMENT).expect("ladder");
     let today = worst(&ladder);
     assert_eq!(today.date, SETTLEMENT);
     assert_eq!(today.yield_rate, None);
     let error = below
         .price_with_metrics(
             &market(),
-            AS_OF,
+            SETTLEMENT,
             &[MetricId::Ytw],
             PricingOptions::default(),
         )

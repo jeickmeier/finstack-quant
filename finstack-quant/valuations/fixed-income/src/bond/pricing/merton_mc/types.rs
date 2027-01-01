@@ -22,12 +22,11 @@ pub struct MertonMcRun {
 }
 
 impl MertonMcRun {
-    /// Resolve sampling settings from an instrument's model configuration.
+    /// Resolve sampling settings from an instrument's explicit model configuration.
     ///
-    /// `mc_paths` and `mc_antithetic` fall back to the embedded registry's
-    /// valuations `merton_pik_bond` defaults. The seed is
-    /// `derive_seed(instrument_id, mc_seed_scenario)`, with `"base"` when no
-    /// label is set.
+    /// Requires explicit `mc_paths` (in `2..=10_000_000`), `mc_antithetic`, and
+    /// non-empty `mc_seed_scenario` on `model_config` (VALUATIONS-BONDS-08 §7:
+    /// no embedded defaults).
     ///
     /// # Arguments
     ///
@@ -38,23 +37,46 @@ impl MertonMcRun {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when the registry cannot be loaded or
-    /// `mc_paths` exceeds the workspace path cap.
+    /// Returns a validation error when `mc_paths`, `mc_antithetic`, or
+    /// `mc_seed_scenario` is omitted or out of range.
     pub fn resolve(
         instrument_id: &finstack_quant_core::types::InstrumentId,
         model_config: &finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig,
     ) -> finstack_quant_core::Result<Self> {
+        const MAX_MERTON_PATHS: usize = 10_000_000;
+        let num_paths = model_config.mc_paths.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Bond '{}' Merton MC requires explicit instrument_pricing_overrides.model_config.mc_paths",
+                instrument_id.as_str()
+            ))
+        })?;
+        if !(2..=MAX_MERTON_PATHS).contains(&num_paths) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Bond '{}' Merton MC mc_paths must be in 2..={MAX_MERTON_PATHS} (got {num_paths})",
+                instrument_id.as_str()
+            )));
+        }
+        let antithetic = model_config.mc_antithetic.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Bond '{}' Merton MC requires explicit instrument_pricing_overrides.model_config.mc_antithetic",
+                instrument_id.as_str()
+            ))
+        })?;
+        let seed_label = model_config
+            .mc_seed_scenario
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "Bond '{}' Merton MC requires explicit non-empty instrument_pricing_overrides.model_config.mc_seed_scenario",
+                    instrument_id.as_str()
+                ))
+            })?;
         Ok(Self {
             capture: None,
-            num_paths:
-                finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths(
-                    model_config.mc_paths,
-                    crate::bond::merton_mc_config::DEFAULT_MERTON_PIK_MC_PATHS,
-                )?,
-            seed: model_config.mc_seed(instrument_id, "base"),
-            antithetic: model_config
-                .mc_antithetic
-                .unwrap_or(crate::bond::merton_mc_config::DEFAULT_MERTON_PIK_ANTITHETIC),
+            num_paths,
+            seed: model_config.mc_seed(instrument_id, seed_label),
+            antithetic,
         })
     }
 }
@@ -67,9 +89,12 @@ finstack_quant_core::wire_fields! {
         /// Requested physical-path diagnostics. PVs are dirty amounts in bond currency.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub capture: Option<finstack_quant_models::capture::PricingCapture>,
-        /// Clean price as percentage of par: `dirty_price_pct` minus the accrued
-        /// interest at the valuation date.
-        pub clean_price_pct: f64,
+        /// Clean price as percentage of par when a qualified same-day
+        /// settlement quote bridge applies (`settlement_date == as_of`), or
+        /// `None` when valuing a holder claim without a qualified settlement
+        /// clean/accrued bridge (VALUATIONS-BONDS-08 §8).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub clean_price_pct: Option<f64>,
         /// Dirty price as percentage of par: the mean simulated present value at
         /// the valuation date, including the full next coupon.
         pub dirty_price_pct: f64,
@@ -96,7 +121,7 @@ finstack_quant_core::wire_fields! {
         #[schemars(with = "u32")]
         #[serde(with = "finstack_quant_core::wire::count")]
         pub num_simulated_paths: usize,
-        /// Standard error of the clean price estimate (percentage of par).
+        /// Standard error of the dirty price estimate (percentage of par).
         pub standard_error: f64,
     }
 
@@ -128,16 +153,32 @@ impl<'de> serde::Deserialize<'de> for MertonMcResult {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PathStatistics {
-    /// Fraction of paths that defaulted.
+    /// Fraction of physical paths that defaulted.
     pub default_rate: f64,
+    /// Number of physical paths that defaulted (denominator of `avg_default_time` and `avg_recovery_rate`).
+    #[schemars(with = "u32")]
+    #[serde(with = "finstack_quant_core::wire::count")]
+    pub defaulted_paths: usize,
+    /// Number of physical paths that survived to maturity (denominator of `avg_terminal_notional`).
+    #[schemars(with = "u32")]
+    #[serde(with = "finstack_quant_core::wire::count")]
+    pub surviving_paths: usize,
     /// Average default time (in years) among defaulted paths, or `None` when no path defaulted.
     pub avg_default_time: Option<f64>,
     /// Average terminal notional (reflects PIK accrual) among surviving paths, or `None` when none survived.
     pub avg_terminal_notional: Option<f64>,
     /// Average recovery rate (decimal fraction) among defaulted paths, or `None` when no path defaulted.
     pub avg_recovery_rate: Option<f64>,
-    /// Fraction of coupon dates where PIK was elected.
+    /// Fraction of eligible coupon-parent events where positive PIK capitalization occurred.
     pub pik_exercise_rate: f64,
+    /// Number of eligible coupon-parent events with positive PIK capitalization.
+    #[schemars(with = "u32")]
+    #[serde(with = "finstack_quant_core::wire::count")]
+    pub pik_event_count: usize,
+    /// Total eligible coupon-parent events reached prior to default across all physical paths.
+    #[schemars(with = "u32")]
+    #[serde(with = "finstack_quant_core::wire::count")]
+    pub eligible_coupon_event_count: usize,
 }
 
 impl MertonMcResult {
@@ -177,7 +218,7 @@ impl MertonMcResult {
         let mut columns = vec![
             TableColumn::new(
                 "clean_price_pct",
-                TableColumnData::Float64(vec![self.clean_price_pct]),
+                TableColumnData::NullableFloat64(vec![self.clean_price_pct]),
             ),
             TableColumn::new(
                 "dirty_price_pct",
@@ -223,6 +264,17 @@ impl MertonMcResult {
             "default_rate",
             TableColumnData::Float64(vec![self.path_statistics.default_rate]),
         ));
+        for (name, count) in [
+            ("defaulted_paths", self.path_statistics.defaulted_paths),
+            ("surviving_paths", self.path_statistics.surviving_paths),
+        ] {
+            columns.push(TableColumn::new(
+                name,
+                TableColumnData::Int64(vec![i64::try_from(count).map_err(|_| {
+                    finstack_quant_core::Error::Validation(format!("{name} exceeds i64"))
+                })?]),
+            ));
+        }
         columns.push(TableColumn::new(
             "avg_default_time",
             TableColumnData::NullableFloat64(vec![self.path_statistics.avg_default_time]),
@@ -239,6 +291,20 @@ impl MertonMcResult {
             "pik_exercise_rate",
             TableColumnData::Float64(vec![self.path_statistics.pik_exercise_rate]),
         ));
+        for (name, count) in [
+            ("pik_event_count", self.path_statistics.pik_event_count),
+            (
+                "eligible_coupon_event_count",
+                self.path_statistics.eligible_coupon_event_count,
+            ),
+        ] {
+            columns.push(TableColumn::new(
+                name,
+                TableColumnData::Int64(vec![i64::try_from(count).map_err(|_| {
+                    finstack_quant_core::Error::Validation(format!("{name} exceeds i64"))
+                })?]),
+            ));
+        }
         TableEnvelope::new(columns, Default::default())
     }
 }

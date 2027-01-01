@@ -278,43 +278,12 @@ fn asset_swap_projection_rate(
     fwd.rate_between_dates(start, end, accrual_year_fraction)
 }
 
-/// Swap par rate from `quote_date` to `horizon` used as the I-spread benchmark,
-/// expressed on the bond's yield compounding frequency.
-///
-/// Interpolates the curve's swap calibration quotes when the discount curve
-/// carries them; otherwise builds a proxy fixed leg on the bond's coupon
-/// frequency and day count (annual ACT/ACT for non-fixed coupons) and returns
-/// `(DF(start) − DF(end)) / annuity` on the bond's discount curve.
-///
-/// A swap quote compounds at its own fixed-leg frequency (annual for SOFR
-/// OIS), while the yield it is subtracted from compounds at the bond's coupon
-/// frequency. Each quote is therefore restated before interpolation:
-///
-/// ```text
-/// r_bond = m × ((1 + r_swap / n)^(n / m) − 1)
-/// ```
-///
-/// with `n` the swap's fixed-leg payments per year and `m` the bond's coupon
-/// payments per year. The proxy leg already pays on the bond's frequency.
-///
-/// # Arguments
-///
-/// * `bond` - Bond supplying the yield compounding frequency and the proxy
-///   fixed-leg conventions.
-/// * `disc` - The curve whose par rate the spread is measured over: the bond's
-///   discount curve as the swap proxy for I-spread, the named government curve
-///   for G-spread.
-/// * `quote_date` - Settlement/quote date where the proxy leg starts.
-/// * `horizon` - Workout or maturity date where the proxy leg ends.
-///
-/// # Errors
-///
-/// Returns an error when a swap calibration quote references a rate index
-/// with no registered fixed-leg conventions, or when the proxy fixed leg has
-/// a near-zero annuity.
-pub(crate) fn curve_par_rate(
+/// Sovereign government par yield from `quote_date` to `horizon` computed
+/// directly on the named government discount curve `gov_disc` without reading
+/// swap calibration quotes (VALUATIONS-BONDS-12 §5).
+pub(crate) fn government_par_rate(
     bond: &Bond,
-    disc: &DiscountCurve,
+    gov_disc: &DiscountCurve,
     quote_date: Date,
     horizon: Date,
 ) -> finstack_quant_core::Result<f64> {
@@ -322,14 +291,19 @@ pub(crate) fn curve_par_rate(
         crate::bond::CashflowSpec::Fixed(spec) => {
             (spec.schedule.get_day_count(), spec.schedule.get_frequency())
         }
+        crate::bond::CashflowSpec::Custom(spec) => spec
+            .conventions
+            .as_ref()
+            .map(|c| (c.get_day_count(), c.get_frequency()))
+            .unwrap_or((DayCount::ActAct, Tenor::annual())),
+        crate::bond::CashflowSpec::Amortizing { base, .. } => match base.as_ref() {
+            crate::bond::CashflowSpec::Fixed(spec) => {
+                (spec.schedule.get_day_count(), spec.schedule.get_frequency())
+            }
+            _ => (DayCount::ActAct, Tenor::annual()),
+        },
         _ => (DayCount::ActAct, Tenor::annual()),
     };
-    if let Some(par_swap_rate) = interpolated_swap_quote_rate(disc, quote_date, horizon, frequency)?
-    {
-        return Ok(par_swap_rate);
-    }
-    // The proxy fixed leg uses the raw natural grid; a schedule always has
-    // at least two dates.
     let dates: Vec<Date> = finstack_quant_core::dates::Schedule::builder(quote_date, horizon)?
         .frequency(frequency)
         .stub_rule(StubKind::ShortFront)
@@ -354,9 +328,9 @@ pub(crate) fn curve_par_rate(
     } else {
         None
     };
-    let (par_swap_rate, annuity) =
+    let (par_rate, annuity) =
         crate::bond::pricing::quote_conversions::par_rate_and_annuity_from_discount(
-            disc,
+            gov_disc,
             day_count,
             Some(frequency),
             &dates,
@@ -364,10 +338,179 @@ pub(crate) fn curve_par_rate(
         )?;
     if annuity.abs() < 1e-12 {
         return Err(finstack_quant_core::Error::Validation(
-            "Par-rate spread calculation is undefined for near-zero fixed-leg annuity".to_string(),
+            "Government par-rate calculation is undefined for near-zero fixed-leg annuity"
+                .to_string(),
         ));
     }
-    Ok(par_swap_rate)
+    Ok(par_rate)
+}
+
+/// Whether the bond/market supplies a qualified I-spread swap benchmark
+/// (either an explicit `asw_forward_curve_id` or at least two calibrated swap
+/// quotes on the bond's discount curve).
+pub(crate) fn has_i_spread_benchmark(bond: &Bond, market: &MarketContext) -> bool {
+    if bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id
+        .is_some()
+    {
+        return true;
+    }
+    market
+        .get_discount(bond.discount_curve_id.as_str())
+        .is_ok_and(|disc| {
+            disc.rate_calibration().is_some_and(|cal| {
+                cal.quotes
+                    .iter()
+                    .filter(|q| matches!(q, RateCalibrationQuote::Swap { .. }))
+                    .count()
+                    >= 2
+            })
+        })
+}
+
+/// Qualified swap par rate from `quote_date` to `horizon` used as the I-spread
+/// benchmark, expressed on the bond's yield compounding frequency
+/// (VALUATIONS-BONDS-12 §5).
+///
+/// Uses:
+/// 1. Multi-curve projected floating PV / fixed annuity when the bond supplies
+///    an explicit `asw_forward_curve_id` forward projection curve; or
+/// 2. Bounded linear interpolation of the curve's swap calibration quotes (with
+///    no flat end-tenor clamping).
+///
+/// Rejects single-curve discount-factor telescoping when neither is present.
+pub(crate) fn swap_par_rate(
+    bond: &Bond,
+    market: &MarketContext,
+    disc: &DiscountCurve,
+    quote_date: Date,
+    horizon: Date,
+) -> finstack_quant_core::Result<f64> {
+    if horizon <= quote_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "I-spread swap benchmark requires horizon ({horizon}) strictly after quote_date ({quote_date})"
+        )));
+    }
+    let (day_count, frequency) = match &bond.cashflow_spec {
+        crate::bond::CashflowSpec::Fixed(spec) => {
+            (spec.schedule.get_day_count(), spec.schedule.get_frequency())
+        }
+        crate::bond::CashflowSpec::Custom(spec) => spec
+            .conventions
+            .as_ref()
+            .map(|c| (c.get_day_count(), c.get_frequency()))
+            .unwrap_or((DayCount::ActAct, Tenor::annual())),
+        crate::bond::CashflowSpec::Amortizing { base, .. } => match base.as_ref() {
+            crate::bond::CashflowSpec::Fixed(spec) => {
+                (spec.schedule.get_day_count(), spec.schedule.get_frequency())
+            }
+            _ => (DayCount::ActAct, Tenor::annual()),
+        },
+        _ => (DayCount::ActAct, Tenor::annual()),
+    };
+
+    // 1. Bounded swap calibration quote interpolation when calibrated swap quotes exist.
+    if let Some(par_swap_rate) = interpolated_swap_quote_rate(disc, quote_date, horizon, frequency)?
+    {
+        return Ok(par_swap_rate);
+    }
+
+    // 2. Multi-curve projected floating PV / fixed annuity when an explicit
+    //    forward projection curve is configured on the bond.
+    let Some(fwd_id) = bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id
+        .as_ref()
+    else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "I-spread for bond '{}' requires either bounded swap calibration quotes on '{}' \
+             or an explicit forward projection curve via instrument_pricing_overrides.model_config.asw_forward_curve_id; \
+             single-curve discount-factor swap proxy is disabled",
+            bond.id.as_str(),
+            disc.id().as_str()
+        )));
+    };
+    let fwd = market.get_forward(fwd_id)?;
+    let df_start = disc.df_on_date(quote_date)?;
+    if !df_start.is_finite() || df_start <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "I-spread swap discount factor at quote_date must be finite and positive".into(),
+        ));
+    }
+
+    // Fixed leg on the bond's yield compounding cadence.
+    let fixed_dates: Vec<Date> =
+        finstack_quant_core::dates::Schedule::builder(quote_date, horizon)?
+            .frequency(frequency)
+            .stub_rule(StubKind::ShortFront)
+            .grid(finstack_quant_core::dates::GridMode::Natural)
+            .unadjusted()
+            .build()?
+            .into_iter()
+            .collect();
+    let icma_grid = if day_count == DayCount::ActActIsma && fixed_dates.len() >= 2 {
+        let coupon_period = finstack_quant_cashflows::builder::icma_coupon_period(
+            fixed_dates[0],
+            fixed_dates[1],
+            frequency,
+            StubKind::ShortFront,
+            finstack_quant_core::dates::GridMode::Natural,
+            horizon,
+        )?;
+        Some(finstack_quant_cashflows::builder::IcmaGrid {
+            coupon_period,
+            anchor: horizon,
+        })
+    } else {
+        None
+    };
+    let (_, fixed_annuity) =
+        crate::bond::pricing::quote_conversions::par_rate_and_annuity_from_discount(
+            disc,
+            day_count,
+            Some(frequency),
+            &fixed_dates,
+            icma_grid,
+        )?;
+    if !fixed_annuity.is_finite() || fixed_annuity.abs() < 1e-12 {
+        return Err(finstack_quant_core::Error::Validation(
+            "I-spread multi-curve swap fixed-leg annuity must be finite and non-zero".into(),
+        ));
+    }
+
+    // Floating leg projected off `fwd` using the bond's ASW index conventions.
+    let (idx_id, float_dc, float_freq) = asw_index_conventions(bond)?;
+    let conv = ConventionRegistry::try_global()?.require_rate_index(idx_id)?;
+    let float_dates = asw_leg_schedule(quote_date, horizon, float_freq, StubKind::ShortBack, None)?;
+    if float_dates.len() < 2 {
+        return Err(finstack_quant_core::Error::Validation(
+            "I-spread multi-curve swap requires at least two floating schedule dates".into(),
+        ));
+    }
+    let mut float_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let mut prev = float_dates[0];
+    for &d in &float_dates[1..] {
+        let df_d = disc.df_on_date(d)? / df_start;
+        let coupon_unit = if conv.kind == RateIndexKind::OvernightRfr {
+            overnight_period_growth(
+                fwd.as_ref(),
+                prev,
+                d,
+                conv.day_count,
+                &conv.fixing_calendar_id,
+                None,
+            )?
+        } else {
+            let yf = float_dc.year_fraction(prev, d, DayCountContext::default())?;
+            asset_swap_projection_rate(fwd.as_ref(), prev, d, yf)? * yf
+        };
+        float_pv.add(coupon_unit * df_d)?;
+        prev = d;
+    }
+    Ok(float_pv.get_total()? / fixed_annuity)
 }
 
 /// Date an I-spread or G-spread par rate runs to from the quote date: the exit
@@ -435,7 +578,15 @@ fn interpolated_swap_quote_rate(
         maturity,
         finstack_quant_core::dates::DayCountContext::default(),
     )?;
-    if target <= swap_quotes[0].0 {
+    let first_t = swap_quotes[0].0;
+    let last_t = swap_quotes.last().map(|(t, _)| *t).unwrap_or(first_t);
+    if target < first_t - 1e-12 || target > last_t + 1e-12 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "I-spread swap benchmark target tenor {target:.6}y lies outside calibrated swap quote \
+             domain [{first_t:.6}y, {last_t:.6}y]; flat end-tenor clamping is disabled"
+        )));
+    }
+    if target <= first_t {
         return Ok(Some(swap_quotes[0].1));
     }
     for pair in swap_quotes.windows(2) {
@@ -449,13 +600,15 @@ fn interpolated_swap_quote_rate(
     Ok(swap_quotes.last().map(|(_, rate)| *rate))
 }
 
-/// Whether `spec` is deterministic fixed cash (plain fixed, step-up, or
-/// amortizing over either), excluding floating-rate bond legs.
+/// Whether `spec` is deterministic fixed cash (plain fixed, step-up, zero-coupon, or
+/// amortizing over any of them), excluding floating-rate and custom schedules.
 pub(crate) fn is_asw_fixed_spec(spec: &crate::bond::CashflowSpec) -> bool {
     match spec {
-        crate::bond::CashflowSpec::Fixed(_) | crate::bond::CashflowSpec::StepUp(_) => true,
+        crate::bond::CashflowSpec::Fixed(_)
+        | crate::bond::CashflowSpec::StepUp(_)
+        | crate::bond::CashflowSpec::ZeroCoupon(_) => true,
         crate::bond::CashflowSpec::Amortizing { base, .. } => is_asw_fixed_spec(base),
-        crate::bond::CashflowSpec::Floating(_) => false,
+        crate::bond::CashflowSpec::Floating(_) | crate::bond::CashflowSpec::Custom(_) => false,
     }
 }
 
@@ -893,7 +1046,7 @@ pub(crate) fn build_asset_swap_terms_with_spec(
     forward_override: Option<(&ForwardCurve, f64, Option<DayCount>)>,
     workout_end: Option<(Date, &[(Date, finstack_quant_core::money::Money)])>,
 ) -> finstack_quant_core::Result<AssetSwapTerms> {
-    let params = bond.cashflow_spec.schedule();
+    let params_opt = bond.cashflow_spec.try_schedule();
     let swap_disc_id = spec
         .swap_discount_curve_id
         .as_ref()
@@ -1050,9 +1203,19 @@ pub(crate) fn build_asset_swap_terms_with_spec(
     } else {
         None
     };
-    let (fwd_ref, float_spread_bp): (Option<&ForwardCurve>, f64) = match forward_override {
-        Some((fwd, spread_bp, _)) => (Some(fwd), spread_bp),
-        None => (owned_fwd.as_deref(), spec.float_spread_bp),
+    let (fwd_ref, float_spread_bp): (&ForwardCurve, f64) = match forward_override {
+        Some((fwd, spread_bp, _)) => (fwd, spread_bp),
+        None => {
+            let fwd = owned_fwd.as_deref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "ASW for bond '{}' requires an explicit forward projection curve \
+                     (set instrument_pricing_overrides.model_config.asw_forward_curve_id or \
+                     AswSwapLegSpec::float_forward_curve_id); single-curve discount-factor telescoping is disabled",
+                    bond.id.as_str()
+                ))
+            })?;
+            (fwd, spec.float_spread_bp)
+        }
     };
     let index_opt = spec.float_index_id.as_ref().or(bond
         .instrument_pricing_overrides
@@ -1070,7 +1233,7 @@ pub(crate) fn build_asset_swap_terms_with_spec(
     } else if let (Some(day_count), Some(frequency)) = (spec.float_day_count, spec.float_frequency)
     {
         (day_count, frequency, None)
-    } else if fwd_ref.is_some() {
+    } else {
         let (id, basis, frequency) = asw_index_conventions(bond)?;
         let conv = ConventionRegistry::try_global()?.require_rate_index(id)?;
         let on_info = if conv.kind == RateIndexKind::OvernightRfr {
@@ -1079,22 +1242,22 @@ pub(crate) fn build_asset_swap_terms_with_spec(
             None
         };
         (basis, frequency, on_info)
-    } else {
-        (bond.cashflow_spec.day_count(), params.get_frequency(), None)
     };
     let float_day_count = spec.float_day_count.unwrap_or(default_float_dc);
     let float_frequency = spec.float_frequency.unwrap_or(default_float_freq);
     let float_stub = spec.float_stub.unwrap_or(StubKind::ShortBack);
     let float_bdc = spec
         .float_business_day_convention
-        .unwrap_or_else(|| params.get_business_day_convention());
+        .or_else(|| bond.cashflow_spec.business_day_convention())
+        .unwrap_or(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing);
 
     let leg_start = spec.seasoned_start.unwrap_or(settlement);
     let cal_id = spec
         .float_calendar_id
         .as_ref()
         .map(|id| id.as_str())
-        .or_else(|| params.get_calendar_id().map(|id| id.as_str()));
+        .or_else(|| params_opt.and_then(|p| p.get_calendar_id().map(|id| id.as_str())))
+        .or_else(|| bond.cashflow_spec.calendar_id());
     let calendar = cal_id
         .map(finstack_quant_core::dates::calendar_by_id_strict)
         .transpose()?;
@@ -1159,35 +1322,25 @@ pub(crate) fn build_asset_swap_terms_with_spec(
             )?
         };
         let df_d = disc.df_on_date(d)? / df_settlement;
-        let base_coupon_unit = match fwd_ref {
-            Some(fwd) => {
-                if let Some((idx, on_dc, ref cal_id)) = overnight_info {
-                    let s = seasoned.or(Some((market, as_of, idx)));
-                    overnight_period_growth(fwd, prev, d, on_dc, cal_id, s)?
-                } else {
-                    let fwd_rate = match seasoned {
-                        Some((mkt, as_of_d, index)) if prev < as_of_d => {
-                            let fixing_id =
-                                finstack_quant_core::market_data::fixings::fixing_series_id(
-                                    index.as_str(),
-                                );
-                            let fixings = mkt.get_series(&fixing_id).map_err(|_| {
-                                finstack_quant_core::Error::Validation(format!(
-                                    "Seasoned asset swap requires historical fixing series '{}' for reset date {}",
-                                    fixing_id, prev
-                                ))
-                            })?;
-                            fixings.get_value_exact(prev)?
-                        }
-                        _ => asset_swap_projection_rate(fwd, prev, d, yf)?,
-                    };
-                    fwd_rate * yf
+        let base_coupon_unit = if let Some((idx, on_dc, ref cal_id)) = overnight_info {
+            let s = seasoned.or(Some((market, as_of, idx)));
+            overnight_period_growth(fwd_ref, prev, d, on_dc, cal_id, s)?
+        } else {
+            let fwd_rate = match seasoned {
+                Some((mkt, as_of_d, index)) if prev < as_of_d => {
+                    let fixing_id =
+                        finstack_quant_core::market_data::fixings::fixing_series_id(index.as_str());
+                    let fixings = mkt.get_series(&fixing_id).map_err(|_| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "Seasoned asset swap requires historical fixing series '{}' for reset date {}",
+                            fixing_id, prev
+                        ))
+                    })?;
+                    fixings.get_value_exact(prev)?
                 }
-            }
-            None => {
-                let df_prev = disc.df_on_date(prev)? / df_settlement;
-                df_prev / df_d - 1.0
-            }
+                _ => asset_swap_projection_rate(fwd_ref, prev, d, yf)?,
+            };
+            fwd_rate * yf
         };
         float_pv.add(period_notional * (base_coupon_unit + spread * yf) * df_d)?;
         float_ann.add(period_notional * yf * df_d)?;
@@ -1531,7 +1684,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1541,13 +1694,13 @@ mod tests {
 }
         .expect("fixed bond");
 
-        let base_par = curve_par_rate(&bond, &disc, base, maturity).expect("base par rate");
+        let base_par = government_par_rate(&bond, &disc, base, maturity).expect("base par rate");
         let shocked_disc = disc
             .apply_bump(BumpSpec::parallel_bp(100.0))
             .expect("100bp parallel bump");
         assert!(shocked_disc.rate_calibration().is_none());
         let shocked_par =
-            curve_par_rate(&bond, &shocked_disc, base, maturity).expect("shocked par rate");
+            government_par_rate(&bond, &shocked_disc, base, maturity).expect("shocked par rate");
         assert!(
             shocked_par > base_par + 0.008,
             "shocked par rate must move with discount factors instead of reading stale swap quotes: base={base_par}, shocked={shocked_par}"
@@ -1565,13 +1718,14 @@ mod tests {
 
         let mut spec = crate::bond::CashflowSpec::fixed(0.04, Tenor::annual(), DayCount::Thirty360)
             .expect("spec");
-        spec.schedule_mut()
+        spec.try_schedule_mut()
+            .expect("fixed schedule")
             .update(|input| {
                 input.business_day_convention =
                     finstack_quant_core::dates::BusinessDayConvention::Following
             })
             .expect("valid adjustment");
-        let bond = Bond::builder()
+        let mut bond = Bond::builder()
             .id("ASW-WEEKEND".into())
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .issue_date(issue)
@@ -1583,6 +1737,10 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .build()
             .expect("bond");
+        bond.instrument_pricing_overrides
+            .model_config
+            .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+        bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
         let disc = DiscountCurve::builder("USD-OIS")
             .base_date(issue)
             .day_count(DayCount::Act365F)
@@ -1596,7 +1754,24 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("disc");
-        let market = MarketContext::new().insert(disc).expect("market");
+        let fwd = ForwardCurve::builder("USD-SOFR-3M")
+            .base_date(issue)
+            .day_count(DayCount::Act365F)
+            .knots([
+                (0.0, 1.0),
+                (1.0, 0.96),
+                (2.0, 0.92),
+                (2.0054794520547947, 0.919),
+            ])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("fwd");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("market")
+            .insert(fwd)
+            .expect("fwd");
 
         let (coupon_pv, _, _) =
             settlement_asw_components(&bond, &market, issue, issue).expect("settlement asw");
@@ -1681,7 +1856,17 @@ mod tests {
             .discount_curve_id("DISC".into())
             .build()
             .expect("bond");
-        bond.settlement_convention = None;
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        });
+        bond.instrument_pricing_overrides
+            .model_config
+            .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+        bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
         let disc = DiscountCurve::builder("DISC")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
@@ -1690,7 +1875,19 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("disc");
-        let market = MarketContext::new().insert(disc).expect("market");
+        let fwd = ForwardCurve::builder("USD-SOFR-3M")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 0.96), (2.0, 0.92), (3.0, 0.88)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("fwd");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("market")
+            .insert(fwd)
+            .expect("fwd");
         // Intermediate amort at 2026-01-01 = 25, coupon = 6 (total 31).
         // Workout exit at 2027-01-01 retires remaining par 75 + coupon 4.5 + call premium 2 = 81.5.
         let workout_flows = vec![
