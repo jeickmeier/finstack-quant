@@ -521,6 +521,45 @@ fn discrete_dividend_greeks_are_computed() {
 }
 
 #[test]
+fn cashflow_schedule_honors_discharged_and_overdue_exercise() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+
+    let expiry = date(2025, 7, 3);
+    let settle = date(2025, 7, 7);
+    let mut option = base_option(expiry);
+    option.strike = 100.0;
+    option.quantity = 10.0;
+    option.exercise = Some(EquityOptionExercise::new(expiry, 112.0, settle, true));
+    let market = MarketContext::new();
+
+    // Unpaid exercise exports the contractual cash settlement.
+    let unpaid = option
+        .raw_cashflow_schedule(&market, expiry)
+        .expect("unpaid schedule");
+    assert_eq!(unpaid.get_flows().len(), 1);
+    assert_eq!(unpaid.get_flows()[0].get_date(), settle);
+    assert_eq!(unpaid.get_flows()[0].get_amount().amount(), 120.0);
+
+    // Overdue without discharge proof must error.
+    let overdue_err = option
+        .raw_cashflow_schedule(&market, date(2025, 7, 8))
+        .expect_err("overdue undischarge must fail");
+    assert!(overdue_err.to_string().contains("discharge proof"));
+
+    // Discharged exercise emits no remaining cashflow on or after settlement.
+    option.exercise =
+        Some(EquityOptionExercise::new(expiry, 112.0, settle, true).with_discharged(true));
+    let discharged = option
+        .raw_cashflow_schedule(&market, expiry)
+        .expect("discharged schedule");
+    assert!(discharged.get_flows().is_empty());
+    let after = option
+        .raw_cashflow_schedule(&market, date(2025, 7, 8))
+        .expect("discharged post-settlement schedule");
+    assert!(after.get_flows().is_empty());
+}
+
+#[test]
 fn bermudan_pricing_is_rejected_without_schedule() {
     let as_of = date(2025, 1, 3);
     let expiry = date(2025, 7, 3);

@@ -134,32 +134,61 @@ pub(super) fn selected_equity_theta(context: &mut MetricContext) -> Result<f64> 
     }
 
     let option: &crate::equity_option::EquityOption = context.instrument_as()?;
+    let option_clone = option.clone();
     let as_of = context.as_of;
-    let rolled_date = match option.metric_pricing_overrides.theta_period {
-        Some(period) => period.add_to_date(
+    let period =
+        finstack_quant_valuations_core::metrics::sensitivities::theta::theta_period(context);
+    let rolled_date =
+        finstack_quant_valuations_core::metrics::sensitivities::theta::calculate_theta_date(
             as_of,
-            None,
-            finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-        )?,
-        None => as_of.next_day().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("equity theta roll exceeds calendar".into())
-        })?,
-    };
-    if as_of > option.expiry
-        || (as_of == option.expiry && !option.includes_valuation_date_cashflows())
+            period,
+            Some(option_clone.expiry),
+        )?;
+    let horizon_days = (rolled_date - as_of).whole_days() as f64;
+    if as_of > option_clone.expiry
+        || (as_of == option_clone.expiry && !option_clone.includes_valuation_date_cashflows())
     {
+        context.insert_computed(
+            finstack_quant_valuations_core::metrics::MetricId::ThetaCarry,
+            0.0,
+        )?;
+        context.insert_computed(
+            finstack_quant_valuations_core::metrics::MetricId::ThetaRollDown,
+            0.0,
+        )?;
+        context.insert_computed(
+            finstack_quant_valuations_core::metrics::MetricId::ThetaPeriodDays,
+            horizon_days,
+        )?;
         return Ok(0.0);
     }
+    let base_pv = context.reprice_instrument_raw(&option_clone, &context.curves, as_of)?;
     let rolled_market = re_anchor_stochastic_vol(
         context.curves.condition_from(as_of, rolled_date)?,
-        &option.underlying_ticker,
+        &option_clone.underlying_ticker,
         as_of,
         rolled_date,
     )?;
-    let held = option.theta_observed_state(&context.curves, as_of, rolled_date, model)?;
-    let rolled_inst = held.as_deref().unwrap_or(option);
-    let rolled_pv = context.reprice_instrument_money(rolled_inst, &rolled_market, rolled_date)?;
-    Ok(rolled_pv.amount() - context.base_value.amount())
+    let held = option_clone.theta_observed_state(&context.curves, as_of, rolled_date, model)?;
+    let rolled_inst = held.as_deref().unwrap_or(&option_clone);
+    let rolled_pv = context.reprice_instrument_raw(rolled_inst, &rolled_market, rolled_date)?;
+    let carry = option_clone
+        .period_cash_override(&rolled_market, as_of, rolled_date, option_clone.currency)?
+        .map_or(0.0, |c| c.total.amount());
+    let roll_down = rolled_pv - base_pv;
+    context.insert_computed(
+        finstack_quant_valuations_core::metrics::MetricId::ThetaCarry,
+        carry,
+    )?;
+    context.insert_computed(
+        finstack_quant_valuations_core::metrics::MetricId::ThetaRollDown,
+        roll_down,
+    )?;
+    context.insert_computed(
+        finstack_quant_valuations_core::metrics::MetricId::ThetaPeriodDays,
+        horizon_days,
+    )?;
+    Ok(carry + roll_down)
 }
 
 #[cfg(test)]
@@ -467,6 +496,43 @@ mod tests {
             (weekly - (-0.06571415018686277)).abs() < 1e-6,
             "weekly {weekly}"
         );
+        let base_pv = crate::EQUITY
+            .pricers()
+            .price_with_metrics(
+                &option,
+                ModelKey::HestonFourier,
+                &market,
+                date!(2025 - 01 - 01),
+                &[],
+                PricingOptions::default(),
+            )
+            .expect("base pv")
+            .value;
+        let mut ctx = finstack_quant_valuations_core::metrics::MetricContext::new(
+            std::sync::Arc::new(option.clone()),
+            std::sync::Arc::new(market.clone()),
+            date!(2025 - 01 - 01),
+            base_pv,
+            finstack_quant_valuations_core::metrics::MetricContext::default_config(),
+        );
+        ctx.set_metric_pricing_overrides(Some(option.metric_pricing_overrides.clone()));
+        ctx.set_pricer_dispatch(
+            finstack_quant_valuations_core::pricer::PricingDispatch::Registered {
+                model: ModelKey::HestonFourier,
+                registry: std::sync::Arc::new(crate::EQUITY.pricers().clone()),
+            },
+        );
+        let total = super::selected_equity_theta(&mut ctx).expect("Heston weekly theta breakdown");
+        assert_eq!(
+            ctx.computed_metric(&MetricId::ThetaPeriodDays).unwrap(),
+            7.0
+        );
+        assert_eq!(ctx.computed_metric(&MetricId::ThetaCarry).unwrap(), 0.0);
+        assert!(
+            (ctx.computed_metric(&MetricId::ThetaRollDown).unwrap() - total).abs() < 1e-12,
+            "ThetaRollDown must match total theta when carry is zero"
+        );
+        assert!((total - weekly).abs() < 1e-12);
 
         option.expiry = date!(2025 - 01 - 02);
         let err = crate::EQUITY

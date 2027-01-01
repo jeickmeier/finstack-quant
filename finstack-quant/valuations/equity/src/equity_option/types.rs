@@ -896,25 +896,39 @@ impl finstack_quant_cashflows::CashflowScheduleSource for EquityOption {
         _curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate()?;
         let mut flows = Vec::new();
         let repr = if let Some(exercise) = self.exercise
             && as_of >= exercise.date
             && exercise.exercised
             && self.settlement == SettlementType::Cash
-            && as_of <= exercise.settlement_date
         {
-            let intrinsic = match self.option_type {
-                OptionType::Call => exercise.spot - self.strike,
-                OptionType::Put => self.strike - exercise.spot,
-            };
-            let amount = intrinsic * self.quantity;
-            if amount != 0.0 {
-                flows.push((
-                    exercise.settlement_date,
-                    finstack_quant_core::money::Money::from_model_value(amount, self.currency)?,
-                ));
+            if as_of > exercise.settlement_date {
+                if !exercise.discharged {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "EquityOption '{}' exercised settlement {} is past due on {as_of} without discharge proof (set exercise.discharged = true)",
+                        self.id, exercise.settlement_date
+                    )));
+                }
+                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+            } else if exercise.discharged {
+                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+            } else {
+                let intrinsic = match self.option_type {
+                    OptionType::Call => exercise.spot - self.strike,
+                    OptionType::Put => self.strike - exercise.spot,
+                };
+                let amount = intrinsic * self.quantity;
+                if amount != 0.0 {
+                    flows.push((
+                        exercise.settlement_date,
+                        finstack_quant_core::money::Money::from_model_value(amount, self.currency)?,
+                    ));
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+                } else {
+                    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+                }
             }
-            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
         } else {
             finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
         };

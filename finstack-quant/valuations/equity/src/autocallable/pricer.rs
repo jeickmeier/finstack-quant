@@ -137,61 +137,62 @@ pub(super) fn confirmed_cashflow_schedule(
     use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_valuations_core::instruments::Instrument;
 
+    inst.validate()?;
     let mut flows = Vec::new();
-    if as_of > inst.expiry {
-        return finstack_quant_cashflows::schedule_from_dated_flows(
-            flows,
-            finstack_quant_core::cashflow::CFKind::Fixed,
-            None,
-            finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
-            ),
-        );
-    }
-
-    let disc = curves.get_discount(inst.discount_curve_id.as_str())?;
     let history = observed_history(inst, inst.initial_level, as_of)?;
+    for row in &inst.observations[history.observed..] {
+        if let (Some(status), Some(due)) = (row.coupon_status, row.payment_date) {
+            PaymentDisposition::payable(Some(status), due, as_of)?;
+        }
+    }
+    let redemption = history.redemption_ratio(inst, inst.initial_level)?;
+    let fully_observed = history.called.is_some() || redemption.is_some();
+    let principal_date = history.called.unwrap_or(inst.expiry);
+    let principal_due = PaymentDisposition::payable(inst.principal_status, principal_date, as_of)?;
+
+    let factor_on = |date: Date| {
+        if date == as_of {
+            Ok(1.0)
+        } else {
+            curves
+                .get_discount(inst.discount_curve_id.as_str())?
+                .df_between_dates(as_of, date)
+        }
+    };
     let ccy = inst.notional.currency();
     let mut known_pv = 0.0;
 
     for &(idx, pay_date, coupon) in &history.coupons {
-        let discharged =
-            inst.observations[idx].coupon_status == Some(PaymentDisposition::Discharged);
-        if !discharged && pay_date >= as_of {
+        let status = inst.observations[idx].coupon_status;
+        if PaymentDisposition::payable(status, pay_date, as_of)? {
             let amt = inst.notional.checked_mul(coupon)?;
             if amt.amount() != 0.0 {
-                let df = disc.as_ref().df_between_dates(as_of, pay_date)?;
-                known_pv += amt.amount() * df;
+                if !fully_observed {
+                    known_pv += amt.amount() * factor_on(pay_date)?;
+                }
                 flows.push((pay_date, amt));
             }
         }
     }
 
-    let principal_discharged = inst.principal_status == Some(PaymentDisposition::Discharged);
-    let fully_observed = if let Some(call_date) = history.called {
-        if !principal_discharged && call_date >= as_of {
-            flows.push((call_date, inst.notional));
+    if fully_observed && principal_due {
+        let amt = inst.notional.checked_mul_f64(redemption.unwrap_or(1.0))?;
+        if amt.amount() != 0.0 {
+            flows.push((principal_date, amt));
         }
-        true
-    } else if let Some(ratio) = history.redemption_ratio(inst, inst.initial_level)? {
-        if !principal_discharged && inst.expiry >= as_of {
-            let amt = inst.notional.checked_mul_f64(ratio)?;
-            if amt.amount() != 0.0 {
-                flows.push((inst.expiry, amt));
-            }
-        }
-        true
-    } else {
-        false
-    };
+    }
 
     let repr = if fully_observed {
-        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        if flows.is_empty() {
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        } else {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        }
     } else {
-        let total_pv = inst.base_value(curves, as_of)?.amount();
+        let total_pv = inst.base_value_raw(curves, as_of)?;
         let residual_pv = total_pv - known_pv;
         if residual_pv != 0.0 {
-            let df = disc.as_ref().df_between_dates(as_of, inst.expiry)?;
+            let df = factor_on(inst.expiry)?;
             let expected = if df > 0.0 {
                 residual_pv / df
             } else {
