@@ -63,16 +63,18 @@ impl MetricCalculator for TermLoanRecovery01Calculator {
     }
 }
 
-/// `jump_to_default`: value on immediate default less current value, in currency,
-/// for the whole loan, from the lender's perspective.
+/// `jump_to_default`: value on immediate default less matched raw holder PV `H0`,
+/// in currency, for the whole loan, from the lender's perspective (Rec 09 §9).
 ///
 /// ```text
-/// jump_to_default = R × funded balance(as_of) − PV(as_of)
+/// jump_to_default = R × N_rec + H_surviving − H0
 /// ```
 ///
-/// The value on default is what the tree pays: `R` of the curve times the funded
-/// balance after events on `as_of`, without accrued interest. An undrawn delayed
-/// draw is not part of the claim.
+/// - `N_rec`: funded balance on `as_of` plus principal due but not yet paid.
+/// - `H_surviving`: non-principal cash-settlement claims due on `as_of`
+///   (`is_cash_settlement() && !is_principal_like()`, excluding non-cash PIK).
+/// - `H0`: unrounded raw holder PV on `as_of` evaluated through
+///   [`with_term_loan_risk_view`] (never the naked settlement quote mark).
 pub(super) struct TermLoanJumpToDefaultCalculator;
 
 impl MetricCalculator for TermLoanJumpToDefaultCalculator {
@@ -92,31 +94,33 @@ impl MetricCalculator for TermLoanJumpToDefaultCalculator {
         let funded_balance = schedule.outstanding_at_dates(&[context.as_of])?[0].amount();
         let unpaid_due_par = crate::balance_path::principal_due_unpaid(&schedule, context.as_of);
         let recoverable_par = funded_balance + unpaid_due_par;
-        // Surviving same-day non-principal cash claims (e.g. coupons/fees due on
-        // as_of) survive immediate default when the loan includes valuation-date
-        // cashflows (Rec 09 §9: R * N_rec + H_surviving - H0).
-        let h_surviving = {
-            let loan: &TermLoan = context.instrument_as()?;
-            if loan.includes_valuation_date_cashflows() {
-                schedule
-                    .get_flows()
-                    .iter()
-                    .filter(|cf| {
-                        cf.get_date() == context.as_of && !cf.get_kind().is_principal_like()
-                    })
-                    .map(|cf| cf.get_amount().amount())
-                    .sum::<f64>()
-            } else {
-                0.0
-            }
-        };
-        Ok(recovery * recoverable_par + h_surviving - context.base_value.amount())
+        // Surviving same-day non-principal cash-settlement claims (e.g. coupons
+        // or fees paying on `as_of`; non-cash `CFKind::Pik` is excluded).
+        let h_surviving: f64 = schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| {
+                cf.get_date() == context.as_of
+                    && cf.get_kind().is_cash_settlement()
+                    && !cf.get_kind().is_principal_like()
+            })
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        // Raw unrounded holder PV `H0` from the quote-reproducing risk view,
+        // never raw `context.base_value` (which is a settlement quote mark when
+        // `quoted_clean_price_pct` is set).
+        let h0 = with_term_loan_risk_view(context, |ctx| {
+            let loan: &TermLoan = ctx.instrument_as()?;
+            loan.value_raw(&ctx.curves, ctx.as_of)
+        })?;
+        Ok(recovery * recoverable_par + h_surviving - h0)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_cashflows::builder::CouponType;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::MarketContext;
@@ -128,7 +132,7 @@ mod tests {
     use time::macros::date;
 
     #[test]
-    fn term_loan_jtd_includes_same_day_coupon_and_due_par() {
+    fn term_loan_jtd_includes_same_day_cash_claim_excludes_pik_and_uses_raw_holder_pv() {
         let mut loan = TermLoan::example().expect("example");
         loan.credit_curve_id = Some("HAZ".into());
         loan.issue_date = date!(2024 - 03 - 01);
@@ -144,6 +148,13 @@ mod tests {
             };
         loan.business_day_convention = finstack_quant_core::dates::BusinessDayConvention::Following;
         loan.calendar_id = Some("weekends_only".into());
+        let model = &mut loan.instrument_pricing_overrides.model_config;
+        model.substeps_per_day = Some(1);
+        model.hw1f_sigma = Some(0.0);
+        model.hw1f_mean_reversion = Some(0.0);
+        model.hazard_sigma = Some(0.0);
+        model.hazard_mean_reversion = Some(0.0);
+
         let as_of = date!(2025 - 03 - 01);
         let disc = DiscountCurve::builder(loan.discount_curve_id.clone())
             .base_date(as_of)
@@ -165,12 +176,16 @@ mod tests {
             .expect("disc")
             .insert(haz)
             .expect("haz");
-        let base = Money::from((950_000_i64, Currency::USD));
+
+        let h0 = loan.value_raw(&market, as_of).expect("raw holder pv");
+        // Pass a deliberately distinct dummy base_value to prove JTD uses raw H0,
+        // never context.base_value.
+        let dummy_base = Money::from((123_456_i64, Currency::USD));
         let mut ctx = MetricContext::new(
             Arc::new(loan.clone()),
-            Arc::new(market),
+            Arc::new(market.clone()),
             as_of,
-            base,
+            dummy_base,
             MetricContext::default_config(),
         );
         let jtd = TermLoanJumpToDefaultCalculator
@@ -185,8 +200,91 @@ mod tests {
         );
         // Recovery covers 600k funded + 100k unpaid_due_par = 700k -> 0.40 * 700k = 280k.
         assert!(
-            (jtd - (0.40 * 700_000.0 - 950_000.0)).abs() < 1e-6,
-            "jtd={jtd}"
+            (jtd - (0.40 * 700_000.0 - h0)).abs() < 1e-6,
+            "jtd={jtd}, h0={h0}"
+        );
+
+        // Same-day unadjusted coupon on 2025-03-01 enters h_surviving for Cash,
+        // and is excluded for PIK.
+        let mut cash_same_day = loan.clone();
+        cash_same_day.business_day_convention =
+            finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
+        let h0_cash = cash_same_day.value_raw(&market, as_of).expect("h0 cash");
+        let cash_sched =
+            crate::term_loan::cashflows::generate_cashflows(&cash_same_day, &market, as_of)
+                .expect("cash sched");
+        let same_day_coupon: f64 = cash_sched
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_date() == as_of && cf.get_kind().is_coupon())
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        assert!(same_day_coupon > 0.0, "same-day coupon must be positive");
+        let mut cash_ctx = MetricContext::new(
+            Arc::new(cash_same_day.clone()),
+            Arc::new(market.clone()),
+            as_of,
+            dummy_base,
+            MetricContext::default_config(),
+        );
+        let jtd_cash = TermLoanJumpToDefaultCalculator
+            .calculate(&mut cash_ctx)
+            .expect("jtd cash");
+        // Unadjusted 2025-03-01 pays 100k amort on 2025-03-01 (no unpaid_due_par), leaving 600k funded.
+        assert!(
+            (jtd_cash - (0.40 * 600_000.0 + same_day_coupon - h0_cash)).abs() < 1e-6,
+            "jtd_cash={jtd_cash}, coupon={same_day_coupon}, h0={h0_cash}"
+        );
+
+        let mut pik_same_day = cash_same_day;
+        pik_same_day.coupon_type = CouponType::Pik;
+        let h0_pik = pik_same_day.value_raw(&market, as_of).expect("h0 pik");
+        let pik_sched =
+            crate::term_loan::cashflows::generate_cashflows(&pik_same_day, &market, as_of)
+                .expect("pik sched");
+        let pik_funded = pik_sched.outstanding_at_dates(&[as_of]).expect("out")[0].amount();
+        let mut pik_ctx = MetricContext::new(
+            Arc::new(pik_same_day),
+            Arc::new(market.clone()),
+            as_of,
+            dummy_base,
+            MetricContext::default_config(),
+        );
+        let jtd_pik = TermLoanJumpToDefaultCalculator
+            .calculate(&mut pik_ctx)
+            .expect("jtd pik");
+        // Non-cash PIK is capitalized into funded balance and excluded from h_surviving.
+        assert!(
+            (jtd_pik - (0.40 * pik_funded - h0_pik)).abs() < 1e-6,
+            "jtd_pik={jtd_pik}, pik_funded={pik_funded}, h0_pik={h0_pik}"
+        );
+
+        // Quoted loan: JTD must subtract raw holder PV H0 from risk view, not naked settlement quote.
+        let mut quoted = loan;
+        quoted.settlement_days = 2;
+        quoted
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(90.0);
+        let quote_base = quoted.value(&market, as_of).expect("quoted base");
+        let mut quoted_ctx = MetricContext::new(
+            Arc::new(quoted),
+            Arc::new(market),
+            as_of,
+            quote_base,
+            MetricContext::default_config(),
+        );
+        let jtd_quoted = TermLoanJumpToDefaultCalculator
+            .calculate(&mut quoted_ctx)
+            .expect("jtd quoted");
+        let expected_h0 = with_term_loan_risk_view(&mut quoted_ctx, |ctx| {
+            let l: &TermLoan = ctx.instrument_as()?;
+            l.value_raw(&ctx.curves, ctx.as_of)
+        })
+        .expect("risk view H0");
+        assert!(
+            (jtd_quoted - (0.40 * 700_000.0 - expected_h0)).abs() < 1e-6,
+            "jtd_quoted={jtd_quoted}, expected_h0={expected_h0}, quote_base={quote_base}"
         );
     }
 }

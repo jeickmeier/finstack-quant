@@ -8,7 +8,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
@@ -53,6 +52,9 @@ fn test_ytc_uses_quoted_clean_price_pct_when_present() {
             call_type: LoanCallType::Hard,
         }],
     });
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
 
     let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
@@ -73,8 +75,9 @@ fn test_ytc_uses_quoted_clean_price_pct_when_present() {
         "Expected positive finite YTC before quoting, got {ytc_base}"
     );
 
-    loan.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(95.0);
+    loan.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(95.0);
     let quoted = loan
         .price_with_metrics(
             &market,

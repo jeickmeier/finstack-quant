@@ -777,13 +777,15 @@ mod margin_stepup_period_semantics {
     use finstack_quant_valuations_fixed_income::term_loan::TermLoanCovenantEvents;
     use rust_decimal::Decimal;
 
-    /// Off-cycle step date in the middle of the second quarterly period.
-    const STEP_DATE: finstack_quant_core::dates::Date = date!(2025 - 05 - 15);
+    /// Off-cycle step date in the middle of the second quarterly period (must be rejected per Rec 07 §5).
+    const OFF_GRID_STEP_DATE: finstack_quant_core::dates::Date = date!(2025 - 05 - 15);
+    /// Exact start date of the third quarterly period.
+    const ON_GRID_STEP_DATE: finstack_quant_core::dates::Date = date!(2025 - 07 - 01);
 
-    fn stepup_covenants() -> TermLoanCovenantEvents {
+    fn stepup_covenants(date: finstack_quant_core::dates::Date) -> TermLoanCovenantEvents {
         TermLoanCovenantEvents {
             margin_steps: vec![MarginStep {
-                date: STEP_DATE,
+                date,
                 delta_bp: rust_decimal_macros::dec!(100),
             }],
             ..Default::default()
@@ -937,8 +939,39 @@ mod margin_stepup_period_semantics {
 
     #[test]
     fn test_floating_stepup_applies_from_next_period_start_without_stub() {
+        // Rec 07 §5: off-grid margin step date must be rejected (no undisclosed forward snapping).
+        let off_grid = TermLoan::builder()
+            .id("TL-STEP-FL-OFFGRID".into())
+            .currency(Currency::USD)
+            .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
+            .issue_date(date!(2025 - 01 - 01))
+            .maturity(date!(2026 - 01 - 01))
+            .rate(build_floating_loan("TL-STEP-FL-REF", None).rate)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
+            .calendar_id_opt(None)
+            .stub(StubKind::None)
+            .discount_curve_id(CurveId::from("USD-OIS"))
+            .amortization(AmortizationSpec::None)
+            .coupon_type(CouponType::Cash)
+            .upfront_fee_opt(None)
+            .ddtl_opt(None)
+            .covenants_opt(Some(stepup_covenants(OFF_GRID_STEP_DATE)))
+            .attributes(Default::default())
+            .build()
+            .expect_err("off-grid margin step date must be rejected");
+        assert!(
+            off_grid
+                .to_string()
+                .contains("must match an original coupon period start"),
+            "{off_grid}"
+        );
+
         assert_quarterly_schedule(
-            &build_floating_loan("TL-STEP-FL", Some(stepup_covenants())),
+            &build_floating_loan("TL-STEP-FL", Some(stepup_covenants(ON_GRID_STEP_DATE))),
             CFKind::Floating,
             [
                 (0.065_254_076_894_446, 163_135.192_236_114),
@@ -951,8 +984,40 @@ mod margin_stepup_period_semantics {
 
     #[test]
     fn test_fixed_stepup_applies_from_next_period_start_without_stub() {
+        let off_grid = TermLoan::builder()
+            .id("TL-STEP-FX-OFFGRID".into())
+            .currency(Currency::USD)
+            .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
+            .issue_date(date!(2025 - 01 - 01))
+            .maturity(date!(2026 - 01 - 01))
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(65, 3),
+            })
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
+            .calendar_id_opt(None)
+            .stub(StubKind::None)
+            .discount_curve_id(CurveId::from("USD-OIS"))
+            .amortization(AmortizationSpec::None)
+            .coupon_type(CouponType::Cash)
+            .upfront_fee_opt(None)
+            .ddtl_opt(None)
+            .covenants_opt(Some(stepup_covenants(OFF_GRID_STEP_DATE)))
+            .attributes(Default::default())
+            .build()
+            .expect_err("off-grid margin step date must be rejected");
+        assert!(
+            off_grid
+                .to_string()
+                .contains("must match an original coupon period start"),
+            "{off_grid}"
+        );
+
         assert_quarterly_schedule(
-            &build_fixed_loan("TL-STEP-FX", Some(stepup_covenants())),
+            &build_fixed_loan("TL-STEP-FX", Some(stepup_covenants(ON_GRID_STEP_DATE))),
             CFKind::Fixed,
             [
                 (0.065, 162_500.0),
@@ -1355,4 +1420,186 @@ fn remaining_amortization_includes_same_date_pik() {
     assert_eq!(amort.len(), 2);
     assert!((amort[0] - 55.0).abs() < 1e-10);
     assert!((amort[1] - 30.25).abs() < 1e-10);
+}
+
+#[test]
+fn ddtl_fixed_oid_stays_fixed_on_prior_draws_when_draw_stop_cancels_future_draws() {
+    use finstack_quant_valuations_fixed_income::loan_terms::LoanScheduleAdjustments;
+
+    let issue = date!(2025 - 01 - 01);
+    let loan = TermLoan::builder()
+        .id("TL-DDTL-FIXED-OID-STOP".into())
+        .currency(Currency::USD)
+        .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("money"))
+        .issue_date(issue)
+        .maturity(date!(2026 - 01 - 01))
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
+        .frequency(Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .day_count(DayCount::Act360)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+        .business_day_convention(BusinessDayConvention::Unadjusted)
+        .calendar_id_opt(None)
+        .stub(StubKind::None)
+        .discount_curve_id(CurveId::from("USD-OIS"))
+        .amortization(AmortizationSpec::None)
+        .coupon_type(CouponType::Cash)
+        .upfront_fee_opt(None)
+        .ddtl_opt(Some(DdtlSpec {
+            commitment: Money::new(10_000_000.0, Currency::USD).expect("money"),
+            availability_start: issue,
+            availability_end: date!(2025 - 12 - 31),
+            draws: vec![
+                DrawEvent {
+                    date: date!(2025 - 03 - 15),
+                    amount: Money::new(6_000_000.0, Currency::USD).expect("money"),
+                },
+                DrawEvent {
+                    date: date!(2025 - 09 - 15),
+                    amount: Money::new(4_000_000.0, Currency::USD).expect("money"),
+                },
+            ],
+            commitment_steps: vec![],
+            usage_fee_bp: rust_decimal_macros::dec!(0),
+            commitment_fee_bp: rust_decimal_macros::dec!(0),
+            fee_base: CommitmentFeeBase::Undrawn,
+            oid_policy: Some(OidPolicy::WithheldAmount(
+                Money::new(100_000.0, Currency::USD).expect("money"),
+            )),
+        }))
+        .covenants_opt(None)
+        .attributes(Default::default())
+        .build()
+        .expect("ddtl loan");
+    let market = build_market_context();
+
+    // Full schedule: 60% / 40% contractual allocation -> -5,940,000 and -3,960,000.
+    let full = loan.cashflow_schedule(&market, issue).expect("full");
+    let full_draws: Vec<(finstack_quant_core::dates::Date, f64)> = full
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_amount().amount() < 0.0)
+        .map(|cf| (cf.get_date(), cf.get_amount().amount()))
+        .collect();
+    assert_eq!(
+        full_draws,
+        vec![
+            (date!(2025 - 03 - 15), -5_940_000.0),
+            (date!(2025 - 09 - 15), -3_960_000.0),
+        ]
+    );
+
+    // Dynamic draw_stop on 2025-06-01 cancels draw 2; draw 1's OID stays fixed at 60,000.
+    let stopped = loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            issue,
+            &LoanScheduleAdjustments {
+                draw_stop: Some(date!(2025 - 06 - 01)),
+                ..Default::default()
+            },
+        )
+        .expect("draw_stop after draw 1");
+    let stopped_draws: Vec<(finstack_quant_core::dates::Date, f64)> = stopped
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_amount().amount() < 0.0)
+        .map(|cf| (cf.get_date(), cf.get_amount().amount()))
+        .collect();
+    assert_eq!(stopped_draws, vec![(date!(2025 - 03 - 15), -5_940_000.0)]);
+
+    // Dynamic draw_stop before all draws leaves zero active draws with nonzero fixed OID -> Err.
+    let empty_err = loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            issue,
+            &LoanScheduleAdjustments {
+                draw_stop: Some(date!(2025 - 02 - 01)),
+                ..Default::default()
+            },
+        )
+        .expect_err("nonzero fixed OID with zero active draws must error");
+    assert!(
+        empty_err
+            .to_string()
+            .contains("no active eligible DDTL draws"),
+        "{empty_err}"
+    );
+}
+
+#[test]
+fn dynamic_margin_steps_reject_off_grid_and_contradictory_same_date_events() {
+    use finstack_quant_valuations_fixed_income::loan_terms::{LoanScheduleAdjustments, MarginStep};
+
+    let issue = date!(2025 - 01 - 01);
+    let loan = TermLoan::builder()
+        .id("TL-DYN-STEPS".into())
+        .currency(Currency::USD)
+        .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("money"))
+        .issue_date(issue)
+        .maturity(date!(2026 - 01 - 01))
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
+        .frequency(Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .day_count(DayCount::Act360)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+        .business_day_convention(BusinessDayConvention::Unadjusted)
+        .calendar_id_opt(None)
+        .stub(StubKind::None)
+        .discount_curve_id(CurveId::from("USD-OIS"))
+        .amortization(AmortizationSpec::None)
+        .coupon_type(CouponType::Cash)
+        .upfront_fee_opt(None)
+        .ddtl_opt(None)
+        .covenants_opt(None)
+        .attributes(Default::default())
+        .build()
+        .expect("loan");
+    let market = build_market_context();
+
+    let off_grid = [MarginStep {
+        date: date!(2025 - 05 - 15),
+        delta_bp: rust_decimal_macros::dec!(50),
+    }];
+    let err = loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            issue,
+            &LoanScheduleAdjustments {
+                margin_steps: &off_grid,
+                ..Default::default()
+            },
+        )
+        .expect_err("off-grid dynamic margin step must error");
+    assert!(
+        err.to_string()
+            .contains("does not start an original coupon period"),
+        "{err}"
+    );
+
+    let conflicting = [
+        MarginStep {
+            date: date!(2025 - 07 - 01),
+            delta_bp: rust_decimal_macros::dec!(50),
+        },
+        MarginStep {
+            date: date!(2025 - 07 - 01),
+            delta_bp: rust_decimal_macros::dec!(-25),
+        },
+    ];
+    let err = loan
+        .cashflow_schedule_with_adjustments(
+            &market,
+            issue,
+            &LoanScheduleAdjustments {
+                margin_steps: &conflicting,
+                ..Default::default()
+            },
+        )
+        .expect_err("contradictory same-date margin steps must error");
+    assert!(err.to_string().contains("contradictory"), "{err}");
 }

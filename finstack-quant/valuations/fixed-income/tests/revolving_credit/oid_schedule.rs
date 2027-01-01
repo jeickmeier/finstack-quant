@@ -27,7 +27,13 @@ fn facility_with_upfront_fee(
     rc.issue_date = ISSUE;
     rc.maturity = MATURITY;
     rc.fees.upfront_fee = fee;
-    rc.oid_eir = include_fees.map(|flag| OidEirSpec { include_fees: flag });
+    rc.oid_eir = include_fees.map(|flag| {
+        if flag {
+            OidEirSpec::upfront_only()
+        } else {
+            OidEirSpec::default()
+        }
+    });
     rc
 }
 

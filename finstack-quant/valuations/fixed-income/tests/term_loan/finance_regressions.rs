@@ -181,6 +181,9 @@ fn seasoned_compounded_coupon_matches_daily_product_and_tree() {
             call_type: LoanCallType::Hard,
         }],
     });
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     assert!((loan.value(&market, as_of).expect("tree").amount() - expected).abs() < 1e-4);
 }
 
@@ -385,4 +388,125 @@ fn replaced_make_whole_does_not_reject_a_live_hard_call() {
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     let as_of = date!(2025 - 10 - 01);
     assert!(loan.value(&make_whole_market(as_of, 1.0), as_of).is_ok());
+}
+
+#[test]
+fn rolled_weekend_maturity_payment_is_not_erased_on_legal_maturity_date() {
+    // Saturday 2026-01-03 maturity rolls to Monday 2026-01-05 under Following.
+    // Valuing on legal maturity `as_of == 2026-01-03` must still discount the
+    // unpaid final coupon ($306,666.666667) + $10M par over 2 Act/365F days.
+    let mut loan = base_loan();
+    loan.notional_limit = Money::new(10_000_000.0, Currency::USD).expect("notional");
+    loan.issue_date = date!(2025 - 07 - 03);
+    loan.maturity = date!(2026 - 01 - 03);
+    loan.frequency = Tenor::semi_annual();
+    loan.day_count = DayCount::Act360;
+    loan.business_day_convention = BusinessDayConvention::Following;
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(6, 2),
+    };
+    let as_of = date!(2026 - 01 - 03);
+    let market = MarketContext::new()
+        .insert(
+            finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+                "D",
+                as_of,
+                0.05,
+                DayCount::Act365F,
+            ),
+        )
+        .expect("market");
+    let pv = loan
+        .value(&market, as_of)
+        .expect("pv on rolled maturity")
+        .amount();
+    assert!((pv - 10_303_843.309_153).abs() < 1e-4, "pv={pv}");
+}
+
+#[test]
+fn piecewise_mid_period_prepayment_and_seasoned_floating_pik_match_exact_arithmetic() {
+    use finstack_quant_cashflows::builder::CouponType;
+    use finstack_quant_valuations_fixed_income::term_loan::{
+        CashSweepEvent, TermLoanCovenantEvents,
+    };
+
+    // Rec 08 §2: 90-day 5% Act/360 loan with $100 -> $50 sweep at day 30 yields
+    // exact piecewise coupon 100*0.05*30/360 + 50*0.05*60/360 = 5/6.
+    let mut loan = base_loan();
+    loan.notional_limit = Money::new(100.0, Currency::USD).expect("notional");
+    loan.issue_date = date!(2025 - 01 - 01);
+    loan.maturity = date!(2025 - 04 - 01);
+    loan.frequency = Tenor::quarterly();
+    loan.day_count = DayCount::Act360;
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(5, 2),
+    };
+    loan.covenants = Some(TermLoanCovenantEvents {
+        cash_sweeps: vec![CashSweepEvent {
+            date: date!(2025 - 01 - 31),
+            amount: Money::new(50.0, Currency::USD).expect("sweep"),
+        }],
+        ..Default::default()
+    });
+    let market = discount_market(date!(2025 - 01 - 01));
+    let pv = loan
+        .value(&market, date!(2025 - 01 - 01))
+        .expect("piecewise pv")
+        .amount();
+    // Flat zero discount curve => PV = $100 principal + $5/6 coupon = 100.83333333333333.
+    assert!((pv - 100.833_333_333_333_33).abs() < 1e-10, "pv={pv}");
+
+    // Rec 08 §2: seasoned floating PIK where Q1 fixes at 10% (2.5% over 90/360)
+    // capitalizing 1000 -> 1025, then Q2 projects 16% (4.0% over 90/360) -> 1025 * 4% = 41.
+    let mut pik = base_loan();
+    pik.notional_limit = Money::new(1000.0, Currency::USD).expect("notional");
+    pik.issue_date = date!(2025 - 01 - 01);
+    pik.maturity = date!(2025 - 07 - 01);
+    pik.frequency = Tenor::quarterly();
+    pik.day_count = DayCount::Thirty360;
+    pik.coupon_type = CouponType::Pik;
+    pik.rate = RateSpec::Floating(FloatingRateSpec {
+        index_id: "TEST-PIK".into(),
+        forward_curve_id: Some("TEST-PIK".into()),
+        spread_bp: Decimal::ZERO,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("weekends_only".into()),
+        compounding: FloatingLegCompounding::Simple,
+        overnight_basis: None,
+        index_day_count: Some(DayCount::Thirty360),
+    });
+    let as_of = date!(2025 - 02 - 15);
+    // 16% simple over 30/360 quarterly (0.25y) => continuous rate = 4 * ln(1.04) = 0.15688284898772506
+    let fwd = ForwardCurve::flat(
+        "TEST-PIK",
+        as_of,
+        0.156_882_848_987_725_06,
+        DayCount::Thirty360,
+    )
+    .expect("forward");
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:TEST-PIK",
+        vec![(date!(2025 - 01 - 01), 0.10)],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let pik_market = discount_market(as_of)
+        .insert(fwd)
+        .expect("fwd")
+        .insert_series(fixings);
+    let pik_pv = pik
+        .value(&pik_market, as_of)
+        .expect("seasoned pik pv")
+        .amount();
+    // Redemption = 1000 + 25 + 41 = 1066.0 exactly on flat zero discount curve.
+    assert!((pik_pv - 1066.0).abs() < 1e-6, "pik_pv={pik_pv}");
 }

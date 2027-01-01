@@ -127,12 +127,15 @@ Both pricers are registered in [`../family.rs`](../family.rs) (`FIXED_INCOME`):
 
 The discounting path generates the full internal schedule (DDTL draws,
 interest, amortization, PIK capitalization, fees), filters to cash flows, and
-values them on the settlement date on the loan's discount curve; the callable
-tree uses the same settlement-date origin. The instrument PV is then carried to
-`as_of`, like the bond and the revolver: `DF(as_of, settlement) × settlement
-value` plus the flows paid between `as_of` and settlement. Quote-space measures
-(discount margin, yields, OAS, the quoted CS01 target) stay on the settlement
-date, where a quoted price applies.
+values them on the settlement date on the loan's discount curve before carrying
+to `as_of`: `DF(as_of, settlement) × settlement value` plus the flows paid
+between `as_of` and settlement. The callable tree starts directly at the
+valuation origin `as_of` on an explicit exact integer date grid
+(`model_config.substeps_per_day` or aligned `model_config.tree_steps`, with no
+implicit default step count or off-grid cash snapping). Quote-space measures
+(discount margin, yields, OAS, the quoted CS01 target) stay anchored to the
+settlement date where a quoted price applies, with tree OAS fitting
+`J(s) - DF(as_of, settlement) × Q_target = 0` at `as_of`.
 
 **Call settlement**: hard/soft calls redeem dirty — clean strike times
 pre-exercise outstanding plus cash accrued at the exercise step. Coupon-date

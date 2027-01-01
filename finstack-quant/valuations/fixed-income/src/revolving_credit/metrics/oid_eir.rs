@@ -2,7 +2,9 @@
 //! facilities: the origination effective rate including the upfront fee and,
 //! by default, every running fee.
 
-use crate::loan_quotes::{OidEirSchedule, oid_eir_schedule_from_flows};
+use crate::loan_quotes::{
+    DEFAULT_EIR_TERMINAL_TOLERANCE, OidEirSchedule, oid_eir_schedule_from_flows,
+};
 use crate::revolving_credit::RevolvingCredit;
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -32,7 +34,8 @@ fn origination_schedule(context: &MetricContext) -> finstack_quant_core::Result<
         opening_funding,
         facility.yield_basis,
         facility.commitment.currency(),
-        spec.include_fees,
+        &spec,
+        DEFAULT_EIR_TERMINAL_TOLERANCE,
     )
 }
 

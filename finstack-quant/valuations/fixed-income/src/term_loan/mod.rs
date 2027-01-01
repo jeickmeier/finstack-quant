@@ -72,5 +72,6 @@ pub use spec::{
 };
 pub use types::{TermLoan, TermLoanBuilder};
 
+pub use metrics::{TermLoanWorkoutCandidate, TermLoanWorkoutKind, TermLoanYtwResult, evaluate_ytw};
 pub use pricing::discounting::TermLoanDiscountingPricer;
 pub use pricing::tree_engine::TermLoanTreePricer;

@@ -37,11 +37,11 @@ fn assert_callable_floater_outcomes(quote: f64) {
     assert_close(
         &solved,
         &[
-            0.911_420_294_130,
-            0.007_120_325_745,
-            0.081_459_380_126,
-            0.325_739_200_965,
-            0.380_673_821_479,
+            0.916_385_388_727,
+            0.007_159_114_755,
+            0.076_455_496_518,
+            0.304_793_578_691,
+            0.357_955_737_732,
         ],
     );
 }
@@ -57,7 +57,7 @@ fn a_callable_floater_above_par_matches_an_independent_calculation() {
 }
 
 /// Default is `1 - exp(-0.02 * T)` and the life `(1 - exp(-0.02 * T)) / 0.02`
-/// plus the settlement lag, with `T` 356 days over 365. The discount curve's
+/// directly from `as_of`, with `T = 365 / 365 = 1.0`. The discount curve's
 /// day count must not change a year.
 #[test]
 fn a_loan_without_calls_defaults_or_matures() {
@@ -78,7 +78,7 @@ fn a_loan_without_calls_defaults_or_matures() {
         .expect("outcomes");
         assert_close(
             &solved,
-            &[0.0, 0.019_317_821_836, 0.980_682_178_164, 0.990_548_626_024],
+            &[0.0, 0.019_801_326_693, 0.980_198_673_307, 0.990_066_334_661],
         );
     }
     let error = metrics(&never_callable, &[MetricId::ExpectedCallTime])
@@ -87,8 +87,10 @@ fn a_loan_without_calls_defaults_or_matures() {
     assert!(error.contains("never calls"), "{error}");
 }
 
-/// Without a quote the loan is worth more than par at settlement, so an optimal
-/// borrower calls then. The settlement lag must count once in both times.
+/// Without a quote the loan is worth more than par, so an optimal borrower
+/// calls as soon as the call schedule opens: at `as_of` (`t = 0`) when the
+/// call is already live on the trade date, and at `LAG` when the call opens on
+/// the settlement date.
 #[test]
 fn a_loan_called_at_settlement_ends_after_the_settlement_lag() {
     let mut rich = loan(100.0);
@@ -96,7 +98,24 @@ fn a_loan_called_at_settlement_ends_after_the_settlement_lag() {
         .market_quotes
         .quoted_clean_price_pct = None;
     let solved = metrics(&rich, &OUTCOMES).expect("outcomes");
-    assert_close(&solved, &[1.0, 0.0, 0.0, LAG, LAG]);
+    assert_close(&solved, &[1.0, 0.0, 0.0, 0.0, 0.0]);
+
+    // When the call opens on the settlement date (2025-01-10), optimal exercise
+    // occurs at LAG = 9/365 after the 9-day default exposure window.
+    if let Some(schedule) = &mut rich.call_schedule {
+        schedule.calls[0].date = date!(2025 - 01 - 10);
+    }
+    let at_settle = metrics(&rich, &OUTCOMES).expect("outcomes at settlement call");
+    assert_close(
+        &at_settle,
+        &[
+            0.999_506_970_894,
+            0.000_493_029_106,
+            0.0,
+            LAG,
+            0.024_651_455_306,
+        ],
+    );
 }
 
 #[test]
@@ -122,7 +141,6 @@ fn unusable_loans_are_rejected_with_the_reason() {
     let mut no_volatility = loan(99.0);
     let model = &mut no_volatility.instrument_pricing_overrides.model_config;
     model.hw1f_sigma = None;
-    model.tree_steps = Some(28);
     let error = rejection(&no_volatility);
     assert!(error.contains("hw1f_sigma is required"), "{error}");
     assert!(metrics(&no_volatility, &[MetricId::Oas]).is_err());

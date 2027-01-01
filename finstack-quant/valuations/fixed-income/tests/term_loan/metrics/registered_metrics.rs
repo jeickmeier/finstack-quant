@@ -62,6 +62,9 @@ fn term_loan(upfront_fee: Option<Money>, callable: bool) -> TermLoan {
                 call_type: LoanCallType::Hard,
             }],
         });
+        loan.instrument_pricing_overrides
+            .model_config
+            .substeps_per_day = Some(1);
     }
     loan
 }
@@ -120,7 +123,7 @@ fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
         false,
     );
     eir_loan.oid_eir =
-        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
+        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec::upfront_only());
     let eir = metric(
         &eir_loan,
         MetricId::EffectiveInterestAdjustment,
@@ -144,7 +147,7 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
         "default include_fees=false should exclude upfront fee, got {default_total}"
     );
     loan.oid_eir =
-        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
+        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec::upfront_only());
     let direct = metric(&loan, MetricId::OidEirRate, "oid_eir_rate");
     let via_amortization = metric(&loan, MetricId::EffectiveInterestAdjustment, "oid_eir_rate");
     assert!((direct - 0.065_714_602_987).abs() < 1e-9, "{direct}");
@@ -226,7 +229,8 @@ fn oid_eir_rows_use_the_act360_clock_and_net_funding() -> finstack_quant_core::R
         Some((start, -108.2)),
         YieldBasis::Act360,
         usd,
-        true,
+        &finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec::upfront_only(),
+        finstack_quant_valuations_fixed_income::loan_quotes::DEFAULT_EIR_TERMINAL_TOLERANCE,
     )?;
     assert!((eir.effective_rate - 0.1025).abs() < 1e-10);
     assert_eq!(eir.periods.len(), 2);
@@ -267,8 +271,8 @@ fn test_embedded_option_value_negative_for_callable() {
         "embedded_option_value",
     );
 
-    // Independent ACT/365F Ho-Lee rollback at zero spread, T+2 (HO_LEE_REFERENCES.md).
-    assert!((eov - -244_948.707934).abs() < 0.01, "{eov}");
+    // Independent daily ACT/365F Ho-Lee rollback from `as_of` at zero spread.
+    assert!((eov - -245_643.809_585).abs() < 0.01, "{eov}");
 }
 
 #[test]
@@ -285,11 +289,10 @@ fn oas_and_eov_match_independent_callable_loan_values() {
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of, 95.0)
         .expect("OAS from discounted quote");
-    // Independent binomial Ho-Lee grid, 100 dates, 1% normal volatility,
-    // ACT/365F cosh normalization and effective-dated hard call at 101.
-    // The 95 clean quote is inverted at T+2. The separate 50 bp market
-    // quote keeps the embedded option active and the inputs independent.
-    assert!((oas_bp - 199.7142643947).abs() < 1e-5, "{oas_bp}");
+    // Independent daily binomial Ho-Lee grid from `as_of` (1,826 steps), 1%
+    // normal volatility, ACT/365F cosh normalization and effective-dated hard
+    // call at 101. The 95 clean quote is fitted at `as_of` against DF(as_of, T+2).
+    assert!((oas_bp - 199.297_213_719_4).abs() < 1e-5, "{oas_bp}");
 
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.005);
     let priced = loan
@@ -303,7 +306,7 @@ fn oas_and_eov_match_independent_callable_loan_values() {
     let oas_decimal = *priced.get_measures().get("oas").unwrap();
     let eov = *priced.get_measures().get("embedded_option_value").unwrap();
     assert_eq!(oas_decimal, 0.005);
-    assert!((eov - -168_972.011255).abs() < 0.01, "{eov}");
+    assert!((eov - -169_493.990_940).abs() < 0.01, "{eov}");
 
     let pv_callable = pricer
         .price_callable(&loan, &market, as_of)
@@ -321,11 +324,11 @@ fn oas_and_eov_match_independent_callable_loan_values() {
         .expect("straight at quoted OAS")
         .amount();
     assert!(
-        (pv_callable - 10_018_664.319424).abs() < 0.01,
+        (pv_callable - 10_017_863.230_517).abs() < 0.01,
         "{pv_callable}"
     );
     assert!(
-        (pv_straight - 10_187_636.330679).abs() < 0.01,
+        (pv_straight - 10_187_357.221_458).abs() < 0.01,
         "{pv_straight}"
     );
 }

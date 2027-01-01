@@ -103,6 +103,7 @@ fn term_loan() -> TermLoan {
     loan.maturity = date!(2030 - 01 - 01);
     loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
     let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.substeps_per_day = Some(1);
     model.hw1f_sigma = Some(0.0);
     model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.0);
@@ -328,11 +329,11 @@ fn term_loan_jump_is_recovery_of_balance() {
     let market = market();
     let pv = loan.value_raw(&market, AS_OF).expect("pv");
     let jump = measure(&loan, &market, MetricId::JumpToDefault);
-    // Offline deterministic 100-step valuation from T+2. Quarterly ACT/360
-    // at 6%, 2.5% of remaining principal repaid each quarter. Survival
-    // on the nearest step, cash discounted on the actual payment date.
-    assert!((pv - 10_655_720.669_305_934).abs() < 1e-6, "{pv}");
-    assert!((jump + 6_655_720.669_305_934).abs() < 1e-6, "{jump}");
+    // Offline deterministic daily valuation from `as_of` (1,826 steps).
+    // Quarterly ACT/360 at 6%, 2.5% of remaining principal repaid each quarter.
+    // Exact daily survival and FRP on the actual payment dates.
+    assert!((pv - 10_655_397.056_076_668).abs() < 1e-6, "{pv}");
+    assert!((jump + 6_655_397.056_076_668).abs() < 1e-6, "{jump}");
     assert!(jump < 0.0, "{jump}");
 }
 
