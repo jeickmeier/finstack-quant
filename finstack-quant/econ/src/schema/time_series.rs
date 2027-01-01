@@ -390,7 +390,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "root_fit",
         Output,
         "Null, effective period range, deterministic and lag settings and common-window scores relative to the minimum, selected frequencies and break dates, ordered statistics with rejection tails, simulated critical values, plus-one probabilities and separate decisions. Fourier methods also report the joint F statistic for excluding the selected sine and cosine. Simulations replay all searches with independent Gaussian innovations under a stationary, random-walk or seasonal random-walk null. Probabilities have resolution one over simulations plus one and are marginal for multiple statistics.",
-        crate::unit_root(&super::roots::unit_root())?
+        published
     ),
     econ_schema!(
         RootSpec,
@@ -460,7 +460,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "stability_fit",
         Output,
         "First periods of new regimes, BIC path, recursive CUSUM and squared paths, upper-tail Andrews and score scans, optional fixed-date Chow, and conservative projected date sets conditional on a fixed break count. Simulated probabilities assume independent Gaussian errors of common variance and fixed regressors. Factor estimates use the entire vintage and suppress historical alarms.",
-        crate::stability(&super::stability::stability())?
+        published
     ),
     econ_schema!(
         StabilitySpec,

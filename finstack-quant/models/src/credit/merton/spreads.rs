@@ -205,7 +205,7 @@ impl MertonModel {
     /// # Arguments
     ///
     /// * `maturity` - Positive finite elapsed ACT/365F years.
-    /// * `recovery` - Independent obligation recovery as a fraction of par in [0,1].
+    /// * `recovery` - Independent obligation recovery as a fraction of par in `[0, 1]`.
     /// * `intervals` - Positive number of uniform steps with ACT/360 premium accrual.
     /// * `survival_basis` - Explicit survival law and treatment of the origin atom.
     pub fn cds_proxy_spread(

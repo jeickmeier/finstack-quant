@@ -135,7 +135,7 @@ impl StochasticDefaultSpec {
     /// # Arguments
     /// * `base_spec` - Conditional default curve starting at month one.
     /// * `log_loading` - Signed log-rate response to an adverse standard-normal factor move.
-    /// * `monthly_cap` - Maximum conditional monthly rate in [0,1], validated on build.
+    /// * `monthly_cap` - Maximum conditional monthly rate in `[0, 1]`, validated on build.
     pub fn factor_correlated(
         base_spec: DefaultModelSpec,
         log_loading: f64,

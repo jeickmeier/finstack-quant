@@ -165,7 +165,7 @@ impl GeneratorMatrix {
     /// * `p` - Admitted source probabilities over a positive horizon in years.
     /// * `mode` - Reject defects in the principal logarithm or explicitly permit diagonal adjustment.
     /// * `max_correction` - Inclusive finite nonnegative limit for the full dimensionless change from log(P) to TQ in infinity norm.
-    /// * `max_residual` - Inclusive limit in [0,2] for the infinity norm of the source-horizon probability discrepancy.
+    /// * `max_residual` - Inclusive limit in `[0, 2]` for the infinity norm of the source-horizon probability discrepancy.
     ///
     /// # Errors
     ///

@@ -195,7 +195,7 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
     ///
     /// * `seasoning` - One-based applied month after origination.
     /// * `market_rate` - Finite annual decimal refinancing rate.
-    /// * `burnout` - Remaining prepayment propensity in [0,1].
+    /// * `burnout` - Remaining prepayment propensity in `[0, 1]`.
     /// * `controls` - Explicit quadrature limits for a nonzero stochastic base.
     fn expected_refinancing_smm(
         &self,

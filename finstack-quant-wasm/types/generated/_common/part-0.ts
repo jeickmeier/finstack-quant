@@ -2777,7 +2777,7 @@ export type StochasticPrepaySpec =
     }
   | {
       /**
-       * Full-season annual CPR in [0,1].
+       * Full-season annual CPR in `[0, 1]`.
        */
       base_cpr: number;
       /**
@@ -2786,11 +2786,11 @@ export type StochasticPrepaySpec =
        */
       baseline_controls?: MonthlyControls | null;
       /**
-       * Monthly feedback coefficient in [0,1].
+       * Monthly feedback coefficient in `[0, 1]`.
        */
       burnout_rate: number;
       /**
-       * Remaining prepayment propensity in [0,1] at the start of the first simulation month.
+       * Remaining prepayment propensity in `[0, 1]` at the start of the first simulation month.
        */
       initial_burnout: number;
       /**
@@ -2813,7 +2813,7 @@ export type StochasticPrepaySpec =
     }
   | {
       /**
-       * Upper annual CPR in [low_cpr,1].
+       * Upper annual CPR in `[low_cpr, 1]`.
        */
       high_cpr: number;
       /**
@@ -2825,7 +2825,7 @@ export type StochasticPrepaySpec =
        */
       log_loading: number;
       /**
-       * Lower annual CPR in [0,1].
+       * Lower annual CPR in `[0, 1]`.
        */
       low_cpr: number;
       model: "regime_switching";

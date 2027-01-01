@@ -3975,7 +3975,7 @@ class SabrCalibrationRequest(TypedDict):
 
     beta: float
     """
-    Fixed CEV exponent in [0,1].
+    Fixed CEV exponent in `[0, 1]`.
     """
     companion_quotes: NotRequired[list[tuple[float, float] | list[float]]]
     """

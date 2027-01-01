@@ -43,7 +43,7 @@ pub enum StochasticPrepaySpec {
     },
     /// Rate-sensitive refinancing with feedback against baseline monthly speed.
     RefinancingBurnout {
-        /// Full-season annual CPR in [0,1].
+        /// Full-season annual CPR in `[0, 1]`.
         base_cpr: f64,
         /// Nonnegative amplitude of the refinancing response.
         refi_sensitivity: f64,
@@ -51,9 +51,9 @@ pub enum StochasticPrepaySpec {
         refi_slope: f64,
         /// Annual decimal weighted average coupon.
         pool_coupon: f64,
-        /// Monthly feedback coefficient in [0,1].
+        /// Monthly feedback coefficient in `[0, 1]`.
         burnout_rate: f64,
-        /// Remaining prepayment propensity in [0,1] at the start of the first simulation month.
+        /// Remaining prepayment propensity in `[0, 1]` at the start of the first simulation month.
         initial_burnout: f64,
         /// Required for a nonzero stochastic burnout baseline. Bounds all
         /// Gaussian integration work for one monthly baseline calculation.
@@ -65,9 +65,9 @@ pub enum StochasticPrepaySpec {
     RegimeSwitching {
         /// Observed prior regime or explicit age-only initialization from Low.
         initialization: RegimeInitialization,
-        /// Lower annual CPR in [0,1].
+        /// Lower annual CPR in `[0, 1]`.
         low_cpr: f64,
-        /// Upper annual CPR in [low_cpr,1].
+        /// Upper annual CPR in `[low_cpr, 1]`.
         high_cpr: f64,
         /// Monthly probability of switching from low to high.
         transition_up: f64,

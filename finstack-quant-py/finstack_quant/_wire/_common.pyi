@@ -10711,7 +10711,7 @@ class StochasticPrepaySpecRefinancingBurnout(TypedDict):
 
     base_cpr: float
     """
-    Full-season annual CPR in [0,1].
+    Full-season annual CPR in `[0, 1]`.
     """
     baseline_controls: NotRequired[MonthlyControls | None]
     """
@@ -10720,11 +10720,11 @@ class StochasticPrepaySpecRefinancingBurnout(TypedDict):
     """
     burnout_rate: float
     """
-    Monthly feedback coefficient in [0,1].
+    Monthly feedback coefficient in `[0, 1]`.
     """
     initial_burnout: float
     """
-    Remaining prepayment propensity in [0,1] at the start of the first simulation month.
+    Remaining prepayment propensity in `[0, 1]` at the start of the first simulation month.
     """
     log_loading: float
     """
@@ -10751,7 +10751,7 @@ class StochasticPrepaySpecRegimeSwitching(TypedDict):
 
     high_cpr: float
     """
-    Upper annual CPR in [low_cpr,1].
+    Upper annual CPR in `[low_cpr, 1]`.
     """
     initialization: RegimeInitialization
     """
@@ -10763,7 +10763,7 @@ class StochasticPrepaySpecRegimeSwitching(TypedDict):
     """
     low_cpr: float
     """
-    Lower annual CPR in [0,1].
+    Lower annual CPR in `[0, 1]`.
     """
     model: Literal["regime_switching"]
     transition_down: float
