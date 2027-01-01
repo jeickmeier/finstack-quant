@@ -85,17 +85,6 @@ where
             .is_some_and(|model| model != native_model)
         {
             context.instrument_as::<I>()?;
-            if context.pricing_model().is_some_and(|m| m.is_monte_carlo()) {
-                match self.kind {
-                    OptionGreekKind::Delta => {
-                        return super::fd_greeks::GenericFdDelta.calculate(context);
-                    }
-                    OptionGreekKind::Gamma => {
-                        return super::fd_greeks::GenericFdGamma.calculate(context);
-                    }
-                    _ => {}
-                }
-            }
             let instrument = Arc::clone(&context.instrument);
             if let Some(inst) = instrument.as_any().downcast_ref::<I>()
                 && let Some(value) = inst.selected_model_greek(self.kind, context)?

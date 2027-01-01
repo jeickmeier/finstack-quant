@@ -976,7 +976,9 @@ fn overnight_period_growth(
 ///   calendar/BDC.
 /// - `seasoned_start`: optional swap effective date preceding settlement for a
 ///   seasoned asset swap.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default)]
 pub struct AswSwapLegSpec {
     /// Distinct swap/collateral discount curve identifier (defaults to `bond.discount_curve_id`).
@@ -1008,6 +1010,7 @@ pub struct AswSwapLegSpec {
     pub float_business_day_convention: Option<BusinessDayConvention>,
     /// Optional swap effective date preceding settlement for a seasoned ASW.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub seasoned_start: Option<Date>,
 }
 

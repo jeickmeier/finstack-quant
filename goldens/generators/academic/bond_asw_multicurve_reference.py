@@ -75,7 +75,8 @@ def build_fixture() -> dict:
 
     # Semiannual bond schedule: 4 periods from 2025-01-15 to 2027-01-15 (unadjusted).
     bond_dates = [add_months(as_of, 6 * k) for k in range(5)]
-    assert bond_dates[-1] == maturity
+    if bond_dates[-1] != maturity:
+        raise ValueError(f"Bond schedule ended on {bond_dates[-1]}, expected {maturity}")
 
     # LinearTo(400) across 4 periods: 150 amortized on first 3 dates, 550 final redemption.
     step_amort = (notional - final_notional) / Decimal(4)
@@ -86,7 +87,8 @@ def build_fixture() -> dict:
         repay = step_amort if i < 3 else bal
         balances_entering.append((d_prev, d_curr, bal, repay))
         bal -= repay
-    assert bal == Decimal("0")
+    if bal != Decimal("0"):
+        raise ValueError(f"Amortizing schedule did not redeem to zero: {bal}")
 
     coupon_pv = Decimal("0")
     principal_pv = Decimal("0")
@@ -98,7 +100,8 @@ def build_fixture() -> dict:
 
     # Quarterly floating leg (USD-SOFR-3M: 3M, ACT/360, ShortBack, Unadjusted).
     float_dates = [add_months(as_of, 3 * k) for k in range(9)]
-    assert float_dates[-1] == maturity
+    if float_dates[-1] != maturity:
+        raise ValueError(f"Floating schedule ended on {float_dates[-1]}, expected {maturity}")
 
     def outstanding_on(d_start: date) -> Decimal:
         out = notional
@@ -156,11 +159,10 @@ def build_fixture() -> dict:
             Decimal("0"),
         )
         oas_semi -= f_val / df_val
-    assert abs(pv_at_rate_and_oas(r_disc, oas_semi) - dirty_price) < Decimal("1e-50")
+    if abs(pv_at_rate_and_oas(r_disc, oas_semi) - dirty_price) >= Decimal("1e-50"):
+        raise ArithmeticError("Newton-Raphson failed to converge for semiannual OAS")
     bp = Decimal("0.0001")
-    dv01 = (
-        pv_at_rate_and_oas(r_disc + bp, oas_semi) - pv_at_rate_and_oas(r_disc - bp, oas_semi)
-    ) / Decimal("2")
+    dv01 = (pv_at_rate_and_oas(r_disc + bp, oas_semi) - pv_at_rate_and_oas(r_disc - bp, oas_semi)) / Decimal("2")
 
     # Discount curve & forward curve knot points (flat continuous ACT/365F).
     disc_knots = [
@@ -240,11 +242,7 @@ def build_fixture() -> dict:
                                     },
                                 }
                             },
-                            "schedule": {
-                                "linear_to": {
-                                    "final_notional": {"amount": "400", "currency": "USD"}
-                                }
-                            },
+                            "schedule": {"linear_to": {"final_notional": {"amount": "400", "currency": "USD"}}},
                         }
                     },
                     "quote_compounding": {"periodic": 2},
@@ -323,6 +321,7 @@ def build_fixture() -> dict:
 
 
 def main() -> None:
+    """Parse CLI flags and print or write the multi-curve amortizing ASW fixture."""
     parser = argparse.ArgumentParser(description="Generate multi-curve amortizing bond ASW golden fixture.")
     parser.add_argument("--write", action="store_true", help="Write fixture JSON to disk.")
     args = parser.parse_args()

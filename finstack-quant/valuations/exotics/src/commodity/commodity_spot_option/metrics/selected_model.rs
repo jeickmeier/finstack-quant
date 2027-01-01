@@ -10,12 +10,27 @@ use finstack_quant_valuations_core::instruments::OptionGreekKind;
 use finstack_quant_valuations_core::metrics::MetricContext;
 
 /// Commodity delta/gamma retain their published forward-price coordinate.
-/// MC parameters and random numbers remain owned by the selected registry.
+/// Live Monte Carlo models route through the generic FD calculators so
+/// unqualified stochastic stencils are refused unless paired MC Greeks exist.
 pub(crate) fn selected_commodity_greek(
     kind: OptionGreekKind,
-    context: &MetricContext,
+    context: &mut MetricContext,
 ) -> Result<f64> {
     use crate::commodity::commodity_spot_option::CommoditySpotOption;
+    use finstack_quant_valuations_core::metrics::MetricCalculator;
+    use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::{
+        GenericFdDelta, GenericFdGamma,
+    };
+
+    if context.pricing_model().is_some_and(|m| m.is_monte_carlo()) {
+        return match kind {
+            OptionGreekKind::Delta => GenericFdDelta.calculate(context),
+            OptionGreekKind::Gamma => GenericFdGamma.calculate(context),
+            _ => Err(finstack_quant_core::Error::Validation(
+                "Schwartz-Smith volatility risk requires explicit sigma_x/sigma_y parameter bumps in the registered model; Black surface vega, vanna and volga are not supported".into(),
+            )),
+        };
+    }
     if !matches!(kind, OptionGreekKind::Delta | OptionGreekKind::Gamma) {
         return Err(finstack_quant_core::Error::Validation(
             "Schwartz-Smith volatility risk requires explicit sigma_x/sigma_y parameter bumps in the registered model; Black surface vega, vanna and volga are not supported".into(),

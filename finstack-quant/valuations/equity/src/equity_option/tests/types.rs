@@ -560,6 +560,51 @@ fn cashflow_schedule_honors_discharged_and_overdue_exercise() {
 }
 
 #[test]
+fn period_cash_override_reports_discharged_cash_exercise_once_in_window() {
+    use finstack_quant_core::currency::Currency;
+
+    let t0 = date(2025, 7, 2);
+    let expiry = date(2025, 7, 3);
+    let settle = date(2025, 7, 7);
+    let t1 = date(2025, 7, 8);
+    let mut option = base_option(expiry);
+    option.strike = 100.0;
+    option.quantity = 10.0;
+    option.exercise =
+        Some(EquityOptionExercise::new(expiry, 112.0, settle, true).with_discharged(true));
+    let known_market = MarketContext::new().with_fixings_known_through(t1);
+
+    // Interior settlement in (t0, t1]: realized cash = (112 - 100) * 10 = 120.
+    let inside = option
+        .period_cash_override(&known_market, t0, t1, Currency::USD)
+        .expect("inside")
+        .expect("override");
+    assert_eq!(inside.total.amount(), 120.0);
+    assert_eq!(inside.income.amount(), 0.0);
+
+    // Boundary settlement on closing date (due == end) counts once; next window (due == start) is zero.
+    let closing = option
+        .period_cash_override(&known_market, t0, settle, Currency::USD)
+        .expect("closing")
+        .expect("override");
+    assert_eq!(closing.total.amount(), 120.0);
+    let next_window = option
+        .period_cash_override(&known_market, settle, t1, Currency::USD)
+        .expect("next window")
+        .expect("override");
+    assert_eq!(next_window.total.amount(), 0.0);
+
+    // Without fixings known through settlement, defer to terminal_settlement held-market roll.
+    let unknown_market = MarketContext::new();
+    assert!(
+        option
+            .period_cash_override(&unknown_market, t0, t1, Currency::USD)
+            .expect("unknown")
+            .is_none()
+    );
+}
+
+#[test]
 fn bermudan_pricing_is_rejected_without_schedule() {
     let as_of = date(2025, 1, 3);
     let expiry = date(2025, 7, 3);

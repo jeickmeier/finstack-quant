@@ -1491,14 +1491,14 @@ pub fn settlement_date(bond: &ConvertibleBond, as_of: Date) -> Result<Date> {
     let calendar_id = bond.cashflow_spec.calendar_id().ok_or_else(|| {
         finstack_quant_core::Error::Validation("convertible settlement requires a calendar".into())
     })?;
-    let bdc = bond
+    let business_day_convention = bond
         .cashflow_spec
         .business_day_convention()
         .unwrap_or(finstack_quant_core::dates::BusinessDayConvention::Unadjusted);
     crate::bond::pricing::settlement::resolve_settlement_date(
         bond.settlement_days,
         calendar_id,
-        bdc,
+        business_day_convention,
         bond.issue_date,
         as_of,
     )

@@ -23,11 +23,50 @@ BASE = QuantLib.Date(8, 5, 2026)
 SPOT = QuantLib.Date(12, 5, 2026)
 EXERCISE = QuantLib.Date(5, 5, 2027)
 QUOTE_START = QuantLib.Date(11, 5, 2027)
+HALF_YEAR_START = QuantLib.Date(10, 11, 2026)
 CALENDAR = QuantLib.UnitedStates(QuantLib.UnitedStates.Settlement)
+WEEKENDS_ONLY = QuantLib.WeekendsOnly()
 STRIKE = 0.03766225
 NOTIONAL = 10_000_000
-SQRT_TIME = sqrt((EXERCISE - BASE) / 365)
+EXERCISE_TIME = (EXERCISE - BASE) / 365
+SQRT_TIME = sqrt(EXERCISE_TIME)
 Discount = Callable[[QuantLib.Date], float]
+FRA_QUOTES = [
+    (QuantLib.Date(12, 5, 2026), QuantLib.Date(12, 8, 2026), 0.0495),
+    (QuantLib.Date(12, 8, 2026), QuantLib.Date(12, 11, 2026), 0.05),
+    (QuantLib.Date(12, 11, 2026), QuantLib.Date(12, 2, 2027), 0.051),
+    (QuantLib.Date(12, 2, 2027), QuantLib.Date(12, 5, 2027), 0.0515),
+    (QuantLib.Date(12, 5, 2027), QuantLib.Date(12, 8, 2027), 0.052),
+]
+
+
+def half_year_slice_forward() -> float:
+    """Index-default 6M into 5Y forward swap rate stored on the 0.5Y cube slice."""
+    discount = discount_curve(0.0)
+    fixed_dc = QuantLib.Thirty360(QuantLib.Thirty360.BondBasis)
+    fixed_dates = [
+        WEEKENDS_ONLY.adjust(HALF_YEAR_START + QuantLib.Period(6 * i, QuantLib.Months), QuantLib.ModifiedFollowing)
+        for i in range(11)
+    ]
+    annuity = sum(discount(y) * fixed_dc.yearFraction(x, y) for x, y in pairwise(fixed_dates))
+    float_dates = [
+        WEEKENDS_ONLY.adjust(HALF_YEAR_START + QuantLib.Period(3 * i, QuantLib.Months), QuantLib.ModifiedFollowing)
+        for i in range(21)
+    ]
+
+    def accrual(x: QuantLib.Date, y: QuantLib.Date) -> float:
+        total = 0.0
+        for index, (start, end, rate) in enumerate(FRA_QUOTES):
+            slope = log1p(rate * (end - start) / 360) / (end - start)
+            lo = min(x, start) if index == 0 else start
+            hi = max(y, end) if index == len(FRA_QUOTES) - 1 else end
+            a, b = max(x, lo), min(y, hi)
+            if b > a:
+                total += (b - a) * slope
+        return expm1(total)
+
+    float_pv = sum(discount(y) * accrual(x, y) for x, y in pairwise(float_dates))
+    return float_pv / annuity
 
 
 def periods(start: QuantLib.Date, years: int) -> list[tuple[QuantLib.Date, QuantLib.Date, QuantLib.Date]]:
@@ -118,9 +157,12 @@ def normal_wing() -> float:
     a, n, r = point
     if not (a > 0 and 0.001 < n < 2 and abs(r) < 0.99 and max(abs(residual(point))) < 1e-16):
         raise ArithmeticError("No verified interior root for the 1Y into 5Y normal smile")
-    # Exercise precedes the first cube expiry by three days. The contract
-    # requests flat boundary volatility and uses the actual exercise time.
-    return sabr_float((a, 0.0, n, r), forward, STRIKE, 1.0, normal=True)
+    # The calibrated cube includes an explicit 0.5Y slice (clamped from 1Y SABR
+    # parameters) so exercise t = 362/365 is evaluated unclamped in-bounds with
+    # linearly interpolated cube forward between 0.5Y and 1.0Y.
+    weight = (EXERCISE_TIME - 0.5) / (1.0 - 0.5)
+    cube_forward = (1.0 - weight) * half_year_slice_forward() + weight * forward
+    return sabr_float((a, 0.0, n, r), cube_forward, STRIKE, EXERCISE_TIME, normal=True)
 
 
 def receiver(vol: float, bump: float) -> tuple[float, float]:

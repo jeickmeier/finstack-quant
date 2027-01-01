@@ -918,6 +918,46 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
         Ok(None)
     }
 
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+
+        let Some(exercise) = self.exercise else {
+            return Ok(None);
+        };
+        if !exercise.exercised || !exercise.discharged || self.settlement != SettlementType::Cash {
+            return Ok(None);
+        }
+        self.validate()?;
+        let due = exercise.settlement_date;
+        if !(due > start && due <= end) {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        let known = curves
+            .get_fixings_known_through()
+            .is_some_and(|known| known >= due);
+        if !known {
+            // Let `terminal_settlement` run the held-market roll so future
+            // realized exercise observations never leak into opening carry.
+            return Ok(None);
+        }
+        let intrinsic = match self.option_type {
+            OptionType::Call => exercise.spot - self.strike,
+            OptionType::Put => self.strike - exercise.spot,
+        };
+        let paid = finstack_quant_core::money::Money::from_model_value(
+            intrinsic * self.quantity,
+            self.currency,
+        )?;
+        PeriodCash::paid_on(paid, false, curves, due, currency).map(Some)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

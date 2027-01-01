@@ -255,15 +255,8 @@ fn schwartz_smith_risk_retains_custom_registry_and_rejects_black_vega() {
         .with_model(ModelKey::MonteCarloSchwartzSmith)
         .with_registry(Arc::clone(&registry));
     let result = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta, MetricId::Gamma],
-            options.clone(),
-        )
+        .price_with_metrics(&market, as_of, &[], options.clone())
         .unwrap();
-    assert!(result.get_measures()["delta"].is_finite());
-    assert!(result.get_measures()["gamma"].is_finite());
     // The position estimate's diagnostics are published as `mc_*` measures:
     // the standard error equals the one in the Monte Carlo details, the 95%
     // bounds bracket the value and the path counts are the registered 512.
@@ -280,6 +273,16 @@ fn schwartz_smith_risk_retains_custom_registry_and_rejects_black_vega() {
         result.get_measures()["mc_ci_95_low"] < pv && pv < result.get_measures()["mc_ci_95_high"]
     );
     assert_eq!(result.get_measures()["mc_num_paths"], 512.0);
+    // Live Schwartz-Smith MC refuses unqualified stochastic FD stencils (Rec 11 Cl. 4).
+    for metric in [MetricId::Delta, MetricId::Gamma] {
+        let error = option
+            .price_with_metrics(&market, as_of, &[metric], options.clone())
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("Unqualified stochastic"),
+            "{error}"
+        );
+    }
     for metric in [MetricId::Vega, MetricId::Vanna, MetricId::Volga] {
         let error = option
             .price_with_metrics(&market, as_of, &[metric], options.clone())
@@ -559,6 +562,25 @@ fn default_registry_rejects_unconfigured_schwartz_smith_mc() {
         )
         .expect("explicit mc_params succeeds");
     assert!(res.value.amount() > 0.0);
+
+    // Live stochastic states still refuse unqualified MC FD stencils.
+    for metric in [
+        finstack_quant_valuations_core::metrics::MetricId::Delta,
+        finstack_quant_valuations_core::metrics::MetricId::Gamma,
+    ] {
+        let err = option
+            .price_with_metrics(
+                &market,
+                as_of,
+                std::slice::from_ref(&metric),
+                PricingOptions::default().with_model(ModelKey::MonteCarloSchwartzSmith),
+            )
+            .expect_err("live Schwartz-Smith MC must refuse unqualified FD Greeks");
+        assert!(
+            err.to_string().contains("Unqualified stochastic"),
+            "{metric:?}: unexpected error {err}"
+        );
+    }
 }
 
 #[test]

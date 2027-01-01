@@ -203,6 +203,16 @@ pub trait OptionGreeksProvider: Send + Sync {
         kind: OptionGreekKind,
         context: &mut MetricContext,
     ) -> finstack_quant_core::Result<Option<f64>> {
+        use crate::metrics::MetricCalculator;
+        use crate::metrics::sensitivities::fd_greeks::{GenericFdDelta, GenericFdGamma};
+
+        if context.pricing_model().is_some_and(|m| m.is_monte_carlo()) {
+            match kind {
+                OptionGreekKind::Delta => return GenericFdDelta.calculate(context).map(Some),
+                OptionGreekKind::Gamma => return GenericFdGamma.calculate(context).map(Some),
+                _ => {}
+            }
+        }
         Err(finstack_quant_core::Error::Validation(format!(
             "Native {} is unavailable for selected model {:?} on {}; use a selected-model market sensitivity",
             kind.metric_id(),
