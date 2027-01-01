@@ -126,11 +126,23 @@ mod types;
 
 pub use cashflow_spec::CashflowSpec;
 #[doc(hidden)]
-pub use metrics::price_yield_spread::asw::{asw_market_with_forward, asw_par_with_forward};
+pub use metrics::carry::horizon_constant_yield_value;
+#[doc(hidden)]
+pub use metrics::price_yield_spread::asw::{
+    asw_market_with_forward, asw_market_with_spec, asw_par_at_price_with_forward,
+    asw_par_with_forward, asw_par_with_spec,
+};
 #[doc(hidden)]
 pub use metrics::price_yield_spread::dm::DiscountMarginCalculator;
 #[doc(hidden)]
 pub use metrics::price_yield_spread::z_spread::ZSpreadCalculator;
+#[doc(hidden)]
+pub use metrics::return_metrics::moic::{moic_to_worst_with_issue_basis, moic_with_issue_basis};
+#[doc(hidden)]
+pub use metrics::{BondYieldRisk, bond_yield_risk};
+pub use pricing::quote_conversions::AswSwapLegSpec;
+#[doc(hidden)]
+pub use pricing::settlement::resolve_settlement_date_strict;
 pub use redemption::BondRedemption;
 pub use types::construction::FloatingBondParams;
 pub use types::definitions::Bond;

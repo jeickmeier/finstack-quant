@@ -269,11 +269,27 @@ pub(crate) struct WorkoutPath {
 /// * `curves` - Market context for the cashflow schedule and floor lowering.
 /// * `as_of` - Valuation date; the quote date is derived from it.
 /// * `flows` - Holder cashflows entitled at the quote date.
+#[cfg(test)]
 pub(crate) fn quoted_workout_path(
     bond: &Bond,
     curves: &MarketContext,
     as_of: Date,
     flows: &[(Date, Money)],
+) -> Result<Option<WorkoutPath>> {
+    quoted_workout_path_with_dirty(bond, curves, as_of, flows, None)
+}
+
+/// Workout path of a bond with exercise rights under a non-circular
+/// price-driving quote (clean price, dirty price, YTM, YTW, or precomputed
+/// OAS dirty value), removing the clean/dirty-only trigger asymmetry
+/// (VALUATIONS-BONDS-11 §1) without recursing through path-dependent spreads
+/// (`quoted_z_spread`, `quoted_dm`, `quoted_i_spread`).
+pub(crate) fn quoted_workout_path_with_dirty(
+    bond: &Bond,
+    curves: &MarketContext,
+    as_of: Date,
+    flows: &[(Date, Money)],
+    precomputed_dirty: Option<f64>,
 ) -> Result<Option<WorkoutPath>> {
     let effective_bond = bond.effective_for_pricing(curves, as_of)?;
     if !effective_bond
@@ -290,6 +306,20 @@ pub(crate) fn quoted_workout_path(
         quote_ctx.dirty_from_clean_pct(clean_px)?
     } else if let Some(dirty_px) = quotes.quoted_dirty_price_currency {
         dirty_px
+    } else if let Some(dirty_px) = precomputed_dirty {
+        dirty_px
+    } else if quotes.quoted_ytm.is_some() || quotes.quoted_ytw.is_some() {
+        let Some(dirty) = super::settlement_dirty_from_quote_overrides(
+            bond,
+            curves,
+            as_of,
+            bond.default_pricing_model(),
+            None,
+        )?
+        else {
+            return Ok(None);
+        };
+        dirty
     } else {
         return Ok(None);
     };
@@ -353,6 +383,15 @@ impl BondZSpreadPricingKernel {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Self> {
+        Self::new_with_dirty(bond, curves, as_of, None)
+    }
+
+    pub(crate) fn new_with_dirty(
+        bond: &Bond,
+        curves: &MarketContext,
+        as_of: Date,
+        precomputed_dirty: Option<f64>,
+    ) -> finstack_quant_core::Result<Self> {
         if bond.quote_compounding == finstack_quant_core::math::Compounding::Simple {
             return Err(finstack_quant_core::Error::Validation(
                 "bond Z-spread requires continuous or periodic quote compounding".into(),
@@ -361,7 +400,13 @@ impl BondZSpreadPricingKernel {
         let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
         let flows = quote_ctx.entitled_flows(bond, curves, as_of)?;
         let quote_date = quote_ctx.quote_date;
-        let spread_flows = match quoted_workout_path(bond, curves, as_of, &flows)? {
+        let spread_flows = match quoted_workout_path_with_dirty(
+            bond,
+            curves,
+            as_of,
+            &flows,
+            precomputed_dirty,
+        )? {
             Some(workout) => workout.flows,
             None if bond.has_exercise_rights() => {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -399,14 +444,47 @@ impl BondZSpreadPricingKernel {
         }
         pv.get_total()
     }
+    pub(crate) fn is_monotone_non_negative(&self) -> bool {
+        let mut has_positive = false;
+        for &(t, _, amount) in &self.cached_flows {
+            if amount < 0.0 {
+                return false;
+            }
+            if t > 0.0 && amount > 0.0 {
+                has_positive = true;
+            }
+        }
+        has_positive
+    }
+
+    pub(crate) fn spread_domain_lower(&self) -> f64 {
+        match self.compounding {
+            finstack_quant_core::math::Compounding::Periodic(m) => {
+                // For periodic spread_discount_factor: base zero rate z_0 satisfies
+                // 1 + (z_0 + s)/m > 0  =>  s > -m - z_0. Compute the strictest bound
+                // across all future flows.
+                let m_f = f64::from(m.get());
+                let mut lower = -10.0_f64;
+                for &(t, df_base, _) in &self.cached_flows {
+                    if t > 0.0 && df_base > 0.0 {
+                        let base_zero = m_f * (df_base.powf(-1.0 / (m_f * t)) - 1.0);
+                        lower = lower.max(-m_f - base_zero + 1e-7);
+                    }
+                }
+                lower
+            }
+            finstack_quant_core::math::Compounding::Continuous
+            | finstack_quant_core::math::Compounding::Simple => -10.0,
+        }
+    }
 }
 
 /// Solve `kernel.price(s) = target` for the additive spread `s` (decimal).
 ///
-/// Brent starts at `0.0` with a maturity-aware initial bracket (see
-/// [`maturity_scaled_bracket`]). A kernel pricing failure (a non-positive
-/// discount factor or compounding denominator at a deeply negative spread)
-/// aborts the solve and is returned as-is rather than steering the bracket.
+/// For monotone non-negative cashflows (VALUATIONS-BONDS-12 §4), constructs an
+/// explicit domain-checked sign-changing bracket before invoking Brent; for
+/// signed cashflow strips, runs bounded Brent inside the compounding domain.
+/// Verifies the returned spread against an explicit dirty-price residual gate.
 ///
 /// # Arguments
 ///
@@ -426,15 +504,90 @@ pub(crate) fn solve_kernel_spread(
     max_bracket_bp: f64,
     tolerance: f64,
 ) -> finstack_quant_core::Result<f64> {
+    if !target.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "spread target dirty price must be finite, got {target}"
+        )));
+    }
     let bracket = maturity_scaled_bracket(bond, bracket_from, base_bracket_bp, max_bracket_bp)?;
-    let solved = BrentSolver::new(tolerance, 100)?.solve(
-        |z| Ok(kernel.price(z)? - target),
-        0.0,
-        -10.0,
-        100.0,
-        bracket,
-        25,
-    )?;
+    // Cap the finite ordered search bracket at -70% (intersected with the
+    // exact compounding domain) so unphysical 100x-par targets fail instead
+    // of solving at a degenerate near-singularity spread.
+    let domain_lower = kernel.spread_domain_lower().max(-0.70);
+    let eval_residual =
+        |z: f64| -> finstack_quant_core::Result<f64> { Ok(kernel.price(z)? - target) };
+    let solved = if kernel.is_monotone_non_negative() {
+        if target <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "spread target dirty price for non-negative cashflows must be positive, got {target}"
+            )));
+        }
+        let start = 0.0_f64.max(domain_lower + 1e-6);
+        let f_start = eval_residual(start)?;
+        if f_start.abs() <= 1e-14 * target.abs().max(1.0) {
+            start
+        } else {
+            let (lo, hi) = if f_start > 0.0 {
+                let mut lo = start;
+                let mut step = bracket.max(0.01);
+                let mut hi = (start + step).min(100.0);
+                let mut found = false;
+                for _ in 0..40 {
+                    if eval_residual(hi)? <= 0.0 {
+                        found = true;
+                        break;
+                    }
+                    lo = hi;
+                    step *= 2.0;
+                    hi = (hi + step).min(100.0);
+                    if hi >= 100.0 {
+                        found = eval_residual(hi)? <= 0.0;
+                        break;
+                    }
+                }
+                if !found {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "spread target dirty price {target} could not be bracketed above {start}"
+                    )));
+                }
+                (lo, hi)
+            } else {
+                let mut hi = start;
+                let mut step = bracket.max(0.01);
+                let mut lo = (start - step).max(domain_lower);
+                let mut found = false;
+                for _ in 0..40 {
+                    if eval_residual(lo)? >= 0.0 {
+                        found = true;
+                        break;
+                    }
+                    hi = lo;
+                    if lo <= domain_lower {
+                        break;
+                    }
+                    step *= 2.0;
+                    lo = (lo - step).max(domain_lower);
+                }
+                if !found {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "spread target dirty price {target} exceeds the achievable price within \
+                         the spread domain (s_min={domain_lower:.6})"
+                    )));
+                }
+                (lo, hi)
+            };
+            BrentSolver::new(tolerance, 100)?.solve_in_bracket(eval_residual, lo, hi)?
+        }
+    } else {
+        BrentSolver::new(tolerance, 100)?.solve(
+            eval_residual,
+            0.0_f64.max(domain_lower + 1e-6),
+            domain_lower,
+            100.0,
+            bracket,
+            25,
+        )?
+    };
     // Post-solve dirty price residual gate (VALUATIONS-BONDS-12 §4).
     let repriced = kernel.price(solved)?;
     let residual = (repriced - target).abs();

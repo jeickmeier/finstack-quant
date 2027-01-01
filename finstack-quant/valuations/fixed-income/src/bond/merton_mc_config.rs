@@ -368,6 +368,15 @@ pub struct MertonMcConfig {
     /// (barrier or asset vol) to match a market quote using low-path MC
     /// with common random numbers, then re-prices with full paths.
     pub calibration: Option<MertonMcCalibrationSpec>,
+    /// Optional explicit absolute PV tolerance (in native currency at `as_of`)
+    /// for the independent out-of-sample cash-validation stage after
+    /// calibration (VALUATIONS-BONDS-09 §7).
+    ///
+    /// When set, `|J_val(θ) − F·Q| <= calibration_validation_tolerance_pv` is
+    /// enforced directly without inflating by `5 * combined_se`. Must be finite
+    /// and strictly positive when supplied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_validation_tolerance_pv: Option<f64>,
     /// Pre-computed discount factors for term-structure cashflow discounting.
     ///
     /// Each entry is `(year_fraction, discount_factor)`, sorted by time.
@@ -420,6 +429,7 @@ impl MertonMcConfig {
             barrier_crossing,
             recovery_rate,
             calibration: None,
+            calibration_validation_tolerance_pv: None,
             cashflow_dfs: None,
         })
     }
@@ -486,6 +496,30 @@ impl MertonMcConfig {
         self
     }
 
+    /// Set the explicit absolute PV tolerance for the independent
+    /// cash-validation stage after calibration (VALUATIONS-BONDS-09 §7).
+    ///
+    /// # Arguments
+    ///
+    /// * `tolerance_pv` - Finite strictly positive absolute PV tolerance in
+    ///   native bond currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `tolerance_pv` is non-finite or `<= 0.0`.
+    pub fn calibration_validation_tolerance_pv(
+        mut self,
+        tolerance_pv: f64,
+    ) -> finstack_quant_core::Result<Self> {
+        if !tolerance_pv.is_finite() || tolerance_pv <= 0.0 {
+            return Err(Error::Validation(format!(
+                "Merton MC calibration_validation_tolerance_pv must be finite and positive, got {tolerance_pv}"
+            )));
+        }
+        self.calibration_validation_tolerance_pv = Some(tolerance_pv);
+        Ok(self)
+    }
+
     /// Set pre-computed discount factors for term-structure cashflow discounting.
     #[must_use]
     pub fn cashflow_dfs(mut self, dfs: Vec<(f64, f64)>) -> Self {
@@ -550,6 +584,13 @@ impl MertonMcConfig {
             return Err(finstack_quant_core::Error::Validation(
                 "Merton MC requires positive steps_per_year".into(),
             ));
+        }
+        if let Some(val_tol) = self.calibration_validation_tolerance_pv
+            && (!val_tol.is_finite() || val_tol <= 0.0)
+        {
+            return Err(Error::Validation(format!(
+                "Merton MC calibration_validation_tolerance_pv must be finite and positive, got {val_tol}"
+            )));
         }
         self.pik_schedule.validate()?;
         let has_toggle = match &self.pik_schedule {

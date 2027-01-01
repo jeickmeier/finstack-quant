@@ -1,6 +1,7 @@
 //! Low-path MC calibration loop with common random numbers.
 
 use super::MertonMcRun;
+use super::engine::MERTON_CALIBRATION_STREAM_OFFSET;
 use crate::bond::Bond;
 use crate::bond::pricing::quote_conversions::{
     clean_price_from_japanese_simple_yield, price_from_ytm, price_from_ytw, price_from_z_spread,
@@ -98,12 +99,15 @@ fn with_parameter(
     )
 }
 
-fn target_pv_from_quote(
+/// Resolve the settlement date and financed buyer target `F * Q` for
+/// candidate-dependent structural calibration `J(θ) - F * Q = 0`
+/// (VALUATIONS-BONDS-09 §3).
+pub(super) fn financed_settlement_target(
     bond: &Bond,
     market: &MarketContext,
     as_of: Date,
     target: &BondQuoteInput,
-) -> Result<f64> {
+) -> Result<(Date, f64)> {
     let quote_ctx = QuoteDateContext::new(bond, market, as_of)?;
     let quote_date = quote_ctx.quote_date;
 
@@ -132,24 +136,32 @@ fn target_pv_from_quote(
         }
     };
 
-    // Carry the dirty settlement quote back to `as_of` including any
-    // buyer-claim / detached-cash bridge Δ (VALUATIONS-BONDS-09).
-    crate::bond::pricing::settlement::quote_dirty_at_as_of(
-        bond,
-        market,
-        as_of,
-        quote_date,
-        dirty_quote_currency,
-    )
+    let f_fin = crate::bond::pricing::settlement::financing_df(bond, market, as_of, quote_date)?;
+    let financed_target = f_fin * dirty_quote_currency;
+    if !financed_target.is_finite() || financed_target <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Merton MC calibration financed settlement target F*Q must be finite and positive, got {financed_target}"
+        )));
+    }
+    Ok((quote_date, financed_target))
 }
 
-pub(super) fn mc_cash_result(
+/// Stage stream offset and optional buyer settlement cutoff for `J(θ)`
+/// evaluation (VALUATIONS-BONDS-09 §3 & §5).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CashBuyerStage {
+    pub(super) stream_offset: u64,
+    pub(super) buyer_quote_date: Option<Date>,
+}
+
+pub(super) fn mc_cash_buyer_result(
     bond_cash: &Bond,
     as_of: Date,
     discount_rate: f64,
     base_config: &MertonMcConfig,
     run: &MertonMcRun,
     merton: MertonModel,
+    stage: CashBuyerStage,
 ) -> Result<super::MertonMcResult> {
     let cash_schedule = PikSchedule::Stepped(vec![(0.0, PikMode::Cash)]);
 
@@ -159,18 +171,34 @@ pub(super) fn mc_cash_result(
     cfg.benchmark_pik_schedule = None;
     cfg.calibration = None;
 
-    bond_cash.price_merton_mc_with_run(&cfg, run, discount_rate, as_of)
+    bond_cash.price_merton_mc_with_stage(
+        &cfg,
+        run,
+        discount_rate,
+        as_of,
+        stage.stream_offset,
+        stage.buyer_quote_date,
+    )
 }
 
-pub(super) fn mc_cash_pv(
+pub(super) fn mc_cash_buyer_pv(
     bond_cash: &Bond,
     as_of: Date,
     discount_rate: f64,
     base_config: &MertonMcConfig,
     run: &MertonMcRun,
     merton: MertonModel,
+    stage: CashBuyerStage,
 ) -> Result<f64> {
-    let result = mc_cash_result(bond_cash, as_of, discount_rate, base_config, run, merton)?;
+    let result = mc_cash_buyer_result(
+        bond_cash,
+        as_of,
+        discount_rate,
+        base_config,
+        run,
+        merton,
+        stage,
+    )?;
     Ok(result.dirty_price_pct / 100.0 * bond_cash.notional.amount())
 }
 
@@ -236,7 +264,9 @@ pub fn calibrate_parameter_to_market(
     }
 
     let bond_cash = cash_equivalent_bond(bond, market, as_of)?;
-    let target_pv = target_pv_from_quote(&bond_cash, market, as_of, &spec.target)?;
+    let (quote_date, target_pv) =
+        financed_settlement_target(&bond_cash, market, as_of, &spec.target)?;
+    let buyer_quote_date = (quote_date > as_of).then_some(quote_date);
 
     let base_merton = &base_config.merton;
     let asset_value = base_merton.asset_value();
@@ -244,9 +274,9 @@ pub fn calibrate_parameter_to_market(
         return Err(InputError::NonPositiveValue.into());
     }
 
-    // Low-path run: the bond's resolved antithetic flag, with an explicit
-    // disjoint seed from the full pricing pass so calibration noise cannot
-    // masquerade as a verified full-budget match.
+    // Low-path trial run using the reserved calibration stage stream offset
+    // (`10_000_000`, VALUATIONS-BONDS-09 §5) so trial, validation (`20_000_000`),
+    // and contractual pricing (`0`) streams are strictly disjoint.
     let full_run = MertonMcRun::resolve(&bond.id, &bond.instrument_pricing_overrides.model_config)?;
     let cal_seed = match spec.seed {
         Some(seed) if seed == full_run.seed => {
@@ -256,15 +286,7 @@ pub fn calibrate_parameter_to_market(
             ));
         }
         Some(seed) => seed,
-        None => {
-            // Deterministic domain-separated fallback seed guaranteed distinct from full_run.seed.
-            let mixed = full_run.seed ^ 0x9E37_79B9_7F4A_7C15;
-            if mixed == full_run.seed {
-                mixed.wrapping_add(1)
-            } else {
-                mixed
-            }
-        }
+        None => full_run.seed,
     };
     let low_run = MertonMcRun {
         capture: None,
@@ -272,9 +294,21 @@ pub fn calibrate_parameter_to_market(
         seed: cal_seed,
         antithetic: full_run.antithetic,
     };
+    let trial_stage = CashBuyerStage {
+        stream_offset: MERTON_CALIBRATION_STREAM_OFFSET,
+        buyer_quote_date,
+    };
     let eval = |x: f64| -> Result<f64> {
         let m = with_parameter(base_merton, spec.parameter, x)?;
-        let pv = mc_cash_pv(&bond_cash, as_of, discount_rate, base_config, &low_run, m)?;
+        let pv = mc_cash_buyer_pv(
+            &bond_cash,
+            as_of,
+            discount_rate,
+            base_config,
+            &low_run,
+            m,
+            trial_stage,
+        )?;
         Ok(pv - target_pv)
     };
 
@@ -288,13 +322,14 @@ pub fn calibrate_parameter_to_market(
     }
     if f_lo == 0.0 {
         let calibrated_merton = with_parameter(base_merton, spec.parameter, lo)?;
-        let residual_pv = mc_cash_pv(
+        let residual_pv = mc_cash_buyer_pv(
             &bond_cash,
             as_of,
             discount_rate,
             base_config,
             &low_run,
             calibrated_merton.clone(),
+            trial_stage,
         )? - target_pv;
         if residual_pv.abs() > spec.tolerance_pv {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -312,13 +347,14 @@ pub fn calibrate_parameter_to_market(
     }
     if f_hi == 0.0 {
         let calibrated_merton = with_parameter(base_merton, spec.parameter, hi)?;
-        let residual_pv = mc_cash_pv(
+        let residual_pv = mc_cash_buyer_pv(
             &bond_cash,
             as_of,
             discount_rate,
             base_config,
             &low_run,
             calibrated_merton.clone(),
+            trial_stage,
         )? - target_pv;
         if residual_pv.abs() > spec.tolerance_pv {
             return Err(finstack_quant_core::Error::Validation(format!(

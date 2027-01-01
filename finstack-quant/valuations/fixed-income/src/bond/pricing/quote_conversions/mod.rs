@@ -17,7 +17,8 @@ mod workout_ladder;
 mod yield_price;
 
 pub use annuity::{
-    asset_swap_forward_components, fixed_leg_annuity, par_rate_and_annuity_from_discount,
+    AswSwapLegSpec, asset_swap_forward_components, fixed_leg_annuity,
+    par_rate_and_annuity_from_discount,
 };
 pub use breakeven_ladder::{BondBreakevenLadder, BondBreakevenRow, bond_breakeven_ladder};
 pub use compute::compute_quotes;
@@ -29,19 +30,24 @@ pub use yield_price::discounting::{df_from_yield, price_from_moosmuller_ytm, pri
 pub use yield_price::workout::price_from_ytw;
 
 pub(crate) use annuity::{
-    AssetSwapTerms, build_asset_swap_terms, curve_par_rate, i_spread_horizon, require_asw_principal,
+    AssetSwapTerms, build_asset_swap_terms, build_asset_swap_terms_with_spec, curve_par_rate,
+    i_spread_horizon, require_asw_principal,
 };
 pub(crate) use compute::{clear_price_driving_overrides, settlement_dirty_from_quote_overrides};
+#[cfg(test)]
+pub(crate) use spread_price::quoted_workout_path;
 pub(crate) use spread_price::{
-    BondZSpreadPricingKernel, WorkoutPath, quoted_workout_path, solve_kernel_spread,
+    BondZSpreadPricingKernel, WorkoutPath, quoted_workout_path_with_dirty, solve_kernel_spread,
 };
 pub(crate) use workout_ladder::workout_dirty_target;
+#[cfg(test)]
+pub(crate) use yield_price::price_from_ytm_timed;
 pub(crate) use yield_price::{
     IcmaClock, RedemptionBasis, act365l_flow_times, bond_flow_times,
     clean_price_from_japanese_simple_yield, enumerate_exit_paths, exercise_redemption_amount,
     flow_times, is_moosmuller_applicable, japanese_simple_yield, moosmuller_anchor_and_k,
-    moosmuller_df, moosmuller_flow_times, price_from_ytm_timed, price_from_ytm_timed_with_anchor,
-    solve_ytw_from_flows, workout_cashflow_paths,
+    moosmuller_df, moosmuller_flow_times, price_from_ytm_timed_with_anchor, solve_ytw_from_flows,
+    workout_cashflow_paths,
 };
 
 #[cfg(test)]

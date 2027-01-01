@@ -19,121 +19,129 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, M
 /// Requires `Ytm` metric to be computed first.
 pub(crate) struct ConvexityCalculator;
 
+pub(crate) fn convexity_from_basis(
+    bond: &Bond,
+    basis: &super::YieldRiskBasis,
+) -> finstack_quant_core::Result<f64> {
+    let super::YieldRiskBasis {
+        yield_rate,
+        timed,
+        compounding,
+        price,
+        moosmuller_w: basis_w,
+    } = basis;
+    let yield_rate = *yield_rate;
+    let compounding = *compounding;
+    let price = *price;
+    let frequency = bond.cashflow_spec.frequency();
+    let m = frequency.payments_per_year()?.max(1.0);
+
+    let moosmuller_first_w = if matches!(compounding, YieldCompounding::Moosmuller) {
+        (*basis_w).or_else(|| {
+            timed
+                .iter()
+                .map(|&(_, yf, _)| yf)
+                .filter(|&yf| yf > 0.0)
+                .reduce(f64::min)
+                .map(|t_min| {
+                    crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
+                        t_min, t_min, m,
+                    )
+                    .0
+                })
+        })
+    } else {
+        None
+    };
+
+    let mut d2_price = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    for &(_date, t, amount) in timed.iter() {
+        if t <= 0.0 {
+            continue;
+        }
+        let (df, normalized_curvature) = match (compounding, moosmuller_first_w) {
+            (YieldCompounding::Moosmuller, Some(w)) => {
+                let p = if t <= w + 1e-12 {
+                    0.0
+                } else {
+                    ((t - w) * m).round().max(0.0)
+                };
+                let simple_denom = 1.0 + yield_rate * w;
+                let periodic_base = 1.0 + yield_rate / m;
+                if simple_denom <= 0.0 || (p > 0.0 && periodic_base <= 0.0) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Moosmüller compounding denominator must be positive for convexity".into(),
+                    ));
+                }
+                let u = 1.0 / simple_denom;
+                let v = 1.0 / periodic_base;
+                let df = if p <= 0.0 {
+                    u
+                } else {
+                    u * periodic_base.powf(-p)
+                };
+                let g1 = w * u + (p / m) * v;
+                let curv = g1 * g1 + w * w * u * u + (p / (m * m)) * v * v;
+                (df, curv)
+            }
+            (YieldCompounding::Rate(finstack_quant_core::math::Compounding::Continuous), _) => {
+                let df = crate::bond::pricing::quote_conversions::df_from_yield(
+                    yield_rate,
+                    t,
+                    compounding,
+                    frequency,
+                )?;
+                (df, t * t)
+            }
+            (
+                YieldCompounding::Rate(finstack_quant_core::math::Compounding::Periodic(m_rate)),
+                _,
+            ) => {
+                let m_eff = f64::from(m_rate.get());
+                let df = crate::bond::pricing::quote_conversions::df_from_yield(
+                    yield_rate,
+                    t,
+                    compounding,
+                    frequency,
+                )?;
+                let c = m_eff * t;
+                (df, c * (c + 1.0) / (m_eff + yield_rate).powi(2))
+            }
+            (YieldCompounding::Rate(finstack_quant_core::math::Compounding::Simple), _) => {
+                let df = crate::bond::pricing::quote_conversions::df_from_yield(
+                    yield_rate,
+                    t,
+                    compounding,
+                    frequency,
+                )?;
+                (df, 2.0 * (t * df).powi(2))
+            }
+            _ => {
+                let df = crate::bond::pricing::quote_conversions::df_from_yield(
+                    yield_rate,
+                    t,
+                    compounding,
+                    frequency,
+                )?;
+                let c = m * t;
+                (df, c * (c + 1.0) / (m + yield_rate).powi(2))
+            }
+        };
+        d2_price.add(amount.amount() * df * normalized_curvature)?;
+    }
+
+    Ok(d2_price.get_total()? / price)
+}
+
 impl MetricCalculator for ConvexityCalculator {
     fn dependencies(&self) -> &[MetricId] {
         &[MetricId::Ytm]
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let super::YieldRiskBasis {
-            yield_rate,
-            timed,
-            compounding,
-            price,
-            moosmuller_w: basis_w,
-        } = super::yield_risk_basis(context)?;
+        let basis = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
-        let frequency = bond.cashflow_spec.frequency();
-        let m = frequency.payments_per_year()?.max(1.0);
-
-        let moosmuller_first_w = if matches!(compounding, YieldCompounding::Moosmuller) {
-            basis_w.or_else(|| {
-                timed
-                    .iter()
-                    .map(|&(_, yf, _)| yf)
-                    .filter(|&yf| yf > 0.0)
-                    .reduce(f64::min)
-                    .map(|t_min| {
-                        crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
-                            t_min, t_min, m,
-                        )
-                        .0
-                    })
-            })
-        } else {
-            None
-        };
-
-        let mut d2_price = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for &(_date, t, amount) in timed.iter() {
-            if t <= 0.0 {
-                continue;
-            }
-            let (df, normalized_curvature) = match (compounding, moosmuller_first_w) {
-                (YieldCompounding::Moosmuller, Some(w)) => {
-                    let p = if t <= w + 1e-12 {
-                        0.0
-                    } else {
-                        ((t - w) * m).round().max(0.0)
-                    };
-                    let simple_denom = 1.0 + yield_rate * w;
-                    let periodic_base = 1.0 + yield_rate / m;
-                    if simple_denom <= 0.0 || (p > 0.0 && periodic_base <= 0.0) {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "Moosmüller compounding denominator must be positive for convexity"
-                                .into(),
-                        ));
-                    }
-                    let u = 1.0 / simple_denom;
-                    let v = 1.0 / periodic_base;
-                    let df = if p <= 0.0 {
-                        u
-                    } else {
-                        u * periodic_base.powf(-p)
-                    };
-                    let g1 = w * u + (p / m) * v;
-                    let curv = g1 * g1 + w * w * u * u + (p / (m * m)) * v * v;
-                    (df, curv)
-                }
-                (YieldCompounding::Rate(finstack_quant_core::math::Compounding::Continuous), _) => {
-                    let df = crate::bond::pricing::quote_conversions::df_from_yield(
-                        yield_rate,
-                        t,
-                        compounding,
-                        frequency,
-                    )?;
-                    (df, t * t)
-                }
-                (
-                    YieldCompounding::Rate(finstack_quant_core::math::Compounding::Periodic(
-                        m_rate,
-                    )),
-                    _,
-                ) => {
-                    let m_eff = f64::from(m_rate.get());
-                    let df = crate::bond::pricing::quote_conversions::df_from_yield(
-                        yield_rate,
-                        t,
-                        compounding,
-                        frequency,
-                    )?;
-                    let c = m_eff * t;
-                    (df, c * (c + 1.0) / (m_eff + yield_rate).powi(2))
-                }
-                (YieldCompounding::Rate(finstack_quant_core::math::Compounding::Simple), _) => {
-                    let df = crate::bond::pricing::quote_conversions::df_from_yield(
-                        yield_rate,
-                        t,
-                        compounding,
-                        frequency,
-                    )?;
-                    (df, 2.0 * (t * df).powi(2))
-                }
-                _ => {
-                    let df = crate::bond::pricing::quote_conversions::df_from_yield(
-                        yield_rate,
-                        t,
-                        compounding,
-                        frequency,
-                    )?;
-                    let c = m * t;
-                    (df, c * (c + 1.0) / (m + yield_rate).powi(2))
-                }
-            };
-            d2_price.add(amount.amount() * df * normalized_curvature)?;
-        }
-
-        Ok(d2_price.get_total()? / price)
+        convexity_from_basis(bond, &basis)
     }
 }
 

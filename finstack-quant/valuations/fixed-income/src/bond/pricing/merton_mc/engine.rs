@@ -20,6 +20,29 @@ use finstack_quant_models::{
 };
 use smallvec::SmallVec;
 
+/// Reserved PCG logical stream start offsets keeping contractual pricing,
+/// trial calibration, and out-of-sample cash validation strictly disjoint
+/// under one root seed (VALUATIONS-BONDS-09 §5).
+pub(crate) const MERTON_PRICING_STREAM_OFFSET: u64 = 0;
+pub(crate) const MERTON_CALIBRATION_STREAM_OFFSET: u64 = 10_000_000;
+pub(crate) const MERTON_VALIDATION_STREAM_OFFSET: u64 = 20_000_000;
+
+/// Simulation stage options for stream separation and settlement buyer-claim
+/// valuation `J(θ)` (VALUATIONS-BONDS-09 §3 & §5).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MertonSimOptions<'a> {
+    /// Reserved PCG base stream offset (`0`, `10_000_000`, or `20_000_000`).
+    pub(crate) stream_offset: u64,
+    /// Optional ACT/365F settlement cutoff time `t_S > 0` for buyer-claim
+    /// valuation `J(θ)`. Defaults occurring at `t <= t_S` belong to the
+    /// `as_of` holder rather than the settlement buyer.
+    pub(crate) buyer_claim_cutoff_time: Option<f64>,
+    /// Optional per-coupon mask aligned with `terms.coupons`: `true` marks a
+    /// coupon retained by the `as_of` holder (paid on/before settlement or
+    /// detached ex-coupon) and excluded from the buyer claim `J(θ)`.
+    pub(crate) detached_coupon_mask: Option<&'a [bool]>,
+}
+
 /// Maximum concurrent worker blocks/draw buffers admitted by the Merton MC engine.
 ///
 /// Chunking base paths into at most this many blocks keeps both the upfront
@@ -75,6 +98,8 @@ struct MertonSimEnv<'a> {
     signs: &'a [f64],
     layout: Option<&'a MertonLayout>,
     logistic_coupons: &'a [usize],
+    buyer_claim_cutoff_time: Option<f64>,
+    detached_coupon_mask: Option<&'a [bool]>,
 }
 
 struct AggregatedOutcomes {
@@ -511,6 +536,28 @@ impl MertonMcEngine {
         run: &MertonMcRun,
         discount_rate: f64,
     ) -> Result<MertonMcResult> {
+        Self::price_terms_with_options(
+            terms,
+            config,
+            run,
+            discount_rate,
+            &MertonSimOptions {
+                stream_offset: MERTON_PRICING_STREAM_OFFSET,
+                buyer_claim_cutoff_time: None,
+                detached_coupon_mask: None,
+            },
+        )
+    }
+
+    /// Price explicit bond terms with reserved stage stream offsets and
+    /// optional settlement buyer-claim filtering `J(θ)` (VALUATIONS-BONDS-09 §3, §5).
+    pub(crate) fn price_terms_with_options(
+        terms: &MertonBondTerms<'_>,
+        config: &MertonMcConfig,
+        run: &MertonMcRun,
+        discount_rate: f64,
+        options: &MertonSimOptions<'_>,
+    ) -> Result<MertonMcResult> {
         let (notional, maturity_years) = (terms.notional, terms.maturity_years);
         if !matches!(config.merton.dynamics(), AssetDynamics::GeometricBrownian) {
             return Err(finstack_quant_core::Error::Validation(
@@ -630,10 +677,27 @@ impl MertonMcEngine {
                 }
             }
         }
+        if let Some(mask) = options.detached_coupon_mask
+            && mask.len() != num_coupons
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton detached coupon mask length ({}) does not match coupon count ({num_coupons})",
+                mask.len()
+            )));
+        }
+        let mut mandatory_knots: Vec<f64> = coupon_schedule.iter().map(|row| row.0).collect();
+        if let Some(t_cut) = options.buyer_claim_cutoff_time
+            && t_cut > 0.0
+            && t_cut < maturity_years
+        {
+            mandatory_knots.push(t_cut);
+            mandatory_knots.sort_by(f64::total_cmp);
+            mandatory_knots.dedup_by(|a, b| (*a - *b).abs() <= 1e-12);
+        }
         let grid = merton_grid(
             maturity_years,
             config.steps_per_year,
-            coupon_schedule.iter().map(|row| row.0),
+            mandatory_knots.into_iter(),
         )?;
         let total_steps = grid.get_num_steps();
         let mut recorder = if let Some((request, currency)) = run.capture {
@@ -741,6 +805,8 @@ impl MertonMcEngine {
             signs,
             layout: layout.as_ref(),
             logistic_coupons: &logistic_coupons,
+            buyer_claim_cutoff_time: options.buyer_claim_cutoff_time,
+            detached_coupon_mask: options.detached_coupon_mask,
         };
 
         // The base-path loop is embarrassingly parallel: every path draws from
@@ -757,11 +823,15 @@ impl MertonMcEngine {
                 vec![0.0f64; toggle_draws],
             )
         };
+        let stream_offset = options.stream_offset;
         let simulate_base = |bufs: &mut (Vec<f64>, Vec<f64>, Vec<f64>),
                              path_idx: usize,
                              mut rec: Option<&mut PathRecorder>| {
             let (normals, uniforms, toggle_uniforms) = bufs;
-            let mut rng = Pcg64Rng::new(run.seed, path_stream(path_idx as u64));
+            let logical_stream = stream_offset.checked_add(path_idx as u64).ok_or_else(|| {
+                finstack_quant_core::Error::Validation("Merton stream offset overflow".into())
+            })?;
+            let mut rng = Pcg64Rng::new(run.seed, path_stream(logical_stream));
 
             // Reserve draws before defaults or elections can change the path.
             for n in normals.iter_mut() {
@@ -921,7 +991,14 @@ impl MertonMcEngine {
             event.t,
             env.discount_rate,
         );
-        path_pv.add(recovery_cashflow * df)?;
+        // For settlement buyer-claim valuation `J(θ)` (VALUATIONS-BONDS-09 §3),
+        // default occurring on or before settlement belongs to the `as_of` holder.
+        let buyer_entitled = env
+            .buyer_claim_cutoff_time
+            .is_none_or(|t_settle| event.t > t_settle + 1e-12);
+        if buyer_entitled {
+            path_pv.add(recovery_cashflow * df)?;
+        }
         leg.defaulted_at = Some(event.t);
         leg.recovery_rate = recovery_rate;
         if let Some(tr) = trace {
@@ -997,7 +1074,14 @@ impl MertonMcEngine {
                 .map_or(Ok(config.recovery_rate), |dr| {
                     dr.recovery_at_notional(n_current)
                 })?;
-            leg.pv = leg.recovery_rate * n_current;
+            let buyer_entitled = env
+                .buyer_claim_cutoff_time
+                .is_none_or(|t_settle| 0.0 > t_settle + 1e-12);
+            leg.pv = if buyer_entitled {
+                leg.recovery_rate * n_current
+            } else {
+                0.0
+            };
             if let Some(mut tr) = trace {
                 tr.event(0, 0.0, "default", leg.recovery_rate, Some((leg.pv, 1.0)));
                 tr.finish(leg.pv, leg.defaulted_at, n_current);
@@ -1092,10 +1176,16 @@ impl MertonMcEngine {
                 let coupon_amount = n_current * coupon_rate * accrual;
                 path_coupon_periods += 1;
                 let df = Self::df_at_time(dfs_ref, coupon_t, env.discount_rate);
+                let coupon_detached_for_buyer = env
+                    .detached_coupon_mask
+                    .and_then(|mask| mask.get(coupon_idx).copied())
+                    .unwrap_or(false);
 
                 match config.pik_schedule.mode_at_validated(coupon_t) {
                     PikMode::Cash => {
-                        path_pv.add(coupon_amount * df)?;
+                        if !coupon_detached_for_buyer {
+                            path_pv.add(coupon_amount * df)?;
+                        }
                         if let Some(tr) = &mut trace {
                             tr.event(
                                 step + 1,
@@ -1118,7 +1208,9 @@ impl MertonMcEngine {
                             finstack_quant_core::decimal::decimal_to_f64_nearest(cash_fraction);
                         let cash_coupon = coupon_amount * cash_share;
                         let pik_coupon = coupon_amount - cash_coupon;
-                        path_pv.add(cash_coupon * df)?;
+                        if !coupon_detached_for_buyer {
+                            path_pv.add(cash_coupon * df)?;
+                        }
                         n_current += pik_coupon;
                         if let Some(tr) = &mut trace {
                             tr.event(step + 1, t, "coupon", cash_coupon, Some((cash_coupon, df)));

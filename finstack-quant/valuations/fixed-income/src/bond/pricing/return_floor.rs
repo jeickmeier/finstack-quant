@@ -220,6 +220,24 @@ pub(crate) fn lower_return_floor(
     curves: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<CallPutSchedule> {
+    lower_return_floor_with_settled_history(bond, spec, curves, as_of, None)
+}
+
+/// Lower a [`ReturnFloorSpec`] into a [`CallPutSchedule`], optionally anchored
+/// to an authoritative frozen ledger of covered settled distributions paid on
+/// or before `as_of` (VALUATIONS-BONDS-05 §4).
+///
+/// When `settled_history` is `Some`, historical distributions in
+/// `(issue_date, as_of]` are taken verbatim from `settled_history` instead of
+/// being reconstructed from the live forward schedule, while future scheduled
+/// distributions (`date > as_of`) come from `bond.full_cashflow_schedule`.
+pub(crate) fn lower_return_floor_with_settled_history(
+    bond: &Bond,
+    spec: &ReturnFloorSpec,
+    curves: &MarketContext,
+    as_of: Date,
+    settled_history: Option<&[(Date, f64)]>,
+) -> finstack_quant_core::Result<CallPutSchedule> {
     spec.validate()?;
     let v0 = spec.issue_price.resolve(bond.notional)?;
     let issue = bond.issue_date;
@@ -247,8 +265,25 @@ pub(crate) fn lower_return_floor(
     };
 
     let mut distributions = BTreeMap::<Date, f64>::new();
+    if let Some(history) = settled_history {
+        for &(date, amount) in history {
+            if !amount.is_finite() || amount < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "return-floor settled history amount on {date} must be finite and non-negative, got {amount}"
+                )));
+            }
+            if date > issue && date <= as_of {
+                *distributions.entry(date).or_default() += amount;
+            }
+        }
+    }
     for flow in schedule.get_flows() {
         if flow.get_date() <= issue {
+            continue;
+        }
+        // When an authoritative settled history is supplied, do not overwrite
+        // past settled dates (`<= as_of`) with live schedule reconstructions.
+        if settled_history.is_some() && flow.get_date() <= as_of {
             continue;
         }
         if matches!(

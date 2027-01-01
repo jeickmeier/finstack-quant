@@ -805,12 +805,59 @@ fn overnight_period_growth(
     Ok(factor - 1.0)
 }
 
-/// Build amortizing/bullet buyer-side [`AssetSwapTerms`] discounted to `settlement`.
+/// Explicit multi-curve swap discounting and floating-leg schedule terms for
+/// bond asset swaps (VALUATIONS-BONDS-13 §4–§5).
 ///
-/// Uses the actual buyer-entitled coupon cash, actual contractual principal
-/// repayments, and floating notional `N_{i-1}` following outstanding principal
-/// after each prior repayment. When `workout_end` is `Some(date)`, truncates
-/// the swap and treats `workout_redemption` as the terminal repayment.
+/// Every field is optional with serde defaults preserving backward
+/// compatibility with single-curve and bond-inherited defaults:
+/// - `swap_discount_curve_id`: distinct swap/collateral discount curve used to
+///   discount both swap legs and terminal principal exchanges (defaults to
+///   `bond.discount_curve_id` when `None`).
+/// - `float_forward_curve_id` / `float_index_id`: explicit floating projection
+///   curve and rate index (required for multi-curve projection; eliminates
+///   discount-factor telescoping).
+/// - `float_spread_bp`: contractual floating-leg spread in basis points.
+/// - `float_frequency`, `float_day_count`, `float_stub`, `float_calendar_id`,
+///   `float_business_day_convention`: explicit floating-leg schedule terms
+///   rather than inheriting `StubKind::ShortBack` and the bond's coupon
+///   calendar/BDC.
+/// - `seasoned_start`: optional swap effective date preceding settlement for a
+///   seasoned asset swap.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct AswSwapLegSpec {
+    /// Distinct swap/collateral discount curve identifier (defaults to `bond.discount_curve_id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap_discount_curve_id: Option<finstack_quant_core::types::CurveId>,
+    /// Explicit floating-leg forward projection curve identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub float_forward_curve_id: Option<finstack_quant_core::types::CurveId>,
+    /// Explicit floating-leg rate index identifier (for term/overnight conventions & fixings).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub float_index_id: Option<finstack_quant_core::types::IndexId>,
+    /// Contractual floating-leg spread in basis points added to projected rates.
+    #[serde(default)]
+    pub float_spread_bp: f64,
+    /// Explicit floating-leg reset/payment frequency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub float_frequency: Option<Tenor>,
+    /// Explicit floating-leg accrual day count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub float_day_count: Option<DayCount>,
+    /// Explicit floating-leg stub rule (defaults to `StubKind::ShortBack`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub float_stub: Option<StubKind>,
+    /// Explicit floating-leg holiday calendar identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub float_calendar_id: Option<finstack_quant_core::types::CalendarId>,
+    /// Explicit floating-leg business-day convention.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub float_business_day_convention: Option<BusinessDayConvention>,
+    /// Optional swap effective date preceding settlement for a seasoned ASW.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seasoned_start: Option<Date>,
+}
+
 pub(crate) fn build_asset_swap_terms(
     bond: &Bond,
     market: &MarketContext,
@@ -820,8 +867,38 @@ pub(crate) fn build_asset_swap_terms(
     seasoned_start: Option<Date>,
     workout_end: Option<(Date, &[(Date, finstack_quant_core::money::Money)])>,
 ) -> finstack_quant_core::Result<AssetSwapTerms> {
+    let spec = AswSwapLegSpec {
+        seasoned_start,
+        ..AswSwapLegSpec::default()
+    };
+    build_asset_swap_terms_with_spec(
+        bond,
+        market,
+        settlement,
+        as_of,
+        &spec,
+        forward_override,
+        workout_end,
+    )
+}
+
+/// Build buyer-side asset-swap terms with explicit multi-curve swap
+/// discounting and floating-leg schedule conventions (VALUATIONS-BONDS-13 §4–§5).
+pub(crate) fn build_asset_swap_terms_with_spec(
+    bond: &Bond,
+    market: &MarketContext,
+    settlement: Date,
+    as_of: Date,
+    spec: &AswSwapLegSpec,
+    forward_override: Option<(&ForwardCurve, f64, Option<DayCount>)>,
+    workout_end: Option<(Date, &[(Date, finstack_quant_core::money::Money)])>,
+) -> finstack_quant_core::Result<AssetSwapTerms> {
     let params = bond.cashflow_spec.schedule();
-    let disc = market.get_discount(&bond.discount_curve_id)?;
+    let swap_disc_id = spec
+        .swap_discount_curve_id
+        .as_ref()
+        .unwrap_or(&bond.discount_curve_id);
+    let disc = market.get_discount(swap_disc_id)?;
     if settlement >= bond.maturity || bond.notional.amount() <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(
             "ASW requires positive face and remaining payments after settlement".into(),
@@ -958,12 +1035,16 @@ pub(crate) fn build_asset_swap_terms(
     }
     let principal_pv = p_pv.get_total()?;
 
-    // Resolve floating-leg conventions and curve.
+    // Resolve floating-leg conventions and curve (VALUATIONS-BONDS-13 §4–§5).
     let owned_fwd = if forward_override.is_none() {
-        bond.instrument_pricing_overrides
-            .model_config
-            .asw_forward_curve_id
+        spec.float_forward_curve_id
             .clone()
+            .or_else(|| {
+                bond.instrument_pricing_overrides
+                    .model_config
+                    .asw_forward_curve_id
+                    .clone()
+            })
             .map(|id| market.get_forward(&id))
             .transpose()?
     } else {
@@ -971,38 +1052,58 @@ pub(crate) fn build_asset_swap_terms(
     };
     let (fwd_ref, float_spread_bp): (Option<&ForwardCurve>, f64) = match forward_override {
         Some((fwd, spread_bp, _)) => (Some(fwd), spread_bp),
-        None => (owned_fwd.as_deref(), 0.0),
+        None => (owned_fwd.as_deref(), spec.float_spread_bp),
     };
-    let index_opt = bond
+    let index_opt = spec.float_index_id.as_ref().or(bond
         .instrument_pricing_overrides
         .model_config
         .asw_index_id
-        .as_ref();
-    let (float_day_count, float_frequency, overnight_info) =
-        if fwd_ref.is_some() || index_opt.is_some() {
-            let (id, basis, frequency) = asw_index_conventions(bond)?;
-            let conv = ConventionRegistry::try_global()?.require_rate_index(id)?;
-            let on_info = if conv.kind == RateIndexKind::OvernightRfr {
-                Some((id, conv.day_count, conv.fixing_calendar_id.clone()))
-            } else {
-                None
-            };
-            (basis, frequency, on_info)
+        .as_ref());
+    let (default_float_dc, default_float_freq, overnight_info) = if let Some(idx_id) = index_opt {
+        let conv = ConventionRegistry::try_global()?.require_rate_index(idx_id)?;
+        let on_info = if conv.kind == RateIndexKind::OvernightRfr {
+            Some((idx_id, conv.day_count, conv.fixing_calendar_id.clone()))
         } else {
-            (bond.cashflow_spec.day_count(), params.get_frequency(), None)
+            None
         };
+        (conv.day_count, conv.default_payment_frequency, on_info)
+    } else if let (Some(day_count), Some(frequency)) = (spec.float_day_count, spec.float_frequency)
+    {
+        (day_count, frequency, None)
+    } else if fwd_ref.is_some() {
+        let (id, basis, frequency) = asw_index_conventions(bond)?;
+        let conv = ConventionRegistry::try_global()?.require_rate_index(id)?;
+        let on_info = if conv.kind == RateIndexKind::OvernightRfr {
+            Some((id, conv.day_count, conv.fixing_calendar_id.clone()))
+        } else {
+            None
+        };
+        (basis, frequency, on_info)
+    } else {
+        (bond.cashflow_spec.day_count(), params.get_frequency(), None)
+    };
+    let float_day_count = spec.float_day_count.unwrap_or(default_float_dc);
+    let float_frequency = spec.float_frequency.unwrap_or(default_float_freq);
+    let float_stub = spec.float_stub.unwrap_or(StubKind::ShortBack);
+    let float_bdc = spec
+        .float_business_day_convention
+        .unwrap_or_else(|| params.get_business_day_convention());
 
-    let leg_start = seasoned_start.unwrap_or(settlement);
-    let calendar = params
-        .get_calendar_id()
-        .map(|id| finstack_quant_core::dates::calendar_by_id_strict(id.as_str()))
+    let leg_start = spec.seasoned_start.unwrap_or(settlement);
+    let cal_id = spec
+        .float_calendar_id
+        .as_ref()
+        .map(|id| id.as_str())
+        .or_else(|| params.get_calendar_id().map(|id| id.as_str()));
+    let calendar = cal_id
+        .map(finstack_quant_core::dates::calendar_by_id_strict)
         .transpose()?;
     let float_schedule = asw_leg_schedule(
         leg_start,
         end_date,
         float_frequency,
-        StubKind::ShortBack,
-        calendar.map(|cal| (params.get_business_day_convention(), cal)),
+        float_stub,
+        calendar.map(|cal| (float_bdc, cal)),
     )?;
     if float_schedule.len() < 2 {
         return Err(finstack_quant_core::Error::Validation(
@@ -1010,7 +1111,7 @@ pub(crate) fn build_asset_swap_terms(
         ));
     }
 
-    let seasoned = if seasoned_start.is_some() {
+    let seasoned = if spec.seasoned_start.is_some() {
         index_opt.map(|id| (market, as_of, id))
     } else {
         None
@@ -1024,7 +1125,7 @@ pub(crate) fn build_asset_swap_terms(
             float_schedule[0],
             float_schedule[1],
             float_frequency,
-            StubKind::ShortBack,
+            float_stub,
             finstack_quant_core::dates::GridMode::Natural,
             leg_start,
         )?;

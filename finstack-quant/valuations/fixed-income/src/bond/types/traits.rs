@@ -599,6 +599,114 @@ impl Bond {
 
         MertonMcEngine::price_terms(&terms, config_ref, run, discount_rate)
     }
+
+    /// Price this bond with Merton MC using an explicit PCG stage stream offset
+    /// and optional settlement buyer-claim date `quote_date` (`J(θ)` per
+    /// VALUATIONS-BONDS-09 §3 & §5).
+    pub(crate) fn price_merton_mc_with_stage(
+        &self,
+        config: &crate::MertonMcConfig,
+        run: &crate::bond::pricing::merton_mc::MertonMcRun,
+        discount_rate: f64,
+        as_of: finstack_quant_core::dates::Date,
+        stream_offset: u64,
+        buyer_quote_date: Option<finstack_quant_core::dates::Date>,
+    ) -> finstack_quant_core::Result<crate::bond::pricing::merton_mc::MertonMcResult> {
+        use crate::bond::pricing::merton_mc::{MertonBondTerms, MertonMcEngine, MertonSimOptions};
+        use crate::{MertonMcConfig, PikMode, PikSchedule};
+        use finstack_quant_cashflows::builder::CouponType;
+
+        self.validate_merton_mc_embedded_rights()?;
+        if self.custom_cashflows.is_some() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton MC pricing does not support custom_cashflows (bond '{}')",
+                self.id
+            )));
+        }
+        let notional = self.notional.amount();
+        let coupon_type = match &self.cashflow_spec {
+            CashflowSpec::Fixed(spec) => spec.coupon_type,
+            CashflowSpec::Floating(_) => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Merton MC pricing requires a fixed-coupon bond".to_string(),
+                ));
+            }
+            CashflowSpec::StepUp(spec) => spec.coupon_type,
+            CashflowSpec::Amortizing { .. } => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Merton MC pricing does not support amortizing bonds (bond '{}')",
+                    self.id
+                )));
+            }
+        };
+
+        let schedule = crate::bond::pricing::time_basis::bond_model_schedule(self, as_of)?;
+        let (buyer_claim_cutoff_time, detached_mask) = match buyer_quote_date {
+            Some(quote_date) if quote_date > as_of => {
+                let cutoff_t = (quote_date - as_of).whole_days() as f64 / 365.0;
+                let ex_terms = self.ex_terms();
+                let mut mask = Vec::with_capacity(schedule.coupons.len());
+                for &(_, _, coupon_date) in &schedule.coupons {
+                    let detached = coupon_date <= quote_date
+                        || match ex_terms {
+                            Some(rule) => rule.is_detached(coupon_date, quote_date)?,
+                            None => false,
+                        };
+                    mask.push(detached);
+                }
+                (Some(cutoff_t), Some(mask))
+            }
+            _ => (None, None),
+        };
+
+        let terms = MertonBondTerms {
+            calendar: Some((as_of, &schedule)),
+            notional,
+            maturity_years: schedule.maturity_years,
+            coupons: schedule
+                .coupons
+                .iter()
+                .zip(schedule.coupon_rates.iter())
+                .map(|(&(t, accrual, _), &rate)| (t, accrual, rate))
+                .collect(),
+            accrued: schedule.accrued,
+            quote_compounding: self.quote_compounding,
+        };
+
+        let effective_config;
+        let config_ref = if matches!(config.pik_schedule, PikSchedule::Uniform(PikMode::Cash)) {
+            let bond_mode = match coupon_type {
+                CouponType::Cash => PikMode::Cash,
+                CouponType::Pik => PikMode::Pik,
+                CouponType::Split { .. } => PikMode::Split {
+                    cash_fraction: coupon_type.get_cash_fraction(),
+                },
+            };
+            if !matches!(bond_mode, PikMode::Cash) {
+                effective_config = MertonMcConfig {
+                    pik_schedule: PikSchedule::Uniform(bond_mode),
+                    ..config.clone()
+                };
+                &effective_config
+            } else {
+                config
+            }
+        } else {
+            config
+        };
+
+        MertonMcEngine::price_terms_with_options(
+            &terms,
+            config_ref,
+            run,
+            discount_rate,
+            &MertonSimOptions {
+                stream_offset,
+                buyer_claim_cutoff_time,
+                detached_coupon_mask: detached_mask.as_deref(),
+            },
+        )
+    }
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for Bond {

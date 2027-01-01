@@ -35,11 +35,34 @@ pub(super) fn yield_over_curve_par_rate(
     context: &mut MetricContext,
     curve_id: &CurveId,
 ) -> finstack_quant_core::Result<f64> {
-    let workout = crate::bond::metrics::context_workout_path(context)?;
+    let workout_result = crate::bond::metrics::context_workout_path(context);
     let bond: &Bond = context.instrument_as()?;
     let ytm = context.computed_metric(&MetricId::Ytm)?;
     let curve = context.curves.get_discount(curve_id)?;
     let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
+    let workout = match workout_result {
+        Ok(path) => path,
+        Err(err) => {
+            // If an immediate exit on or before the quote date dominates the
+            // workout ladder, surface the curve par-rate date-range error
+            // directly (a quote-date horizon has no par rate to run to).
+            if bond.has_exercise_rights()
+                && bond.call_put.as_ref().is_some_and(|cp| {
+                    cp.calls
+                        .iter()
+                        .any(|c| c.start <= quote_ctx.quote_date && c.end >= quote_ctx.quote_date)
+                })
+            {
+                let _ = curve_par_rate(
+                    bond,
+                    curve.as_ref(),
+                    quote_ctx.quote_date,
+                    quote_ctx.quote_date,
+                )?;
+            }
+            return Err(err);
+        }
+    };
     let (yield_rate, horizon) = match workout {
         Some(path) => (
             path.yield_rate,

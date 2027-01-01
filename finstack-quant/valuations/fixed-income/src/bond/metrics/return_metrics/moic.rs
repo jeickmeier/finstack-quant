@@ -70,6 +70,26 @@ fn cost_basis(bond: &Bond) -> finstack_quant_core::Result<(finstack_quant_core::
     cost_basis_for_issue_price(bond, issue_price)
 }
 
+/// Resolve an explicit issue investment binding, rejecting conflicts with an
+/// attached return floor's issue price (VALUATIONS-BONDS-20 §1).
+fn resolve_explicit_cost_basis(
+    bond: &Bond,
+    explicit_issue_price: IssuePrice,
+) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
+    let (issue_date, v0) = cost_basis_for_issue_price(bond, explicit_issue_price)?;
+    if let Some(floor) = &bond.return_floor {
+        let floor_v0 = floor.issue_price.resolve(bond.notional)?;
+        if (v0 - floor_v0).abs() > 1e-9 * v0.abs().max(floor_v0.abs()).max(1.0) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "explicit issue investment ({v0}) conflicts with return_floor.issue_price ({floor_v0}) \
+                 for bond '{}'",
+                bond.id.as_str()
+            )));
+        }
+    }
+    Ok((issue_date, v0))
+}
+
 /// Full holder-view contractual cashflows of the lifetime money multiple.
 /// Unlike pricing cashflows, this intentionally retains already-paid coupons
 /// so an issue-date cost basis is matched with an issue-date return horizon.
@@ -83,13 +103,153 @@ fn lifetime_dated_cashflows(
         finstack_quant_core::money::Money,
     )>,
 > {
+    lifetime_dated_cashflows_with_history(bond, curves, as_of, None)
+}
+
+/// Combine an authoritative covered settled ledger (`date <= as_of`) with
+/// future scheduled/projected holder cashflows (`date > as_of`)
+/// (VALUATIONS-BONDS-20 §2).
+///
+/// When `settled_history` is `Some`, historical receipts on or before `as_of`
+/// are taken strictly from `settled_history` (validating native currency) and
+/// never overwritten by live schedule forecasts.
+fn lifetime_dated_cashflows_with_history(
+    bond: &Bond,
+    curves: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    settled_history: Option<
+        &[(
+            finstack_quant_core::dates::Date,
+            finstack_quant_core::money::Money,
+        )],
+    >,
+) -> finstack_quant_core::Result<
+    Vec<(
+        finstack_quant_core::dates::Date,
+        finstack_quant_core::money::Money,
+    )>,
+> {
     let schedule = bond.full_cashflow_schedule(curves, as_of)?;
-    Ok(schedule
-        .into_flows()
+    let mut flows = Vec::new();
+    if let Some(history) = settled_history {
+        for &(date, amount) in history {
+            if amount.currency() != bond.notional.currency() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "settled history currency ({}) does not match bond notional currency ({})",
+                    amount.currency(),
+                    bond.notional.currency()
+                )));
+            }
+            if date <= as_of {
+                flows.push((date, amount));
+            }
+        }
+    }
+    for cf in schedule.into_flows() {
+        if !Bond::is_holder_cashflow(&cf) {
+            continue;
+        }
+        if settled_history.is_some() && cf.get_date() <= as_of {
+            continue;
+        }
+        flows.push((cf.get_date(), cf.get_amount()));
+    }
+    flows.sort_by_key(|(date, _)| *date);
+    Ok(flows)
+}
+
+/// Compute held-to-maturity MOIC with an explicit issue investment binding and
+/// optional frozen covered settled receipt ledger (VALUATIONS-BONDS-20 §1–§3).
+///
+/// # Arguments
+///
+/// * `bond` - Bond whose contractual schedule supplies future holder flows.
+/// * `curves` - Market context for future floating projections.
+/// * `as_of` - Valuation date separating frozen settled history (`<= as_of`)
+///   from projected future cashflows (`> as_of`).
+/// * `issue_price` - Explicit original issue investment binding (must agree
+///   with `bond.return_floor.issue_price` when a return floor is attached).
+/// * `settled_history` - Optional authoritative settled receipts on or before
+///   `as_of`; when supplied, past receipts are never reconstructed from live
+///   schedule projections.
+///
+/// # Errors
+///
+/// Returns a validation error on invalid or conflicting issue price, currency
+/// mismatch in `settled_history`, or schedule failure.
+pub fn moic_with_issue_basis(
+    bond: &Bond,
+    curves: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    issue_price: IssuePrice,
+    settled_history: Option<
+        &[(
+            finstack_quant_core::dates::Date,
+            finstack_quant_core::money::Money,
+        )],
+    >,
+) -> finstack_quant_core::Result<f64> {
+    let (t0, v0) = resolve_explicit_cost_basis(bond, issue_price)?;
+    let flows = lifetime_dated_cashflows_with_history(bond, curves, as_of, settled_history)?;
+    Ok(held_to_maturity_moic(&flows, t0, v0))
+}
+
+/// Compute issuer-controlled worst-exit MOIC with an explicit issue investment
+/// binding and optional frozen covered settled receipt ledger
+/// (VALUATIONS-BONDS-20 §1–§5).
+///
+/// # Arguments
+///
+/// * `bond` - Bond whose contractual schedule and issuer calls define exits.
+/// * `curves` - Market context for projections and make-whole references.
+/// * `as_of` - Valuation date separating frozen settled history (`<= as_of`)
+///   from future cashflows (`> as_of`).
+/// * `issue_price` - Explicit original issue investment binding (must agree
+///   with `bond.return_floor.issue_price` when a return floor is attached).
+/// * `settled_history` - Optional authoritative settled receipts on or before
+///   `as_of`.
+///
+/// # Errors
+///
+/// Returns a validation error on invalid or conflicting issue price, currency
+/// mismatch in `settled_history`, or schedule/exit failure.
+pub fn moic_to_worst_with_issue_basis(
+    bond: &Bond,
+    curves: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    issue_price: IssuePrice,
+    settled_history: Option<
+        &[(
+            finstack_quant_core::dates::Date,
+            finstack_quant_core::money::Money,
+        )],
+    >,
+) -> finstack_quant_core::Result<f64> {
+    let (t0, v0) = resolve_explicit_cost_basis(bond, issue_price)?;
+    let eff = bond.effective_for_pricing(curves, as_of)?;
+    let flows = lifetime_dated_cashflows_with_history(&eff, curves, as_of, settled_history)?;
+    let schedule = eff.full_cashflow_schedule(curves, as_of)?;
+    let basis = crate::bond::pricing::quote_conversions::RedemptionBasis::new(
+        &schedule,
+        eff.notional.currency(),
+        &eff.first_ex_dates(&schedule)?,
+    )?;
+    let mut worst = held_to_maturity_moic(&flows, t0, v0);
+    for cand in crate::bond::pricing::quote_conversions::enumerate_exit_paths(&eff, &flows, as_of)
         .into_iter()
-        .filter(Bond::is_holder_cashflow)
-        .map(|cf| (cf.get_date(), cf.get_amount()))
-        .collect())
+        .filter(|cand| cand.kind != crate::bond::pricing::quote_conversions::WorkoutExitKind::Put)
+    {
+        let redemption = crate::bond::pricing::quote_conversions::exercise_redemption_amount(
+            &eff, curves, &flows, &basis, &cand,
+        )?;
+        let coupons: f64 = flows
+            .iter()
+            .filter(|(d, _)| *d > t0 && *d <= cand.date)
+            .map(|(_, m)| m.amount())
+            .sum();
+        worst = worst.min((coupons + redemption) / v0);
+    }
+    Ok(worst)
 }
 
 /// Held-to-maturity money multiple: signed net holder cashflows strictly

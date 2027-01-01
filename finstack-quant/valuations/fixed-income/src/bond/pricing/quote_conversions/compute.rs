@@ -188,15 +188,14 @@ pub fn compute_quotes(
     let clean_price_currency = dirty_price_currency - accrued_currency;
     let clean_price_pct = quote_ctx.price_pct(clean_price_currency)?;
 
-    // Stamp the canonical clean price quote into instrument_pricing_overrides.market_quotes so that all
-    // existing metric calculators interpret this as the market price.
-    // (Replaces the specific quote field with the clean-price normalization
-    // expected by the downstream metric calculators.)
+    // Pin the exact unrounded settlement dirty price currency amount into
+    // `bond_for_metrics` instead of synthetically restamping `quoted_clean_price_pct`
+    // (VALUATIONS-BONDS-03 §8 & VALUATIONS-BONDS-10 §9).
     clear_price_driving_overrides(&mut bond_for_metrics);
     bond_for_metrics
         .instrument_pricing_overrides
         .market_quotes
-        .quoted_clean_price_pct = Some(clean_price_pct);
+        .quoted_dirty_price_currency = Some(dirty_price_currency);
 
     // 2) Build metric context with the same model and registries for the rest.
     let base_value = finstack_quant_core::money::Money::from_model_value(

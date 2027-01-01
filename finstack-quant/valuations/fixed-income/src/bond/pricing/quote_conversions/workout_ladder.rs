@@ -308,7 +308,7 @@ pub fn bond_workout_ladder(
         .as_ref()
         .is_some_and(|schedule| schedule.has_options());
     let worst_indices: std::collections::BTreeSet<usize> = match worst {
-        Some(idx) if exits[idx].yield_rate.is_finite() => {
+        Some(idx) if exits[idx].yield_rate.finite().is_some() => {
             co_minimizing_worst_indices(&exits).into_iter().collect()
         }
         Some(idx) => std::iter::once(idx).collect(),
@@ -317,7 +317,7 @@ pub fn bond_workout_ladder(
     let mut rows = Vec::with_capacity(exits.len());
     for (index, exit) in exits.iter().enumerate() {
         let date = exit.path.exit.date;
-        let yield_rate = exit.yield_rate.is_finite().then_some(exit.yield_rate);
+        let yield_rate = exit.yield_rate.finite();
         let i_spread = match yield_rate {
             Some(rate) if date > quote_date => {
                 let horizon = i_spread_horizon(bond, has_workout_path.then_some(date));
