@@ -18,6 +18,66 @@ use finstack_quant_valuations_core::instruments::pricing::variance_observations:
     variance_cashflow_schedule, variance_period_cash,
 };
 
+/// Wing continuation policy outside the quoted strike strip during Carr-Madan replication.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum VarianceWingPolicy {
+    /// Measure only the supplied strike strip, leaving omitted tails unknown.
+    FiniteStrip,
+    /// Continue each boundary strike's annual Black volatility flat to zero and infinity.
+    #[default]
+    FlatBlack,
+}
+
+impl VarianceWingPolicy {
+    /// Map to the replication kernel's wing continuation enum.
+    pub(crate) fn to_model_wings(
+        self,
+    ) -> finstack_quant_models::volatility::variance_replication::VarianceWings {
+        match self {
+            Self::FiniteStrip => {
+                finstack_quant_models::volatility::variance_replication::VarianceWings::FiniteStrip
+            }
+            Self::FlatBlack => {
+                finstack_quant_models::volatility::variance_replication::VarianceWings::FlatBlack
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for VarianceWingPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FiniteStrip => write!(f, "finite_strip"),
+            Self::FlatBlack => write!(f, "flat_black"),
+        }
+    }
+}
+
+impl std::str::FromStr for VarianceWingPolicy {
+    type Err = String;
+
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        match value {
+            "finite_strip" => Ok(Self::FiniteStrip),
+            "flat_black" => Ok(Self::FlatBlack),
+            other => Err(format!(
+                "Unknown variance wing policy: '{other}'. Valid: finite_strip, flat_black"
+            )),
+        }
+    }
+}
+
 fn default_observation_business_day_convention() -> BusinessDayConvention {
     BusinessDayConvention::Following
 }
@@ -127,6 +187,10 @@ pub struct FxVarianceSwap {
     pub foreign_discount_curve_id: CurveId,
     /// FX volatility surface ID
     pub vol_surface_id: CurveId,
+    /// Wing continuation policy outside the quoted strike strip during Carr-Madan replication.
+    #[builder(default)]
+    #[serde(default)]
+    pub wing_policy: VarianceWingPolicy,
     /// Day count convention for time calculations.
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
@@ -403,6 +467,7 @@ impl FxVarianceSwap {
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .vol_surface_id(CurveId::new("EURUSD-VOL"))
+            .wing_policy(VarianceWingPolicy::FlatBlack)
             .day_count(DayCount::Act365F)
             .attributes(Attributes::new())
             .build()
@@ -915,6 +980,7 @@ mod tests {
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .vol_surface_id(CurveId::new("EURUSD-VOL"))
+            .wing_policy(VarianceWingPolicy::FlatBlack)
             .day_count(DayCount::Act365F)
             .attributes(Attributes::new())
             .build()
@@ -967,6 +1033,7 @@ mod tests {
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .vol_surface_id(CurveId::new("EURUSD-VOL"))
+            .wing_policy(VarianceWingPolicy::FlatBlack)
             .day_count(DayCount::Act365F)
             .attributes(Attributes::new())
             .build()
@@ -1014,6 +1081,7 @@ mod tests {
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .vol_surface_id(CurveId::new("EURUSD-VOL"))
+            .wing_policy(VarianceWingPolicy::FlatBlack)
             .day_count(DayCount::Act365F)
             .attributes(Attributes::new())
             .build()

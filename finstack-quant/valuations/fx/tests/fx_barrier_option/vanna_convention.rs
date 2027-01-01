@@ -12,9 +12,11 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations_core::instruments::Monitoring;
-use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::instruments::{
+    Instrument, Monitoring, Position, PricingOptions,
+};
 use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_fx::FxSpotBasis;
 use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
 use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
@@ -48,11 +50,14 @@ fn vanna_is_reported_per_vol_point() -> finstack_quant_core::Result<()> {
     // Barrier far from spot so the price surface is smooth around the bumps.
     let option = FxBarrierOption::builder()
         .id(InstrumentId::new("FXBAR-VANNA-CONVENTION"))
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .strike(1.10)
         .barrier(1.60)
         .option_type(OptionType::Call)
         .barrier_type(BarrierType::UpAndOut)
         .expiry(expiry)
+        .payment_date(expiry)
         .monitoring_start_date_opt(Some(as_of))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
         .base_currency(Currency::EUR)

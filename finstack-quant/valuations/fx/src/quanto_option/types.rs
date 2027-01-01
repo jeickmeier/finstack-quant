@@ -7,11 +7,13 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
+use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
 
 /// Quanto option instrument.
 ///
 /// Quanto options have payoffs that depend on an underlying asset in one currency
-/// but are settled in another currency, creating FX exposure.
+/// (`base_currency`) settled in another currency (`quote_currency`) at a fixed
+/// contractual conversion rate (`payoff_fx_rate`).
 #[derive(
     PartialEq,
     Clone,
@@ -23,67 +25,67 @@ use finstack_quant_valuations_core::impl_instrument_base;
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct QuantoOption {
-    /// Unique instrument identifier
+    /// Unique instrument identifier.
     pub id: InstrumentId,
-    /// Underlying equity ticker symbol
+    /// Holder direction (`long` receives payoff, `short` owes payoff).
+    pub position: Position,
+    /// Value-date basis of the selected ordered FX spot quote (quote per base).
+    pub spot_basis: crate::market_inputs::FxSpotBasis,
+    /// Underlying equity ticker symbol.
     pub underlying_ticker: String,
     /// Per-unit strike of the equity underlying, in `base_currency` price units.
     pub strike: f64,
-    /// Option type (call or put)
+    /// Option type (call or put).
     pub option_type: OptionType,
-    /// Option expiry date
+    /// Option expiry / fixing observation date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Contractual payout currency payment date (`>= expiry`).
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub payment_date: Date,
+    /// Optional FX forward value date (`>= expiry`) used to project the ATM FX
+    /// forward for FX volatility lookup. Defaults to `expiry` when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub fx_value_date: Option<Date>,
+    /// Authorized underlying fixing in `base_currency` establishing post-expiry entitlement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_fixing: Option<f64>,
+    /// Settlement disposition of the fixed payout claim on and after `payment_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
     /// Strike-equivalent domestic reference notional.
     ///
     /// Must equal `quantity * payoff_fx_rate * strike`.
     pub notional: Money,
-    /// Number of underlying units covered by the option payoff.
-    ///
-    /// Quanto pricing is performed per unit of the underlying in the base currency.
-    /// This quantity converts the per-unit price into contract-level exposure.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quantity: Option<f64>,
-    /// Fixed payoff FX conversion rate from base-currency payoff into quote currency.
+    /// Positive number of underlying units covered by the option payoff.
+    pub quantity: f64,
+    /// Positive fixed payoff FX conversion rate from base-currency payoff into quote currency.
     ///
     /// Example: for a JPY-underlying option settled in USD at a fixed 140 JPY/USD
     /// conversion, `payoff_fx_rate` is `1.0 / 140.0` USD per JPY.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub payoff_fx_rate: Option<f64>,
-    /// Base currency (equity denomination)
+    pub payoff_fx_rate: f64,
+    /// Base currency (asset denomination).
     pub base_currency: Currency,
-    /// Quote currency (payment/settlement currency)
+    /// Quote currency (payment/settlement currency).
     pub quote_currency: Currency,
-    /// Correlation between equity price and FX rate
-    pub correlation: f64, // Correlation between equity and FX
+    /// Correlation between asset log-return and ordered quote-per-base FX log-return in `[-1, 1]`.
+    pub correlation: f64,
     /// Day count convention.
     pub day_count: finstack_quant_core::dates::DayCount,
-    /// Discount curve ID (domestic currency)
+    /// Discount curve ID (domestic / payout currency).
     pub domestic_discount_curve_id: CurveId,
-    /// Discount curve ID (foreign currency)
+    /// Discount curve ID (foreign / asset currency).
     pub foreign_discount_curve_id: CurveId,
-    /// Equity spot price identifier
+    /// Asset spot price identifier.
     pub spot_id: PriceId,
-    /// Equity volatility surface ID
+    /// Asset volatility surface ID.
     pub vol_surface_id: CurveId,
-    /// Optional dividend-yield scalar ID
+    /// Optional dividend-yield scalar ID.
     pub div_yield_id: Option<PriceId>,
-    /// Optional FX rate identifier.
-    ///
-    /// The referenced scalar must be quoted as **quote currency per unit of
-    /// base currency** (e.g. for base JPY / quote USD, USD-per-JPY ≈ 0.0071,
-    /// conventionally named `JPYUSD`). The pricer compounds it with
-    /// `exp((r_quote − r_base)·t)` to obtain the ATM forward for the FX vol
-    /// lookup, so an inverted quote (JPY-per-USD) silently mislocates the
-    /// smile. `validate()` rejects ids whose embedded pair name contradicts
-    /// this direction.
+    /// Optional FX rate identifier (quote currency per unit of base currency).
     pub fx_spot_id: Option<PriceId>,
-    /// Optional FX volatility surface ID.
-    ///
-    /// Must be calibrated in the same **quote-per-base** direction as
-    /// `fx_spot_id` so absolute-strike lookups at the CIRP forward land on
-    /// the correct smile. `validate()` rejects ids whose embedded pair name
-    /// contradicts this direction.
+    /// Optional FX volatility surface ID (quote-per-base direction).
     pub fx_vol_surface_id: Option<CurveId>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -109,11 +111,12 @@ pub struct QuantoOption {
     )]
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
-    /// Attributes for scenario selection and grouping
+    /// Attributes for scenario selection and grouping.
     #[builder(default)]
     #[serde(default)]
     pub attributes: Attributes,
-    /// Opening equity and FX volatilities on the model clock for a held-market roll.
+    /// Opening asset and FX volatilities on the model clock for held-volatility rolls
+    /// and local rate risk isolation.
     #[serde(skip)]
     #[builder(skip)]
     pub(super) theta_volatilities: Option<(f64, f64)>,
@@ -122,19 +125,23 @@ pub struct QuantoOption {
 finstack_quant_valuations_core::validate_on_deserialize!(QuantoOption);
 
 impl QuantoOption {
-    /// Create a canonical example quanto equity option (Nikkei in USD)
+    /// Create a canonical example quanto equity option (long Nikkei in USD)
     /// expiring on the project-wide stable example epoch.
     pub fn example() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::dates::DayCount;
+        let expiry = crate::market_inputs::FAR_EXPIRY;
         QuantoOption::builder()
             .id(InstrumentId::new("QUANTO-NKY-USD-CALL"))
+            .position(Position::Long)
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
             .underlying_ticker("NKY".to_string())
             .strike(35_000.0)
-            .option_type(finstack_quant_models::types::OptionType::Call)
-            .expiry(crate::market_inputs::FAR_EXPIRY)
+            .option_type(OptionType::Call)
+            .expiry(expiry)
+            .payment_date(expiry)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
-            .quantity_opt(Some(4_000.0))
-            .payoff_fx_rate_opt(Some(1.0 / 140.0))
+            .quantity(4_000.0)
+            .payoff_fx_rate(1.0 / 140.0)
             .base_currency(Currency::JPY)
             .quote_currency(Currency::USD)
             .correlation(-0.2)
@@ -182,36 +189,46 @@ impl QuantoOption {
                 self.notional.amount()
             )));
         }
-        match (self.quantity, self.payoff_fx_rate) {
-            (Some(quantity), Some(fx_rate)) => {
-                if !quantity.is_finite() || quantity <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "QuantoOption quantity must be positive and finite; got {}",
-                        quantity
-                    )));
-                }
-                if !fx_rate.is_finite() || fx_rate <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "QuantoOption payoff_fx_rate must be positive and finite; got {}",
-                        fx_rate
-                    )));
-                }
-                let expected = quantity * fx_rate * self.strike;
-                let tolerance = 1e-8 * expected.abs().max(self.notional.amount().abs()).max(1.0);
-                if (self.notional.amount() - expected).abs() > tolerance {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "QuantoOption notional ({}) must match quantity * payoff_fx_rate * strike ({})",
-                        self.notional.amount(),
-                        expected
-                    )));
-                }
-            }
-            _ => {
-                return Err(finstack_quant_core::Error::Validation(
-                    "QuantoOption requires explicit positive quantity and payoff_fx_rate"
-                        .to_string(),
-                ));
-            }
+        if !self.quantity.is_finite() || self.quantity <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "QuantoOption quantity must be positive and finite; got {}",
+                self.quantity
+            )));
+        }
+        if !self.payoff_fx_rate.is_finite() || self.payoff_fx_rate <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "QuantoOption payoff_fx_rate must be positive and finite; got {}",
+                self.payoff_fx_rate
+            )));
+        }
+        let expected = self.quantity * self.payoff_fx_rate * self.strike;
+        let tolerance = 1e-8 * expected.abs().max(self.notional.amount().abs()).max(1.0);
+        if (self.notional.amount() - expected).abs() > tolerance {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "QuantoOption notional ({}) must match quantity * payoff_fx_rate * strike ({})",
+                self.notional.amount(),
+                expected
+            )));
+        }
+        if self.payment_date < self.expiry {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "QuantoOption payment_date ({}) must not precede expiry ({})",
+                self.payment_date, self.expiry
+            )));
+        }
+        if let Some(fx_val) = self.fx_value_date
+            && fx_val < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "QuantoOption fx_value_date ({fx_val}) must not precede expiry ({})",
+                self.expiry
+            )));
+        }
+        if let Some(fixing) = self.observed_fixing {
+            finstack_quant_core::validation::validate_f64_positive(
+                fixing,
+                "QuantoOption observed_fixing",
+            )?;
         }
         if let Some(fx_spot_id) = &self.fx_spot_id {
             self.validate_fx_id_direction(fx_spot_id, "fx_spot_id")?;
@@ -222,14 +239,6 @@ impl QuantoOption {
         Ok(())
     }
 
-    /// Reject FX market-data ids whose embedded pair name contradicts the
-    /// required **quote-per-base** direction.
-    ///
-    /// The pricer interprets the referenced rate/vol in quote-per-base terms
-    /// (conventional pair name `{base}{quote}`, e.g. `JPYUSD` for base JPY /
-    /// quote USD). An id embedding the reversed pair (`USDJPY`) is the classic
-    /// silent-inversion bug, so it fails validation. Ids that embed neither
-    /// ordering are accepted (no naming magic beyond the contradiction check).
     fn validate_fx_id_direction(
         &self,
         fx_id: &str,
@@ -249,9 +258,54 @@ impl QuantoOption {
         }
         Ok(())
     }
-}
 
-// Option risk metric providers (metrics adapters)
+    fn local_rho_bp(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        curve_id: &CurveId,
+        is_foreign: bool,
+        bump_bp: f64,
+    ) -> finstack_quant_core::Result<Option<f64>> {
+        use finstack_quant_valuations_core::instruments::Instrument;
+
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
+            return Ok(Some(0.0));
+        }
+        if as_of >= self.expiry {
+            if is_foreign || as_of >= self.payment_date {
+                return Ok(Some(0.0));
+            }
+            let up = finstack_quant_valuations_core::metrics::bump_discount_curve_parallel(
+                market, curve_id, bump_bp,
+            )?;
+            let dn = finstack_quant_valuations_core::metrics::bump_discount_curve_parallel(
+                market, curve_id, -bump_bp,
+            )?;
+            let pv_up = self.value_raw(&up, as_of)?;
+            let pv_dn = self.value_raw(&dn, as_of)?;
+            return Ok(Some((pv_up - pv_dn) / (2.0 * bump_bp)));
+        }
+        if crate::market_inputs::greeks_expired(self.day_count, as_of, self.expiry)? {
+            return Ok(Some(0.0));
+        }
+        // Hold both sampled asset and FX volatilities fixed so local rho isolates
+        // payment-discount / foreign-carry sensitivity from FX smile resampling.
+        let (params, _, _) = super::pricer::collect_quanto_inputs(self, market, as_of)?;
+        let mut held = self.clone();
+        held.theta_volatilities = Some((params.volatility, params.fx_volatility));
+        let up = finstack_quant_valuations_core::metrics::bump_discount_curve_parallel(
+            market, curve_id, bump_bp,
+        )?;
+        let dn = finstack_quant_valuations_core::metrics::bump_discount_curve_parallel(
+            market, curve_id, -bump_bp,
+        )?;
+        let pv_up = held.value_raw(&up, as_of)?;
+        let pv_dn = held.value_raw(&dn, as_of)?;
+        Ok(Some((pv_up - pv_dn) / (2.0 * bump_bp)))
+    }
+}
 
 impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for QuantoOption {
     fn option_greeks(
@@ -310,24 +364,20 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
                 ));
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Rho => {
-                greeks.rho_bp = crate::market_inputs::discount_rho_greek(
-                    self,
-                    self.day_count,
-                    self.expiry,
+                greeks.rho_bp = self.local_rho_bp(
                     market,
                     as_of,
                     &self.domestic_discount_curve_id,
+                    false,
                     request.bumps.rate_bump_bp,
                 )?
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::ForeignRho => {
-                greeks.foreign_rho_bp = crate::market_inputs::discount_rho_greek(
-                    self,
-                    self.day_count,
-                    self.expiry,
+                greeks.foreign_rho_bp = self.local_rho_bp(
                     market,
                     as_of,
                     &self.foreign_discount_curve_id,
+                    true,
                     request.bumps.rate_bump_bp,
                 )?
             }
@@ -370,6 +420,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
         Ok(greeks)
     }
 }
+
 impl QuantoOption {
     fn spot_greek_spec(&self, bump_fraction: f64) -> crate::market_inputs::FxSpotGreekSpec {
         crate::market_inputs::FxSpotGreekSpec {
@@ -388,7 +439,7 @@ impl QuantoOption {
         }
     }
 
-    fn spot_price(
+    pub(crate) fn spot_price(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
     ) -> finstack_quant_core::Result<f64> {
@@ -403,6 +454,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        self.validate()?;
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.payment_date))
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::QuantoOption,
         crate::FX
@@ -416,13 +481,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
         finstack_quant_valuations_core::pricer::ModelKey::QuantoBS
     }
 
-    /// Hold the admitted equity and ATM-forward FX quotes over the theta horizon.
+    /// Hold the admitted asset and ATM-forward FX quotes over the theta horizon,
+    /// and record held expiry fixing / payment disposition across expiry and payment.
     ///
     /// # Arguments
     ///
-    /// * `market` - Opening market used to sample both volatility surfaces.
+    /// * `market` - Opening market used to sample both volatility surfaces and spot.
     /// * `as_of` - Valuation date of the source quotes and FX forward.
-    /// * `rolled_date` - Closing valuation date. Expiry requires only spot.
+    /// * `rolled_date` - Closing valuation date.
     /// * `model` - Pricing model selected for the closing valuation.
     fn theta_observed_state(
         &self,
@@ -433,13 +499,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if rolled_date >= self.expiry || model != self.default_model() {
-            return Ok(None);
-        }
-        let (params, _, _) = super::pricer::collect_quanto_inputs(self, market, as_of)?;
-        let mut held = self.clone();
-        held.theta_volatilities = Some((params.volatility, params.fx_volatility));
-        Ok(Some(Box::new(held)))
+        self.horizon_observed_state(
+            market,
+            as_of,
+            rolled_date,
+            model,
+            finstack_quant_valuations_core::instruments::HorizonHold {
+                observations: true,
+                volatility: true,
+            },
+        )
     }
 
     fn horizon_observed_state(
@@ -452,10 +521,36 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if !hold.volatility {
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
             return Ok(None);
         }
-        self.theta_observed_state(market, as_of, rolled_date, model)
+        let mut held = self.clone();
+        let mut changed = false;
+        if hold.observations && as_of < self.expiry && rolled_date >= self.expiry {
+            if held.observed_fixing.is_none() {
+                held.observed_fixing = Some(self.spot_price(market)?);
+                changed = true;
+            }
+            if rolled_date == self.payment_date && held.payment_status.is_none() {
+                held.payment_status = Some(PaymentDisposition::Pending);
+                changed = true;
+            }
+        }
+        if rolled_date > self.payment_date
+            && held.payment_status != Some(PaymentDisposition::Discharged)
+        {
+            held.payment_status = Some(PaymentDisposition::Discharged);
+            changed = true;
+        }
+        if hold.volatility && rolled_date < self.expiry && model == self.default_model() {
+            let (params, _, _) = super::pricer::collect_quanto_inputs(self, market, as_of)?;
+            held.theta_volatilities = Some((params.volatility, params.fx_volatility));
+            changed = true;
+        }
+        Ok(changed.then(|| {
+            Box::new(held) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
     }
 
     fn market_dependencies(
@@ -489,7 +584,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
                 ),
             );
         }
-        // The spot scalar replaces the FX matrix when it is named.
         if self.fx_spot_id.is_none() {
             deps.add_fx_pair(self.base_currency, self.quote_currency);
         }
@@ -524,7 +618,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> Option<finstack_quant_valuations_core::results::ValuationDetails> {
-        // `fx_spot_id` short-circuits the matrix, so triangulation does not apply.
         Some(crate::market_inputs::fx_valuation_details(
             market,
             self.base_currency,
@@ -544,24 +637,42 @@ impl finstack_quant_cashflows::CashflowScheduleSource for QuantoOption {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate()?;
-        if as_of > self.expiry {
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
             return crate::market_inputs::settled_schedule();
         }
         if as_of < self.expiry {
+            if self.payment_status == Some(PaymentDisposition::Discharged) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "future cash due {} cannot be discharged at {as_of}",
+                    self.payment_date
+                )));
+            }
             return Err(finstack_quant_core::Error::Validation(
                 "QuantoOption complete contractual cashflow schedule is unavailable before expiry fixing"
                     .into(),
             ));
         }
-        let spot = self.spot_price(market)?;
-        let cash = super::pricer::quanto_intrinsic(self, spot)?;
+        let fixing = super::pricer::resolve_expiry_fixing(self, market, as_of)?;
+        let cash = super::pricer::quanto_intrinsic(self, fixing)?;
         if cash.amount() == 0.0 {
+            if self.payment_status == Some(PaymentDisposition::Discharged)
+                && self.payment_date > as_of
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "future cash due {} cannot be discharged at {as_of}",
+                    self.payment_date
+                )));
+            }
+            return crate::market_inputs::settled_schedule();
+        }
+        if !PaymentDisposition::payable(self.payment_status, self.payment_date, as_of)? {
             return crate::market_inputs::settled_schedule();
         }
         finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![
                 finstack_quant_core::cashflow::CashFlowParams::new(
-                    self.expiry,
+                    self.payment_date,
                     None,
                     cash,
                     finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
@@ -587,11 +698,12 @@ mod tests {
     fn test_quanto_option_example_creation() {
         let option = QuantoOption::example().expect("example");
         assert_eq!(option.id.as_str(), "QUANTO-NKY-USD-CALL");
+        assert_eq!(option.position, Position::Long);
         assert_eq!(option.quote_currency, Currency::USD);
         assert_eq!(option.base_currency, Currency::JPY);
-        assert_eq!(option.quantity, Some(4_000.0));
-        assert!(option.payoff_fx_rate.is_some());
-        assert!(option.correlation < 0.0); // Negative correlation in example
+        assert_eq!(option.quantity, 4_000.0);
+        assert!((option.payoff_fx_rate - 1.0 / 140.0).abs() < 1e-15);
+        assert!(option.correlation < 0.0);
     }
 
     #[test]
@@ -601,8 +713,6 @@ mod tests {
             .market_dependencies()
             .expect("market_dependencies")
             .curves;
-
-        // Should include both domestic and foreign discount curves
         assert_eq!(deps.discount_curves.len(), 2);
         assert!(deps.discount_curves.iter().any(|c| c.as_str() == "USD-OIS"));
         assert!(deps.discount_curves.iter().any(|c| c.as_str() == "JPY-OIS"));
@@ -643,10 +753,7 @@ mod tests {
                 .map(|id| id.as_str()),
             option.fx_spot_id.as_deref()
         );
-        assert!(
-            deps.fx_pairs.is_empty(),
-            "the named FX spot scalar replaces the FX matrix"
-        );
+        assert!(deps.fx_pairs.is_empty());
         let mut on_matrix = option.clone();
         on_matrix.fx_spot_id = None;
         let deps = on_matrix.market_dependencies().expect("dependencies");
@@ -655,49 +762,38 @@ mod tests {
     }
 
     #[test]
-    fn test_quanto_option_serde_rejects_inconsistent_notional() {
+    fn test_quanto_option_serde_rejects_inconsistent_notional_and_missing_required_fields() {
         let option = QuantoOption::example().expect("example");
         let mut json = serde_json::to_value(&option).expect("serialize");
         json["notional"]["amount"] = serde_json::json!("2000000");
 
         let err = serde_json::from_value::<QuantoOption>(json)
             .expect_err("inconsistent notional should fail during deserialization");
-        assert!(
-            err.to_string().contains("notional"),
-            "error should mention notional consistency: {}",
-            err
-        );
+        assert!(err.to_string().contains("notional"), "{err}");
+
+        let mut missing_qty = serde_json::to_value(&option).expect("serialize");
+        missing_qty.as_object_mut().expect("obj").remove("quantity");
+        assert!(serde_json::from_value::<QuantoOption>(missing_qty).is_err());
+
+        let mut missing_fx = serde_json::to_value(&option).expect("serialize");
+        missing_fx
+            .as_object_mut()
+            .expect("obj")
+            .remove("payoff_fx_rate");
+        assert!(serde_json::from_value::<QuantoOption>(missing_fx).is_err());
     }
 
     #[test]
-    fn quanto_rejects_missing_quantity_or_payoff_fx_rate() {
-        let mut option = QuantoOption::example().expect("example");
-        option.quantity = None;
-        option.payoff_fx_rate = None;
-        let err = option
-            .validate()
-            .expect_err("missing quantity and payoff_fx_rate must not fall back");
-        assert!(
-            err.to_string().contains("explicit positive quantity"),
-            "unexpected error: {err}"
-        );
-        let err = crate::quanto_option::pricer::payoff_scale(&option)
-            .expect_err("payoff_scale must reject missing quantity/payoff_fx_rate");
-        assert!(
-            err.to_string().contains("explicit positive quantity"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn quanto_cashflow_schedule_covers_lifecycle() {
+    fn quanto_cashflow_schedule_covers_lifecycle_and_retained_post_expiry_claim() {
         use finstack_quant_cashflows::CashflowScheduleSource;
         use finstack_quant_cashflows::builder::CashflowRepresentation;
         use finstack_quant_core::cashflow::CFKind;
         use finstack_quant_core::market_data::context::MarketContext;
         use finstack_quant_core::market_data::scalars::MarketScalar;
 
-        let option = QuantoOption::example().expect("example");
+        let mut option = QuantoOption::example().expect("example");
+        let pay = option.expiry + time::Duration::days(3);
+        option.payment_date = pay;
         let market = MarketContext::new().insert_price(
             option.spot_id.as_str(),
             MarketScalar::price(Money::from((36_000_i64, Currency::JPY))),
@@ -707,6 +803,7 @@ mod tests {
             .expect_err("pre-expiry contingent");
         assert!(pre.to_string().contains("unavailable before expiry"));
 
+        // At expiry with deferred payment_date: pending automatically without payment_status.
         let at_expiry = option
             .raw_cashflow_schedule(&market, option.expiry)
             .expect("expiry schedule");
@@ -717,15 +814,36 @@ mod tests {
         let flows = at_expiry.get_flows();
         assert_eq!(flows.len(), 1);
         assert_eq!(flows[0].get_kind(), CFKind::DerivativeSettlement);
+        assert_eq!(flows[0].get_date(), pay);
         assert_eq!(flows[0].get_amount().currency(), Currency::USD);
         assert!((flows[0].get_amount().amount() - 28_571.428_571_428_572).abs() < 1e-9);
 
-        let otm_market = MarketContext::new().insert_price(
-            option.spot_id.as_str(),
-            MarketScalar::price(Money::from((34_000_i64, Currency::JPY))),
+        // Post-expiry with observed_fixing retains the fixed claim through payment_date.
+        option.observed_fixing = Some(36_000.0);
+        let between = option.expiry + time::Duration::days(1);
+        let retained = option
+            .raw_cashflow_schedule(&MarketContext::new(), between)
+            .expect("retained post-expiry claim");
+        assert_eq!(retained.get_flows().len(), 1);
+        assert!(
+            (retained.get_flows()[0].get_amount().amount() - 28_571.428_571_428_572).abs() < 1e-9
         );
+
+        // Short position negates exported settlement cash.
+        option.position = Position::Short;
+        let short_retained = option
+            .raw_cashflow_schedule(&MarketContext::new(), between)
+            .expect("short retained");
+        assert!(
+            (short_retained.get_flows()[0].get_amount().amount() + 28_571.428_571_428_572).abs()
+                < 1e-9
+        );
+        option.position = Position::Long;
+
+        // OTM at expiry has NoResidual.
+        option.observed_fixing = Some(34_000.0);
         let otm = option
-            .raw_cashflow_schedule(&otm_market, option.expiry)
+            .raw_cashflow_schedule(&MarketContext::new(), option.expiry)
             .expect("otm expiry schedule");
         assert_eq!(
             otm.get_meta().representation,
@@ -733,12 +851,12 @@ mod tests {
         );
         assert!(otm.get_flows().is_empty());
 
+        // Discharged after payment_date has NoResidual.
+        option.observed_fixing = Some(36_000.0);
+        option.payment_status = Some(PaymentDisposition::Discharged);
         let post = option
-            .raw_cashflow_schedule(
-                &MarketContext::new(),
-                option.expiry + time::Duration::days(1),
-            )
-            .expect("post-expiry schedule");
+            .raw_cashflow_schedule(&MarketContext::new(), pay + time::Duration::days(1))
+            .expect("post-payment schedule");
         assert_eq!(
             post.get_meta().representation,
             CashflowRepresentation::NoResidual
@@ -747,7 +865,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_vol_override_fd_greeks_are_finite() {
+    fn zero_vol_override_fd_greeks_match_pinned_references() {
         use finstack_quant_core::dates::DayCount;
         use finstack_quant_core::market_data::context::MarketContext;
         use finstack_quant_core::market_data::scalars::MarketScalar;
@@ -826,6 +944,9 @@ mod tests {
             .vol_surface_extrapolation =
             finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
 
+        // Offline closed-form forward-difference references at sigma_eq = 0,
+        // h_vol = 0.01 (1 vol point), h_spot = 1%, T = 2363/365 ACT/365F,
+        // r_d = 0.03, r_f = 0.005, q = 0.015, rho = -0.2, sigma_fx = 0.10.
         let res = option
             .price_with_metrics(
                 &market,
@@ -834,11 +955,19 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("zero-vol FD Greeks should not fail");
-        for metric in [MetricId::Vega, MetricId::Vanna, MetricId::Volga] {
-            let v = res.get_measures().get(&metric).copied();
+        for (metric, expected) in [
+            (MetricId::Vega, 41.503_120_192_295_47),
+            (MetricId::Vanna, 0.170_962_904_011_964),
+            (MetricId::Volga, 2_097.715_429_400_238),
+        ] {
+            let v = res
+                .get_measures()
+                .get(&metric)
+                .copied()
+                .unwrap_or_else(|| panic!("missing {metric}"));
             assert!(
-                v.is_some_and(f64::is_finite),
-                "expected finite {metric}, got {v:?}"
+                (v - expected).abs() < 1e-7 * expected.abs().max(1.0),
+                "{metric}: got {v}, expected {expected}"
             );
         }
     }
@@ -860,33 +989,24 @@ mod tests {
         let err = option
             .spot_price(&wrong_currency)
             .expect_err("USD spot price must be rejected for JPY base currency");
-        assert!(
-            matches!(
-                err,
-                finstack_quant_core::Error::CurrencyMismatch {
-                    expected: Currency::JPY,
-                    actual: Currency::USD,
-                }
-            ),
-            "unexpected error: {err:?}"
-        );
+        assert!(matches!(
+            err,
+            finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::JPY,
+                actual: Currency::USD,
+            }
+        ));
 
         let matching = MarketContext::new().insert_price(
             spot_id.clone(),
             MarketScalar::price(Money::from((35_000_i64, Currency::JPY))),
         );
-        assert_eq!(
-            option.spot_price(&matching).expect("matching currency"),
-            35_000.0
-        );
+        assert_eq!(option.spot_price(&matching).expect("matching"), 35_000.0);
 
         let unitless = MarketContext::new().insert_price(
             spot_id,
             MarketScalar::unitless(35_000.0).expect("valid scalar"),
         );
-        assert_eq!(
-            option.spot_price(&unitless).expect("unitless scalar"),
-            35_000.0
-        );
+        assert_eq!(option.spot_price(&unitless).expect("unitless"), 35_000.0);
     }
 }

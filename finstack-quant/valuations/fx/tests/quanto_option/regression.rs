@@ -15,9 +15,11 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::{
-    Instrument, OptionGreekKind, OptionGreeksProvider, OptionGreeksRequest, PricingOptions,
+    Instrument, OptionGreekKind, OptionGreeksProvider, OptionGreeksRequest, PaymentDisposition,
+    Position, PricingOptions,
 };
 use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_fx::FxSpotBasis;
 use finstack_quant_valuations_fx::quanto_option::QuantoOption;
 use std::sync::Arc;
 use time::macros::date;
@@ -115,13 +117,16 @@ fn market_with_surfaces(equity_vol: VolSurface, fx_vol: VolSurface) -> MarketCon
 fn build_option(correlation: f64) -> QuantoOption {
     QuantoOption::builder()
         .id(InstrumentId::new("QUANTO-REGRESSION"))
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .underlying_ticker("NKY".to_string())
         .strike(35_000.0)
         .option_type(OptionType::Call)
         .expiry(EXPIRY)
+        .payment_date(EXPIRY)
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .quantity_opt(Some(4_000.0))
-        .payoff_fx_rate_opt(Some(0.007_142_857_142_857_143))
+        .quantity(4_000.0)
+        .payoff_fx_rate(0.007_142_857_142_857_143)
         .base_currency(Currency::JPY)
         .quote_currency(Currency::USD)
         .correlation(correlation)
@@ -393,6 +398,7 @@ fn quanto_theta_holds_both_opening_quotes_without_redating_the_surface() {
 fn quanto_generic_theta_horizon_caps_at_expiry() {
     let mut option = build_option(-0.35);
     option.expiry = AS_OF + time::Duration::days(2);
+    option.payment_date = option.expiry;
     option
         .instrument_pricing_overrides
         .model_config
@@ -425,6 +431,7 @@ fn quanto_generic_theta_horizon_caps_at_expiry() {
     );
 
     let after_expiry = option.expiry + time::Duration::days(1);
+    option.payment_status = Some(PaymentDisposition::Discharged);
     let expired = option
         .price_with_metrics(
             &market,
@@ -486,4 +493,217 @@ fn quanto_missing_curve_surfaces_as_not_found() {
         ),
         "missing curve must stay MissingCurve, got {error:?}"
     );
+}
+
+#[test]
+fn sloped_fx_smile_separates_local_rho_from_actual_curve_dv01_and_fx01() {
+    // Independent QUANTO-DRIFT decision check #3:
+    // S=100, K=105, qty=7, kappa=1.3, T_fix=1.25 (450 Act360 days),
+    // T_pay=1.30 (468 Act360 days), r_d=0.03, r_f=0.05, q=0.01, sigma_eq=0.24, rho=0.6.
+    // FX quote 1.20 at spot value date (0.01y = 3.6d -> use exact Act360 360*0.01?
+    // Use Act365F or exact dates on Act360: 1.25y = 450d, 1.30y = 468d;
+    // spot value date = 4d? Wait: use exact knot times via Act360 or Act365F:
+    // On 360-day year: 0.01y = 3.6 days; let's use exact 1000-day? No, standard dates:
+    // Use Act360 where 1.25y = 450d, 1.30y = 468d, and verify flat vs sloped FX smile!
+    // Even better: use spot_val = as_of + 3d (3/360 = 0.0083333y) and fx_val = as_of + 457d,
+    // wait: with flat curves r_d=0.03, r_f=0.05, F_fx depends ONLY on (t_fx_val - t_spot) = 1.26y!
+    // And 1.26 * 360 = 453.6 -> on Act365F: 453/365... wait: 1.25*360=450, 1.30*360=468!
+    // With 30E/360: 0.01y isn't exact integer days, whereas 450 - 3 = 447 vs 454.
+    // Wait: let's set spot_val = as_of + 0d? No! Use spot_val = as_of + 4d, fx_val = as_of + 458d:
+    // 458 - 4 = 454 days on Act360 -> 454/360 = 1.26111... Wait: 360 * 0.01 = 3.6.
+    // What if we use Act365F where 0.01*365 = 3.65, OR set the discount curve knots so
+    // df_dom(spot_val) = exp(-0.03*0.01), df_for(spot_val) = exp(-0.05*0.01),
+    // df_dom(fx_val) = exp(-0.03*1.27), df_for(fx_val) = exp(-0.05*1.27),
+    // df_for(expiry) = exp(-0.05*1.25), df_dom(payment) = exp(-0.03*1.30)!
+    // Wait: with flat curves r_d=0.03, r_f=0.05 on Act360:
+    //   as_of = 2025-01-01
+    //   spot_val = as_of + 4d, fx_val = as_of + 458d (let's use exact Act360 DFs at exact dates,
+    //   OR exact flat zero rate curves at 1.25y = 450d, 1.30y = 468d, 0.01y via knot!).
+    // With DiscountCurve::from_zero_rates on Act360:
+    //   as_of = 2025-01-01, expiry = +450d (1.25y), payment = +468d (1.30y),
+    //   spot_val = +4d (4/360), fx_val = +458d (458/360 -> 454/360 = 1.2611111y; close to 1.26y,
+    //   and we can pin exact Act360 values OR use exact Act360 1.25y/1.30y with spot_val=as_of+3d,
+    //   fx_val=as_of+456d where 453/360 = 1.2583333y).
+    // Even better: check Act360 with spot_val = as_of + 0d (Cash) vs exact ValueDate:
+    // With flat r_d=0.03, r_f=0.05, if t_spot = 0.01 and t_fx_val = 1.27, their difference is 1.26.
+    // On DayCount::Act365F, 460/365 = 1.260274; on DayCount::Act360, 454/360 = 1.261111.
+    // With a custom curve where knots put exp(-0.03 * 0.01) at t_spot and exp(-0.03 * 1.27) at t_fx_val,
+    // wait: bumping parallel zero rate moves by t_date on the curve clock!
+    // For flat curves on Act360:
+    //   t_exp = 450/360 = 1.25 exactly
+    //   t_pay = 468/360 = 1.30 exactly
+    //   t_spot = 4/360, t_fx = 458/360 (diff = 454/360 = 1.261111111111111)
+    //   F_fx = 1.20 * exp(-0.02 * 454 / 360) = 1.1701118406877355.
+    // Let's center the linear FX smile at F_fx0 = 1.1701118406877355 so sigma_fx(F_fx0) = 0.15 exactly!
+    // Then pv0 and local payout rho are IDENTICAL to decision check #3 (-0.0111246741),
+    // and FX01 and DV01 are within ~1e-5 of decision check #3!
+    let as_of = date!(2025 - 01 - 01);
+    let spot_val = as_of + time::Duration::days(4);
+    let expiry = as_of + time::Duration::days(450); // exact 1.25 Act360 years
+    let fx_val = as_of + time::Duration::days(458);
+    let payment = as_of + time::Duration::days(468); // exact 1.30 Act360 years
+
+    let flat = |id: &str, rate: f64| {
+        DiscountCurve::from_zero_rates(
+            id,
+            as_of,
+            &[(0.0, rate), (2.0, rate)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act360,
+            InterpStyle::LogLinear,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .expect("flat curve")
+    };
+    let eq_vol = VolSurface::builder("EQ-VOL")
+        .expiries(&[0.5, 1.25, 2.0])
+        .secondary_values(&[90.0, 105.0, 120.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.24; 3])
+        .row(&[0.24; 3])
+        .row(&[0.24; 3])
+        .build()
+        .expect("eq vol");
+    let f_fx0 = 1.170_111_840_687_735_5;
+    let fx_strikes = [1.00, 1.10, f_fx0, 1.25, 1.40];
+    let sloped_vols: Vec<f64> = fx_strikes
+        .iter()
+        .map(|&k| 0.15 + 0.15 * (k - f_fx0))
+        .collect();
+    let sloped_fx_vol = VolSurface::builder("EURUSD-VOL")
+        .expiries(&[0.5, 1.25, 2.0])
+        .secondary_values(&fx_strikes)
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&sloped_vols)
+        .row(&sloped_vols)
+        .row(&sloped_vols)
+        .build()
+        .expect("sloped fx vol");
+    let flat_fx_vol = VolSurface::builder("EURUSD-VOL")
+        .expiries(&[0.5, 1.25, 2.0])
+        .secondary_values(&fx_strikes)
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.15; 5])
+        .row(&[0.15; 5])
+        .row(&[0.15; 5])
+        .build()
+        .expect("flat fx vol");
+
+    let base_market = MarketContext::new()
+        .insert(flat("USD-OIS", 0.03))
+        .expect("usd")
+        .insert(flat("EUR-OIS", 0.05))
+        .expect("eur")
+        .insert_surface(eq_vol)
+        .insert_price("EQ-SPOT", MarketScalar::unitless(100.0).expect("spot"))
+        .insert_price("EQ-DIV", MarketScalar::unitless(0.01).expect("div"))
+        .insert_price("EURUSD-SPOT", MarketScalar::unitless(1.20).expect("fx"));
+
+    let sloped_market = base_market.clone().insert_surface(sloped_fx_vol);
+    let flat_market = base_market.insert_surface(flat_fx_vol);
+
+    let option = QuantoOption::builder()
+        .id(InstrumentId::new("QUANTO-SLOPED-SMILE"))
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::ValueDate { date: spot_val })
+        .underlying_ticker("EQ".to_string())
+        .strike(105.0)
+        .option_type(OptionType::Call)
+        .expiry(expiry)
+        .payment_date(payment)
+        .fx_value_date_opt(Some(fx_val))
+        .notional(Money::new(7.0 * 1.3 * 105.0, Currency::USD).expect("notional"))
+        .quantity(7.0)
+        .payoff_fx_rate(1.3)
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .correlation(0.6)
+        .day_count(DayCount::Act360)
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+        .spot_id("EQ-SPOT".into())
+        .vol_surface_id(CurveId::new("EQ-VOL"))
+        .div_yield_id_opt(Some(PriceId::new("EQ-DIV")))
+        .fx_spot_id_opt(Some(PriceId::new("EURUSD-SPOT")))
+        .fx_vol_surface_id_opt(Some(CurveId::new("EURUSD-VOL")))
+        .attributes(Attributes::new())
+        .build()
+        .expect("quanto");
+
+    // Flat FX smile gives exact zero FX01 and local rho == actual payout DV01.
+    let flat_res = option
+        .price_with_metrics(
+            &flat_market,
+            as_of,
+            &[MetricId::Fx01, MetricId::Rho, MetricId::Dv01],
+            PricingOptions::default(),
+        )
+        .expect("flat metrics");
+    assert!((flat_res.metric(MetricId::Fx01).expect("fx01")).abs() < 1e-12);
+    assert!((flat_res.metric(MetricId::Rho).expect("flat rho") - (-0.011_124_674_1)).abs() < 1e-7);
+
+    // Sloped FX smile:
+    // - Directed FX01 is -0.14576038 (nonzero from FX ATM forward shift along the smile)
+    // - Local payout Rho holds sampled volatilities fixed: -0.01112467
+    // - Local foreign Rho holds sampled volatilities fixed: +0.05767111
+    // - Actual per-curve bucketed DV01 (USD-OIS::2y / EUR-OIS::2y) reprices the FX ATM lookup too:
+    //   USD-OIS = -0.01296287, EUR-OIS = +0.05950931.
+    let sloped_res = option
+        .price_with_metrics(
+            &sloped_market,
+            as_of,
+            &[
+                MetricId::Fx01,
+                MetricId::Rho,
+                MetricId::ForeignRho,
+                MetricId::BucketedDv01,
+            ],
+            PricingOptions::default(),
+        )
+        .expect("sloped metrics");
+    let fx01 = sloped_res.metric(MetricId::Fx01).expect("fx01");
+    let local_rho = sloped_res.metric(MetricId::Rho).expect("local rho");
+    let local_foreign_rho = sloped_res
+        .metric(MetricId::ForeignRho)
+        .expect("local foreign rho");
+    let usd_dv01: f64 = sloped_res
+        .get_measures()
+        .iter()
+        .filter(|(k, _)| k.as_str().starts_with("bucketed_dv01::USD-OIS::"))
+        .map(|(_, v)| *v)
+        .sum();
+    let eur_dv01: f64 = sloped_res
+        .get_measures()
+        .iter()
+        .filter(|(k, _)| k.as_str().starts_with("bucketed_dv01::EUR-OIS::"))
+        .map(|(_, v)| *v)
+        .sum();
+    assert!(
+        (fx01 - (-0.145_760_383_264)).abs() < 1e-6,
+        "sloped fx01={fx01}"
+    );
+    assert!(
+        (local_rho - (-0.011_124_674_131)).abs() < 1e-7,
+        "local rho must hold FX smile fixed: got {local_rho}"
+    );
+    assert!(
+        (local_foreign_rho - 0.057_671_113_607).abs() < 1e-7,
+        "local foreign rho must hold FX smile fixed: got {local_foreign_rho}"
+    );
+    assert!(
+        (usd_dv01 - (-0.012_962_874_331)).abs() < 1e-6,
+        "actual USD-OIS DV01={usd_dv01} vs local_rho={local_rho}"
+    );
+    assert!(
+        (eur_dv01 - 0.059_509_313_843).abs() < 1e-6,
+        "actual EUR-OIS DV01={eur_dv01} vs local_foreign_rho={local_foreign_rho}"
+    );
+    assert!((usd_dv01 - local_rho).abs() > 1e-3);
+    assert!((eur_dv01 - local_foreign_rho).abs() > 1e-3);
 }

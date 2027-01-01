@@ -15,8 +15,7 @@ use finstack_quant_core::{
     },
 };
 use finstack_quant_models::volatility::variance_replication::{
-    VarianceWings, carr_madan_forward_variance, carr_madan_option_evaluations,
-    replication_quote_time,
+    carr_madan_forward_variance, carr_madan_option_evaluations, replication_quote_time,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
@@ -210,12 +209,11 @@ fn cumulative_variation_with_ctx(
             let fwd = *spot * ((r_d - r_f) * t).exp();
             let strikes = surface.secondary_values();
             let vol_fn = |k: f64| {
-                let quoted = finstack_quant_models::volatility::get_surface_vol_clamped(
-                    surface, quote_time, k,
-                )?;
+                let quoted =
+                    finstack_quant_models::volatility::get_surface_vol(surface, quote_time, k)?;
                 Ok(quoted * (quote_time / t).sqrt())
             };
-            carr_madan_forward_variance(strikes, fwd, t, VarianceWings::FlatBlack, vol_fn).map_err(|error| {
+            carr_madan_forward_variance(strikes, fwd, t, inst.wing_policy.to_model_wings(), vol_fn).map_err(|error| {
                 finstack_quant_core::Error::Validation(format!(
                     "FX variance swap '{}': Carr-Madan replication failed. {error}. The supplied vol surface \
                      must contain valid OTM put and call wings around forward {fwd} at maturity {t:.4}y \

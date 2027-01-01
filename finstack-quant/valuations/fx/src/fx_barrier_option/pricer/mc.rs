@@ -1,6 +1,9 @@
 //! Monte Carlo pricer for continuous and discrete FX barrier options.
 
-use super::{BarrierState, barrier_pricing_context, barrier_state, validate_monitoring_state};
+use super::{
+    BarrierState, FxBarrierLiveInputs, barrier_pricing_context, barrier_state,
+    validate_monitoring_state,
+};
 use crate::fx_barrier_option::types::FxBarrierOption;
 use crate::market_inputs::FxOptionInputs;
 use finstack_quant_core::dates::Date;
@@ -14,8 +17,8 @@ use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
 };
 use finstack_quant_models::monte_carlo::process::gbm::{DriftSchedule, GbmParams, GbmProcess};
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::monte_carlo::barrier_discounts;
+use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -58,19 +61,24 @@ impl FxBarrierOptionMcPricer {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<FxBarrierPricingOutcome> {
-        let FxOptionInputs {
-            spot: fx_spot,
-            r_domestic: r_dom,
-            r_foreign: r_for,
-            sigma,
-            t,
-            df_domestic: discount_factor,
-            ..
+        let FxBarrierLiveInputs {
+            option:
+                FxOptionInputs {
+                    spot: fx_spot,
+                    r_domestic: r_dom,
+                    r_foreign: r_for,
+                    sigma,
+                    t,
+                    df_domestic: discount_factor,
+                    ..
+                },
+            d_q_lag,
+            d_b_lag,
         } = match barrier_state(inst, curves, as_of)? {
             BarrierState::Fixed(amount) => {
                 return Ok(FxBarrierPricingOutcome::deterministic(amount));
             }
-            BarrierState::Live(inputs) => inputs,
+            BarrierState::Live(live) => live,
         };
 
         // For FX, drift is r_dom - r_for.
@@ -129,13 +137,31 @@ impl FxBarrierOptionMcPricer {
         let schedule = DriftSchedule::new(time_grid.get_times().to_vec(), carry)?;
         let process =
             GbmProcess::new(gbm_params).with_drift_schedule(std::sync::Arc::new(schedule));
+
+        let (eff_strike, eff_notional) = match inst.settlement_type {
+            SettlementType::Cash => (inst.strike, inst.notional.amount() * d_q_lag),
+            SettlementType::Physical => (
+                inst.strike * d_q_lag / d_b_lag,
+                inst.notional.amount() * d_b_lag,
+            ),
+        };
+        let eff_rebate = match (inst.rebate, inst.rebate_timing) {
+            (Some(rebate), Some(PayoutTiming::AtExpiry)) if inst.payment_date > inst.expiry => {
+                Some(Money::from_model_value(
+                    rebate.amount() * d_q_lag,
+                    rebate.currency(),
+                )?)
+            }
+            (rebate, _) => rebate,
+        };
+
         let mut payoff = BarrierOptionPayoff::new(BarrierOptionParams {
-            strike: inst.strike,
+            strike: eff_strike,
             barrier: inst.barrier,
             barrier_type: inst.barrier_type,
             option_type: inst.option_type,
-            rebate: inst.rebate,
-            notional: inst.notional.amount(),
+            rebate: eff_rebate,
+            notional: eff_notional,
             maturity_step: time_grid.get_num_steps(),
             bridge: BarrierBridge::Gbm { sigma },
             time_grid: &time_grid,
@@ -160,8 +186,13 @@ impl FxBarrierOptionMcPricer {
             )?
             .estimate;
 
+        let signed_value = Money::from_model_value(
+            inst.position.sign() * result.mean.amount(),
+            inst.quote_currency,
+        )?;
+
         Ok(FxBarrierPricingOutcome {
-            value: result.mean,
+            value: signed_value,
             diagnostics: Some(
                 finstack_quant_valuations_core::results::MonteCarloValuationDetails {
                     model_key: ModelKey::MonteCarloGBM,

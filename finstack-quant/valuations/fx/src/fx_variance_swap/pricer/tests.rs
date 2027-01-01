@@ -65,11 +65,12 @@ fn series(id: &str, data: Vec<(Date, f64)>) -> ScalarTimeSeries {
 fn strip(first: f64, second: f64) -> VolSurface {
     let strikes: Vec<_> = (1..=8000).map(|i| f64::from(i) * 0.0005).collect();
     VolSurface::builder("EURUSD-VOL")
-        .expiries(&[1.0, 2.0])
+        .expiries(&[1.0 / 365.0, 1.0, 2.0])
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&vec![first; strikes.len()])
         .row(&vec![first; strikes.len()])
         .row(&vec![second; strikes.len()])
         .build()
@@ -126,7 +127,7 @@ fn replication_rejects_non_black_and_non_strike_surfaces() {
                 quote_type: VolQuoteType::ShiftedBlackLognormal,
                 interpolation_mode: base.interpolation_mode(),
             },
-            Some(&[0.1; 2]),
+            Some(&[0.1; 3]),
         )
         .expect("shifted surface"),
         finstack_quant_valuations_test_support::volatility::relabel_quote_type(

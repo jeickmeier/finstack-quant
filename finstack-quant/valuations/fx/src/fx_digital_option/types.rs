@@ -8,7 +8,9 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::MarketDependencies;
+use finstack_quant_valuations_core::instruments::{
+    MarketDependencies, PaymentDisposition, Position,
+};
 
 /// Payout type for digital (binary) options.
 #[derive(
@@ -17,9 +19,9 @@ use finstack_quant_valuations_core::instruments::MarketDependencies;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum DigitalPayoutType {
-    /// Pays a fixed cash amount in the payout currency if ITM at expiry.
+    /// Pays a fixed cash amount in the quote currency if ITM at expiry.
     CashOrNothing,
-    /// Pays one unit of the foreign (base) currency if ITM at expiry.
+    /// Delivers a fixed amount of the base currency if ITM at expiry.
     AssetOrNothing,
 }
 
@@ -49,19 +51,19 @@ impl std::str::FromStr for DigitalPayoutType {
 
 /// FX digital (binary) option instrument.
 ///
-/// Pays a fixed cash amount if the option expires in-the-money.
-/// Two payout types:
-/// - Cash-or-nothing: pays a fixed amount in the payout currency
-/// - Asset-or-nothing: pays the spot rate (one unit of foreign currency)
+/// Pays a single fixed native `Money` amount if the option expires strictly
+/// in-the-money (`S > K` for a call, `S < K` for a put; equality pays zero):
+/// - `CashOrNothing`: fixed positive quote-currency amount (`A_Q`)
+/// - `AssetOrNothing`: fixed positive base-currency amount (`A_B`)
 ///
 /// # Pricing
 ///
-/// Uses Garman-Kohlhagen adapted formulas:
+/// Uses dated Garman–Kohlhagen formulas on the qualified benchmark forward `F_L`
+/// at `benchmark_value_date`, cash FX `X_V` bridged from `spot_basis`, and
+/// discounting to `payment_date`:
 ///
-/// **Cash-or-nothing call**: `PV = e^{-r_d T} × N(d2) × payout_amount`
-/// **Cash-or-nothing put**: `PV = e^{-r_d T} × N(-d2) × payout_amount`
-/// **Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × payout_amount`
-/// **Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × payout_amount`
+/// - **Cash-or-nothing**: `sign × A_Q × D_Q(V, T) × Φ(φ d₂)`
+/// - **Asset-or-nothing**: `sign × A_B × X_V × D_B(V, T) × Φ(φ d₁)`
 ///
 /// # References
 ///
@@ -79,33 +81,47 @@ impl std::str::FromStr for DigitalPayoutType {
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct FxDigitalOption {
-    /// Unique instrument identifier
+    /// Unique instrument identifier.
     pub id: InstrumentId,
-    /// Base currency (foreign currency)
+    /// Holder direction (`long` receives payout, `short` owes payout).
+    pub position: Position,
+    /// Value-date basis of the selected ordered FX spot quote.
+    pub spot_basis: crate::market_inputs::FxSpotBasis,
+    /// Base currency (foreign currency).
     pub base_currency: Currency,
-    /// Quote currency (domestic currency)
+    /// Quote currency (domestic currency).
     pub quote_currency: Currency,
-    /// Strike exchange rate (quote per base)
+    /// Strike exchange rate (quote per base).
     pub strike: f64,
-    /// Option type (call or put on base currency)
+    /// Option type (call or put on base currency).
     pub option_type: OptionType,
-    /// Payout type (cash-or-nothing or asset-or-nothing)
+    /// Payout type (cash-or-nothing or asset-or-nothing).
     pub payout_type: DigitalPayoutType,
-    /// Fixed payout amount (used for cash-or-nothing; for asset-or-nothing this
-    /// is the notional of foreign currency delivered)
+    /// Fixed positive native payout amount (`quote_currency` for cash-or-nothing,
+    /// `base_currency` for asset-or-nothing).
     pub payout_amount: Money,
-    /// Option expiry date
+    /// Option expiry observation date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Benchmark value date `L` used to project the trigger forward `F_L` (`>= expiry`).
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub benchmark_value_date: Date,
+    /// Contractual settlement / payout date `T` (`>= expiry`).
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub payment_date: Date,
+    /// Authorized quote-per-base expiry fixing establishing post-expiry entitlement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_fixing: Option<f64>,
+    /// Settlement disposition of the fixed claim on and after `payment_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
     /// Day count convention.
     pub day_count: DayCount,
-    /// Notional amount in base currency
-    pub notional: Money,
-    /// Domestic currency discount curve ID
+    /// Domestic currency discount curve ID.
     pub domestic_discount_curve_id: CurveId,
-    /// Foreign currency discount curve ID
+    /// Foreign currency discount curve ID.
     pub foreign_discount_curve_id: CurveId,
-    /// FX volatility surface ID
+    /// FX volatility surface ID.
     pub vol_surface_id: CurveId,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -131,7 +147,7 @@ pub struct FxDigitalOption {
     )]
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
-    /// Attributes for scenario selection and grouping
+    /// Attributes for scenario selection and grouping.
     #[builder(default)]
     #[serde(default)]
     pub attributes: Attributes,
@@ -156,16 +172,10 @@ impl FxDigitalOption {
             "FxDigitalOption strike",
         )?;
         finstack_quant_core::validation::validate_money_gt(
-            self.notional,
+            self.payout_amount,
             0.into(),
-            "FxDigitalOption notional",
+            "FxDigitalOption payout_amount",
         )?;
-        if self.notional.currency() != self.base_currency {
-            return Err(finstack_quant_core::Error::CurrencyMismatch {
-                expected: self.base_currency,
-                actual: self.notional.currency(),
-            });
-        }
         let expected_payout_currency = match self.payout_type {
             DigitalPayoutType::CashOrNothing => self.quote_currency,
             DigitalPayoutType::AssetOrNothing => self.base_currency,
@@ -176,25 +186,47 @@ impl FxDigitalOption {
                 actual: self.payout_amount.currency(),
             });
         }
+        if self.benchmark_value_date < self.expiry {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "FxDigitalOption benchmark_value_date ({}) must not precede expiry ({})",
+                self.benchmark_value_date, self.expiry
+            )));
+        }
+        if self.payment_date < self.expiry {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "FxDigitalOption payment_date ({}) must not precede expiry ({})",
+                self.payment_date, self.expiry
+            )));
+        }
+        if let Some(fixing) = self.observed_fixing {
+            finstack_quant_core::validation::validate_f64_positive(
+                fixing,
+                "FxDigitalOption observed_fixing",
+            )?;
+        }
         Ok(())
     }
 
     /// Create a canonical example FX digital option for testing and documentation.
     ///
-    /// Returns an EUR/USD cash-or-nothing digital call expiring on the
+    /// Returns a long EUR/USD cash-or-nothing digital call expiring on the
     /// project-wide stable example epoch.
     pub fn example() -> finstack_quant_core::Result<Self> {
+        let expiry = crate::market_inputs::FAR_EXPIRY;
         Self::builder()
             .id(InstrumentId::new("FXDIG-EURUSD-CALL"))
+            .position(Position::Long)
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .strike(1.12)
             .option_type(OptionType::Call)
             .payout_type(DigitalPayoutType::CashOrNothing)
             .payout_amount(Money::from((1_000_000_i64, Currency::USD)))
-            .expiry(crate::market_inputs::FAR_EXPIRY)
+            .expiry(expiry)
+            .benchmark_value_date(expiry)
+            .payment_date(expiry)
             .day_count(DayCount::Act365F)
-            .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .vol_surface_id(CurveId::new("EURUSD-VOL"))
@@ -207,6 +239,53 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        self.validate()?;
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.payment_date))
+    }
+
+    fn cashflow_export_terms(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        use finstack_quant_cashflows::CashflowProvider;
+        use finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms;
+
+        let schedule = self.cashflow_schedule(market, as_of)?;
+        let mut terms = CashflowExportTerms::from_schedule(schedule);
+        terms
+            .currency_discount_curves
+            .insert(self.quote_currency, self.domestic_discount_curve_id.clone());
+        terms
+            .currency_discount_curves
+            .insert(self.base_currency, self.foreign_discount_curve_id.clone());
+        terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
+        terms.reporting_currency = Some(self.quote_currency);
+        if self.payout_type == DigitalPayoutType::AssetOrNothing
+            && terms
+                .schedule
+                .get_flows()
+                .iter()
+                .any(|flow| flow.get_date() >= as_of && flow.get_kind().is_cash_settlement())
+        {
+            let cash_fx = pricer::cash_fx_rate(self, market, as_of)?;
+            terms.reporting_fx_rates.insert(self.base_currency, cash_fx);
+        }
+        Ok(terms)
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::FxDigitalOption,
         crate::FX
@@ -251,35 +330,34 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption
     }
 
     /// Before expiry a roll holds the opening effective volatility, as an FX
-    /// option does. The payoff has no observation before expiry.
+    /// option does. Crossing expiry or payment records held fixing and payment
+    /// disposition consistently with the horizon roll.
     ///
     /// # Arguments
     ///
     /// * `market` - Opening market supplying the volatility quote, spot and curves.
     /// * `as_of` - Opening valuation date at which the quote is read.
     /// * `rolled_date` - Horizon date the prepared copy will be priced at.
-    /// * `_model` - Selected pricing model. Every model reads the same volatility.
+    /// * `model` - Selected pricing model. Every model reads the same volatility.
     fn theta_observed_state(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
         rolled_date: Date,
-        _model: finstack_quant_valuations_core::pricer::ModelKey,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        let Some(sigma) = crate::market_inputs::held_volatility(
-            pricer::input_request(self, market, as_of),
+        self.horizon_observed_state(
+            market,
+            as_of,
             rolled_date,
-        )?
-        else {
-            return Ok(None);
-        };
-        let mut held = self.clone();
-        held.instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(sigma);
-        Ok(Some(Box::new(held)))
+            model,
+            finstack_quant_valuations_core::instruments::HorizonHold {
+                observations: true,
+                volatility: true,
+            },
+        )
     }
 
     fn horizon_observed_state(
@@ -287,15 +365,55 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
         rolled_date: Date,
-        model: finstack_quant_valuations_core::pricer::ModelKey,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
         hold: finstack_quant_valuations_core::instruments::HorizonHold,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if !hold.volatility {
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
             return Ok(None);
         }
-        self.theta_observed_state(market, as_of, rolled_date, model)
+        let mut held = self.clone();
+        let mut changed = false;
+        if hold.observations && as_of < self.expiry && rolled_date >= self.expiry {
+            if held.observed_fixing.is_none() {
+                held.observed_fixing = Some(crate::market_inputs::resolve_fx_matrix_spot(
+                    market,
+                    self.base_currency,
+                    self.quote_currency,
+                    as_of,
+                    None,
+                    None,
+                )?);
+                changed = true;
+            }
+            if rolled_date == self.payment_date && held.payment_status.is_none() {
+                held.payment_status = Some(PaymentDisposition::Pending);
+                changed = true;
+            }
+        }
+        if rolled_date > self.payment_date
+            && held.payment_status != Some(PaymentDisposition::Discharged)
+        {
+            held.payment_status = Some(PaymentDisposition::Discharged);
+            changed = true;
+        }
+        if hold.volatility
+            && rolled_date < self.expiry
+            && let Some(sigma) = crate::market_inputs::held_volatility(
+                pricer::input_request(self, market, as_of),
+                rolled_date,
+            )?
+        {
+            held.instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(sigma);
+            changed = true;
+        }
+        Ok(changed.then(|| {
+            Box::new(held) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
     }
 
     fn valuation_details(
@@ -331,8 +449,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption
 }
 
 impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxDigitalOption {
-    // Batch the five closed-form greeks through one pricer call; the metric
-    // layer reads the requested field.
+    // Batch the closed-form greeks through one pricer call; the metric layer
+    // reads the requested field.
     fn option_greeks(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -373,36 +491,51 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxDigitalOption {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate()?;
-        if as_of > self.expiry {
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
             return crate::market_inputs::settled_schedule();
         }
         if as_of < self.expiry {
+            if self.payment_status == Some(PaymentDisposition::Discharged) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "future cash due {} cannot be discharged at {as_of}",
+                    self.payment_date
+                )));
+            }
             return Err(finstack_quant_core::Error::Validation(
                 "FxDigitalOption complete contractual cashflow schedule is unavailable before expiry fixing"
                     .into(),
             ));
         }
-        let spot = crate::market_inputs::resolve_fx_matrix_spot(
-            market,
-            self.base_currency,
-            self.quote_currency,
-            as_of,
-            None,
-            None,
-        )?;
+        let fixing = pricer::resolve_expiry_fixing(self, market, as_of)?;
         let itm = match self.option_type {
-            OptionType::Call => spot > self.strike,
-            OptionType::Put => spot < self.strike,
+            OptionType::Call => fixing > self.strike,
+            OptionType::Put => fixing < self.strike,
         };
-        if !itm || self.payout_amount.amount() == 0.0 {
+        if !itm {
+            if self.payment_status == Some(PaymentDisposition::Discharged)
+                && self.payment_date > as_of
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "future cash due {} cannot be discharged at {as_of}",
+                    self.payment_date
+                )));
+            }
             return crate::market_inputs::settled_schedule();
         }
+        if !PaymentDisposition::payable(self.payment_status, self.payment_date, as_of)? {
+            return crate::market_inputs::settled_schedule();
+        }
+        let signed = Money::from_model_value(
+            self.position.sign() * self.payout_amount.amount(),
+            self.payout_amount.currency(),
+        )?;
         finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![
                 finstack_quant_core::cashflow::CashFlowParams::new(
-                    self.expiry,
+                    self.payment_date,
                     None,
-                    self.payout_amount,
+                    signed,
                     finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
                     0.0,
                     None,
@@ -422,21 +555,23 @@ mod tests {
     use super::*;
     use std::str::FromStr;
 
-    // Validation tests
-
     fn base_digital_builder() -> crate::fx_digital_option::types::FxDigitalOptionBuilder {
         use finstack_quant_core::types::{CurveId, InstrumentId};
+        let expiry = time::macros::date!(2027 - 01 - 15);
         FxDigitalOption::builder()
             .id(InstrumentId::new("FXDIG-VALID"))
+            .position(Position::Long)
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .strike(1.12)
             .option_type(OptionType::Call)
             .payout_type(DigitalPayoutType::CashOrNothing)
             .payout_amount(Money::from((1_000_000_i64, Currency::USD)))
-            .expiry(time::macros::date!(2027 - 01 - 15))
+            .expiry(expiry)
+            .benchmark_value_date(expiry)
+            .payment_date(expiry)
             .day_count(DayCount::Act365F)
-            .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .vol_surface_id(CurveId::new("EURUSD-VOL"))
@@ -450,7 +585,6 @@ mod tests {
 
     #[test]
     fn validation_rejects_mismatched_payout_currency() {
-        // Cash-or-nothing pays quote currency (USD); reject base currency (EUR).
         let result = base_digital_builder()
             .payout_amount(Money::from((1_000_000_i64, Currency::EUR)))
             .build();
@@ -459,7 +593,6 @@ mod tests {
             "CashOrNothing must reject a payout_amount not in the quote currency"
         );
 
-        // Asset-or-nothing delivers base currency (EUR); reject quote currency (USD).
         let asset_err = base_digital_builder()
             .payout_type(DigitalPayoutType::AssetOrNothing)
             .payout_amount(Money::from((1_000_000_i64, Currency::USD)))
@@ -480,38 +613,59 @@ mod tests {
     }
 
     #[test]
-    fn cashflow_schedule_covers_lifecycle_and_matrix_spot() {
+    fn cashflow_schedule_covers_lifecycle_post_expiry_and_asset_export_terms() {
         use finstack_quant_cashflows::CashflowScheduleSource;
         use finstack_quant_core::cashflow::CFKind;
         use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
         use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
         use std::sync::Arc;
 
-        let market_at = |rate: f64| {
+        let market_at = |as_of: Date, rate: f64, base_df_1y: f64| {
             let provider = SimpleFxProvider::new();
             provider
                 .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
                 .expect("quote");
-            MarketContext::new().insert_fx(FxMatrix::new(Arc::new(provider), None))
+            let usd = DiscountCurve::builder("USD-OIS")
+                .base_date(as_of)
+                .day_count(DayCount::Act365F)
+                .knots([(0.0, 1.0), (1.0, 0.96)])
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("usd");
+            let eur = DiscountCurve::builder("EUR-OIS")
+                .base_date(as_of)
+                .day_count(DayCount::Act365F)
+                .knots([(0.0, 1.0), (1.0, base_df_1y)])
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("eur");
+            MarketContext::new()
+                .insert(usd)
+                .expect("usd")
+                .insert(eur)
+                .expect("eur")
+                .insert_fx(FxMatrix::new(Arc::new(provider), None))
         };
 
         let expiry = time::macros::date!(2027 - 01 - 15);
-        let market = market_at(1.20);
+        let payment = time::macros::date!(2027 - 01 - 19);
+        let market = market_at(expiry, 1.20, 0.99);
 
-        let cash_call = base_digital_builder().build().expect("cash call");
+        let mut cash_call = base_digital_builder().build().expect("cash call");
         // Pre-expiry contingent export is unavailable.
         assert!(
             cash_call
                 .raw_cashflow_schedule(&market, expiry - time::Duration::days(1))
                 .is_err()
         );
-        // Post-expiry schedule is settled/empty.
-        let post = cash_call
-            .raw_cashflow_schedule(&market, expiry + time::Duration::days(1))
-            .expect("post expiry");
-        assert!(post.get_flows().is_empty());
+        // On due date with no payment_status and nonzero ITM payoff -> rejected.
+        assert!(cash_call.raw_cashflow_schedule(&market, expiry).is_err());
 
-        // Expiry ITM (1.20 > 1.12) emits DerivativeSettlement in quote currency.
+        // Pending on due date emits signed DerivativeSettlement in quote currency.
+        cash_call.payment_status = Some(PaymentDisposition::Pending);
         let itm = cash_call
             .raw_cashflow_schedule(&market, expiry)
             .expect("itm schedule");
@@ -519,35 +673,113 @@ mod tests {
         assert_eq!(itm.get_flows()[0].get_kind(), CFKind::DerivativeSettlement);
         assert_eq!(itm.get_flows()[0].get_amount(), cash_call.payout_amount);
 
-        // Exact expiry tie (1.12 == 1.12) pays zero (empty residual).
+        // Short position negates the exported flow.
+        cash_call.position = Position::Short;
+        let short_itm = cash_call
+            .raw_cashflow_schedule(&market, expiry)
+            .expect("short itm schedule");
+        assert_eq!(
+            short_itm.get_flows()[0].get_amount(),
+            Money::from((-1_000_000_i64, Currency::USD))
+        );
+        cash_call.position = Position::Long;
+
+        // Discharged post-expiry schedule is settled/empty.
+        cash_call.payment_status = Some(PaymentDisposition::Discharged);
+        let post = cash_call
+            .raw_cashflow_schedule(&market, expiry + time::Duration::days(1))
+            .expect("post expiry");
+        assert!(post.get_flows().is_empty());
+
+        // Exact expiry tie (1.12 == 1.12) and OTM (1.05 < 1.12) pay zero.
+        cash_call.payment_status = None;
         let tie_sched = cash_call
-            .raw_cashflow_schedule(&market_at(1.12), expiry)
+            .raw_cashflow_schedule(&market_at(expiry, 1.12, 0.99), expiry)
             .expect("tie");
         assert!(tie_sched.get_flows().is_empty());
-
-        // Expiry OTM (1.05 < 1.12) pays zero (empty residual).
         let otm_sched = cash_call
-            .raw_cashflow_schedule(&market_at(1.05), expiry)
+            .raw_cashflow_schedule(&market_at(expiry, 1.05, 0.99), expiry)
             .expect("otm");
         assert!(otm_sched.get_flows().is_empty());
 
-        // AssetOrNothing expiry ITM emits base-currency payout_amount.
+        // Retained post-expiry AssetOrNothing claim reconciles via cashflow_export_terms:
+        // FX-DIGITAL independent check: fixing 1.22 > strike 1.21 retains EUR 10,000,
+        // cash FX 1.18, base DF 0.999 -> PV USD 11,788.20.
+        let as_of_post = time::macros::date!(2027 - 01 - 17);
+        let post_provider = SimpleFxProvider::new();
+        post_provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.18)])
+            .expect("quote");
+        let dt_years = DayCount::Act365F
+            .year_fraction(
+                as_of_post,
+                payment,
+                finstack_quant_core::dates::DayCountContext::default(),
+            )
+            .expect("dt");
+        let post_eur = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of_post)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (dt_years, 0.999), (1.0, 0.99)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur");
+        let post_usd = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of_post)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 0.96)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("usd");
+        let post_market = MarketContext::new()
+            .insert(post_usd)
+            .expect("usd")
+            .insert(post_eur)
+            .expect("eur")
+            .insert_fx(FxMatrix::new(Arc::new(post_provider), None));
+
         let asset_call = base_digital_builder()
+            .strike(1.21)
             .payout_type(DigitalPayoutType::AssetOrNothing)
-            .payout_amount(Money::from((250_000_i64, Currency::EUR)))
+            .payout_amount(Money::from((10_000_i64, Currency::EUR)))
+            .payment_date(payment)
+            .observed_fixing_opt(Some(1.22))
             .build()
             .expect("asset call");
-        let asset_sched = asset_call
-            .raw_cashflow_schedule(&market, expiry)
-            .expect("asset itm");
-        assert_eq!(asset_sched.get_flows().len(), 1);
+        let pv_post = finstack_quant_valuations_core::instruments::Instrument::value(
+            &asset_call,
+            &post_market,
+            as_of_post,
+        )
+        .expect("post-expiry asset PV");
+        assert!((pv_post.amount() - 11_788.20).abs() < 1e-8);
+
+        let terms = finstack_quant_valuations_core::instruments::Instrument::cashflow_export_terms(
+            &asset_call,
+            &post_market,
+            as_of_post,
+        )
+        .expect("cashflow_export_terms");
+        assert_eq!(terms.reporting_currency, Some(Currency::USD));
+        assert_eq!(terms.discount_curve_id, Some(CurveId::new("USD-OIS")));
         assert_eq!(
-            asset_sched.get_flows()[0].get_kind(),
-            CFKind::DerivativeSettlement
+            terms.currency_discount_curves.get(&Currency::EUR),
+            Some(&CurveId::new("EUR-OIS"))
         );
         assert_eq!(
-            asset_sched.get_flows()[0].get_amount(),
-            Money::from((250_000_i64, Currency::EUR))
+            terms.currency_discount_curves.get(&Currency::USD),
+            Some(&CurveId::new("USD-OIS"))
+        );
+        assert!((terms.reporting_fx_rates[&Currency::EUR] - 1.18).abs() < 1e-12);
+        let flows = terms.schedule.get_flows();
+        assert_eq!(flows.len(), 1);
+        assert_eq!(flows[0].get_kind(), CFKind::DerivativeSettlement);
+        assert_eq!(flows[0].get_date(), payment);
+        assert_eq!(
+            flows[0].get_amount(),
+            Money::from((10_000_i64, Currency::EUR))
         );
     }
 
@@ -556,8 +788,6 @@ mod tests {
         let result = base_digital_builder()
             .base_currency(Currency::USD)
             .quote_currency(Currency::USD)
-            // notional must match base_currency — set both to USD to get a clean test
-            .notional(Money::from((1_000_000_i64, Currency::USD)))
             .build();
         assert!(
             result.is_err(),
@@ -566,59 +796,46 @@ mod tests {
     }
 
     #[test]
-    fn validation_rejects_non_positive_strike() {
-        let result = base_digital_builder().strike(0.0).build();
-        assert!(result.is_err(), "FxDigitalOption must reject strike = 0");
-        let result = base_digital_builder().strike(-1.0).build();
+    fn validation_rejects_non_positive_strike_and_payout_and_bad_dates() {
+        assert!(base_digital_builder().strike(0.0).build().is_err());
+        assert!(base_digital_builder().strike(-1.0).build().is_err());
+        assert!(base_digital_builder().strike(f64::NAN).build().is_err());
         assert!(
-            result.is_err(),
-            "FxDigitalOption must reject negative strike"
+            base_digital_builder()
+                .strike(f64::INFINITY)
+                .build()
+                .is_err()
         );
-    }
-
-    #[test]
-    fn validation_rejects_nan_strike() {
-        let result = base_digital_builder().strike(f64::NAN).build();
-        assert!(result.is_err(), "FxDigitalOption must reject NaN strike");
-    }
-
-    #[test]
-    fn validation_rejects_inf_strike() {
-        let result = base_digital_builder().strike(f64::INFINITY).build();
         assert!(
-            result.is_err(),
-            "FxDigitalOption must reject infinite strike"
+            base_digital_builder()
+                .payout_amount(Money::from((0_i64, Currency::USD)))
+                .build()
+                .is_err()
         );
-    }
-
-    #[test]
-    fn validation_rejects_zero_notional() {
-        let result = base_digital_builder()
-            .notional(Money::from((0_i64, Currency::EUR)))
-            .build();
-        assert!(result.is_err(), "FxDigitalOption must reject zero notional");
-    }
-
-    #[test]
-    fn validation_rejects_negative_notional() {
-        let result = base_digital_builder()
-            .notional(Money::from((-100_i64, Currency::EUR)))
-            .build();
         assert!(
-            result.is_err(),
-            "FxDigitalOption must reject negative notional"
+            base_digital_builder()
+                .payout_amount(Money::from((-100_i64, Currency::USD)))
+                .build()
+                .is_err()
         );
-    }
-
-    #[test]
-    fn validation_rejects_notional_currency_mismatch() {
-        // Notional in USD but base_currency = EUR
-        let result = base_digital_builder()
-            .notional(Money::from((1_000_000_i64, Currency::USD)))
-            .build();
+        let before_expiry = time::macros::date!(2027 - 01 - 14);
         assert!(
-            result.is_err(),
-            "FxDigitalOption must reject notional currency != base_currency"
+            base_digital_builder()
+                .benchmark_value_date(before_expiry)
+                .build()
+                .is_err()
+        );
+        assert!(
+            base_digital_builder()
+                .payment_date(before_expiry)
+                .build()
+                .is_err()
+        );
+        assert!(
+            base_digital_builder()
+                .observed_fixing_opt(Some(0.0))
+                .build()
+                .is_err()
         );
     }
 
