@@ -251,6 +251,35 @@ pub struct BoundedSvd {
 }
 
 impl BoundedSvd {
+    /// Check the matrix size before allocating a dense SVD input.
+    ///
+    /// # Arguments
+    ///
+    /// * `nrows` - Number of active observations after filtering.
+    /// * `ncols` - Number of columns passed to the decomposition, including
+    ///   any explicit intercept or categorical effects.
+    ///
+    /// # Errors
+    ///
+    /// Rejects zero dimensions, product overflow and requests above the
+    /// portable SVD workspace limit. Returns the validated element count.
+    pub fn checked_elements(nrows: usize, ncols: usize) -> Result<usize> {
+        if nrows == 0 || ncols == 0 {
+            return Err(InputError::DimensionMismatch.into());
+        }
+        let Some(total_elems) = nrows.checked_mul(ncols) else {
+            return Err(Error::Validation(
+                "matrix dimensions overflow element count".into(),
+            ));
+        };
+        if total_elems > MAX_SVD_ELEMENTS {
+            return Err(Error::Validation(format!(
+                "matrix element count {total_elems} exceeds workspace bound {MAX_SVD_ELEMENTS}"
+            )));
+        }
+        Ok(total_elems)
+    }
+
     /// Factorize `matrix` using bounded SVD iterations and explicit finiteness checks.
     ///
     /// # Arguments
@@ -266,19 +295,7 @@ impl BoundedSvd {
     ///   nonfinite/negative singular values, or produces nonfinite singular vectors.
     pub fn compute(mut matrix: DMatrix<f64>, options: SvdOptions) -> Result<Self> {
         let (nrows, ncols) = matrix.shape();
-        if nrows == 0 || ncols == 0 {
-            return Err(InputError::DimensionMismatch.into());
-        }
-        let Some(total_elems) = nrows.checked_mul(ncols) else {
-            return Err(Error::Validation(
-                "matrix dimensions overflow element count".into(),
-            ));
-        };
-        if total_elems > MAX_SVD_ELEMENTS {
-            return Err(Error::Validation(format!(
-                "matrix element count {total_elems} exceeds workspace bound {MAX_SVD_ELEMENTS}"
-            )));
-        }
+        Self::checked_elements(nrows, ncols)?;
         for &v in matrix.as_slice() {
             if !v.is_finite() {
                 return Err(InputError::NonFiniteValue {
@@ -845,14 +862,7 @@ pub fn condition_weighted_matrix(
         });
     }
 
-    let total_elems = active_nrows
-        .checked_mul(ncols)
-        .ok_or_else(|| Error::Validation("matrix dimensions overflow element count".into()))?;
-    if total_elems > MAX_SVD_ELEMENTS {
-        return Err(Error::Validation(format!(
-            "matrix element count {total_elems} exceeds workspace bound {MAX_SVD_ELEMENTS}"
-        )));
-    }
+    let total_elems = BoundedSvd::checked_elements(active_nrows, ncols)?;
 
     let mut max_exp: Option<i64> = None;
     let mut factored = vec![(0.0_f64, 0_i64); total_elems];

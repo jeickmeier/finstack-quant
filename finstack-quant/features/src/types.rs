@@ -157,12 +157,9 @@ pub(crate) fn required_f64_param(params: Option<&Value>, key: &str) -> Result<f6
 
 pub(crate) fn f64_param(params: Option<&Value>, key: &str, default: f64) -> Result<f64> {
     match params.and_then(|value| value.get(key)) {
-        Some(value) => value
-            .as_f64()
-            .filter(|inner| inner.is_finite())
-            .ok_or_else(|| {
-                Error::Validation(format!("panel transform parameter '{key}' must be finite"))
-            }),
+        Some(value) => finite(value.as_f64()).ok_or_else(|| {
+            Error::Validation(format!("panel transform parameter '{key}' must be finite"))
+        }),
         None => Ok(default),
     }
 }
@@ -211,26 +208,30 @@ pub(crate) fn window_params(params: Option<&Value>) -> Result<(usize, usize)> {
     Ok((window, min_periods))
 }
 
-/// EWMA `span` in observations and its smoothing factor `2 / (span + 1)`.
-pub(crate) fn ewma_params(params: Option<&Value>) -> Result<(f64, f64)> {
+/// EWMA span in observations. Validate even when there are no rows.
+pub(crate) fn ewma_span(params: Option<&Value>) -> Result<f64> {
     let span = required_f64_param(params, "span")?;
     if span < 1.0 {
         return Err(Error::Validation(
             "panel transform parameter 'span' must be at least 1".to_string(),
         ));
     }
-    Ok((span, 2.0 / (span + 1.0)))
+    Ok(span)
 }
 
 /// Reject numerical failures instead of letting JSON turn them into missing data.
-pub(crate) fn validate_output(values: &[Option<f64>]) -> Result<()> {
-    if let Some(idx) = values
-        .iter()
-        .position(|value| value.is_some_and(|v| !v.is_finite()))
-    {
-        return Err(Error::Validation(format!(
-            "non-finite feature result at row {idx}"
-        )));
+pub(crate) fn validate_output(values: &mut [Option<f64>]) -> Result<()> {
+    for (idx, cell) in values.iter_mut().enumerate() {
+        if let Some(value) = cell {
+            if !value.is_finite() {
+                return Err(Error::Validation(format!(
+                    "non-finite feature result at row {idx}"
+                )));
+            }
+            if *value == 0.0 {
+                *value = 0.0;
+            }
+        }
     }
     Ok(())
 }
@@ -239,9 +240,24 @@ pub(crate) fn validate_output(values: &[Option<f64>]) -> Result<()> {
 /// belongs to. A partition-wide failure names the partition's first eligible row.
 pub(crate) fn at_row<T>(row: usize, result: Result<T>) -> Result<T> {
     result.map_err(|err| match err {
+        Error::Validation(msg) => {
+            Error::Validation(format!("feature calculation at row {row}: {msg}"))
+        }
         Error::Internal(msg) => {
             Error::Validation(format!("non-finite feature result at row {row}: {msg}"))
         }
         other => other,
     })
+}
+
+/// A directly requested mean must not turn a nonzero result into zero.
+/// Core permits final rounding to zero. In that case the sum distinguishes
+/// exact cancellation from underflow without requiring large sums to fit.
+pub(crate) fn output_mean(sample: &[f64]) -> Result<Option<f64>> {
+    let mean = finstack_quant_core::math::stats::mean(sample)?;
+    if matches!(mean, Some(0.0)) && finstack_quant_core::math::summation::scaled_sum(sample)? != 0.0
+    {
+        return Err(Error::Internal("feature mean underflowed".into()));
+    }
+    Ok(mean)
 }

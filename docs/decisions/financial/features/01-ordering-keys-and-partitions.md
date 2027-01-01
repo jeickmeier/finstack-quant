@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Row ordering, alignment, and partitioning are implemented. Checked timestamp conversion and consistent native key-column admission require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant-py/src/bindings/features/parse.rs). Native key conversion checks column representation, precision and UTC range before passing lexical keys to Rust.
 
-**Validation status:** Independent arithmetic checked a tied-key rolling example. Rust fixtures were inspected. Timestamp boundaries and host behavior still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant-py/tests/test_features_admission.py) cover mixed columns, offset precision and year rollover. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Keep each row as a separate observation. Within each entity, sort by exact order key and original input position, and return results in input order. Trailing windows include the current row and count missing rows toward membership. Each operation defines observation eligibility. Values 8, 2, and 4 at keys 02, 01, and 01 give two-row rolling means of 6, missing, and 3 in input order.
 2. Partition cross-sections by exact time key or exact time-key and group tuple. Repeated entities remain separate rows and contribute separately to the statistic.
 3. Treat caller-supplied strings as opaque lexical keys. When converting native values, require a single representation per key column. Normalize aware timestamps to UTC, preserve naive wall time, and format nine fractional digits. Check that timestamp years after applicable normalization are in 0001–9999. Reject offsets that cannot be represented exactly.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Row ordering, alignment, and partitioning are implemented. Checked timestamp conversion and consistent native key-column admission require reconciliation.
+
+**Earlier validation.** Independent arithmetic checked a tied-key rolling example. Rust fixtures were inspected. Timestamp boundaries and host behavior still require qualification.
 
 ## Observed scope and actual selection
 
@@ -41,7 +49,4 @@ Documented rationale is stable lexical ordering and host-shared timestamp spelli
 
 No runtime boundary case was executed.
 
-## Follow-up tracking
-
-Pending choices, implementation reconciliation, and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

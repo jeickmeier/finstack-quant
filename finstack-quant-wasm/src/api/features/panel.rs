@@ -5,7 +5,7 @@
 //! `CrossSectionalOp` and `PairwiseOp` TypeScript types), so the Python
 //! class members are functions taking that value.
 
-use crate::utils::input::{from_js_json, js_string};
+use crate::utils::input::{from_js_json, js_string, panel_spec_json};
 use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_features::{
@@ -18,10 +18,11 @@ use wasm_bindgen::prelude::*;
 /// Typed twin of `transformPanelJson` (Rust `transform_panel`). Operations run
 /// sequentially; each reads the previous column unless `input` selects
 /// `"values"` or an earlier operation name. Omit `params` for defaults.
-/// A supplied object accepts only numeric values for that operation.
+/// Supply one string per row for each key column, including unused keys.
+/// A supplied parameters object accepts only numeric values for that operation.
 /// Explicit nulls fail. Counts range from 1 to 4294967295. Rust checks
 /// `min_periods <= window` and ordered bounds after resolving defaults.
-/// @param spec - `PanelTransformSpec` object or JSON: `values` (`null` marks a missing row), `operations`, and the `entity` / `order` / `time_key` columns the operations need.
+/// @param spec - `PanelTransformSpec` object or JSON: `values` (`null` or native non-finite observations mark missing rows), `operations`, and the `entity` / `order` / `time_key` columns the operations need.
 /// @returns `PanelTransformResult` with one `{name, values}` column per operation, in operation order, row-aligned to `spec.values`.
 ///
 /// # Errors
@@ -35,7 +36,9 @@ use wasm_bindgen::prelude::*;
 pub fn transform_panel(
     #[wasm_bindgen(unchecked_param_type = "PanelTransformSpec | string")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let spec: PanelTransformSpec = from_js_json(&spec, "spec")?;
+    let text = panel_spec_json(&spec, "spec")?;
+    let spec: PanelTransformSpec =
+        finstack_quant_core::wire::parse_json(&text, "spec").map_err(to_js_err)?;
     let result = finstack_quant_features::transform_panel(&spec).map_err(to_js_err)?;
     to_js_value(&result)
 }
@@ -51,7 +54,8 @@ pub fn transform_panel(
 /// # Errors
 ///
 /// Throws a `TypeError` for wrongly typed arguments, a `validation` error
-/// when `result` is not a `PanelTransformResult`, and a `not_found` error
+/// when `result` has blank, reserved or repeated names, unequal lengths or
+/// other structural errors, and a `not_found` error
 /// when no column is named `name`.
 #[wasm_bindgen(js_name = panelTransformResultGetColumn, unchecked_return_type = "FeatureValue[]")]
 pub fn panel_transform_result_get_column(

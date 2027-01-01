@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Four transforms and exact partitioning are implemented. Varying zero-MAD partitions and checked arithmetic require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/cross_sectional.rs). Partition transforms retain small deviations and check the final population score, MAD ratio or min–max distance.
 
-**Validation status:** An independent majority-flat example checked centering, min-max, and MAD. Rust fixtures were inspected. Zero-MAD and extreme-scale qualification remain pending.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/cross_contract.rs) cover near-constant data, median ties and subnormal projections. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -15,6 +15,14 @@
 3. Use checked scaled arithmetic to preserve small representable differences. Apply the whole-call numerical failure rule from [FEATURES-002](02-parameters-missing-and-failure.md).
 
 For [2, 2, 2, 10], demeaning gives [−2, −2, −2, 6], min-max scaling gives [0, 0, 0, 1], and MAD is zero. All four robust scores are missing.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Four transforms and exact partitioning are implemented. Varying zero-MAD partitions and checked arithmetic require reconciliation.
+
+**Earlier validation.** An independent majority-flat example checked centering, min-max, and MAD. Rust fixtures were inspected. Zero-MAD and extreme-scale qualification remain pending.
 
 ## Observed scope and selection
 
@@ -39,7 +47,4 @@ The source documents population normalization and MAD normal-consistency scaling
 - Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): tied sample [1,2,2,4] has specified robust scores and min-max results; singleton and grouped population z-scores are checked. These small numerical fixtures use 1e-12 absolute tolerance.
 - Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): dimensionless unit sweeps and opposite-sign 1e308 z-score avoid raw-scale overflow. Same-method comparisons cannot certify independent accuracy.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** The running peak and gap semantics are implemented. Stable relative-difference evaluation requires reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/timeseries.rs). Each entity maintains its own positive peak across gaps. The drawdown uses a stable proportional change.
 
-**Validation status:** Independent examples checked an interrupted path and a decline near the peak. The Rust fixture was inspected. Boundary and entity isolation checks remain pending.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/data/estimator_contract.json) cover interrupted paths, ties and adjacent maxima. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Maintain a running peak per entity with no supplied initial level. The first finite positive level and each subsequent high yield zero. For a level below the peak, return the dimensionless relative difference (level − peak) / peak.
 2. Missing, nonfinite, zero, and negative levels yield missing and leave the peak unchanged. For [100, 120, 0, missing, 90, 132], the output is [0, 0, missing, missing, −25%, 0]. [Entity ordering](01-ordering-keys-and-partitions.md).
 3. Evaluate the relative difference directly to preserve small declines near the peak. An extreme decline from a positive level may round to −1.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** The running peak and gap semantics are implemented. Stable relative-difference evaluation requires reconciliation.
+
+**Earlier validation.** Independent examples checked an interrupted path and a decline near the peak. The Rust fixture was inspected. Boundary and entity isolation checks remain pending.
 
 ## Observed scope and selection
 
@@ -33,7 +41,4 @@ The source explicitly calls this a level-series transform. Proposed rationale is
 - Owning [advanced drawdown scan](../../../../finstack-quant/features/src/timeseries.rs) `drawdown`; [time-series selector](../../../../finstack-quant/features/src/timeseries.rs) `PreparedOp::Drawdown`.
 - Inspected `transform_timeseries_supports_advanced_rolling_signal_ops` in [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): [100,120,90] gives [0,0,-.25] with 1e-12 absolute tolerance. It is a simple formula example, not evidence covering interrupted or nonpositive paths.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

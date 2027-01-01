@@ -22,7 +22,10 @@ There is no financial-domain type here: no `Money`, no currency or day-count
 handling. Keys are opaque `String`s sorted lexicographically, so callers pass
 ISO-8601 dates (or any other lexicographically ordered key) as strings.
 `datetime_order_key` and `naive_datetime_order_key` format native timestamps
-in years 0001 through 9999 as such keys. Errors are `finstack_quant_core::Error`; the crate defines no error
+in years 0001 through 9999 as such keys. Python accepts one representation
+per column (string, date, naive datetime or aware datetime). Datetimes must
+resolve to whole nanoseconds and UTC offsets to whole seconds. The year check
+follows UTC conversion for aware timestamps. Errors are `finstack_quant_core::Error`; the crate defines no error
 type of its own.
 
 ## Public API
@@ -79,6 +82,9 @@ tie-break), and applies `op` within the group.
 Notes:
 
 - `returns` and `log_returns` yield `None` for a zero prior value.
+  A zero current level gives a simple return of −1 against a nonzero prior.
+  Log returns require two nonzero levels of the same sign, including two
+  negative levels. Both operations count finite observations within an entity.
   Non-finite arithmetic results raise a validation error; they are not missing data.
 - Rolling windows span rows and require `min_periods <= window`; a row is `None` until at least
   `min_periods` finite values are present. Some operations raise the effective
@@ -97,16 +103,19 @@ Notes:
   changes of a rarely marked bond.
 - `ewma_corr` equals pandas `ewm(span, adjust=False).corr` on the complete
   pairs. `alpha = 2 / (span + 1)`, so a RiskMetrics decay of 0.94 is span 32.3.
-  It removes both means, unlike the RiskMetrics formula. Two pairs always give 1
-  or -1. For two unrelated series at span 60 the average size of the result is
+  It removes both means, unlike the RiskMetrics formula. Zero dispersion on
+  either side gives `None`, including at span 1. Two pairs with variation on
+  both sides at span greater than 1 give 1 or −1 if the minimum count is met.
+  For two unrelated series at span 60 the average size of the result is
   0.36 after 10 pairs and 0.14 after 60, against 0.10 in the long run.
   `econ::dcc` is the function for a forecast.
 - `drawdown` expects a positive level series (e.g. cumulative value); it reports
-  `value / running_peak - 1` and yields `None` for non-positive inputs.
+  `(value - running_peak) / running_peak`. Nonpositive and missing levels
+  yield `None` and leave the entity's peak unchanged.
 - `rolling_sharpe` is a period feature `(mean - risk_free) / sample_std` on a
   **return** series. It is not annualized and is not the `analytics`
   `rolling_sharpe` (annualized excess / vol). `risk_free` defaults to `0.0`
-  in the same units as the return series.
+  in the same units and over the same period as each return.
 - EWMA operations require a finite pandas `span >= 1` (`alpha = 2 /
   (span + 1)`), not a RiskMetrics `lambda`. Pass **returns**, not prices.
   `ewma_mean`, `ewma_vol`, and `ewma_zscore` share one `adjust=False`
@@ -243,9 +252,13 @@ branch from the raw column, or to an earlier operation name. The result is a
 JSON object with a single `columns` array, one entry per operation in request
 order, each carrying that operation's `name` and its output `values`.
 `transform_panel` accepts the same model as Rust structs and returns the
-equivalent `PanelTransformResult`, whose `get_column(name)` looks a column up
-by name. `entity`/`order` are required for `timeseries` operations; `time_key`
-is required for `cross_sectional` operations. Operation names must be unique,
+equivalent `PanelTransformResult`. Rust callers use `get_column(name)` for
+exact lookup, `get_columns()` for an ordered slice and `into_columns()` to
+take ownership. Creating a result with `PanelTransformResult::new(columns)`
+or restoring JSON checks every name, length and present cell before lookup.
+Every supplied key must be aligned even if no operation uses it.
+Time-series operations require `entity` and `order`. Cross-sectional operations
+require `time_key`. Operation names must be unique,
 non-empty, and must not be the reserved name `values`.
 
 ```rust

@@ -2,8 +2,8 @@
 
 use crate::index::trailing_windows;
 use crate::types::{
-    at_row, ewma_params, f64_param, finite, impl_op_enum, reject_unknown_params,
-    required_f64_param, usize_param, validate_lengths, validate_output, window_params,
+    at_row, ewma_span, f64_param, finite, impl_op_enum, reject_unknown_params, required_f64_param,
+    usize_param, validate_lengths, validate_output, window_params,
 };
 use finstack_quant_core::math::{
     elementary, proportional_change, stable_signed_log_ratio,
@@ -20,11 +20,11 @@ use serde_json::Value;
 pub enum TimeSeriesOp {
     /// Simple return `v_t / v_{t-periods} - 1`; `None` for zero prior values.
     Returns,
-    /// Log return `ln(v_t / v_{t-periods})`; `None` when the ratio is not positive.
+    /// Log ratio of nonzero, same-sign observations, including two negative levels.
     LogReturns,
     /// Difference `v_t - v_{t-periods}`.
     Diff,
-    /// Value shifted forward by `periods`.
+    /// Previous finite value at lag `periods`, available only at a finite current row.
     Lag,
     /// Mean over the trailing window of finite observations.
     RollingMean,
@@ -63,7 +63,7 @@ pub enum TimeSeriesOp {
     RollingSharpe,
     /// Clamp the current value to trailing quantile bounds.
     RollingWinsorize,
-    /// Drawdown `value / running_peak - 1` for a positive level series.
+    /// Drawdown `(level - peak) / peak` on positive levels. Gaps and nonpositive levels preserve the peak.
     Drawdown,
     /// Replace outliers with the trailing median (Hampel filter).
     HampelFilter,
@@ -76,7 +76,8 @@ pub enum TimeSeriesOp {
     /// Return z-score against shared EWMA mean/variance (`span` required).
     ///
     /// The mean and variance include the current return, so a score cannot pass
-    /// `sqrt((1 - alpha) / alpha)`: 1.58 at span 6.
+    /// `sqrt((1 - alpha) / alpha)`: 1.58 at span 6. Use
+    /// `rolling_robust_zscore` to flag a single bad print.
     EwmaZscore,
 }
 
@@ -289,12 +290,15 @@ impl ResolvedTimeSeriesOp {
                 }
                 Ok(Self::Decay {
                     window,
-                    log_decay: -std::f64::consts::LN_2 / half_life,
+                    // At a half-life of 1/55 or less the first omitted weight
+                    // is at most 2^-55. Both expm1 calls round to -1, even at
+                    // the shortest positive half-life. Keep the log finite.
+                    log_decay: -std::f64::consts::LN_2 / half_life.max(1.0 / 55.0),
                 })
             }
-            TimeSeriesOp::EwmaMean => Ok(Self::EwmaMean(ewma_alpha(params)?)),
-            TimeSeriesOp::EwmaVol => Ok(Self::EwmaVol(ewma_alpha(params)?)),
-            TimeSeriesOp::EwmaZscore => Ok(Self::EwmaZscore(ewma_alpha(params)?)),
+            TimeSeriesOp::EwmaMean => Ok(Self::EwmaMean(ewma_span(params)?)),
+            TimeSeriesOp::EwmaVol => Ok(Self::EwmaVol(ewma_span(params)?)),
+            TimeSeriesOp::EwmaZscore => Ok(Self::EwmaZscore(ewma_span(params)?)),
         }
     }
 
@@ -307,7 +311,7 @@ impl ResolvedTimeSeriesOp {
         for indices in runs {
             self.apply(values, indices, &mut output)?;
         }
-        validate_output(&output)?;
+        validate_output(&mut output)?;
         Ok(output)
     }
 
@@ -351,16 +355,15 @@ impl ResolvedTimeSeriesOp {
             } => rolling(values, indices, op, window, min_periods, output),
             Self::Drawdown => drawdown(values, indices, output),
             Self::Decay { window, log_decay } => {
-                decay_weights(values, indices, window, log_decay, output);
-                Ok(())
+                decay_weights(values, indices, window, log_decay, output)
             }
-            Self::EwmaMean(alpha) => ewma(values, indices, alpha, output, |state, _| {
-                Ok(Some(state.mean()))
+            Self::EwmaMean(span) => ewma(values, indices, span, output, |state, _| {
+                state.checked_mean().map(Some)
             }),
-            Self::EwmaVol(alpha) => {
-                ewma(values, indices, alpha, output, |state, _| Ok(state.vol()))
-            }
-            Self::EwmaZscore(alpha) => ewma(values, indices, alpha, output, |state, value| {
+            Self::EwmaVol(span) => ewma(values, indices, span, output, |state, _| {
+                state.checked_vol()
+            }),
+            Self::EwmaZscore(span) => ewma(values, indices, span, output, |state, value| {
                 state.standardized_diff(value)
             }),
         }
@@ -375,10 +378,6 @@ fn probability_param(params: Option<&Value>, key: &str, default: f64) -> Result<
         )));
     }
     Ok(value)
-}
-
-fn ewma_alpha(params: Option<&Value>) -> Result<f64> {
-    ewma_params(params).map(|(_, alpha)| alpha)
 }
 
 /// Combine each finite value with the one `periods` finite observations
@@ -415,20 +414,26 @@ impl RollingOp {
         sample: &mut [f64],
     ) -> Result<Option<f64>> {
         match self {
-            Self::Mean => stats::mean(sample),
+            Self::Mean => crate::types::output_mean(sample),
             Self::Sum => scaled_sum(sample).map(Some),
             Self::Std => stats::std_dev(sample),
             Self::Min => Ok(sample.iter().copied().reduce(f64::min)),
             Self::Max => Ok(sample.iter().copied().reduce(f64::max)),
             Self::Zscore => {
-                let Some(current) = current.filter(|_| sample.len() > 1) else {
+                let Some(current) = current else {
                     return Ok(None);
                 };
-                let fit = stats::CenterScale::fit(sample)?;
-                if fit.is_constant() {
-                    return Ok(Some(0.0));
-                }
-                fit.standardize_sample(current)
+                // Reverse the excess ratio so a current value close to the
+                // mean retains its exact numerator through cancellation.
+                Ok(
+                    match stats::excess_risk_ratio(sample, current, true, 1.0)? {
+                        stats::ScaledRatioOutcome::Insufficient => None,
+                        stats::ScaledRatioOutcome::ZeroDispersion { .. } => Some(0.0),
+                        stats::ScaledRatioOutcome::Finite(ratio) => {
+                            Some(if ratio == 0.0 { 0.0 } else { -ratio })
+                        }
+                    },
+                )
             }
             Self::RobustZscore => {
                 let Some(current) = current.filter(|_| sample.len() > 1) else {
@@ -451,6 +456,7 @@ impl RollingOp {
             Self::Kurtosis => stats::excess_kurtosis(sample),
             Self::Slope => {
                 // Positions count missing rows, so gaps keep their length.
+                // The portable u32 window bound keeps every position exact.
                 let positions = (0..rows.len())
                     .filter(|&at| finite(values[rows[at]]).is_some())
                     .map(|at| at as f64)
@@ -465,11 +471,12 @@ impl RollingOp {
                 },
             ),
             Self::Winsorize { lower, upper } => {
+                let Some(current) = current else {
+                    return Ok(None);
+                };
                 sample.sort_by(f64::total_cmp);
                 let bounds = stats::quantile_bounds_sorted(sample, lower, upper)?;
-                Ok(current
-                    .zip(bounds)
-                    .map(|(value, (low, high))| value.clamp(low, high)))
+                Ok(bounds.map(|(low, high)| current.clamp(low, high)))
             }
             Self::Hampel(threshold) => {
                 let Some(current) = current else {
@@ -480,7 +487,13 @@ impl RollingOp {
                 };
                 let outlier =
                     mad.exceeds_scaled_threshold(current, threshold, 1.0 / stats::NORMAL_MAD)?;
-                Ok(Some(if outlier { mad.median() } else { current }))
+                if outlier {
+                    // The exact midpoint can be smaller than the least subnormal.
+                    // Check its range only when it becomes the requested output.
+                    stats::quantile_sorted(sample, 0.5)
+                } else {
+                    Ok(Some(current))
+                }
             }
         }
     }
@@ -524,19 +537,28 @@ fn decay_weights(
     window: usize,
     log_decay: f64,
     output: &mut [Option<f64>],
-) {
-    // Forming the decay first can round it to one and erase the
-    // difference from uniform weights. Keep its logarithm from half-life.
-    let increment = elementary::expm1(log_decay);
-    for (idx, rows) in trailing_windows(indices, window) {
+) -> Result<()> {
+    // Count finite observations in the trailing row window, including
+    // the current observation. Expire a row even on a missing current row.
+    let mut count = 0;
+    for (position, &idx) in indices.iter().enumerate() {
+        if position >= window && finite(values[indices[position - window]]).is_some() {
+            count -= 1;
+        }
         if finite(values[idx]).is_some() {
-            let count = rows
-                .iter()
-                .filter(|&&row| finite(values[row]).is_some())
-                .count();
-            output[idx] = Some(increment / elementary::expm1(count as f64 * log_decay));
+            count += 1;
+            output[idx] = Some(at_row(idx, decay_weight(log_decay, count))?);
         }
     }
+    Ok(())
+}
+
+fn decay_weight(log_decay: f64, count: usize) -> Result<f64> {
+    // A validated window bounds the count by u32::MAX, exactly representable
+    // in binary64. Multiplying the finite log by this count cannot overflow.
+    let n = u32::try_from(count)
+        .map_err(|_| Error::Internal("decay count exceeds portable window".into()))?;
+    Ok(elementary::expm1(log_decay) / elementary::expm1(f64::from(n) * log_decay))
 }
 
 /// Advance the shared EWMA state over finite rows and emit `project` of the
@@ -544,7 +566,7 @@ fn decay_weights(
 fn ewma(
     values: &[Option<f64>],
     indices: &[usize],
-    alpha: f64,
+    span: f64,
     output: &mut [Option<f64>],
     project: impl Fn(EwmaMoments, f64) -> Result<Option<f64>>,
 ) -> Result<()> {
@@ -556,7 +578,7 @@ fn ewma(
         let next = at_row(
             idx,
             match state {
-                Some(previous) => previous.update(value, alpha),
+                Some(previous) => previous.update_with_span(value, span),
                 None => EwmaMoments::first(value),
             },
         )?;
@@ -564,4 +586,43 @@ fn ewma(
         state = Some(next);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod decay_tests {
+    use super::*;
+
+    #[test]
+    fn shortest_half_life_has_a_finite_decay_argument() {
+        // exp(-ln(2) / 2^-1074) is far below half an ulp at one.
+        let op = ResolvedTimeSeriesOp::resolve(
+            TimeSeriesOp::ExponentialDecayWeights,
+            Some(&serde_json::json!({"window": 2, "half_life": 5e-324})),
+        )
+        .unwrap();
+        let ResolvedTimeSeriesOp::Decay { window, log_decay } = op else {
+            panic!("expected exponential decay");
+        };
+        assert!(log_decay.is_finite());
+        assert_eq!(decay_weight(log_decay, window).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn portable_window_limit_preserves_nonuniform_decay() {
+        // Direct geometric sum (1 - 2^(-1/h)) / (1 - 2^(-n/h)),
+        // h = 2e16 and n = 4294967295, CPython 3.14.9 Decimal, 120 digits.
+        // A rounded single-period decay of one would give 2.3283064370807974e-10.
+        let op = ResolvedTimeSeriesOp::resolve(
+            TimeSeriesOp::ExponentialDecayWeights,
+            Some(&serde_json::json!({"window": 4294967295_u32, "half_life": 2e16})),
+        )
+        .unwrap();
+        let ResolvedTimeSeriesOp::Decay { window, log_decay } = op else {
+            panic!("expected exponential decay");
+        };
+        assert_eq!(window, u32::MAX as usize);
+        let weight = decay_weight(log_decay, window).unwrap();
+        // Two expm1 evaluations and division, four ulps at this scale.
+        assert!((weight - 2.328_306_610_367_597e-10).abs() <= 2.1e-25);
+    }
 }

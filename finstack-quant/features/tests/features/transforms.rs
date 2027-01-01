@@ -971,8 +971,8 @@ fn typed_transform_panel_json_preserves_operation_order() {
     };
 
     let result = transform_panel(&spec).expect("typed panel");
-    assert_eq!(result.columns[0].name, "rank");
-    assert_eq!(result.columns[1].name, "ret1");
+    assert_eq!(result.get_columns()[0].name, "rank");
+    assert_eq!(result.get_columns()[1].name, "ret1");
     assert_eq!(result.get_column("rank").expect("rank")[2], Some(1.0));
 
     let table = result.to_table().expect("panel table");

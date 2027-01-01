@@ -149,12 +149,14 @@ fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
     let exp = frexp_exp(max_abs);
     let inv_scale = pow2_normal(-exp);
     let mut acc = NeumaierAccumulator::new();
+    let mut abs_sum = 0.0;
     for &x in xs {
         let scaled = scale_by_neg_exp(x, exp, inv_scale);
         // Cancellation can expose even the lowest bit lost to scaling.
         if scaled.abs() <= f64::MIN_POSITIVE && x != 0.0 && !exact_f64_eq(ldexp(scaled, exp), x) {
             return exact_mean(xs);
         }
+        abs_sum += scaled.abs();
         acc.add(scaled)?;
     }
     let (sum, c) = acc.sum_and_compensation();
@@ -163,6 +165,12 @@ fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
         return Err(crate::Error::Internal(
             "Arithmetic mean overflowed to a non-finite value".into(),
         ));
+    }
+    // The compensation can itself lose a smaller term before it cancels.
+    // Use the same cancellation guard as scaled_sum, but keep the exact
+    // total through division so a mean never needs the raw sum to fit.
+    if hi.abs() <= f64::EPSILON.sqrt() * abs_sum {
+        return exact_mean(xs);
     }
     let lo = if sum.abs() >= c.abs() {
         (sum - hi) + c
@@ -176,6 +184,11 @@ fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
     }
     let rem = (-q_hi).mul_add(n, hi) + lo;
     let m = ldexp(q_hi + rem / n, exp);
+    // Rounding the quotient before restoring the scale can turn a
+    // non-tie into a tie at the last subnormal bit.
+    if m.abs() <= f64::MIN_POSITIVE {
+        return exact_mean(xs);
+    }
     if !m.is_finite() {
         return Err(crate::Error::Internal(
             "Arithmetic mean overflowed to a non-finite value".into(),
@@ -184,8 +197,8 @@ fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
     Ok(normalize_zero(m))
 }
 
-/// Arithmetic mean using power-of-two scaled Neumaier summation with an exact
-/// fallback when scaling or division loses precision near underflow.
+/// Arithmetic mean using power-of-two scaled Neumaier summation with exact
+/// recovery on severe cancellation or loss of precision near underflow.
 ///
 /// Validates that all inputs are finite and that the slice length does not
 /// exceed the exact binary64 count limit (`2^53`). Returns `Ok(None)` when `xs`
@@ -297,6 +310,7 @@ pub fn population_variance(xs: &[f64]) -> crate::Result<Option<f64>> {
 
 /// Sample standard deviation (square root of unbiased sample variance) using
 /// shifted, scaled moments without materializing squared variance first.
+/// At the range limits, round the root once from the exact centered sum.
 ///
 /// Validates all observations up front. Returns `Ok(None)` when `xs` has fewer
 /// than two observations, and `Ok(Some(0.0))` when all observations are equal.
@@ -329,11 +343,10 @@ pub fn std_dev(xs: &[f64]) -> crate::Result<Option<f64>> {
     };
     let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
     let sd = ldexp((m.ss_z / (xs.len() - 1) as f64).sqrt(), m.exp);
-    if !sd.is_finite() || sd <= 0.0 {
-        return Err(crate::Error::Internal(
-            "Sample standard deviation overflowed or underflowed out of the positive finite range"
-                .into(),
-        ));
+    if !sd.is_finite() || sd <= f64::MIN_POSITIVE || sd >= f64::MAX / 2.0 {
+        // Rounding the scaled root before restoring its exponent can
+        // create a false tie on the subnormal grid or cross the range limit.
+        return super::exact::sample_volatility(xs, 1.0).map(Some);
     }
     Ok(Some(sd))
 }
@@ -704,24 +717,23 @@ pub fn covariance(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
         return Ok(Some(0.0));
     };
     let p = paired_scaled_moments(x, y, (fx, mdx, ox), (fy, mdy, oy))?;
-    // A shifted product can cancel completely even for a nonzero covariance.
     let denom = p.ss_zx.sqrt() * p.ss_zy.sqrt();
-    if !denom.is_finite() || denom <= 0.0 || p.cp_z.abs() <= f64::EPSILON.sqrt() * denom {
+    let raw = p.cp_z / (x.len() - 1) as f64;
+    // The exponents of finite binary64 differences lie in [-1073, 1024].
+    let cov = ldexp(raw, p.exp_x + p.exp_y);
+    // At a range boundary, even a well-conditioned product can round twice,
+    // first in the shifted coordinates and then on the subnormal grid.
+    // Resolve the entire top binade too. Rounding in the centered sums can
+    // put an overflowing result several ulps below MAX.
+    if !denom.is_finite()
+        || denom <= 0.0
+        || p.cp_z.abs() <= f64::EPSILON.sqrt() * denom
+        || !cov.is_normal()
+        || cov.abs() > f64::MAX / 2.0
+    {
         let sum = super::exact::exact_pair(x, y)?.sxy;
         return super::exact::rational_to_f64(&(sum / num_bigint::BigInt::from(x.len() - 1)))
             .map(Some);
-    }
-    let raw = p.cp_z / (x.len() - 1) as f64;
-    let Some(exp_sum) = p.exp_x.checked_add(p.exp_y) else {
-        return Err(crate::Error::Internal(
-            "Covariance exponent sum overflowed".into(),
-        ));
-    };
-    let cov = ldexp(raw, exp_sum);
-    if !cov.is_finite() || cov == 0.0 {
-        return Err(crate::Error::Internal(
-            "Sample covariance overflowed or underflowed out of the nonzero finite range".into(),
-        ));
     }
     Ok(Some(normalize_zero(cov)))
 }
@@ -1256,8 +1268,9 @@ pub struct SimpleLinearFit {
     mx: ScaledCenterState,
     my: ScaledCenterState,
     y_constant: bool,
-    slope_scaled: f64,
-    exact_slope: Option<f64>,
+    // A finite prediction need not require a representable slope in input units.
+    slope_scaled: Option<f64>,
+    slope: Option<f64>,
     count: usize,
 }
 
@@ -1320,8 +1333,8 @@ impl SimpleLinearFit {
                     ss_z: 0.0,
                 },
                 y_constant: true,
-                slope_scaled: 0.0,
-                exact_slope: Some(0.0),
+                slope_scaled: Some(0.0),
+                slope: Some(0.0),
                 count: x.len(),
             }));
         };
@@ -1354,17 +1367,28 @@ impl SimpleLinearFit {
                 mx,
                 my,
                 y_constant: false,
-                slope_scaled: 0.0,
-                exact_slope: Some(normalize_zero(slope)),
+                slope_scaled: None,
+                slope: Some(normalize_zero(slope)),
                 count: x.len(),
             }));
         }
+        let slope_scaled = cp_z / mx.ss_z;
+        let restored = ldexp(slope_scaled, my.exp - mx.exp);
+        let slope = if restored.is_normal() && restored.abs() <= f64::MAX / 2.0 {
+            Some(restored)
+        } else {
+            // Resolve a possible range-boundary double rounding while the
+            // observations are still available. Defer a true range failure
+            // until slope() is requested, retaining scaled prediction.
+            let pair = super::exact::exact_pair(x, y)?;
+            super::exact::rational_to_f64(&(pair.sxy / pair.sxx)).ok()
+        };
         Ok(Some(Self {
             mx,
             my,
             y_constant: false,
-            slope_scaled: cp_z / mx.ss_z,
-            exact_slope: None,
+            slope_scaled: Some(slope_scaled),
+            slope,
             count: x.len(),
         }))
     }
@@ -1382,21 +1406,9 @@ impl SimpleLinearFit {
     /// Returns [`crate::Error::Internal`] if a nonzero slope overflows or
     /// underflows outside the finite binary64 range.
     pub fn slope(&self) -> crate::Result<f64> {
-        if let Some(exact) = self.exact_slope {
-            return Ok(exact);
-        }
-        let Some(exp_diff) = self.my.exp.checked_sub(self.mx.exp) else {
-            return Err(crate::Error::Internal(
-                "Regression slope exponent difference overflowed".into(),
-            ));
-        };
-        let s = ldexp(self.slope_scaled, exp_diff);
-        if !s.is_finite() || (s == 0.0 && self.slope_scaled != 0.0) {
-            return Err(crate::Error::Internal(
-                "Regression slope outside finite binary64 range".into(),
-            ));
-        }
-        Ok(normalize_zero(s))
+        self.slope.ok_or_else(|| {
+            crate::Error::Internal("Regression slope outside finite binary64 range".into())
+        })
     }
 
     /// Predict `y` at `x_new` in centered coordinates without requiring the
@@ -1422,13 +1434,13 @@ impl SimpleLinearFit {
             return Ok(self.my.origin);
         }
         let dx_z = self.mx.centered_scaled(x_new)?;
-        let y_hat = if let Some(slope) = self.exact_slope {
-            let dx = ldexp(dx_z, self.mx.exp);
-            let dy = slope * dx;
-            self.my.origin + (ldexp(self.my.mean_z, self.my.exp) + dy)
-        } else {
-            let dy_z = self.slope_scaled * dx_z;
+        let y_hat = if let Some(scaled) = self.slope_scaled {
+            let dy_z = scaled * dx_z;
             self.my.origin + ldexp(self.my.mean_z + dy_z, self.my.exp)
+        } else {
+            let dx = ldexp(dx_z, self.mx.exp);
+            let dy = self.slope()? * dx;
+            self.my.origin + (ldexp(self.my.mean_z, self.my.exp) + dy)
         };
         if !y_hat.is_finite() {
             return Err(crate::Error::Internal(

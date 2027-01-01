@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-12-27.
 
-**Implementation status:** Implemented as `combine_columns`.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/multi.rs). The signed weighted average now compensates the sum of absolute present weights as well as the numerator. The prior implementation could discard small weights after a dominant term.
 
-**Validation status:** Values checked against exact rational averages and numpy masked averages prepared outside the suites. Rust, Python and WASM read the same [references](../../../../finstack-quant/features/tests/data/reference_panels.json).
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/pair_contract.rs) cover a dominant weight followed by 64 unit weights. See [verification and limits](README.md#verification).
 
 ## Accepted decision
 
@@ -16,6 +16,14 @@
 6. Keep the function outside `transform_panel`, whose operations read one column ([record 003](03-pipeline-and-wire-contract.md)).
 
 For values 1, 0.5 and −2 with weights 0.4, 0.4 and −0.2 the average is 1. With the second column missing on a row holding −0.5 and 1, the divisor is 0.6 and the average is −2/3.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Implemented as `combine_columns`.
+
+**Earlier validation.** Values checked against exact rational averages and numpy masked averages prepared outside the suites. Rust, Python and WASM read the same [references](../../../../finstack-quant/features/tests/data/reference_panels.json).
 
 ## Evaluation
 
@@ -32,3 +40,5 @@ Core's `scaled_dot` adds the products with compensation, exactly when they nearl
 
 - Owning [function](../../../../finstack-quant/features/src/multi.rs): `combine_columns`. Sum: [`scaled_dot`](../../../../finstack-quant/core/src/math/summation.rs).
 - [Rust](../../../../finstack-quant/features/tests/features/reference_panels.rs), [Python](../../../../finstack-quant-py/tests/test_features_reference_panels.py) and [WASM](../../../../finstack-quant-wasm/tests/facade/features_reference_panels.test.mjs) reference tests.
+
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

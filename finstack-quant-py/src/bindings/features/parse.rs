@@ -1,32 +1,116 @@
 //! Key-column, exposure, and parameter parsing helpers for feature bindings.
 
 pub(super) use crate::bindings::dataframe_utils::extract_opt_f64_vec;
-use crate::bindings::dataframe_utils::observation_iter;
+use crate::bindings::dataframe_utils::{is_polars_series, observation_iter};
 use crate::bindings::json_bridge::py_to_json_value;
 use crate::errors::{core_to_py, display_to_py, type_error, value_error};
 use finstack_quant_features::PanelTransformColumn;
 use pyo3::prelude::*;
 use serde_json::Value;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyKind {
+    Text,
+    Date,
+    Naive,
+    Aware,
+}
+
+impl KeyKind {
+    fn check(self, previous: &mut Option<Self>, role: &str) -> PyResult<()> {
+        if let Some(kind) = *previous
+            && kind != self
+        {
+            let problem = match (kind, self) {
+                (Self::Naive, Self::Aware) | (Self::Aware, Self::Naive) => {
+                    "must not mix timezone-aware and naive datetimes"
+                }
+                _ => "must not mix strings, dates and datetimes",
+            };
+            return Err(value_error(format!("{role} {problem}")));
+        }
+        *previous = Some(self);
+        Ok(())
+    }
+}
+
+fn timestamp_key(nanos: i128, aware: bool) -> PyResult<String> {
+    let instant = time::OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(display_to_py)?;
+    if aware {
+        finstack_quant_features::datetime_order_key(instant)
+    } else {
+        finstack_quant_features::naive_datetime_order_key(time::PrimitiveDateTime::new(
+            instant.date(),
+            instant.time(),
+        ))
+    }
+    .map_err(core_to_py)
+}
+
 /// Convert one key-column sequence into strings.
 ///
 /// Strings pass through. Datetimes, pandas timestamps and NumPy timestamps go
 /// to the Rust key formatter at nanosecond precision; ``datetime.date`` values
 /// use ``isoformat``. Other element types (ints, floats, durations such as
-/// ``pd.Timedelta``, times) raise ``TypeError``. Aware and naive datetimes must
-/// not be mixed.
+/// ``pd.Timedelta``, times) raise ``TypeError``. Each column uses one representation.
 pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<String>> {
+    if is_polars_series(obj)? {
+        let dtype = obj.getattr("dtype")?;
+        let dtype_name = dtype.get_type().name()?;
+        if dtype_name == "Date" {
+            // Polars can store dates that panic on conversion to datetime.date.
+            // Validate the physical epoch days before materializing any key.
+            return obj
+                .call_method0("to_physical")?
+                .try_iter()?
+                .map(|day| {
+                    let day = day?.extract::<Option<i32>>()?.ok_or_else(|| {
+                        value_error(format!("{role} must not contain null dates"))
+                    })?;
+                    let date = finstack_quant_core::dates::date_from_epoch_days(day)
+                        .ok()
+                        .filter(|date| (1..=9999).contains(&date.year()))
+                        .ok_or_else(|| {
+                            value_error(format!("{role} dates require years 0001 through 9999"))
+                        })?;
+                    Ok(date.to_string())
+                })
+                .collect();
+        }
+        if dtype_name == "Datetime" {
+            // Python datetime iteration truncates Polars nanoseconds. Physical
+            // ticks already identify UTC instants for timezone-aware columns.
+            let aware = !dtype.getattr("time_zone")?.is_none();
+            let nanos: i128 = match dtype.getattr("time_unit")?.extract::<String>()?.as_str() {
+                "ns" => 1,
+                "us" => 1_000,
+                "ms" => 1_000_000,
+                unit => return Err(value_error(format!("invalid {role} timestamp unit {unit}"))),
+            };
+            return obj
+                .call_method0("to_physical")?
+                .try_iter()?
+                .map(|tick| {
+                    let tick = tick?.extract::<Option<i64>>()?.ok_or_else(|| {
+                        value_error(format!("{role} must not contain null timestamps"))
+                    })?;
+                    timestamp_key(i128::from(tick) * nanos, aware)
+                })
+                .collect();
+        }
+    }
     let mut keys = Vec::new();
     let datetime_module = obj.py().import("datetime")?;
     let datetime_type = datetime_module.getattr("datetime")?;
     let date_type = datetime_module.getattr("date")?;
-    let mut aware_kind = None;
+    let mut kind = None;
     for item in observation_iter(
         obj,
         &format!("{role} must be a sequence of str or date-like values"),
     )? {
         let mut item = item?;
         if let Ok(text) = item.extract::<String>() {
+            KeyKind::Text.check(&mut kind, role)?;
             keys.push(text);
             continue;
         }
@@ -36,7 +120,13 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
             return Err(value_error(format!("{role} must not contain NaT")));
         }
         if type_name == "datetime64" {
-            let scalar = item.call_method0("item")?;
+            let scalar = item.call_method0("item").map_err(|error| {
+                if error.is_instance_of::<pyo3::exceptions::PyOverflowError>(item.py()) {
+                    value_error(format!("{role} timestamp exceeds years 0001 through 9999"))
+                } else {
+                    error
+                }
+            })?;
             if scalar.is_none() {
                 return Err(value_error(format!("{role} must not contain NaT")));
             }
@@ -54,34 +144,55 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
                     .import("numpy")?
                     .call_method1("datetime_data", (item.getattr("dtype")?,))?
                     .extract()?;
-                if !matches!(unit.as_str(), "ns" | "ps" | "fs" | "as")
-                    || (unit == "ns" && scalar.extract::<i64>()?.checked_mul(step).is_none())
-                {
-                    return Err(invalid_range());
+                let divisor = match unit.as_str() {
+                    "ns" => 1,
+                    "ps" => 1_000,
+                    "fs" => 1_000_000,
+                    "as" => 1_000_000_000,
+                    _ => return Err(invalid_range()),
+                };
+                let ticks = i128::from(scalar.extract::<i64>()?) * i128::from(step);
+                if ticks % divisor != 0 {
+                    return Err(value_error(format!(
+                        "{role} timestamps must be exact whole nanoseconds"
+                    )));
                 }
-                let nanos: i64 = item
-                    .call_method1("astype", ("datetime64[ns]",))?
-                    .call_method1("astype", ("int64",))?
-                    .extract()?;
-                if nanos == i64::MIN {
-                    return Err(invalid_range());
-                }
-                let instant = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(nanos))
-                    .map_err(display_to_py)?;
-                let wall = time::PrimitiveDateTime::new(instant.date(), instant.time());
-                check_timezone_awareness(&mut aware_kind, false, role)?;
-                keys.push(
-                    finstack_quant_features::naive_datetime_order_key(wall).map_err(core_to_py)?,
-                );
+                KeyKind::Naive.check(&mut kind, role)?;
+                keys.push(timestamp_key(ticks / divisor, false)?);
                 continue;
             }
             item = scalar;
         }
 
         if item.is_instance(&datetime_type)? {
+            // pandas can represent local year 0 or 10000 even when the UTC
+            // instant is in range. Its utcoffset() may try to build a Python
+            // date first. Check the fixed offset before converting to UTC.
+            if type_name == "Timestamp"
+                && !(1..=9999).contains(&item.getattr("year")?.extract::<i32>()?)
+                && !item.getattr("tzinfo")?.is_none()
+            {
+                let zone = item.getattr("tzinfo")?;
+                // ZoneInfo stores integral-second TZif offsets even when the
+                // zone has no single offset independent of the date.
+                if !zone.is_instance(&item.py().import("zoneinfo")?.getattr("ZoneInfo")?)? {
+                    let offset = zone.call_method1("utcoffset", (item.py().None(),))?;
+                    if offset.is_none() || offset.getattr("microseconds")?.extract::<i32>()? != 0 {
+                        return Err(value_error(format!(
+                            "{role} UTC offsets must be whole seconds"
+                        )));
+                    }
+                }
+                item = item.call_method1("tz_convert", ("UTC",))?;
+            }
             let offset = item.call_method0("utcoffset")?;
             let aware = !offset.is_none();
-            check_timezone_awareness(&mut aware_kind, aware, role)?;
+            let current = if aware {
+                KeyKind::Aware
+            } else {
+                KeyKind::Naive
+            };
+            current.check(&mut kind, role)?;
             let wall = wall_datetime(&item)?;
             let key = if aware {
                 let part = |name: &str| offset.getattr(name)?.extract::<i32>();
@@ -101,6 +212,7 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
             // A plain date: ISO `YYYY-MM-DD` sorts chronologically. Other
             // objects with an `isoformat` (durations such as `pd.Timedelta`,
             // times) do not sort correctly as text, so they are rejected below.
+            KeyKind::Date.check(&mut kind, role)?;
             keys.push(item.call_method0("isoformat")?.extract()?);
         } else {
             return Err(type_error(format!(
@@ -110,16 +222,6 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
         }
     }
     Ok(keys)
-}
-
-fn check_timezone_awareness(previous: &mut Option<bool>, aware: bool, role: &str) -> PyResult<()> {
-    if previous.is_some_and(|value| value != aware) {
-        return Err(value_error(format!(
-            "{role} must not mix timezone-aware and naive datetimes"
-        )));
-    }
-    *previous = Some(aware);
-    Ok(())
 }
 
 /// Wall-clock fields of a ``datetime`` / pandas ``Timestamp`` (with its

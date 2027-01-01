@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** The finite-observation clock and signed domains are implemented. Stable evaluation near equal levels and at extreme ratios requires reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/timeseries.rs). Lags advance on finite observations. Signed ratios use the selected domain and failed projections retain original row context.
 
-**Validation status:** An independent signed-input example checked the clock and formulas. Rust fixtures were inspected. Extreme-ratio and near-equal cases require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/data/estimator_contract.json) cover adjacent levels, extreme logs, zero and signed denominators. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -15,6 +15,14 @@
 3. Use stable arithmetic near equal values and at extreme ratios. Preserve small representable moves and evaluate an eligible log return when direct division overflows or underflows. Fail the whole call on an unrepresentable final result under [FEATURES-002](02-parameters-missing-and-failure.md).
 
 For [-4, missing, -2], the one-observation lag at -2 is -4, the difference is +2, the simple return is −50%, and the log return is ln(0.5).
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** The finite-observation clock and signed domains are implemented. Stable evaluation near equal levels and at extreme ratios requires reconciliation.
+
+**Earlier validation.** An independent signed-input example checked the clock and formulas. Rust fixtures were inspected. Extreme-ratio and near-equal cases require qualification.
 
 ## Observed scope and selection
 
@@ -41,7 +49,4 @@ The finite-observation clock is expressly documented. Proposed rationale is comp
 
 Located tests do not establish those numerical boundaries.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

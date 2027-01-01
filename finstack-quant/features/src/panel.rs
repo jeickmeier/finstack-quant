@@ -46,10 +46,11 @@ where
 /// # Errors
 ///
 /// Returns a validation error when the specification is malformed or an
-/// operation cannot be evaluated.
+/// operation cannot be evaluated. The core JSON reader rejects duplicate
+/// object keys, including repeated controls inside an operation's `params`.
 pub fn transform_panel_json(spec_json: &str) -> Result<String> {
-    let spec: PanelTransformSpec = serde_json::from_str(spec_json)
-        .map_err(|err| Error::Validation(format!("invalid panel transform JSON: {err}")))?;
+    let spec: PanelTransformSpec =
+        finstack_quant_core::wire::parse_json(spec_json, "invalid panel transform JSON")?;
     let result = transform_panel(&spec)?;
     serde_json::to_string(&result)
         .map_err(|err| Error::Internal(format!("failed to serialize panel transform: {err}")))
@@ -119,7 +120,7 @@ pub fn transform_panel(spec: &PanelTransformSpec) -> Result<PanelTransformResult
             values,
         });
     }
-    Ok(PanelTransformResult { columns })
+    PanelTransformResult::new(columns)
 }
 
 /// One pipeline operation with its parameters, source and key columns checked.
@@ -304,7 +305,7 @@ pub struct PanelTransformColumn {
 #[serde(try_from = "PanelTransformResultWire")]
 pub struct PanelTransformResult {
     /// Output columns, for a pipeline in the order of its operations.
-    pub columns: Vec<PanelTransformColumn>,
+    columns: Vec<PanelTransformColumn>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -317,25 +318,26 @@ impl TryFrom<PanelTransformResultWire> for PanelTransformResult {
     type Error = Error;
 
     fn try_from(wire: PanelTransformResultWire) -> Result<Self> {
-        let result = Self {
-            columns: wire.columns,
-        };
-        result.validate()?;
-        Ok(result)
+        Self::new(wire.columns)
     }
 }
 
 impl PanelTransformResult {
-    /// Validate restored or manually constructed result columns.
+    /// Validate result columns before making them available for lookup or export.
+    ///
+    /// # Arguments
+    ///
+    /// * `columns` - Ordered columns with exact, unique, nonblank names other
+    ///   than `values`. Every column must have the same number of rows and
+    ///   each present cell must be finite. An empty collection is valid.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] if any column name is blank, reserved (`values`), or
-    /// duplicated, if column lengths differ, or if any present cell is non-finite.
-    pub fn validate(&self) -> Result<()> {
+    /// Returns [`Error::Validation`] on invalid names, lengths or cells.
+    pub fn new(mut columns: Vec<PanelTransformColumn>) -> Result<Self> {
         let mut names = BTreeSet::new();
-        let expected_len = self.columns.first().map_or(0, |col| col.values.len());
-        for col in &self.columns {
+        let expected_len = columns.first().map_or(0, |col| col.values.len());
+        for col in &mut columns {
             check_name("result column", &col.name, &mut names)?;
             if col.values.len() != expected_len {
                 return Err(Error::Validation(format!(
@@ -345,9 +347,21 @@ impl PanelTransformResult {
                     expected_len
                 )));
             }
-            crate::types::validate_output(&col.values)?;
+            crate::types::validate_output(&mut col.values)?;
         }
-        Ok(())
+        Ok(Self { columns })
+    }
+
+    /// Borrow all validated columns in operation order.
+    #[must_use]
+    pub fn get_columns(&self) -> &[PanelTransformColumn] {
+        &self.columns
+    }
+
+    /// Consume the result and take ownership of the ordered columns.
+    #[must_use]
+    pub fn into_columns(self) -> Vec<PanelTransformColumn> {
+        self.columns
     }
 
     /// Look up an output column by name.
@@ -372,10 +386,8 @@ impl PanelTransformResult {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if column names are blank or duplicated, or
-    /// the columns have unequal lengths or non-finite cells.
+    /// Propagates any additional constraints of the table representation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        self.validate()?;
         let columns = self
             .columns
             .iter()

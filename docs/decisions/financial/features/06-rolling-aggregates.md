@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17. Amended 2026-12-27: a rolling robust score is added, and the ceiling of the plain score is recorded.
 
-**Implementation status:** Inclusive windows and observation eligibility are implemented. Checked scaled accumulation and z-score evaluation require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/timeseries.rs). Inclusive windows distinguish a missing current row from insufficient history. Mean, sum and sample scores check the requested projection.
 
-**Validation status:** Independent examples checked missing-current behavior and avoidable sum overflow. Rust fixtures were inspected. Revised arithmetic still requires qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/rolling_contract.rs) cover row gaps, cancellation and sample scaling. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -17,6 +17,14 @@
 5. `rolling_robust_zscore` returns 0.6745 × (x − median)/MAD of the inclusive window, on the median and MAD kernel of the [Hampel filter](22-hampel-filter.md) and the [cross-sectional robust score](14-cross-sectional-standardization.md). It requires a finite current observation and at least max(min_periods, 2) finite observations. A constant window gives zero. A varying window with zero MAD, where more than half the values are equal, gives missing, as across issuers. A daily change of a bond marked on half the days is missing in about 43% of 60-day windows for that reason.
 
 For 242.59, 249.65, 249.02, 246.21, 249.29 and 343.03 the last robust score is 36.81, against 2.04 for the plain one.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Inclusive windows and observation eligibility are implemented. Checked scaled accumulation and z-score evaluation require reconciliation.
+
+**Earlier validation.** Independent examples checked missing-current behavior and avoidable sum overflow. Rust fixtures were inspected. Revised arithmetic still requires qualification.
 
 ## Observed scope and selection
 
@@ -42,7 +50,4 @@ Alternatives include compensated/rebased sums, population rather than sample z-s
 - Inspected `transform_timeseries_aligns_unsorted_returns_lag_and_rolling_std` and `transform_timeseries_supports_mvp_rolling_and_ewma_ops` in [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): hand sample SD and inclusive z-score values.
 - Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): a missing current row still emits mean; scaled z-score comparisons; 1e308 mean remains finite while a truly excessive sum errors. These do not independently qualify all mixed-sign intermediate sums.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

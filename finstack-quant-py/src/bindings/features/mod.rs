@@ -8,8 +8,8 @@
 //! normalize to UTC; naive values keep wall time; fixed nanosecond precision);
 //! dates use ``isoformat()``. Ints, floats, bools, durations (``pd.Timedelta``)
 //! and other objects raise ``TypeError`` (as in WASM, where keys are strings);
-//! convert integer period keys to zero-padded strings. Mixed aware/naive datetime keys fail; opaque
-//! strings retain caller ordering.
+//! convert integer period keys to zero-padded strings. Each column uses just
+//! one of strings, dates, naive datetimes, or aware datetimes.
 
 pub(crate) mod ops;
 mod panel;

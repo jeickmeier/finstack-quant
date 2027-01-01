@@ -41,7 +41,7 @@ class PanelTransformSpec:
         ----------
         values : ValueColumn
             Input value column (sequence, NumPy array, ``pandas.Series``, or
-            ``polars.Series``); ``None`` / NaN is missing.
+            ``polars.Series``); ``None``, NaN and infinities are missing.
         operations : sequence of PanelOperation
             Ordered operation dicts ``{"name", "family" ("timeseries" |
             "cross_sectional"), "op", "params"?, "input"?}``.
@@ -56,7 +56,11 @@ class PanelTransformSpec:
         Raises
         ------
         ValueError
-            If an operation mapping is malformed (unknown family, op, or key).
+            If an operation mapping is malformed, a key column mixes strings,
+            dates, naive datetimes or aware datetimes, or a timestamp cannot
+            be represented exactly as a nanosecond key.
+        TypeError
+            If a key is neither text nor a date or datetime.
 
         Examples
         --------
@@ -264,12 +268,14 @@ class PanelTransformResult(_FactoryOnly):
         Returns
         -------
         PanelTransformResult
-            Reconstructed result.
+            Columns in the supplied order. The caller retains the source
+            keys and operation definitions.
 
         Raises
         ------
         ValueError
-            If the JSON is malformed.
+            If the JSON is malformed, names are blank, repeated or reserved
+            (``values``), column lengths differ or numbers are non-finite.
 
         Examples
         --------
@@ -380,6 +386,7 @@ def transform_panel(spec: PanelTransformSpec | dict[str, Any]) -> PanelTransform
     numeric values for the selected operation, with no explicit nulls.
     Count parameters range from 1 to 4294967295. The engine checks
     ``min_periods <= window`` and ordered bounds after resolving defaults.
+    All supplied keys must align with ``values``, even with no operations.
 
     Parameters
     ----------
@@ -397,7 +404,11 @@ def transform_panel(spec: PanelTransformSpec | dict[str, Any]) -> PanelTransform
     ------
     ValueError
         If the spec is malformed, an operation name is duplicated or reserved,
-        ``input`` is unknown, or an operation fails.
+        ``input`` is unknown, keys are misaligned or mixed within a column,
+        or an operation fails.
+    TypeError
+        If the input is neither a typed specification nor a dict, or a
+        key is neither text nor a date or datetime.
 
     Examples
     --------

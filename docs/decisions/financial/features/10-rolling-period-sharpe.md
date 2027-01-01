@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** The unannualized period estimator is implemented. Zero-dispersion availability and stable ratio evaluation require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/core/src/math/stats/risk_ratios.rs). Period excess returns use comparable period cash and sample dispersion. Only the final scaled quotient must fit.
 
-**Validation status:** An independent period-return example checked the formula. Rust fixtures were inspected. Zero dispersion and extreme-scale arithmetic still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/rolling_contract.rs) cover zero dispersion, extreme scales and underflow. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -15,6 +15,14 @@
 3. Evaluate the ratio in scaled coordinates. Preserve a representable ratio when the numerator or standard deviation would overflow if materialized separately. Fail the call when arithmetic cannot produce a valid result under [FEATURES-002](02-parameters-missing-and-failure.md).
 
 For returns of 1%, 2%, and 3% and a per-period risk-free rate of 0.5%, the result is 1.5.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** The unannualized period estimator is implemented. Zero-dispersion availability and stable ratio evaluation require reconciliation.
+
+**Earlier validation.** An independent period-return example checked the formula. Rust fixtures were inspected. Zero dispersion and extreme-scale arithmetic still require qualification.
 
 ## Observed scope and selection
 
@@ -36,7 +44,4 @@ The API and crate README explicitly distinguish this feature from annualized ana
 
 No standalone annualized-performance conclusion follows from this output.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

@@ -81,7 +81,9 @@ fn price_levels(panel: &FeaturePanel) -> Vec<Option<f64>> {
 
 /// Stop before timing unless both steps return one value per row.
 fn check_two_columns(spec: &PanelTransformSpec) {
-    let columns = transform_panel(spec).expect("rank to weights").columns;
+    let columns = transform_panel(spec)
+        .expect("rank to weights")
+        .into_columns();
     assert_eq!(columns.len(), 2);
     assert!(columns.iter().all(|c| c.values.len() == spec.values.len()));
 }

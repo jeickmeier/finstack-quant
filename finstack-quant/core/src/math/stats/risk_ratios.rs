@@ -177,6 +177,8 @@ pub fn scaled_mean_excess(
 /// Preserves the exact numerator sign at zero dispersion (`ScaledRatioOutcome::ZeroDispersion`),
 /// distinguishes insufficient sample size (`ScaledRatioOutcome::Insufficient`), and uses exact
 /// dyadic numerator reconstruction if `(mean - reference)` suffers cancellation.
+/// For sample ratios with unit multiplier, resolve range boundaries by rounding
+/// the ratio directly from the exact sample moments.
 ///
 /// # Arguments
 ///
@@ -303,10 +305,19 @@ pub fn excess_risk_ratio_with_error(
         || !num_z.is_finite()
         || !cs.origin().is_finite();
 
+    // At a range boundary even an exact numerator divided by a rounded SD
+    // can put a period ratio on the wrong side of a rounding midpoint.
+    let period_boundary = |ratio: f64| {
+        sample
+            && exact_f64_eq(multiplier, 1.0)
+            && (!ratio.is_finite()
+                || ratio.abs() <= f64::MIN_POSITIVE
+                || ratio.abs() >= f64::MAX / 2.0)
+    };
     if !need_exact {
         let (mm, em) = super::frexp(multiplier);
         let ratio = ldexp((num_z / sd_z) * mm, em);
-        if ratio.is_finite() && ratio != 0.0 {
+        if ratio.is_finite() && ratio != 0.0 && !period_boundary(ratio) {
             // A compensated mean contributes an additive error, including
             // the case where the reference nearly cancels the mean.
             let error = (bounded && ratio.is_normal()).then(|| {
@@ -335,6 +346,9 @@ pub fn excess_risk_ratio_with_error(
         ));
     };
     let ratio = ldexp((mant_n / ms) * mm, total_exp);
+    if period_boundary(ratio) {
+        return super::exact::sample_excess_ratio(xs, reference, 1.0).map(|ratio| (ratio, None));
+    }
     if !ratio.is_finite() || ratio == 0.0 {
         return Err(crate::Error::Internal(
             "excess risk ratio is outside the finite nonzero binary64 range".into(),

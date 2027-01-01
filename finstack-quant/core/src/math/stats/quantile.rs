@@ -716,9 +716,12 @@ impl ScaledMedianMad {
                 return Ok(None);
             }
             let [lo, hi] = self.middle;
-            if value > lo && value < hi {
+            let exact_score = || {
                 let (d, mad) = self.exact_deviations(value);
-                return rational_to_f64(&(d * binary_rational(multiplier)? / mad)).map(Some);
+                rational_to_f64(&(d * binary_rational(multiplier)? / mad)).map(Some)
+            };
+            if value > lo && value < hi {
+                return exact_score();
             }
             // With normal intermediates the separated powers of two are exact
             // and commute with rounding. Keep division before multiplication.
@@ -729,7 +732,7 @@ impl ScaledMedianMad {
                 if delta.is_normal()
                     && ratio.abs() > f64::MIN_POSITIVE
                     && result.abs() > f64::MIN_POSITIVE
-                    && result.is_finite()
+                    && result.abs() < f64::MAX / 2.0
                 {
                     return Ok(Some(result));
                 }
@@ -737,6 +740,11 @@ impl ScaledMedianMad {
             let score = midpoint_distance(value, self.middle)
                 .div_scaled(self.spread)
                 .mul_scaled(factor);
+            // A rounded ratio can land on the underflow or overflow
+            // midpoint even though the full product is representable.
+            if !score.is_zero() && !(-1021..1024).contains(&score.exponent()) {
+                return exact_score();
+            }
             Ok(Some(normalize_zero(score.checked_value()?)))
         })
     }

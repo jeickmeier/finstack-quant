@@ -8,15 +8,17 @@ weights), a weighted average of several columns (:func:`combine_columns`) plus a
 operation selectors
 :class:`TimeSeriesOp`, :class:`CrossSectionalOp`, :class:`PairwiseOp`.
 
-Key columns (``entity``, ``order``, ``time_key``, ``groups``) accept strings
-and date-like objects. Datetimes are formatted by the Rust key policy
-(``datetime_order_key``: aware values normalize to UTC, naive values keep
-wall time, fixed nanosecond precision); dates use ``isoformat()``. A datetime
-outside years 0001 through 9999 in UTC, or with a UTC offset that is not a
-whole number of seconds, raises ``ValueError``. Ints,
-floats, bools, durations (``pd.Timedelta``), times and other objects raise
-``TypeError``, matching the WASM
-string-only key columns; convert integer period keys to zero-padded strings.
+Each key column (``entity``, ``order``, ``time_key``, ``groups``) takes one
+representation. Strings remain opaque. Dates use ``isoformat()``. Naive
+datetimes keep wall time and aware datetimes normalize to UTC. Both
+use exactly nine fractional digits. Mixing these representations in a
+column raises ``ValueError``, as do inexact nanoseconds, subsecond UTC
+offsets and dates outside years 0001 through 9999 after normalization.
+An unsupported key type raises ``TypeError``. WASM accepts only strings.
+
+On direct Python calls ``params=None`` means omitted. In operation
+mappings, omit ``params`` for defaults. Explicit null parameters are
+invalid. Integer counts must be in the range 1 through 4294967295.
 
 Examples
 --------

@@ -65,6 +65,19 @@ pub(crate) fn present<V: std::borrow::Borrow<JsValue>>(value: Option<V>) -> Opti
     })
 }
 
+// wasm-bindgen replaces lone UTF-16 surrogates with U+FFFD. Reject those
+// lossy conversions without rejecting a genuine replacement character.
+fn exact_string(value: &JsValue) -> Result<Option<String>, &'static str> {
+    let text = value.as_string();
+    if let Some(text) = &text
+        && text.contains('\u{fffd}')
+        && value != &JsValue::from_str(text)
+    {
+        return Err("unpaired UTF-16 surrogate");
+    }
+    Ok(text)
+}
+
 /// A required string argument.
 ///
 /// # Arguments
@@ -76,12 +89,14 @@ pub(crate) fn present<V: std::borrow::Borrow<JsValue>>(value: Option<V>) -> Opti
 ///
 /// Throws a `TypeError` (`kind: "invalid_type"`) when `value` is not a string.
 pub fn js_string(value: &JsValue, label: &str) -> Result<String, JsValue> {
-    value.as_string().ok_or_else(|| {
-        invalid_type(
-            label,
-            &format!("expected a string, got {}", type_name(value)),
-        )
-    })
+    exact_string(value)
+        .map_err(|problem| invalid_type(label, problem))?
+        .ok_or_else(|| {
+            invalid_type(
+                label,
+                &format!("expected a string, got {}", type_name(value)),
+            )
+        })
 }
 
 /// A required ISO-4217 currency code, in any ASCII case (Rust `Currency`'s
@@ -420,15 +435,23 @@ pub fn js_string_seq(value: &JsValue, label: &str) -> Result<Vec<String>, JsValu
 /// string nor a plain object/array, or when it contains a value JSON cannot
 /// represent exactly.
 pub fn json_text(value: &JsValue, label: &str) -> Result<String, JsValue> {
-    json_text_with_field(value, label, None)
+    json_text_with_field(value, label, None, NonFinite::Reject)
+}
+
+/// Read a feature request. Only the top-level observation array may
+/// encode non-finite JavaScript numbers as missing cells. Result columns,
+/// keys and parameters stay subject to the strict JSON conversion.
+pub(crate) fn panel_spec_json(value: &JsValue, label: &str) -> Result<String, JsValue> {
+    json_text_with_field(value, label, None, NonFinite::Panel)
 }
 
 fn json_text_with_field(
     value: &JsValue,
     label: &str,
     float_field: Option<&str>,
+    non_finite: NonFinite,
 ) -> Result<String, JsValue> {
-    if let Some(text) = value.as_string() {
+    if let Some(text) = exact_string(value).map_err(|problem| invalid_type(label, problem))? {
         return Ok(text);
     }
     if !value.is_object() {
@@ -445,7 +468,7 @@ fn json_text_with_field(
         0,
         float_field,
         float_field.is_none(),
-        false,
+        non_finite,
     )
     .map_err(|problem| invalid_type(label, &problem))?;
     Ok(out)
@@ -468,7 +491,7 @@ fn json_text_with_field(
 /// nested in it) is `undefined`, non-finite, or not JSON-representable.
 pub fn js_json_value(value: &JsValue, label: &str) -> Result<serde_json::Value, JsValue> {
     let mut out = String::new();
-    write_json(value, &mut out, label, 0, None, true, false)
+    write_json(value, &mut out, label, 0, None, true, NonFinite::Reject)
         .map_err(|problem| invalid_type(label, &problem))?;
     finstack_quant_core::contract::parse_json_value(out.as_bytes(), &Default::default()).map_err(
         |error| {
@@ -509,7 +532,7 @@ pub(crate) fn from_js_json_with_field<T: DeserializeOwned>(
     label: &str,
     float_field: Option<&str>,
 ) -> Result<T, JsValue> {
-    let text = json_text_with_field(value, label, float_field)?;
+    let text = json_text_with_field(value, label, float_field, NonFinite::Reject)?;
     finstack_quant_core::wire::parse_json(&text, label).map_err(super::to_js_err)
 }
 
@@ -540,7 +563,7 @@ pub(crate) fn js_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsV
         ));
     }
     let mut text = String::new();
-    write_json(&value, &mut text, label, 0, None, true, true)
+    write_json(&value, &mut text, label, 0, None, true, NonFinite::Table)
         .map_err(|problem| invalid_type(label, &problem))?;
     finstack_quant_core::wire::parse_json(&text, label).map_err(super::to_js_err)
 }
@@ -992,6 +1015,13 @@ fn write_number(number: f64, path: &str, out: &mut String) -> Result<(), String>
     Ok(())
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum NonFinite {
+    Reject,
+    Table,
+    Panel,
+}
+
 fn write_json(
     value: &JsValue,
     out: &mut String,
@@ -999,7 +1029,7 @@ fn write_json(
     depth: usize,
     target_key: Option<&str>,
     preserve_neg_zero: bool,
-    table_path: bool,
+    non_finite: NonFinite,
 ) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(format!("{path} nests deeper than {MAX_DEPTH} levels"));
@@ -1009,7 +1039,9 @@ fn write_json(
     } else if let Some(flag) = value.as_bool() {
         out.push_str(if flag { "true" } else { "false" });
     } else if let Some(number) = value.as_f64() {
-        if table_path && depth == 5 && !number.is_finite() {
+        if non_finite == NonFinite::Panel && depth == 2 && !number.is_finite() {
+            out.push_str("null");
+        } else if non_finite == NonFinite::Table && depth == 5 && !number.is_finite() {
             let encoded = finstack_quant_core::wire::NonFiniteF64Wire::from(number);
             out.push_str(&serde_json::to_string(&encoded).map_err(|e| e.to_string())?);
         } else if preserve_neg_zero && number == 0.0 && number.is_sign_negative() {
@@ -1017,7 +1049,9 @@ fn write_json(
         } else {
             write_number(number, path, out)?;
         }
-    } else if let Some(text) = value.as_string() {
+    } else if let Some(text) =
+        exact_string(value).map_err(|problem| format!("{path}: {problem}"))?
+    {
         out.push_str(&serde_json::to_string(&text).map_err(|e| e.to_string())?);
     } else if value.is_bigint() {
         return Err(format!(
@@ -1045,7 +1079,10 @@ fn write_json(
                 depth + 1,
                 None,
                 preserve_neg_zero,
-                table_path && matches!(depth, 1 | 4),
+                match (non_finite, depth) {
+                    (NonFinite::Table, 1 | 4) | (NonFinite::Panel, 1) => non_finite,
+                    _ => NonFinite::Reject,
+                },
             )?;
         }
         out.push(']');
@@ -1054,7 +1091,9 @@ fn write_json(
         out.push('{');
         let mut first = true;
         for key in Object::keys(&object).iter() {
-            let name = key.as_string().unwrap_or_default();
+            let name = exact_string(&key)
+                .map_err(|problem| format!("{path}: {problem}"))?
+                .ok_or_else(|| format!("{path} has a non-string key"))?;
             let item = js_sys::Reflect::get(&object, &key)
                 .map_err(|_| format!("{path}.{name} could not be read"))?;
             if item.is_undefined() {
@@ -1068,21 +1107,23 @@ fn write_json(
             out.push(':');
             let child_preserve =
                 preserve_neg_zero || (depth == 0 && target_key.is_some_and(|key| key == name));
-            // Follow only columns[i].data.values[j]. No metadata or
-            // ordinary string column participates in sentinel conversion.
-            let child_table_path = table_path
-                && match (depth, name.as_str()) {
-                    (0, "columns") | (2, "data") => true,
-                    (3, "values") => {
-                        let kind = js_sys::Reflect::get(&object, &JsValue::from_str("type"))
-                            .map_err(|_| format!("{path}.type could not be read"))?;
-                        matches!(
-                            kind.as_string().as_deref(),
-                            Some("float64" | "nullable_float64")
-                        )
+            // Only panel values[i] and float table columns[i].data.values[j]
+            // have an explicit wire representation for non-finite numbers.
+            let child = match (non_finite, depth, name.as_str()) {
+                (NonFinite::Panel, 0, "values") => NonFinite::Panel,
+                (NonFinite::Table, 0, "columns") | (NonFinite::Table, 2, "data") => {
+                    NonFinite::Table
+                }
+                (NonFinite::Table, 3, "values") => {
+                    let kind = js_sys::Reflect::get(&object, &JsValue::from_str("type"))
+                        .map_err(|_| format!("{path}.type could not be read"))?;
+                    match kind.as_string().as_deref() {
+                        Some("float64" | "nullable_float64") => NonFinite::Table,
+                        _ => NonFinite::Reject,
                     }
-                    _ => false,
-                };
+                }
+                _ => NonFinite::Reject,
+            };
             write_json(
                 &item,
                 out,
@@ -1090,7 +1131,7 @@ fn write_json(
                 depth + 1,
                 None,
                 child_preserve,
-                child_table_path,
+                child,
             )?;
         }
         out.push('}');

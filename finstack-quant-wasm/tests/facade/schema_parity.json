@@ -14826,7 +14826,7 @@
             "$id": "https://finstack_quant.dev/schemas/features/1/panel_transform_spec.schema.json",
             "type_name": "PanelTransformSpec",
             "kind": "input",
-            "bytes": 26934
+            "bytes": 27070
           },
           {
             "domain": "features",
@@ -14834,7 +14834,7 @@
             "$id": "https://finstack_quant.dev/schemas/features/1/time_series_op.schema.json",
             "type_name": "TimeSeriesOp",
             "kind": "component",
-            "bytes": 4541
+            "bytes": 4677
           },
           {
             "domain": "margin",

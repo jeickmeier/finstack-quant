@@ -123,12 +123,17 @@ fn cap_weights_accepts_a_cap_at_exact_side_capacity() {
             None,
         )
     };
-    for n in 1..=200 {
-        let cap = 0.5 / n as f64;
+    // Offline rational targets, with the original 200 binary64 inputs.
+    let cases: Vec<(usize, f64, f64, f64)> =
+        serde_json::from_str(include_str!("../data/capacity.json")).unwrap();
+    assert_eq!(cases.len(), 200);
+    for (count, (n, cap, positive, negative)) in (1..=200).zip(cases) {
+        assert_eq!(n, count);
         let weights = run(n, cap).unwrap_or_else(|err| panic!("n={n}: {err}"));
+        assert_eq!(weights.len(), 2 * n);
         for (i, weight) in weights.into_iter().enumerate() {
             // Equal signals at full capacity all sit on the cap.
-            let expected = if i % 2 == 0 { cap } else { -cap };
+            let expected = if i % 2 == 0 { positive } else { negative };
             assert!((weight.unwrap() - expected).abs() <= 1e-16, "n={n} row {i}");
         }
     }
@@ -171,10 +176,18 @@ fn large_uneven_books_pass_production_conservation_checks() {
         .map(|i| Some(0.15 + 1e-4 * f64::from(i % 37)))
         .collect();
     let keys = vec!["t".to_owned(); 2001];
-    assert_eq!(
-        risk_scaled_weights(&values, &keys, &vols).unwrap().len(),
-        2001
-    );
+    let risk = risk_scaled_weights(&values, &keys, &vols).unwrap();
+    assert_eq!(risk.len(), 2001);
+    // Exact binary64-rational references and absolute budgets in data/README.md.
+    for (i, expected) in [
+        (0, -0.0010108467418592875),
+        (37, -0.0009734432648884236),
+        (1000, 5.8041137030618816e-08),
+        (1999, 0.001009279105307572),
+        (2000, 0.0010096167458603842),
+    ] {
+        assert!((risk[i].unwrap() - expected).abs() <= 2e-18, "row {i}");
+    }
     let book: Vec<_> = (0..1000)
         .flat_map(|i| {
             let x = 0.1 + 1e-4 * f64::from(i % 7);
@@ -190,4 +203,13 @@ fn large_uneven_books_pass_production_conservation_checks() {
     )
     .unwrap();
     assert_eq!(output.len(), 2000);
+    for (i, expected) in [
+        (0, 0.0004985059775851772),
+        (1, -0.0004985059775851772),
+        (12, 0.0005014970134506883),
+        (13, -0.0005014970134506883),
+        (1999, -0.0005009985074731031),
+    ] {
+        assert!((output[i].unwrap() - expected).abs() <= 1e-18, "row {i}");
+    }
 }

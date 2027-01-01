@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** The three clipping variants are implemented. Checked scaled sigma-bound comparison requires reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/cross_sectional.rs). Fixed, population-sigma and quantile clips evaluate only selected limits. Near cancellation the comparison retains the unrounded dispersion.
 
-**Validation status:** Exact arithmetic checked repeated winsorization and a sigma cutoff beyond the supported numeric range. Rust fixtures were inspected. Extreme-scale behavior and host boundaries remain open.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/cross_contract.rs) cover inactive bounds, midpoint rounding and repeated clipping. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Apply clipping independently in each partition, preserve missing rows, and retain input units. Fixed Clip bounds are optional, finite when supplied, and ordered. Equal bounds collapse finite values to one level. Reapplying the same fixed bounds leaves the result unchanged.
 2. ClipBySigma uses arithmetic mean and population standard deviation. Sigma defaults to 3, must be finite and nonnegative, and zero clips to the mean. Use checked scaled comparisons so a cutoff beyond the finite input range leaves that side unchanged, even if the cutoff itself cannot be represented.
 3. Winsorize uses checked Type-7 quantiles with probabilities ordered in [0, 1] and defaults of 0.01 and 0.99. Both statistical clipping variants recompute bounds on each application. On [0, 4, 8], 25th/75th-percentile winsorization gives [2, 4, 6], then [3, 4, 5] on reapplication. [Shared quantiles](04-scaled-statistics-and-quantiles.md).
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** The three clipping variants are implemented. Checked scaled sigma-bound comparison requires reconciliation.
+
+**Earlier validation.** Exact arithmetic checked repeated winsorization and a sigma cutoff beyond the supported numeric range. Rust fixtures were inspected. Extreme-scale behavior and host boundaries remain open.
 
 ## Observed scope and actual selection
 
@@ -38,7 +46,4 @@ The documented variants expose three distinct controls; proposed rationale is gi
 
 No independent robust-statistics benchmark was inspected.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).
