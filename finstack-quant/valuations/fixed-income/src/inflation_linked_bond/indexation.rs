@@ -293,11 +293,6 @@ impl InflationLinkedBond {
     ///   require explicit expected releases strictly after the snapshot cutoff;
     ///   the index's own knowledge date is the snapshot cutoff.
     ///
-    /// # Arguments
-    ///
-    /// * `date` - Contractual indexation date.
-    /// * `market` - Market context holding the matching inflation index and curve.
-    ///
     /// # Errors
     ///
     /// Errors for unsupported conventions, unavailable reference inputs, or an

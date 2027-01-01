@@ -79,9 +79,12 @@ pub(super) struct TermLoanJumpToDefaultCalculator;
 
 impl MetricCalculator for TermLoanJumpToDefaultCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let hazard_id = {
+        let (hazard_id, includes_today) = {
             let loan: &TermLoan = context.instrument_as()?;
-            hazard_curve_id(context, loan, "jump_to_default")?
+            (
+                hazard_curve_id(context, loan, "jump_to_default")?,
+                loan.includes_valuation_date_cashflows(),
+            )
         };
         let recovery = context.curves.get_hazard(&hazard_id)?.recovery_rate();
         if !recovery.is_finite() || !(0.0..=1.0).contains(&recovery) {
@@ -94,18 +97,24 @@ impl MetricCalculator for TermLoanJumpToDefaultCalculator {
         let funded_balance = schedule.outstanding_at_dates(&[context.as_of])?[0].amount();
         let unpaid_due_par = crate::balance_path::principal_due_unpaid(&schedule, context.as_of);
         let recoverable_par = funded_balance + unpaid_due_par;
-        // Surviving same-day non-principal cash-settlement claims (e.g. coupons
-        // or fees paying on `as_of`; non-cash `CFKind::Pik` is excluded).
-        let h_surviving: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                cf.get_date() == context.as_of
-                    && cf.get_kind().is_cash_settlement()
-                    && !cf.get_kind().is_principal_like()
-            })
-            .map(|cf| cf.get_amount().amount())
-            .sum();
+        // Matched-phase surviving same-day non-principal cash-settlement claims
+        // (Rec 09 §9): only include `as_of` flows when the valuation phase itself
+        // includes `as_of` cashflows in `H0` (preventing a phantom `+same_day_coupon`
+        // windfall on ex-same-day-cash holder PVs; non-cash `CFKind::Pik` is always excluded).
+        let h_surviving: f64 = if includes_today {
+            schedule
+                .get_flows()
+                .iter()
+                .filter(|cf| {
+                    cf.get_date() == context.as_of
+                        && cf.get_kind().is_cash_settlement()
+                        && !cf.get_kind().is_principal_like()
+                })
+                .map(|cf| cf.get_amount().amount())
+                .sum()
+        } else {
+            0.0
+        };
         // Raw unrounded holder PV `H0` from the quote-reproducing risk view,
         // never raw `context.base_value` (which is a settlement quote mark when
         // `quoted_clean_price_pct` is set).
@@ -204,8 +213,9 @@ mod tests {
             "jtd={jtd}, h0={h0}"
         );
 
-        // Same-day unadjusted coupon on 2025-03-01 enters h_surviving for Cash,
-        // and is excluded for PIK.
+        // Under TermLoan's ex-same-day-cash valuation phase (`includes_valuation_date_cashflows == false`),
+        // a same-day unadjusted coupon on 2025-03-01 is already excluded from `H0` and must NOT
+        // create a phantom `+same_day_coupon` windfall in `h_surviving` (Rec 09 §9 matched-phase rule).
         let mut cash_same_day = loan.clone();
         cash_same_day.business_day_convention =
             finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
@@ -230,9 +240,10 @@ mod tests {
         let jtd_cash = TermLoanJumpToDefaultCalculator
             .calculate(&mut cash_ctx)
             .expect("jtd cash");
-        // Unadjusted 2025-03-01 pays 100k amort on 2025-03-01 (no unpaid_due_par), leaving 600k funded.
+        // Unadjusted 2025-03-01 pays 100k amort on 2025-03-01 (no unpaid_due_par), leaving 600k funded;
+        // same-day coupon is excluded from both H0 and h_surviving (zero windfall).
         assert!(
-            (jtd_cash - (0.40 * 600_000.0 + same_day_coupon - h0_cash)).abs() < 1e-6,
+            (jtd_cash - (0.40 * 600_000.0 - h0_cash)).abs() < 1e-6,
             "jtd_cash={jtd_cash}, coupon={same_day_coupon}, h0={h0_cash}"
         );
 

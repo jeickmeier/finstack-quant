@@ -1300,6 +1300,26 @@ fn rec05_registered_convention_one_factor_and_uk_post_fixing_rejection() -> Resu
         (res.get_measures()[MetricId::RealDuration.as_str()] - 4.491_292_503_121_118).abs() < 1e-9
     );
 
+    // Street convention in real_yield_with_convention must honor caller controls
+    // (rejecting an unbracketed range rather than bypassing controls).
+    let unbracketed = RealYieldSolverControls {
+        lower_bound: 0.10,
+        upper_bound: 0.20,
+        yield_tolerance: 1e-12,
+        price_residual_tolerance: 1e-6 * 1_000_000.0,
+        max_iterations: 200,
+    };
+    let unbracketed_err = tips
+        .real_yield_with_convention(100.0, as_of, RealYieldConvention::Street, unbracketed)
+        .expect_err("Street real_yield_with_convention must reject unbracketed controls");
+    assert!(
+        unbracketed_err.to_string().contains("not bracketed"),
+        "{unbracketed_err}"
+    );
+    let y_street_controlled =
+        tips.real_yield_with_convention(100.0, as_of, RealYieldConvention::Street, controls)?;
+    assert!((y_street_controlled - 0.04).abs() < 1e-10);
+
     // FrenchCnoAnnual rejects non-ICMA day count.
     let mut fr_bad = tips;
     fr_bad.indexation_method = IndexationMethod::French;

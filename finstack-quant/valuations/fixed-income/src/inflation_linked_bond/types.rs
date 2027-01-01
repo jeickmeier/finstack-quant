@@ -852,9 +852,6 @@ impl InflationLinkedBond {
                  same-day cash C0 ({c0})"
             )));
         }
-        if convention == RealYieldConvention::Street && c0 == 0.0 {
-            return self.real_yield(clean_price, as_of);
-        }
 
         let (f_first, full_offsets) =
             self.validate_and_quote_geometry(convention, &schedule, as_of, &flows)?;
