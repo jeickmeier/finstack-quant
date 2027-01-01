@@ -18,6 +18,8 @@ mod fx_quote_units;
 mod irr;
 #[path = "core/money_decimal.rs"]
 mod money_decimal;
+#[path = "core/numerics.rs"]
+mod numerics;
 #[path = "core/period.rs"]
 mod period;
 #[path = "core/published_holidays.rs"]

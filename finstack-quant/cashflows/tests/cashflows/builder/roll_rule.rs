@@ -246,6 +246,54 @@ fn imm_roll_rule_honours_the_leg_frequency_and_stub() {
 }
 
 #[test]
+fn imm_roll_rule_merges_a_long_front_stub() {
+    // The March 2025 IMM date is dropped, so the front stub runs from the start
+    // to June: 154 days on ACT/360.
+    let mut params = quarterly_act360();
+    params.set_stub(StubKind::LongFront);
+    params
+        .update(|input| {
+            input.grid = finstack_quant_core::dates::GridMode::QuarterlyImm;
+            input.business_day_convention = BusinessDayConvention::Unadjusted;
+        })
+        .expect("valid schedule update");
+    let start = d(2025, 1, 15);
+    let end = d(2025, 12, 17);
+
+    let periods = build_periods(BuildPeriodsParams::from_schedule(
+        &params,
+        start,
+        end,
+        None,
+        None,
+        Some(true),
+    ))
+    .expect("quarterly IMM periods");
+    let bounds: Vec<(Date, Date)> = periods
+        .iter()
+        .map(|period| (period.get_accrual_start(), period.get_accrual_end()))
+        .collect();
+    assert_eq!(
+        bounds,
+        vec![
+            (start, d(2025, 6, 18)),
+            (d(2025, 6, 18), d(2025, 9, 17)),
+            (d(2025, 9, 17), end),
+        ]
+    );
+    assert!((periods[0].get_accrual_year_fraction() - 0.42777777777777776).abs() < 1e-15);
+
+    let schedule = fixed_schedule(start, end, params, None);
+    let kinds: Vec<CFKind> = schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub))
+        .map(|flow| flow.get_kind())
+        .collect();
+    assert_eq!(kinds, vec![CFKind::Stub, CFKind::Fixed, CFKind::Fixed]);
+}
+
+#[test]
 fn natural_grid_preserves_plain_tenor_dates() {
     let periods = build_periods(roll_params(
         d(2024, 1, 10),

@@ -308,18 +308,18 @@ fn daily_controls(
 #[test]
 fn seed_and_cash_eviction_worksheets() {
     let inputs: Vec<_> = concat!(
-        include_str!("../../benches/support/seed17_1.hex"),
-        include_str!("../../benches/support/seed17_2.hex"),
+        include_str!("../data/seed17_1.hex"),
+        include_str!("../data/seed17_2.hex"),
     )
     .lines()
     .map(number)
     .collect();
     let [ratios, risks] = columns(
         concat!(
-            include_str!("../../benches/support/daily_w63_1.csv"),
-            include_str!("../../benches/support/daily_w63_2.csv"),
-            include_str!("../../benches/support/daily_w63_3.csv"),
-            include_str!("../../benches/support/daily_w63_4.csv"),
+            include_str!("../data/daily_w63_1.csv"),
+            include_str!("../data/daily_w63_2.csv"),
+            include_str!("../data/daily_w63_3.csv"),
+            include_str!("../data/daily_w63_4.csv"),
         ),
         decimal,
     );
@@ -348,10 +348,7 @@ fn seed_and_cash_eviction_worksheets() {
         );
     }
     let mut ids = Vec::new();
-    for row in include_str!("../../benches/support/eviction.csv")
-        .lines()
-        .skip(1)
-    {
+    for row in include_str!("../data/eviction.csv").lines().skip(1) {
         let [id, width, cash, opening, history, closes, ratios, risks]: [&str; 8] =
             row.split(',').collect::<Vec<_>>().try_into().unwrap();
         if !matches!(id, "w4_cash" | "w63_cash") {
@@ -765,6 +762,7 @@ pub(crate) fn cash_and_validation() {
 
     for (column, reason) in [
         (vec![0., f64::NAN, 0., 0.], "row 1"),
+        (vec![0., f64::INFINITY, -1., 0.], "row 1"),
         (vec![f64::NAN; 4], "no observations"),
         (vec![0., 0., -1., 0.], "row 2"),
     ] {

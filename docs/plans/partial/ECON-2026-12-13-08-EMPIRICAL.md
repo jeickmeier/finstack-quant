@@ -1,7 +1,7 @@
 # Econ stage 8 · Empirical methods and causal inference
 
 Historical stage plan · 13 December 2026 ·
-[Remaining parity work](../todo/ECON-2026-12-13-PARITY.md#8--empirical-methods-and-causal-inference) ·
+[Remaining validation](../todo/ECON-2026-12-31-VALIDATION.md) ·
 [Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
 [Stages 0–7](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md)
 

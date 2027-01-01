@@ -1,7 +1,7 @@
 /** Goldens for the `core` namespace. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import init, { core } from '../../finstack-quant-wasm/index.js';
+import init, { core, models } from '../../finstack-quant-wasm/index.js';
 import { load, wasmModule } from './goldens.mjs';
 
 await init({ module_or_path: wasmModule() });
@@ -42,3 +42,64 @@ for (const { id, inputs, expected } of load('core/realized_variance.json').cases
     assert.ok(Math.abs(actual - value) <= tolerance.value, `${actual} vs ${value}`);
   });
 }
+
+test('choleskyPsd matches NumPy on a rank-deficient matrix', () => {
+  const { meta, cases } = load('core/correlation_factor.json');
+  const [{ matrix, n, pivot_tolerance, factor }] = cases;
+  const actual = models.correlation.choleskyPsd(matrix, n, pivot_tolerance).flat();
+  assert.equal(actual.length, factor.length);
+  actual.forEach((entry, i) =>
+    assert.ok(Math.abs(entry - factor[i]) <= meta.extra.tolerance.absolute, `entry ${i}: ${entry}`)
+  );
+});
+
+test('nearestCorrelation matches NumPy projections', () => {
+  const { meta, cases } = load('core/nearest_correlation.json');
+  assert.equal(cases.length, 2);
+  for (const { id, matrix, n, options, nearest } of cases) {
+    const actual = models.correlation
+      .nearestCorrelation(matrix, n, {
+        tolerance: options.tolerance,
+        maxIterations: options.max_iterations,
+        eigenEpsilon: options.eigen_epsilon,
+        eigenMaxIterations: options.eigen_max_iterations,
+        pivotTolerance: options.pivot_tolerance,
+        maxDistance: options.max_distance,
+      })
+      .flat();
+    assert.equal(actual.length, nearest.length);
+    actual.forEach((entry, i) =>
+      assert.ok(
+        Math.abs(entry - nearest[i]) <= meta.extra.tolerance.absolute,
+        `${id} entry ${i}: ${entry}`
+      )
+    );
+  }
+});
+
+test('InflationCurve.cpi matches its closed form between knots', () => {
+  const { meta, cases } = load('core/interpolation.json');
+  const { knots, queries } = cases.find(({ curve }) => curve === 'cpi');
+  const curve = new core.InflationCurve({
+    id: 'US-CPI',
+    baseDate: '2025-01-01',
+    knots: knots.flat(),
+    series: {
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    },
+    dayCount: 'act_365f',
+    interp: 'log_linear',
+    extrapolation: 'extend',
+  });
+  for (const [time, expected] of queries) {
+    const actual = curve.cpi(time);
+    assert.ok(
+      Math.abs(actual - expected) <= meta.extra.tolerance.relative * expected,
+      `${time}: ${actual} vs ${expected}`
+    );
+  }
+});

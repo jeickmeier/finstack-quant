@@ -6,14 +6,10 @@
 //! flows per leg × 2 legs + 2 principal exchanges — comparable to a long IRS but
 //! with two full curve lookups plus FxMatrix queries in the hot loop.
 //!
-//! No existing `rates_pricing.rs` bench covers XccySwap.
-//!
 //! Scenarios:
 //! - Representative 5Y tenor (coupon count ≈ 20 per leg)
 //! - Notional exchange: None / Final / Initial+Final
 //! - Reporting in USD (one leg local, one converted via FxMatrix)
-
-#![allow(clippy::unwrap_used)]
 
 #[path = "../../benches/support/mod.rs"]
 mod support;
@@ -255,6 +251,11 @@ fn make_xccy(base: Date, maturity: Date, exchange: NotionalExchange) -> XccySwap
     XccySwap::new("XCCY-BENCH", leg_usd, leg_eur, Currency::USD).with_notional_exchange(exchange)
 }
 
+fn check_usd(value: &Money) {
+    assert!(value.amount().is_finite());
+    assert_eq!(value.currency(), Currency::USD);
+}
+
 // Benchmark: tenor scaling (InitialAndFinal exchange)
 
 fn bench_xccy_tenor(c: &mut Criterion) {
@@ -276,17 +277,7 @@ fn bench_xccy_tenor(c: &mut Criterion) {
                     .value(black_box(&market), black_box(base))
                     .expect("XCCY PV should calculate successfully")
             },
-            |value| {
-                assert!(value.amount().is_finite());
-                assert_eq!(value.currency(), Currency::USD);
-                assert_eq!(swap.notional_exchange, NotionalExchange::InitialAndFinal);
-                for leg in [&swap.leg1, &swap.leg2] {
-                    assert_eq!(leg.leg.start, base);
-                    assert_eq!(leg.leg.end, maturity);
-                    assert_eq!(leg.leg.frequency, Tenor::quarterly());
-                    assert!(!leg.leg.compounding.is_overnight());
-                }
-            },
+            check_usd,
         );
     });
 
@@ -314,17 +305,7 @@ fn bench_xccy_notional_exchange(c: &mut Criterion) {
                         .value(black_box(&market), black_box(base))
                         .expect("XCCY PV should calculate successfully")
                 },
-                |value| {
-                    assert!(value.amount().is_finite());
-                    assert_eq!(value.currency(), Currency::USD);
-                    assert_eq!(swap.notional_exchange, exchange);
-                    for leg in [&swap.leg1, &swap.leg2] {
-                        assert_eq!(leg.leg.start, base);
-                        assert_eq!(leg.leg.end, maturity);
-                        assert_eq!(leg.leg.frequency, Tenor::quarterly());
-                        assert!(!leg.leg.compounding.is_overnight());
-                    }
-                },
+                check_usd,
             );
         });
     }

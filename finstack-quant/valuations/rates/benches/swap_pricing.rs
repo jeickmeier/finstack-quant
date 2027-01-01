@@ -7,53 +7,37 @@
 //! - Par rate calculation
 //! - OIS compounding (daily accrual)
 //!
-//! # Numerical Stability Focus
-//!
-//! Long-dated swaps (30Y+) with quarterly/monthly frequencies can have 120-360+
-//! cashflows. The IRS pricer uses **Kahan compensated summation** to prevent
-//! floating-point drift. These benchmarks verify that the numerical stability
-//! overhead is acceptable.
-//!
-//! Market Standards Review (Week 5)
+//! Long-dated monthly swaps carry hundreds of cashflows, so `swap_pv_kahan_stress`
+//! times the pricer's Kahan summation at up to 1,200 periods.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CashflowRepresentation, FloatingLegCompounding,
-};
-use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar, Tenor, TenorUnit};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, DayCount, HolidayCalendar, StubKind, Tenor, TenorUnit,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::instruments::pricing::default_rate_calendar_id;
 use finstack_quant_valuations_core::instruments::pricing::overnight::{
-    OvernightCouponProjection, OvernightCouponProjectionInput, OvernightProjectionCurve,
-    adjust_overnight_accrual_boundaries, project_overnight_coupon,
-    resolve_overnight_fixing_calendar,
+    OvernightCouponProjectionInput, OvernightProjectionCurve, adjust_overnight_accrual_boundaries,
+    project_overnight_coupon, resolve_overnight_fixing_calendar,
 };
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
 #[path = "support/irs_metric_reuse.rs"]
 mod irs_metric_reuse;
-#[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
-#[path = "../tests/support/rates.rs"]
-mod rates_support;
-#[path = "../../benches/support/record.rs"]
-mod record;
 #[path = "../../benches/support/mod.rs"]
 mod support;
 use rust_decimal_macros::dec;
-use serde_json::{Value, json};
 use std::hint::black_box;
 use time::Month;
 
@@ -61,15 +45,43 @@ fn create_swap(tenor_years: i32) -> InterestRateSwap {
     let start = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let end = Date::from_calendar_date(2025 + tenor_years, Month::January, 1).unwrap();
 
-    rates_support::usd_irs_swap(
-        InstrumentId::new(format!("IRS-{}Y", tenor_years)),
-        Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        0.04, // 4% fixed rate
-        start,
-        end,
-        PayReceive::Pay,
-    )
-    .expect("Failed to create swap for benchmark")
+    InterestRateSwap::builder()
+        .id(format!("IRS-{tenor_years}Y").into())
+        .notional(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
+        .side(PayReceive::Pay)
+        .fixed_leg(FixedLegSpec {
+            discount_curve_id: "USD-OIS".into(),
+            rate: dec!(0.04),
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::None,
+            start,
+            end,
+            payment_lag_days: 0,
+            end_of_month: false,
+        })
+        .float_leg(FloatLegSpec {
+            discount_curve_id: "USD-OIS".into(),
+            index_id: "USD-SOFR-3M".into(),
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: dec!(0),
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::None,
+            reset_lag_days: 0,
+            fixing_calendar_id: None,
+            start,
+            end,
+            compounding: FloatingLegCompounding::Simple,
+            payment_lag_days: 0,
+            end_of_month: false,
+        })
+        .build()
+        .expect("term swap")
 }
 
 /// Create a swap with monthly frequency for stress-testing Kahan summation.
@@ -91,11 +103,10 @@ fn create_monthly_swap(tenor_years: i32) -> InterestRateSwap {
             discount_curve_id: disc_id.clone(),
             rate: dec!(0.04),
             frequency: Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"), // Monthly fixed
-            day_count: finstack_quant_core::dates::DayCount::Act360,
-            business_day_convention:
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: None,
-            stub: finstack_quant_core::dates::StubKind::None,
+            stub: StubKind::None,
             start,
             end,
 
@@ -108,11 +119,10 @@ fn create_monthly_swap(tenor_years: i32) -> InterestRateSwap {
             forward_curve_id: fwd_id,
             spread_bp: dec!(0.0),
             frequency: Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"), // Monthly float
-            day_count: finstack_quant_core::dates::DayCount::Act360,
-            business_day_convention:
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: None,
-            stub: finstack_quant_core::dates::StubKind::None,
+            stub: StubKind::None,
             reset_lag_days: 2,
             start,
             end,
@@ -141,11 +151,10 @@ fn create_ois_swap(tenor_years: i32) -> InterestRateSwap {
             discount_curve_id: disc_id.clone(),
             rate: dec!(0.04),
             frequency: Tenor::new(1, TenorUnit::Years).expect("valid tenor fixture"), // Annual fixed
-            day_count: finstack_quant_core::dates::DayCount::Act360,
-            business_day_convention:
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: Some("usny".into()),
-            stub: finstack_quant_core::dates::StubKind::None,
+            stub: StubKind::None,
             start,
             end,
 
@@ -158,11 +167,10 @@ fn create_ois_swap(tenor_years: i32) -> InterestRateSwap {
             forward_curve_id: disc_id, // Single-curve OIS
             spread_bp: dec!(0.0),
             frequency: Tenor::new(1, TenorUnit::Years).expect("valid tenor fixture"), // Annual payment with daily compounding
-            day_count: finstack_quant_core::dates::DayCount::Act360,
-            business_day_convention:
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: Some("usny".into()),
-            stub: finstack_quant_core::dates::StubKind::None,
+            stub: StubKind::None,
             reset_lag_days: 0,
             start,
             end,
@@ -190,14 +198,14 @@ fn create_market() -> MarketContext {
             (50.0, 0.20),
         ])
         .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .day_count(DayCount::Act365F)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
 
     let fwd = ForwardCurve::builder("USD-SOFR-3M")
         .base_date(base)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
             (0.125, 0.995611221459588),
@@ -281,15 +289,15 @@ fn create_market() -> MarketContext {
             (48.75, 0.080318925569656),
             (50.0, 0.0749825394412265),
         ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
 
     // Monthly forward curve for monthly swaps
     let fwd_1m = ForwardCurve::builder("USD-SOFR-1M")
         .base_date(base)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
             (0.125, 0.995735680640807),
@@ -373,8 +381,8 @@ fn create_market() -> MarketContext {
             (48.75, 0.0843314846760791),
             (50.0, 0.0788269764474369),
         ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
 
@@ -412,7 +420,7 @@ const OIS_METRICS: [MetricId; 4] = [
 ];
 
 #[derive(Clone, Copy)]
-enum OisControl {
+enum OisCase {
     Seasoned,
     Lookback,
     ObservationShift,
@@ -422,7 +430,7 @@ enum OisControl {
     DiscountDerivedForward,
 }
 
-impl OisControl {
+impl OisCase {
     fn label(self) -> &'static str {
         match self {
             Self::Seasoned => "5Y_seasoned",
@@ -448,31 +456,31 @@ fn fixing_calendar(swap: &InterestRateSwap) -> &'static dyn HolidayCalendar {
     .expect("valid OIS fixing calendar")
 }
 
-fn create_ois_control(control: OisControl) -> (InterestRateSwap, MarketContext, Date) {
+fn create_ois_case(case: OisCase) -> (InterestRateSwap, MarketContext, Date) {
     let mut swap = create_ois_swap(5);
     let mut market = create_market();
     let mut as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut shift_days = 0;
-    match control {
-        OisControl::Seasoned => {
+    match case {
+        OisCase::Seasoned => {
             as_of = Date::from_calendar_date(2025, Month::July, 1).unwrap();
         }
-        OisControl::Lookback => {
+        OisCase::Lookback => {
             swap.float_leg.compounding =
                 FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 };
             shift_days = 2;
         }
-        OisControl::ObservationShift => {
+        OisCase::ObservationShift => {
             swap.float_leg.compounding =
                 FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
             shift_days = 2;
         }
-        OisControl::Cutoff => {
+        OisCase::Cutoff => {
             swap.float_leg.compounding =
                 FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 };
         }
-        OisControl::ArithmeticSpread => swap.float_leg.spread_bp = dec!(10),
-        OisControl::ExplicitForward => {
+        OisCase::ArithmeticSpread => swap.float_leg.spread_bp = dec!(10),
+        OisCase::ExplicitForward => {
             swap.float_leg.forward_curve_id = CurveId::new("USD-SOFR-OIS");
             let forward = ForwardCurve::builder("USD-SOFR-OIS")
                 .base_date(as_of)
@@ -528,13 +536,13 @@ fn create_ois_control(control: OisControl) -> (InterestRateSwap, MarketContext, 
                     (9.6875, 0.653819585896884),
                     (10.0, 0.643714483363737),
                 ])
-                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(ExtrapolationPolicy::Extend)
                 .build()
                 .expect("valid explicit overnight forward curve");
             market = market.insert(forward).expect("insert market curve");
         }
-        OisControl::DiscountDerivedForward => {
+        OisCase::DiscountDerivedForward => {
             swap.float_leg.forward_curve_id = CurveId::new("USD-SOFR-OIS");
             let disc = market.get_discount("USD-OIS").expect("OIS discount curve");
             let forward = ForwardCurve::from_discount_curve("USD-SOFR-OIS", disc.as_ref(), None);
@@ -542,11 +550,10 @@ fn create_ois_control(control: OisControl) -> (InterestRateSwap, MarketContext, 
         }
     }
 
-    // Required historical data is fixture setup, not a diagnostic projection.
-    // Resolve shifted dates with the same business calendar as the instrument.
+    // Fixings before the valuation date, on the swap's own business calendar.
     if matches!(
-        control,
-        OisControl::Seasoned | OisControl::Lookback | OisControl::ObservationShift
+        case,
+        OisCase::Seasoned | OisCase::Lookback | OisCase::ObservationShift
     ) {
         let calendar = fixing_calendar(&swap);
         let (start, _) = adjust_overnight_accrual_boundaries(
@@ -577,86 +584,22 @@ fn create_ois_control(control: OisControl) -> (InterestRateSwap, MarketContext, 
             .expect("valid exact historical OIS fixings"),
         );
     }
-    swap.validate().expect("valid OIS control instrument");
+    swap.validate().expect("valid OIS case");
     (swap, market, as_of)
 }
 
-fn projection_record(projection: &OvernightCouponProjection) -> Value {
-    json!({
-        "rate": projection.rate,
-        "accrual_year_fraction": projection.accrual_year_fraction,
-        "compound_factor": projection.compound_factor,
-        "parallel_forward_sensitivity": projection.parallel_forward_sensitivity,
-        "parallel_forward_second_sensitivity": projection.parallel_forward_second_sensitivity,
-        "fixing_date": projection.fixing_date.to_string(),
-        "observation_exposures": projection.observation_exposures.iter().map(|observation| {
-            json!({
-                "observation_start": observation.observation_start.to_string(),
-                "observation_end": observation.observation_end.to_string(),
-                "projected_rate": observation.projected_rate,
-                "rate_accrual_year_fraction": observation.rate_accrual_year_fraction,
-                "factor_accrual_year_fraction": observation.factor_accrual_year_fraction,
-                "coupon_forward_derivative": observation.coupon_forward_derivative,
-            })
-        }).collect::<Vec<_>>(),
-    })
-}
-
-fn capture_swap(
-    case: &str,
-    swap: &InterestRateSwap,
-    market: &MarketContext,
-    as_of: Date,
-    requested: &[MetricId],
-    output: impl FnOnce() -> Value,
-) {
-    // Schedule construction and serialization belong only to
-    // the explicit capture pass. They must not inflate a PV memory measurement.
-    record::capture(case, || {
-        let schedule = swap
-            .cashflow_schedule(market, as_of)
-            .expect("capture swap cashflow schedule");
-        // Record only what the production export reports. The schedule owns
-        // period construction, curve selection, index fixings and publication.
-        let flows = schedule.get_flows();
-        json!({
-            "fixture": {
-                "instrument": swap,
-                "market": market,
-                "as_of": as_of.to_string(),
-                "model": swap.default_model(),
-                "requested_metrics": requested,
-                "dimensions": {
-                    "fixed_coupons": flows.iter().filter(|flow| matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub)).count(),
-                    "floating_coupons": flows.iter().filter(|flow| flow.get_kind() == CFKind::Floating).count(),
-                    "unique_exported_fixings": schedule.get_meta().projected_fixings.len(),
-                },
-            },
-            "output": output(),
-            "diagnostics": {"cashflows": schedule},
-        })
-    });
-}
-
-fn assert_usd(value: &Money) {
+fn check_usd(value: &Money) {
     assert!(value.amount().is_finite());
     assert_eq!(value.currency(), Currency::USD);
 }
 
-fn assert_metrics(result: &ValuationResult, requested: &[MetricId]) {
-    assert_usd(&result.value);
+fn check_metrics(result: &ValuationResult, requested: &[MetricId]) {
+    check_usd(&result.value);
     assert!(
-        result
-            .get_measures()
-            .values()
-            .all(|value| value.is_finite())
+        requested
+            .iter()
+            .all(|id| result.get_measures()[id].is_finite())
     );
-    for metric in requested {
-        assert!(
-            result.get_measures().contains_key(metric),
-            "missing metric {metric}"
-        );
-    }
 }
 
 fn bench_swap_pv(c: &mut Criterion) {
@@ -670,27 +613,13 @@ fn bench_swap_pv(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let swap = create_swap(*tenor);
-                assert_eq!(swap.default_model(), ModelKey::Discounting);
-                assert_eq!(swap.float_leg.compounding, FloatingLegCompounding::Simple);
                 support::bench(
                     b,
                     || {
                         swap.value(black_box(&market), black_box(as_of))
                             .expect("IRS PV")
                     },
-                    |value| {
-                        assert_usd(value);
-                        if *tenor == 5 {
-                            capture_swap(
-                                "swap_pv/5Y",
-                                &swap,
-                                &market,
-                                as_of,
-                                &[],
-                                || json!({"value": value}),
-                            );
-                        }
-                    },
+                    check_usd,
                 );
             },
         );
@@ -714,20 +643,13 @@ fn bench_swap_pv_kahan_stress(c: &mut Criterion) {
             |b, _| {
                 let market = create_monthly_market();
                 let swap = create_monthly_swap(*tenor);
-                assert_eq!(swap.default_model(), ModelKey::Discounting);
-                assert_eq!(swap.float_leg.reset_lag_days, 2);
-                assert_eq!(swap.float_leg.compounding, FloatingLegCompounding::Simple);
-                let missing_fixing = swap
-                    .value(&create_market(), as_of)
-                    .expect_err("monthly IRS must reject a missing historical fixing");
-                assert!(missing_fixing.to_string().contains("FIXING:USD-SOFR-1M"));
                 support::bench(
                     b,
                     || {
                         swap.value(black_box(&market), black_box(as_of))
                             .expect("monthly IRS PV")
                     },
-                    assert_usd,
+                    check_usd,
                 );
             },
         );
@@ -750,32 +672,13 @@ fn bench_ois_pv(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let swap = create_ois_swap(*tenor);
-                assert_eq!(swap.default_model(), ModelKey::Discounting);
-                assert_eq!(
-                    swap.float_leg.compounding,
-                    FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }
-                );
-                assert_eq!(
-                    swap.float_leg.forward_curve_id,
-                    swap.float_leg.discount_curve_id
-                );
                 support::bench(
                     b,
                     || {
                         swap.value(black_box(&market), black_box(as_of))
                             .expect("OIS PV")
                     },
-                    |value| {
-                        assert_usd(value);
-                        capture_swap(
-                            &format!("ois_pv/{tenor}Y"),
-                            &swap,
-                            &market,
-                            as_of,
-                            &[],
-                            || json!({"value": value}),
-                        );
-                    },
+                    check_usd,
                 );
             },
         );
@@ -790,7 +693,6 @@ fn bench_ois_standard_metrics(c: &mut Criterion) {
             let swap = create_ois_swap(tenor);
             let market = create_market();
             let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-            assert_eq!(swap.default_model(), ModelKey::Discounting);
             support::bench(
                 b,
                 || {
@@ -802,17 +704,7 @@ fn bench_ois_standard_metrics(c: &mut Criterion) {
                     )
                     .expect("standard OIS metrics")
                 },
-                |result| {
-                    assert_metrics(result, &OIS_METRICS);
-                    capture_swap(
-                        &format!("ois_standard_metrics/{tenor}Y"),
-                        &swap,
-                        &market,
-                        as_of,
-                        &OIS_METRICS,
-                        || json!({"value": result.value, "metrics": result.get_measures()}),
-                    );
-                },
+                |result| check_metrics(result, &OIS_METRICS),
             );
         });
     }
@@ -821,35 +713,24 @@ fn bench_ois_standard_metrics(c: &mut Criterion) {
 
 fn bench_ois_controls_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("ois_controls_pv");
-    for control in [
-        OisControl::Seasoned,
-        OisControl::Lookback,
-        OisControl::ObservationShift,
-        OisControl::Cutoff,
-        OisControl::ArithmeticSpread,
-        OisControl::ExplicitForward,
-        OisControl::DiscountDerivedForward,
+    for case in [
+        OisCase::Seasoned,
+        OisCase::Lookback,
+        OisCase::ObservationShift,
+        OisCase::Cutoff,
+        OisCase::ArithmeticSpread,
+        OisCase::ExplicitForward,
+        OisCase::DiscountDerivedForward,
     ] {
-        group.bench_function(control.label(), |b| {
-            let (swap, market, as_of) = create_ois_control(control);
-            assert_eq!(swap.default_model(), ModelKey::Discounting);
+        group.bench_function(case.label(), |b| {
+            let (swap, market, as_of) = create_ois_case(case);
             support::bench(
                 b,
                 || {
                     swap.value(black_box(&market), black_box(as_of))
-                        .expect("OIS control PV")
+                        .expect("OIS case PV")
                 },
-                |value| {
-                    assert_usd(value);
-                    capture_swap(
-                        &format!("ois_controls_pv/{}", control.label()),
-                        &swap,
-                        &market,
-                        as_of,
-                        &[],
-                        || json!({"value": value}),
-                    );
-                },
+                check_usd,
             );
         });
     }
@@ -858,10 +739,9 @@ fn bench_ois_controls_pv(c: &mut Criterion) {
 
 fn bench_ois_controls_metrics(c: &mut Criterion) {
     let mut group = c.benchmark_group("ois_controls_metrics");
-    for control in [OisControl::Seasoned, OisControl::ExplicitForward] {
-        group.bench_function(control.label(), |b| {
-            let (swap, market, as_of) = create_ois_control(control);
-            assert_eq!(swap.default_model(), ModelKey::Discounting);
+    for case in [OisCase::Seasoned, OisCase::ExplicitForward] {
+        group.bench_function(case.label(), |b| {
+            let (swap, market, as_of) = create_ois_case(case);
             support::bench(
                 b,
                 || {
@@ -871,59 +751,13 @@ fn bench_ois_controls_metrics(c: &mut Criterion) {
                         black_box(&OIS_METRICS),
                         finstack_quant_valuations_core::instruments::PricingOptions::default(),
                     )
-                    .expect("standard OIS control metrics")
+                    .expect("standard OIS case metrics")
                 },
-                |result| {
-                    assert_metrics(result, &OIS_METRICS);
-                    capture_swap(
-                        &format!("ois_controls_metrics/{}", control.label()),
-                        &swap,
-                        &market,
-                        as_of,
-                        &OIS_METRICS,
-                        || json!({"value": result.value, "metrics": result.get_measures()}),
-                    );
-                },
+                |result| check_metrics(result, &OIS_METRICS),
             );
         });
     }
     group.finish();
-}
-
-fn assert_ois_schedule(schedule: &CashFlowSchedule) {
-    assert_eq!(
-        schedule.get_meta().representation,
-        CashflowRepresentation::Projected
-    );
-    assert_eq!(schedule.get_flows().len(), 10);
-    assert_eq!(
-        schedule
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_kind() == CFKind::Floating)
-            .count(),
-        5
-    );
-    // Pin the full five-year export so dropping observations cannot look faster.
-    let fixings = &schedule.get_meta().projected_fixings;
-    assert_eq!(fixings.len(), 1_254);
-    assert_eq!(fixings[0].date(), time::macros::date!(2025 - 01 - 02));
-    assert_eq!(fixings[1_253].date(), time::macros::date!(2029 - 12 - 31));
-    assert!(
-        fixings
-            .windows(2)
-            .all(|pair| pair[0].date() < pair[1].date())
-    );
-    assert!(
-        fixings
-            .iter()
-            .all(|fixing| { fixing.index_id() == "USD-OIS" && fixing.value().is_finite() })
-    );
-    for flow in schedule.get_flows() {
-        assert_usd(&flow.get_amount());
-        assert!(flow.get_accrual_factor().is_finite());
-        assert!(flow.get_rate().is_none_or(f64::is_finite));
-    }
 }
 
 fn bench_ois_cashflow_schedule(c: &mut Criterion) {
@@ -932,24 +766,14 @@ fn bench_ois_cashflow_schedule(c: &mut Criterion) {
         let swap = create_ois_swap(5);
         let market = create_market();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-        assert_eq!(swap.default_model(), ModelKey::Discounting);
         support::bench(
             b,
             || {
                 swap.cashflow_schedule(black_box(&market), black_box(as_of))
                     .expect("full OIS cashflow schedule")
             },
-            |schedule| {
-                assert_ois_schedule(schedule);
-                capture_swap(
-                    "ois_cashflow_schedule/5Y",
-                    &swap,
-                    &market,
-                    as_of,
-                    &[],
-                    || json!({"cashflows": schedule}),
-                );
-            },
+            // A dropped observation must not look faster.
+            |schedule| assert_eq!(schedule.get_meta().projected_fixings.len(), 1_254),
         );
     });
     group.finish();
@@ -961,7 +785,9 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
         let swap = create_ois_swap(1);
         let market = create_market();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-        let discount = market.get_discount(&swap.float_leg.discount_curve_id).expect("OIS discount curve");
+        let discount = market
+            .get_discount(&swap.float_leg.discount_curve_id)
+            .expect("OIS discount curve");
         let fixing_id = swap.float_leg.index_id.as_str();
         let published_today = market.get_fixing_published(fixing_id, as_of);
         let calendar = fixing_calendar(&swap);
@@ -972,8 +798,8 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
             calendar,
         )
         .expect("valid first annual OIS coupon boundaries");
-        // This is explicitly a shared-projector benchmark, not an IRS spread.
-        // The IRS's spread_bp is arithmetic spread outside the daily product.
+        // The spread compounds inside the daily product, which `spread_bp` on a
+        // swap leg does not do, so this calls the projector directly.
         support::bench(
             b,
             || {
@@ -996,50 +822,7 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
                 }))
                 .expect("overnight projection with a compounded spread")
             },
-            |projection| {
-                assert!(projection.rate.is_finite());
-                assert!(projection.compound_factor.is_finite());
-                assert!(projection.compound_factor > 0.0);
-                assert!(projection.accrual_year_fraction.is_finite());
-                assert!(projection.accrual_year_fraction > 0.0);
-                assert!(projection.parallel_forward_sensitivity.is_finite());
-                assert!(projection.parallel_forward_second_sensitivity.is_finite());
-                record::capture(
-                    "overnight_projection_controls/1Y_compounded_spread_10bp",
-                    || {
-                        json!({
-                            "fixture": {
-                                "instrument": swap,
-                                "market": market,
-                                "as_of": as_of.to_string(),
-                                "model": swap.default_model(),
-                                "requested_metrics": [],
-                                "projection_input": {
-                                    "curve_source": "discount",
-                                    "curve_id": "USD-OIS",
-                                    "fixing_id": fixing_id,
-                                    "published_today": published_today,
-                                    "fixings": null,
-                                    "accrual_start": accrual_start.to_string(),
-                                    "accrual_end": accrual_end.to_string(),
-                                    "coupon_period": [accrual_start.to_string(), accrual_end.to_string()],
-                                    "day_count": swap.float_leg.day_count,
-                                    "coupon_frequency": swap.float_leg.frequency,
-                                    "compounding": swap.float_leg.compounding,
-                                    "compounded_spread": 0.001,
-                                    "need_observation_exposures": false,
-                                },
-                                "dimensions": {
-                                    "floating_coupons": 1,
-                                    "reported_observation_exposures": projection.observation_exposures.len(),
-                                    "overnight_fixing_calendar": default_rate_calendar_id(Currency::USD),
-                                },
-                            },
-                            "output": projection_record(projection),
-                        })
-                    },
-                );
-            },
+            |projection| assert!(projection.rate.is_finite()),
         );
     });
     group.finish();
@@ -1056,7 +839,6 @@ fn bench_swap_dv01(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let swap = create_swap(*tenor);
-                assert_eq!(swap.default_model(), ModelKey::Discounting);
                 support::bench(
                     b,
                     || {
@@ -1068,7 +850,7 @@ fn bench_swap_dv01(c: &mut Criterion) {
                         )
                         .expect("IRS DV01")
                     },
-                    |result| assert_metrics(result, &[MetricId::Dv01]),
+                    |result| check_metrics(result, &[MetricId::Dv01]),
                 );
             },
         );
@@ -1087,7 +869,6 @@ fn bench_swap_par_rate(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let swap = create_swap(*tenor);
-                assert_eq!(swap.default_model(), ModelKey::Discounting);
                 support::bench(
                     b,
                     || {
@@ -1099,7 +880,7 @@ fn bench_swap_par_rate(c: &mut Criterion) {
                         )
                         .expect("IRS par rate and annuity")
                     },
-                    |result| assert_metrics(result, &[MetricId::ParRate, MetricId::Annuity]),
+                    |result| check_metrics(result, &[MetricId::ParRate, MetricId::Annuity]),
                 );
             },
         );
@@ -1121,7 +902,6 @@ fn swap_standard_metrics(c: &mut Criterion) {
     group.bench_function("5Y", |b| {
         let market = create_market();
         let swap = create_swap(5);
-        assert_eq!(swap.default_model(), ModelKey::Discounting);
         support::bench(
             b,
             || {
@@ -1133,7 +913,7 @@ fn swap_standard_metrics(c: &mut Criterion) {
                 )
                 .expect("standard IRS metrics should price successfully")
             },
-            |result| assert_metrics(result, &metrics),
+            |result| check_metrics(result, &metrics),
         );
     });
 
@@ -1143,20 +923,41 @@ fn swap_standard_metrics(c: &mut Criterion) {
 fn bench_swap_cross_gamma(c: &mut Criterion) {
     use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, ParametricCurve};
 
-    let mut group = c.benchmark_group("swap_cross_gamma");
+    let mut group = c.benchmark_group("swap_cross_gamma_10_knots");
     let as_of = time::macros::date!(2023 - 12 - 20);
     let swap = InterestRateSwap::example().expect("USD 5Y swap");
     let disc = swap.fixed_leg.discount_curve_id.clone();
     let fwd = swap.float_leg.forward_curve_id.clone();
     let dc = DayCount::Act365F;
+    // Both discount curves have the zero rate 0.05 - 0.01 * (1 - exp(-t / 3)) / (t / 3).
+    let knots = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0].map(|t: f64| {
+        let zero_rate = 0.05 - 0.01 * (1.0 - (-t / 3.0).exp()) / (t / 3.0);
+        (t, (-zero_rate * t).exp())
+    });
+    let knots = std::iter::once((0.0, 1.0)).chain(knots);
+    let forward = ForwardCurve::builder(fwd)
+        .base_date(as_of)
+        .day_count(dc)
+        .knots(knots.clone())
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("forward curve");
     let base = MarketContext::new()
-        .insert(ForwardCurve::flat(fwd, as_of, 0.045, dc).unwrap())
-        .unwrap();
-    let nodal = DiscountCurve::flat(&disc, as_of, 0.04, dc).unwrap();
+        .insert(forward)
+        .expect("insert forward curve");
+    let nodal = DiscountCurve::builder(disc.clone())
+        .base_date(as_of)
+        .day_count(dc)
+        .knots(knots)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve");
     let ns = ParametricCurve::builder(disc)
         .base_date(as_of)
         .day_count(dc)
-        .model(NelsonSiegelModel::ns(0.04, 0.0, 0.0, 2.0).unwrap())
+        .model(NelsonSiegelModel::ns(0.05, -0.01, 0.0, 3.0).unwrap())
         .build()
         .unwrap();
     for (name, market) in [
@@ -1175,12 +976,7 @@ fn bench_swap_cross_gamma(c: &mut Criterion) {
                     )
                     .expect("IRS cross-gamma")
                 },
-                |result| {
-                    // Independent four-corner PV control in tests/irs/metrics/ir_convexity.rs.
-                    // Raw USD per squared decimal rate, with USD 10 per unit² roundoff.
-                    let mixed = result.metric(MetricId::IrCrossGamma).unwrap();
-                    assert!((mixed + 117_652_466.0).abs() < 10.0);
-                },
+                |result| check_metrics(result, &[MetricId::IrCrossGamma]),
             );
         });
     }

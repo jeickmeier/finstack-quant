@@ -24,3 +24,14 @@ def test_a_tranche_on_the_student_t_fit_is_worth_its_discounted_cash_upfront() -
     [step] = inputs["envelope"]["plan"]["steps"]
     value = price_instrument(trade, market, step["base_date"]).value.amount
     assert value == pytest.approx(expected["running_pv_usd"], abs=1e-10, rel=0)
+
+
+def test_a_fra_strip_calibrates_to_its_closed_form_projection_factors() -> None:
+    """Two FRA quotes fix three factors when factors are linear in time up to the first end date."""
+    reference = load("calibration/fra_strip.json")
+    inputs, expected = reference["inputs"], reference["expected"]
+    market = MarketContext.from_json(calibrate(inputs["envelope"]).market.to_json())
+    curve = market.get_forward(inputs["curve_id"])
+    assert len(expected["factors"]) == 3
+    for row in expected["factors"]:
+        assert curve.df(row["date"]) == pytest.approx(row["factor"], abs=expected["tolerance"], rel=0)

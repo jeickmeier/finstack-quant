@@ -85,25 +85,34 @@ CDS-option follow-up or the rejected BC6 optimization.
 ## Reproduction
 
 ```sh
-FQ_CREDIT_EVIDENCE_DIR=/tmp/credit-evidence \
 FQ_BENCH_SAMPLE_SIZE=10 FQ_BENCH_WARM_UP_TIME=1 \
 FQ_BENCH_MEASUREMENT_TIME=10 FQ_BENCH_NRESAMPLES=10000 \
 mise run rust-bench-crate -- finstack-quant-calibration credit_calibration
 mise run rust-bench-crate -- finstack-quant-valuations cds_tranche_pricing
 ```
 
-The optional evidence directory records an **untimed** explained solve with
-fitted curves, quote residuals and objective diagnostics. Criterion retains raw
-samples and confidence intervals under `target/criterion`; copy those before
-the next slice overwrites them. Run benchmarks sequentially without competing
-builds. Release settings come from the workspace bench profile.
+Criterion retains raw samples and confidence intervals under
+`target/criterion`; copy those before the next slice overwrites them. Run
+benchmarks sequentially without competing builds. Release settings come from the
+workspace bench profile.
+
+The tables below keep the case names of the run they record. Three volatility
+cases have since been renamed because their inputs changed, so their timings do
+not compare with these tables:
+
+- `credit_vol/small_3x3` is now `credit_vol/3x5`, on a skewed smile.
+- `credit_vol/large_10x21` is now `credit_vol/10x21`.
+- `sabr_slice_calibration` now runs on 4x5, 4x21 and 4x41 grids and includes
+  rebuilding the market.
+
+The benches no longer write the explained solves that the evidence folders hold.
 
 Full-plan cases include discount/hazard prerequisite calibration. Isolated cases
 calibrate those prerequisites once outside the measurement, then use their real
 outputs as the prior market. They still include market restoration, preparation,
 solving, final validation and report construction. All timed solves assert fit
-success. Parsing is outside both measurements. The hazard bump workload is one
-parallel quote bump, not parallel execution.
+success. Building the input is outside both measurements. The hazard bump
+workload is one parallel quote bump, not parallel execution.
 
 ## Numerical gates fixed before optimization
 

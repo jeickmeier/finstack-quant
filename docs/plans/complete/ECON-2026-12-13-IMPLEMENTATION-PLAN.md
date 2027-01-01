@@ -4,7 +4,7 @@
 [release-build evidence](../../../finstack-quant/econ/tests/golden/EVIDENCE.md#release-builds--2026-12-14)
 records independent numerical checks and local Rust, Python, Node and
 browser qualification. It does not establish
-[full Julia parity](../todo/ECON-2026-12-13-PARITY.md) or publication.
+[full Julia parity](ECON-2026-12-13-PARITY.md) or publication.
 
 13 December 2026 · Original plan against `master` at `871654f790`
 

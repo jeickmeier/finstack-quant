@@ -1,76 +1,81 @@
 # finstack-quant-statements benchmarks
 
-Criterion benchmarks for statement modeling hot paths. Two targets are declared
-explicitly in `Cargo.toml` (`autobenches = false`), so nothing here is picked up
-by filename convention:
+Two Criterion targets and one heap target, `memory`, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
+`autobenches = false`, so a new file here is inert until it is added as a
+`[[bench]]` target.
 
-| Target | Scope |
-|--------|-------|
-| `statements_operations` | Correctness-sized models — 4–24 periods, ≤50 nodes |
-| `statements_scale` | Monte Carlo, rolling windows, 100×60 LBO, formula checks |
+| Target | Measures |
+| --- | --- |
+| `statements_operations` | Each operation on models of 4 to 24 periods and at most 50 nodes |
+| `statements_scale` | Growth of evaluation with paths, periods and formulas |
 
-## Running
-
-```bash
-# One target
+```sh
 mise run rust-bench-crate -- finstack-quant-statements statements_operations
-mise run rust-bench-crate -- finstack-quant-statements statements_scale
-
-# Filter by group or benchmark name
-mise run rust-bench-crate -- finstack-quant-statements statements_operations --filter model_building
-
-# Baseline comparison
-mise run rust-bench-crate -- finstack-quant-statements statements_scale --save-baseline my_baseline
-mise run rust-bench-crate -- finstack-quant-statements statements_scale --baseline my_baseline
+mise run rust-bench-crate -- finstack-quant-statements statements_operations --filter '^model_building/'
+mise run rust-bench-crate -- finstack-quant-statements statements_scale --test
 ```
 
-Criterion stores measurements under `target/criterion/<group>/`.
+Every input is built in code. `support/` holds the models that `memory` shares
+with the timed cases. The formula check cases confirm before timing that the check
+covers every period. The results are checked in the crate's tests.
 
-`mise run rust-lint` and `mise run rust-fix` do not compile Criterion targets.
-Workspace-wide runs and regression gating use `mise run rust-bench`,
-`mise run rust-bench-baseline`, and `mise run rust-bench-compare` (the last
-fails above a 10% median regression).
+## `statements_operations`
 
-## `statements_operations` groups
+Models have four quarters unless the table says otherwise.
 
-| Group | Benchmarks |
-|-------|------------|
-| `model_building` | `simple_value_model`, `computed_nodes_model`, `large_model_50_nodes` |
-| `model_evaluation` | `evaluate_value_only`, `evaluate_with_calculations`, `evaluate_with_timeseries`, `evaluate_50_nodes`, `evaluate_24_periods` |
+| Group | Cases |
+| --- | --- |
+| `model_building` | `simple_value_model` with 1 node, `computed_nodes_model` with 5 and `large_model_50_nodes` |
+| `model_evaluation` | `evaluate_value_only`, `evaluate_with_calculations`, `evaluate_with_timeseries`, `evaluate_50_nodes`, and `evaluate_24_periods` with 24 months |
 | `dsl_operations` | `parse_simple_formula`, `parse_complex_formula`, `parse_timeseries_formula`, `compile_simple_ast`, `compile_complex_ast` |
-| `forecast_methods` | `forecast_forward_fill`, `forecast_growth_rate`, `forecast_seasonal`, `forecast_lognormal` |
+| `forecast_methods` | `forecast_forward_fill`, `forecast_growth_rate`, `forecast_seasonal`, `forecast_lognormal`: three forecast quarters |
 | `registry_operations` | `create_empty_registry`, `load_builtin_metrics`, `lookup_metric`, `check_metric_exists` |
-| `results_export` | `export_to_long_table`, `export_to_wide_table`, `export_large_to_long_table`, `export_large_to_wide_table` |
-| `serialization` | `serialize_model_to_json`, `deserialize_model_from_json` |
-| `end_to_end` | `simple_pl_model`, `complex_financial_model` |
+| `results_export` | `export_to_long_table` and `export_to_wide_table` with 3 nodes, `export_large_to_long_table` and `export_large_to_wide_table` with 21 nodes and 24 months |
+| `serialization` | `serialize_model_to_json` and `deserialize_model_from_json` of a model with 5 nodes |
+| `end_to_end` | `simple_pl_model` and `complex_financial_model`: build and evaluate |
 
-Export benchmarks exercise the `StatementResult::to_table_long` /
-`to_table_wide` envelope APIs, not an ad-hoc serializer.
+The export cases time `to_table_long` and `to_table_wide` on results that are
+already evaluated.
 
-## `statements_scale` groups
+## `statements_scale`
 
-Throughput counts paths for Monte Carlo, evaluated formula cells for rolling
-windows, model cells for LBO evaluation and checked periods for formula checks.
+| Group | Cases | Measures |
+| --- | --- | --- |
+| `monte_carlo_scaling` | `1000` | 1,000 paths of a normal forecast over eight quarters, with two formulas |
+| `rolling_window_scaling` | `rolling_count/25`, `long_history/120` | 25 rolling means of one input over 24 and 120 quarters, with windows of 2 to 7 |
+| `large_lbo_model` | `evaluate/100x60`, `prepared/100x60` | 100 nodes over 60 months, with the preparation inside or outside the timed loop |
+| `formula_check_scaling` | `60`, `120`, `240`, and `eligible_lag/` with the same sizes | One check on a model of 100 nodes over that many months: a condition on the current month, or one that reads the month before and has an eligibility formula |
 
-| Group | Benchmark id | Workload |
-|-------|--------------|----------|
-| `monte_carlo_scaling` | `1000` | 1,000 Monte Carlo paths over a `Normal`-forecast model, surfacing per-path overhead (forecast-cache rebuilds, accumulator merges) |
-| `rolling_window_scaling` | `rolling_count/25`, `long_history/120` | 25 rolling means sharing one input over 24 and 120 quarters |
-| `large_lbo_model` | `evaluate/100x60`, `prepared/100x60` | 100 nodes × 60 months, with preparation inside or outside the timed loop |
-| `formula_check_scaling` | `{60,120,240}`, `eligible_lag/{60,120,240}` | One current-period predicate or a lagged predicate with two eligibility inputs on a 100-node statement |
+Throughput counts paths, formula cells, model cells and checked periods, in the
+order of the table.
 
-Both `monte_carlo_scaling` and `large_lbo_model` set `sample_size(10)` because a
-single iteration is long.
+## Memory
 
-Re-run `statements_scale` after changes to the evaluator hot path
-(`evaluator/{engine,formula,formula_dispatch,formula_aggregates,formula_timeseries}`),
-formula checks (`checks/formula.rs`), historical data (`evaluator/period_history.rs`), the Monte Carlo loop
-(`evaluator/monte_carlo.rs`), or the capital-structure waterfall. See
-[`BENCHMARKS.md`](BENCHMARKS.md) for the same guidance in the target's own terms.
+`memory` reports the peak heap bytes and the number of allocations of four large
+cases. Each has the id and the input of the timed case.
 
-## Regression tracking
+| Case | Measured call |
+| --- | --- |
+| `monte_carlo_scaling/1000` | `evaluate_monte_carlo`, 1,000 paths over eight quarters |
+| `rolling_window_scaling/long_history/120` | `evaluate`, 25 rolling means over 120 quarters |
+| `large_lbo_model/evaluate/100x60` | `evaluate`, 100 nodes over 60 months |
+| `results_export/export_large_to_long_table` | `to_table_long`, 21 nodes over 24 months |
 
-Investigate when end-to-end latency grows more than ~10%, any single benchmark
-more than ~20%, or a `statements_scale` group stops scaling roughly linearly
-with its `Throughput` element count. Keep machine-specific absolute timings in
-Criterion output or CI artifacts, not in this file.
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-statements > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-statements > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
+
+## Timings
+
+This file holds no timings. Criterion writes them to `target/criterion/`. Use
+`--save-baseline <name>` and `--baseline <name>` to compare two revisions.

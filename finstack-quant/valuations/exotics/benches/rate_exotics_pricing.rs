@@ -1,21 +1,16 @@
 //! Hull-White 1F and range-accrual exotic pricing benchmarks.
 //!
-//! Covers the rate-note engines that were previously unmeasured:
-//! - [`RangeAccrual`]: analytic pricing and cross-currency quanto pricing through analytic/GBM paths
+//! - [`RangeAccrual`]: analytic pricing, and quanto pricing by the analytic and GBM models
 //! - [`CallableRangeAccrual`]: HW1F LSMC with Bermudan call dates
 //! - [`Snowball`]: path-dependent HW1F Monte Carlo
 //! - [`Tarn`]: target-redemption HW1F Monte Carlo
 //!
-//! Monte Carlo cases pin `mc_paths` to 2,500 so the target stays usable under
-//! `mise run rust-bench` short sampling. Production defaults are 20,000 paths
-//! for rate exotics.
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
+//! Monte Carlo cases use 2,500 paths to keep the run short. The production default for
+//! rate exotics is 20,000.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteKey, CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, MarketContext,
 };
@@ -24,35 +19,30 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
-use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_cap_floor_hw1f;
-use finstack_quant_valuations_core::instruments::pricing_overrides::{
-    InstrumentPricingOverrides, ModelConfig,
-};
+use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions, QuantoSpec};
 use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey};
-use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_exotics::EXOTICS;
 use finstack_quant_valuations_exotics::exotics::callable_range_accrual::CallableRangeAccrual;
 use finstack_quant_valuations_exotics::exotics::range_accrual::RangeAccrual;
 use finstack_quant_valuations_exotics::exotics::snowball::Snowball;
 use finstack_quant_valuations_exotics::exotics::tarn::Tarn;
 use std::hint::black_box;
-use time::Month;
+use time::macros::date;
 
-#[path = "../../benches/support/record.rs"]
-mod record;
+#[path = "../../benches/support/discount.rs"]
+mod discount;
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
 const MC_PATHS: u64 = 2_500;
 
-fn date(year: i32, month: Month, day: u8) -> Date {
-    Date::from_calendar_date(year, month, day).unwrap()
-}
+const EQUITY_AS_OF: Date = date!(2024 - 01 - 01);
+const RATES_AS_OF: Date = date!(2026 - 01 - 01);
 
-/// Discount plus projection forwards reconstructed from the same curve.
+/// Discount curve, the two forward curves derived from it, and Hull-White parameters.
 fn hw1f_market(as_of: Date) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -64,20 +54,14 @@ fn hw1f_market(as_of: Date) -> MarketContext {
             (5.0, 0.85),
             (10.0, 0.70),
         ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .interp(InterpStyle::MonotoneConvex)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
-        .unwrap();
-    let fwd_6m = ForwardCurve::from_discount_curve(
-        "USD-SOFR-6M",
-        &discount,
-        Some(finstack_quant_core::dates::Tenor::semi_annual()),
-    );
-    let fwd_3m = ForwardCurve::from_discount_curve(
-        "USD-SOFR-3M",
-        &discount,
-        Some(finstack_quant_core::dates::Tenor::quarterly()),
-    );
+        .expect("discount curve");
+    let fwd_6m =
+        ForwardCurve::from_discount_curve("USD-SOFR-6M", &discount, Some(Tenor::semi_annual()));
+    let fwd_3m =
+        ForwardCurve::from_discount_curve("USD-SOFR-3M", &discount, Some(Tenor::quarterly()));
     let mut market = MarketContext::new()
         .insert(discount)
         .expect("insert market curve")
@@ -112,28 +96,24 @@ fn hw1f_market(as_of: Date) -> MarketContext {
 
 /// Equity-linked range-accrual market matching the instrument example IDs.
 fn equity_range_market(as_of: Date) -> MarketContext {
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, 0.97), (2.0, 0.94)])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
     let surface = VolSurface::builder("SPX-VOL")
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
         .expiries(&[0.25, 0.5, 1.0, 2.0])
         .secondary_values(&[80.0, 100.0, 120.0, 140.0])
-        .row(&[0.20, 0.20, 0.20, 0.20])
-        .row(&[0.20, 0.20, 0.20, 0.20])
-        .row(&[0.20, 0.20, 0.20, 0.20])
-        .row(&[0.20, 0.20, 0.20, 0.20])
+        .row(&[0.20; 4])
+        .row(&[0.20; 4])
+        .row(&[0.20; 4])
+        .row(&[0.20; 4])
         .build()
-        .unwrap();
+        .expect("equity volatility surface");
     MarketContext::new()
-        .insert(curve)
+        .insert(discount::discount_curve(
+            "USD-OIS",
+            as_of,
+            InterpStyle::MonotoneConvex,
+        ))
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price(
@@ -146,135 +126,23 @@ fn equity_range_market(as_of: Date) -> MarketContext {
         )
 }
 
-fn with_mc_paths<T>(mut inst: T, apply: impl FnOnce(&mut T, InstrumentPricingOverrides)) -> T {
-    apply(
-        &mut inst,
-        InstrumentPricingOverrides::default().with_mc_paths(MC_PATHS as usize),
-    );
-    inst
-}
-
-fn assert_usd(value: &Money) {
-    assert!(value.amount().is_finite());
-    assert_eq!(value.currency(), Currency::USD);
-}
-
-fn capture_range(
-    case: &str,
-    inst: &RangeAccrual,
-    market: &MarketContext,
-    as_of: Date,
-    model: ModelKey,
-    output: impl FnOnce() -> serde_json::Value,
-) {
-    record::capture(case, || {
-        // The dated instrument is the complete input. The runtime grid is private.
-        serde_json::json!({
-            "fixture": {
-                "instrument": inst,
-                "market": market,
-                "as_of": as_of,
-                "model": model,
-            },
-            "output": output(),
-        })
-    });
-}
-
-fn capture_hw1f<T: Instrument + serde::Serialize>(
-    case: &str,
-    inst: &T,
-    market: &MarketContext,
-    as_of: Date,
-    key: CapFloorHullWhiteKey,
-    model_config: &ModelConfig,
-    result: &ValuationResult,
-) {
-    record::capture(case, || {
-        let config = Hw1fMcConfig::default().with_instrument_overrides(
-            &finstack_quant_core::types::InstrumentId::new(inst.id()),
-            model_config.mc_paths,
-            Some(model_config.mc_seed_scenario.as_deref().unwrap_or("base")),
-        );
-        let parameters = resolve_cap_floor_hw1f(&key, model_config, None, case, market, as_of)
-            .expect("capture HW1F parameters");
-        assert_eq!(
-            result.get_measures()["mc_num_paths"],
-            config.num_paths as f64
-        );
-        assert_eq!(
-            result.get_measures()["mc_num_simulated_paths"],
-            config.simulated_path_count() as f64
-        );
-        assert!(result.get_measures()["mc_stderr"] >= 0.0);
-        serde_json::json!({
-            "fixture": {
-                "instrument": inst,
-                "market": market,
-                "as_of": as_of,
-                "model": ModelKey::MonteCarloHullWhite1F,
-                "model_parameters": parameters,
-                "model_config": model_config,
-                "config": config,
-                "seed": config.seed,
-                "independent_estimators": config.num_paths,
-                "physical_paths": config.simulated_path_count(),
-                "requested_metrics": [],
-                "pricing_options": "PricingOptions::default()",
-                "grid": {
-                    "available": false,
-                    "reason": "the note event-schedule builders and actual runtime grid are private",
-                    "policy": "event-aligned HW1F grid",
-                    "clock": DayCount::Act365F,
-                    "min_steps_between_events": config.min_steps_between_events,
-                },
-                "theta": {
-                    "available": false,
-                    "reason": "the note pricer does not expose its fitted theta schedule",
-                },
-            },
-            "output": {
-                "value": result.value,
-                "value_bits": result.value.amount().to_bits(),
-                "measures": result.get_measures(),
-            },
-        })
-    });
+fn mc_overrides() -> InstrumentPricingOverrides {
+    InstrumentPricingOverrides::default().with_mc_paths(MC_PATHS as usize)
 }
 
 fn bench_range_accrual_analytic(c: &mut Criterion) {
     let mut group = c.benchmark_group("range_accrual_analytic");
     group.bench_function("12_monthly_obs", |b| {
-        let as_of = date(2024, Month::January, 1);
-        let market = equity_range_market(as_of);
-        let inst = RangeAccrual::example().expect("example");
-        assert_eq!(inst.default_model(), ModelKey::StaticReplication);
-        assert_eq!(inst.terms.observation_dates.len(), 12);
-        assert!(
-            inst.terms
-                .observation_dates
-                .iter()
-                .all(|date| *date > as_of)
-        );
-        assert!(inst.terms.quanto.is_none());
+        let market = equity_range_market(EQUITY_AS_OF);
+        let inst = RangeAccrual::example().expect("range accrual");
         support::bench(
             b,
             || {
                 black_box(&inst)
-                    .value(black_box(&market), black_box(as_of))
+                    .value(black_box(&market), black_box(EQUITY_AS_OF))
                     .expect("analytic range accrual PV")
             },
-            |value| {
-                assert_usd(value);
-                capture_range(
-                    "range_accrual_analytic/12_monthly_obs",
-                    &inst,
-                    &market,
-                    as_of,
-                    ModelKey::StaticReplication,
-                    || serde_json::json!({"value": value, "value_bits": value.amount().to_bits()}),
-                );
-            },
+            |value| assert!(value.amount().is_finite()),
         );
     });
     group.finish();
@@ -282,16 +150,11 @@ fn bench_range_accrual_analytic(c: &mut Criterion) {
 
 fn quanto_range_fixture(as_of: Date) -> (RangeAccrual, MarketContext) {
     let market = equity_range_market(as_of)
-        .insert(
-            DiscountCurve::builder("EUR-OIS")
-                .base_date(as_of)
-                .knots([(0.0, 1.0), (2.0, 0.818_730_753_077_981_8)])
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .unwrap(),
-        )
+        .insert(discount::discount_curve(
+            "EUR-OIS",
+            as_of,
+            InterpStyle::MonotoneConvex,
+        ))
         .expect("insert market curve")
         .insert_price(
             "SPX-SPOT",
@@ -307,9 +170,9 @@ fn quanto_range_fixture(as_of: Date) -> (RangeAccrual, MarketContext) {
                 .secondary_values(&[1.1])
                 .row(&[0.1])
                 .build()
-                .unwrap(),
+                .expect("FX volatility surface"),
         );
-    let mut inst = RangeAccrual::example().expect("example");
+    let mut inst = RangeAccrual::example().expect("range accrual");
     inst.terms.quanto = Some(QuantoSpec {
         asset_currency: Currency::EUR,
         asset_discount_curve_id: "EUR-OIS".into(),
@@ -317,256 +180,93 @@ fn quanto_range_fixture(as_of: Date) -> (RangeAccrual, MarketContext) {
         fx_vol_surface_id: "FX-VOL".into(),
         fx_spot_id: "EURUSD".into(),
     });
-    inst.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_mc_paths(MC_PATHS as usize);
+    inst.instrument_pricing_overrides = mc_overrides();
     (inst, market)
 }
 
 fn bench_quanto_range_accrual(c: &mut Criterion) {
     let mut group = c.benchmark_group("quanto_range_accrual");
     group.bench_function("analytic_12_observations", |b| {
-        let as_of = date(2024, Month::January, 1);
-        let (inst, market) = quanto_range_fixture(as_of);
-        assert_eq!(inst.default_model(), ModelKey::StaticReplication);
-        assert_eq!(inst.terms.observation_dates.len(), 12);
-        assert!(inst.terms.quanto.is_some());
+        let (inst, market) = quanto_range_fixture(EQUITY_AS_OF);
         support::bench(
             b,
             || {
-                inst.value(black_box(&market), black_box(as_of))
+                inst.value(black_box(&market), black_box(EQUITY_AS_OF))
                     .expect("analytic quanto range accrual PV")
             },
-            |value| {
-                assert_usd(value);
-                capture_range(
-                    "quanto_range_accrual/analytic_12_observations",
-                    &inst,
-                    &market,
-                    as_of,
-                    ModelKey::StaticReplication,
-                    || serde_json::json!({"value": value, "value_bits": value.amount().to_bits()}),
-                );
-            },
+            |value| assert!(value.amount().is_finite()),
         );
     });
     group.bench_function("gbm_2500_paths_12_observations", |b| {
-        let as_of = date(2024, Month::January, 1);
-        let (inst, market) = quanto_range_fixture(as_of);
+        let (inst, market) = quanto_range_fixture(EQUITY_AS_OF);
         let registry = EXOTICS.pricers();
         let key = PricerKey::new(InstrumentType::RangeAccrual, ModelKey::MonteCarloGBM);
         let pricer = registry.get_pricer(key).expect("GBM range accrual pricer");
-        assert_eq!(pricer.key(), key);
-        assert_eq!(
-            inst.instrument_pricing_overrides.model_config.mc_paths,
-            Some(MC_PATHS as usize)
-        );
-        assert_eq!(inst.terms.observation_dates.len(), 12);
-        assert!(inst.terms.quanto.is_some());
         support::bench(
             b,
             || {
                 pricer
-                    .price_dyn(black_box(&inst), black_box(&market), black_box(as_of))
+                    .price_dyn(
+                        black_box(&inst),
+                        black_box(&market),
+                        black_box(EQUITY_AS_OF),
+                    )
                     .expect("GBM quanto range accrual PV")
             },
-            |result| {
-                assert_usd(&result.value);
-                assert!(
-                    result
-                        .get_measures()
-                        .values()
-                        .all(|value| value.is_finite())
-                );
-                capture_range(
-                    "quanto_range_accrual/gbm_2500_paths_12_observations",
-                    &inst,
-                    &market,
-                    as_of,
-                    ModelKey::MonteCarloGBM,
-                    || {
-                        serde_json::json!({
-                            "value": result.value,
-                            "value_bits": result.value.amount().to_bits(),
-                            "measures": result.get_measures(),
-                        })
-                    },
-                );
+            |result| assert!(result.value.amount().is_finite()),
+        );
+    });
+    group.finish();
+}
+
+/// Time one Hull-White note at `MC_PATHS` paths.
+fn bench_hw1f_note<I: Instrument>(c: &mut Criterion, group_name: &str, note: impl Fn() -> I) {
+    let mut group = c.benchmark_group(group_name);
+    group.throughput(Throughput::Elements(MC_PATHS));
+    group.bench_function(BenchmarkId::from_parameter(MC_PATHS), |b| {
+        let market = hw1f_market(RATES_AS_OF);
+        let inst = note();
+        assert_eq!(inst.default_model(), ModelKey::MonteCarloHullWhite1F);
+        support::bench(
+            b,
+            || {
+                black_box(&inst)
+                    .price_with_metrics(
+                        black_box(&market),
+                        black_box(RATES_AS_OF),
+                        black_box(&[]),
+                        PricingOptions::default(),
+                    )
+                    .expect("HW1F Monte Carlo PV")
             },
+            |result| assert!(result.value.amount().is_finite()),
         );
     });
     group.finish();
 }
 
 fn bench_callable_range_accrual_lsmc(c: &mut Criterion) {
-    let mut group = c.benchmark_group("callable_range_accrual_lsmc");
-    group.throughput(Throughput::Elements(MC_PATHS));
-    group.bench_with_input(BenchmarkId::from_parameter(MC_PATHS), &MC_PATHS, |b, _| {
-        let as_of = date(2026, Month::January, 1);
-        let market = hw1f_market(as_of);
-        let inst = with_mc_paths(
-            CallableRangeAccrual::example().expect("example"),
-            |inst, overrides| {
-                inst.instrument_pricing_overrides = overrides;
-            },
-        );
-        assert_eq!(inst.default_model(), ModelKey::MonteCarloHullWhite1F);
-        assert_eq!(
-            inst.instrument_pricing_overrides.model_config.mc_paths,
-            Some(MC_PATHS as usize)
-        );
-        assert_eq!(inst.range_accrual.observation_dates.len(), 12);
-        assert!(!inst.call_provision.eligible_call_dates().is_empty());
-        support::bench(
-            b,
-            || {
-                black_box(&inst)
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        black_box(&[]),
-                        PricingOptions::default(),
-                    )
-                    .expect("callable range accrual HW1F LSMC PV")
-            },
-            |result| {
-                assert_usd(&result.value);
-                assert!(
-                    result
-                        .get_measures()
-                        .values()
-                        .all(|value| value.is_finite())
-                );
-                capture_hw1f(
-                    "callable_range_accrual_lsmc/2500",
-                    &inst,
-                    &market,
-                    as_of,
-                    CapFloorHullWhiteKey {
-                        discount_curve_id: inst.range_accrual.discount_curve_id.clone(),
-                        forward_curve_id: inst
-                            .range_accrual
-                            .forward_curve_id
-                            .clone()
-                            .expect("rate projection"),
-                        index_id: inst.range_accrual.index_id.clone().expect("rate index"),
-                    },
-                    &inst.instrument_pricing_overrides.model_config,
-                    result,
-                );
-            },
-        );
+    bench_hw1f_note(c, "callable_range_accrual_lsmc", || {
+        let mut inst = CallableRangeAccrual::example().expect("callable range accrual");
+        inst.instrument_pricing_overrides = mc_overrides();
+        inst
     });
-    group.finish();
 }
 
 fn bench_snowball_mc(c: &mut Criterion) {
-    let mut group = c.benchmark_group("snowball_hw1f_mc");
-    group.throughput(Throughput::Elements(MC_PATHS));
-    group.bench_with_input(BenchmarkId::from_parameter(MC_PATHS), &MC_PATHS, |b, _| {
-        let as_of = date(2026, Month::January, 1);
-        let market = hw1f_market(as_of);
-        let inst = with_mc_paths(Snowball::example().expect("example"), |inst, overrides| {
-            inst.instrument_pricing_overrides = overrides;
-        });
-        assert_eq!(inst.default_model(), ModelKey::MonteCarloHullWhite1F);
-        assert_eq!(
-            inst.instrument_pricing_overrides.model_config.mc_paths,
-            Some(MC_PATHS as usize)
-        );
-        assert!(inst.start_date > as_of);
-        assert_eq!(inst.payment_dates.len(), 5);
-        support::bench(
-            b,
-            || {
-                black_box(&inst)
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        black_box(&[]),
-                        PricingOptions::default(),
-                    )
-                    .expect("snowball HW1F Monte Carlo PV")
-            },
-            |result| {
-                assert_usd(&result.value);
-                assert!(
-                    result
-                        .get_measures()
-                        .values()
-                        .all(|value| value.is_finite())
-                );
-                capture_hw1f(
-                    "snowball_hw1f_mc/2500",
-                    &inst,
-                    &market,
-                    as_of,
-                    CapFloorHullWhiteKey {
-                        discount_curve_id: inst.discount_curve_id.clone(),
-                        forward_curve_id: inst.forward_curve_id.clone(),
-                        index_id: inst.forward_curve_id.as_str().into(),
-                    },
-                    &inst.instrument_pricing_overrides.model_config,
-                    result,
-                );
-            },
-        );
+    bench_hw1f_note(c, "snowball_hw1f_mc", || {
+        let mut inst = Snowball::example().expect("snowball");
+        inst.instrument_pricing_overrides = mc_overrides();
+        inst
     });
-    group.finish();
 }
 
 fn bench_tarn_mc(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tarn_hw1f_mc");
-    group.throughput(Throughput::Elements(MC_PATHS));
-    group.bench_with_input(BenchmarkId::from_parameter(MC_PATHS), &MC_PATHS, |b, _| {
-        let as_of = date(2026, Month::January, 1);
-        let market = hw1f_market(as_of);
-        let inst = with_mc_paths(Tarn::example().expect("example"), |inst, overrides| {
-            inst.instrument_pricing_overrides = overrides;
-        });
-        assert_eq!(inst.default_model(), ModelKey::MonteCarloHullWhite1F);
-        assert_eq!(
-            inst.instrument_pricing_overrides.model_config.mc_paths,
-            Some(MC_PATHS as usize)
-        );
-        assert!(inst.start_date > as_of);
-        assert_eq!(inst.payment_dates.len(), 9);
-        support::bench(
-            b,
-            || {
-                black_box(&inst)
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        black_box(&[]),
-                        PricingOptions::default(),
-                    )
-                    .expect("TARN HW1F Monte Carlo PV")
-            },
-            |result| {
-                assert_usd(&result.value);
-                assert!(
-                    result
-                        .get_measures()
-                        .values()
-                        .all(|value| value.is_finite())
-                );
-                capture_hw1f(
-                    "tarn_hw1f_mc/2500",
-                    &inst,
-                    &market,
-                    as_of,
-                    CapFloorHullWhiteKey {
-                        discount_curve_id: inst.discount_curve_id.clone(),
-                        forward_curve_id: inst.forward_curve_id.clone(),
-                        index_id: inst.forward_curve_id.as_str().into(),
-                    },
-                    &inst.instrument_pricing_overrides.model_config,
-                    result,
-                );
-            },
-        );
+    bench_hw1f_note(c, "tarn_hw1f_mc", || {
+        let mut inst = Tarn::example().expect("TARN");
+        inst.instrument_pricing_overrides = mc_overrides();
+        inst
     });
-    group.finish();
 }
 
 criterion_group!(

@@ -1151,7 +1151,7 @@ fn tier2_periods_icma_grid_limit_and_degenerate_inputs() {
         (d(2275, Month::January, 15), d(2275, Month::July, 15))
     );
 
-    // (d) Exact analytical ActActIsma stub year fractions via build_periods (ShortFront, LongFront, ShortBack):
+    // (d) Exact analytical ActActIsma stub year fractions via build_periods (all four stubs):
     // ShortFront [2025-01-31, 2025-03-31] on semi-annual EOM (ref [2024-09-30, 2025-03-31] = 182d):
     //   59 / (2 * 182) exact!
     let sf_params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
@@ -1216,6 +1216,28 @@ fn tier2_periods_icma_grid_limit_and_degenerate_inputs() {
     .expect("ShortBack ISMA");
     assert_eq!(sb_periods.len(), 3);
     assert!((sb_periods[2].get_accrual_year_fraction() - 0.16666666666666666).abs() < 1e-12);
+
+    // LongBack, quarterly to 2030-03-15: the last period starts on the month end 2029-10-31. It holds
+    // one whole quarter and 43 of the 89 days of [2030-01-31, 2030-04-30]: (1 + 43 / 89) / 4.
+    let lb_params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+        frequency: Tenor::quarterly(),
+        stub: StubKind::LongBack,
+        ..sf_params.get_input()
+    })
+    .expect("valid schedule conventions");
+    let lb_periods = build_periods(BuildPeriodsParams::from_schedule(
+        &lb_params,
+        d(2025, Month::January, 31),
+        d(2030, Month::March, 15),
+        None,
+        None,
+        Some(true),
+    ))
+    .expect("LongBack ISMA");
+    assert_eq!(lb_periods.len(), 20);
+    let last = &lb_periods[19];
+    assert_eq!(last.get_accrual_start(), d(2029, Month::October, 31));
+    assert!((last.get_accrual_year_fraction() - 0.3707865168539326).abs() < 1e-12);
 
     // DayCount::Bus252 without calendar fails; period_accrual out-of-range fails.
     assert_input_err_contains(

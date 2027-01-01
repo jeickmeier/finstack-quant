@@ -1,0 +1,189 @@
+{
+  "source": "65-digit Decimal calculation from goldens/generators/academic/brinson_link_reference.py: Brinson-Fachler effects of three sectors over four periods, linked with Carino factors. In the third period both sides earn the same. The absolute tolerance of 1e-12 covers binary64 rounding of the reported returns.",
+  "tolerance": 1e-12,
+  "periods": [
+    {
+      "config": {
+        "start": "2025-01-01",
+        "end": "2025-04-01",
+        "currency": "USD",
+        "basis": {
+          "portfolio_series_id": "portfolio",
+          "benchmark_series_id": "benchmark",
+          "return_policy": "reinvested",
+          "valuation": "dirty settlement",
+          "fx": "native USD",
+          "fees": "net of fees"
+        }
+      },
+      "sectors": [
+        {
+          "sector": "Rates",
+          "portfolio_weight": "0.45",
+          "benchmark_weight": "0.50",
+          "portfolio_return": 0.021,
+          "benchmark_return": 0.018
+        },
+        {
+          "sector": "Credit",
+          "portfolio_weight": "0.35",
+          "benchmark_weight": "0.30",
+          "portfolio_return": 0.034,
+          "benchmark_return": 0.029
+        },
+        {
+          "sector": "Equity",
+          "portfolio_weight": "0.20",
+          "benchmark_weight": "0.20",
+          "portfolio_return": -0.041,
+          "benchmark_return": -0.027
+        }
+      ]
+    },
+    {
+      "config": {
+        "start": "2025-04-01",
+        "end": "2025-07-01",
+        "currency": "USD",
+        "basis": {
+          "portfolio_series_id": "portfolio",
+          "benchmark_series_id": "benchmark",
+          "return_policy": "reinvested",
+          "valuation": "dirty settlement",
+          "fx": "native USD",
+          "fees": "net of fees"
+        }
+      },
+      "sectors": [
+        {
+          "sector": "Rates",
+          "portfolio_weight": "0.40",
+          "benchmark_weight": "0.50",
+          "portfolio_return": -0.012,
+          "benchmark_return": -0.015
+        },
+        {
+          "sector": "Credit",
+          "portfolio_weight": "0.30",
+          "benchmark_weight": "0.30",
+          "portfolio_return": 0.008,
+          "benchmark_return": 0.011
+        },
+        {
+          "sector": "Equity",
+          "portfolio_weight": "0.30",
+          "benchmark_weight": "0.20",
+          "portfolio_return": 0.092,
+          "benchmark_return": 0.074
+        }
+      ]
+    },
+    {
+      "config": {
+        "start": "2025-07-01",
+        "end": "2025-10-01",
+        "currency": "USD",
+        "basis": {
+          "portfolio_series_id": "portfolio",
+          "benchmark_series_id": "benchmark",
+          "return_policy": "reinvested",
+          "valuation": "dirty settlement",
+          "fx": "native USD",
+          "fees": "net of fees"
+        }
+      },
+      "sectors": [
+        {
+          "sector": "Rates",
+          "portfolio_weight": "0.50",
+          "benchmark_weight": "0.50",
+          "portfolio_return": 0.006,
+          "benchmark_return": 0.006
+        },
+        {
+          "sector": "Credit",
+          "portfolio_weight": "0.30",
+          "benchmark_weight": "0.30",
+          "portfolio_return": 0.013,
+          "benchmark_return": 0.013
+        },
+        {
+          "sector": "Equity",
+          "portfolio_weight": "0.20",
+          "benchmark_weight": "0.20",
+          "portfolio_return": 0.031,
+          "benchmark_return": 0.031
+        }
+      ]
+    },
+    {
+      "config": {
+        "start": "2025-10-01",
+        "end": "2026-01-01",
+        "currency": "USD",
+        "basis": {
+          "portfolio_series_id": "portfolio",
+          "benchmark_series_id": "benchmark",
+          "return_policy": "reinvested",
+          "valuation": "dirty settlement",
+          "fx": "native USD",
+          "fees": "net of fees"
+        }
+      },
+      "sectors": [
+        {
+          "sector": "Rates",
+          "portfolio_weight": "0.55",
+          "benchmark_weight": "0.50",
+          "portfolio_return": 0.004,
+          "benchmark_return": 0.009
+        },
+        {
+          "sector": "Credit",
+          "portfolio_weight": "0.35",
+          "benchmark_weight": "0.30",
+          "portfolio_return": -0.022,
+          "benchmark_return": -0.016
+        },
+        {
+          "sector": "Equity",
+          "portfolio_weight": "0.10",
+          "benchmark_weight": "0.20",
+          "portfolio_return": -0.083,
+          "benchmark_return": -0.095
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "portfolio_return_compounded": 0.0377665302141236,
+    "benchmark_return_compounded": 0.016428938873024598,
+    "active_return_compounded": 0.021337591341099003,
+    "linked_sectors": [
+      {
+        "sector": "Rates",
+        "allocation": 0.0037718007328198223,
+        "selection": 0.000423890529400506,
+        "interaction": -0.0007159153126677482,
+        "total": 0.00347977594955258
+      },
+      {
+        "sector": "Credit",
+        "allocation": 0.001019137352306638,
+        "selection": -0.0012667070709906976,
+        "interaction": -5.976529550937034e-05,
+        "total": -0.00030733501419343007
+      },
+      {
+        "sector": "Equity",
+        "allocation": 0.01430287773593888,
+        "selection": 0.003299258978104705,
+        "interaction": 0.0005630136916962683,
+        "total": 0.018165150405739853
+      }
+    ],
+    "linked_allocation": 0.019093815821065337,
+    "linked_selection": 0.0024564424365145134,
+    "linked_interaction": -0.00021266691648085017
+  }
+}

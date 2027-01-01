@@ -157,7 +157,7 @@ fn mixed_fixture(count: usize) -> MarketContext {
     use crate::market_data::surfaces::{
         VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
     };
-    // Exact bounded stores from core/benches/context_bump.rs and the public panel.
+    // Exact bounded stores from core/benches/support/mixed_context.rs and the public panel.
     let surface = VolSurface::from_grid(
         "EQ-VOL",
         &[0.25, 1.0, 2.0],
@@ -636,7 +636,7 @@ fn panel() -> Value {
         "counter_scope": "actual curves Arc::make_mut calls from curve replacement; inactive outside one scoped bump per case",
         "diagnostic_source_sha256": sha256(include_bytes!("context_bump_work.rs")),
         "hook_source_sha256": sha256(include_bytes!("../../src/market_data/context/ops_bump.rs")),
-        "fixture_sources": ["core/benches/context_bump.rs", "core/tests/performance/context_bump.rs"],
+        "fixture_sources": ["core/benches/support/mixed_context.rs", "core/tests/performance/context_bump.rs"],
         "frozen_expectations": {"c0": c0, "candidate": candidate},
         "records": records,
         "allocations": null, "copied_bytes": null,

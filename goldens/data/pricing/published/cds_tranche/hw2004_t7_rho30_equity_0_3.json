@@ -6,13 +6,13 @@
     "description": "Hull-White (2004) Table 7 benchmark: [0,3]% tranche on a 100-name homogeneous pool at flat Gaussian correlation 0.3.",
     "valuation_date": "2006-08-31",
     "source": "textbook",
-    "source_detail": "Hull, J. and White, A. (2004), 'Valuation of a CDO and an nth to Default CDS Without Monte Carlo Simulation', Journal of Derivatives 12(2), Table 7. Fixture: 100-name homogeneous pool, flat hazard 1%/yr (Act/Act ISDA), recovery 40%, flat 5% continuously-compounded risk-free rate (Act/360), 5Y quarterly premium (2006-09-01 to 2011-09-01, Act/360, Following), Gaussian copula at flat correlation. Expected outputs are the published breakeven running spreads in bp (whole-bp table resolution); cross-referenced against QuantLib test-suite/cdo.cpp hwData7, which validates QuantLib's own CDO engines against the same table at 1-10bp absolute / 4-7% relative tolerance. The former direct intensity-shift CS01 regression pin was removed on 2026-09-04 because this source fixture has no replayable par-spread calibration and therefore cannot assert canonical CS01. Re-baselined 2026-09-18: commit 413953021 replaced the tranche factor quadrature with partitioned adaptive Simpson under an explicit absolute integration budget, and commit 82937c4ea's large-homogeneous-pool shortcut (which mis-priced index-sized pools) was reverted so the exact conditional binomial applies at every pool size. The Hull-White (2004) Table 7 par-spread assertions are unchanged and pass; only the internal deterministic pins are re-captured. 2026-10-11: refreshed internal deterministic DV01 pin only; published Table 7 par spreads and their tolerances remain unchanged.",
+    "source_detail": "Hull, J. and White, A. (2004), 'Valuation of a CDO and an nth to Default CDS Without Monte Carlo Simulation', Journal of Derivatives 12(2), Table 7. Fixture: 100-name homogeneous pool, flat hazard 1%/yr (Act/Act ISDA), recovery 40%, flat 5% continuously-compounded risk-free rate (Act/360), 5Y quarterly premium (2006-09-01 to 2011-09-01, Act/360, Following), Gaussian copula at flat correlation. Expected outputs are the published breakeven running spreads in bp (whole-bp table resolution); cross-referenced against QuantLib test-suite/cdo.cpp hwData7, which validates QuantLib's own CDO engines against the same table at 1-10bp absolute / 4-7% relative tolerance. The fixture has no par-spread calibration to replay, so it asserts no CS01. The paper gives no DV01: goldens/generators/academic/hull_white_tranche_reference.py computes it independently under the daily settlement of CREDIT-18.",
     "captured_by": "claude",
     "captured_on": "2026-07-22",
     "last_reviewed_by": "claude",
-    "last_reviewed_on": "2026-09-18",
+    "last_reviewed_on": "2026-12-31",
     "review_interval_months": 12,
-    "regen_command": "manual transcription of the published Table 7 values; see source_detail",
+    "regen_command": "dv01: uv run --no-sync python goldens/generators/academic/hull_white_tranche_reference.py --write; par_spread: transcribed from Table 7",
     "screenshots": []
   },
   "kind": "pricing",
@@ -312,18 +312,18 @@
   },
   "expected": {
     "par_spread": 1487.0,
-    "dv01": -828.672060306184
+    "dv01": -828.5495241097674
   },
   "tolerances": {
     "par_spread": {
       "abs": 25.0,
       "rel": 0.02,
-      "tolerance_reason": "HW publishes whole-bp spreads (+/-0.5bp table rounding). Band covers that rounding plus the documented convention residual between finstack's tranche engine (EL at payment dates, (1-f)*dEL accrual-on-default, exact conditional binomial at n=100) and HW's mid-period premium-accrual recursion. Measured residual on 2026-07-22: ours 1467.80bp vs published 1487bp. QuantLib's own engines carry 1-10bp abs / 4-7% rel bands against this table."
+      "tolerance_reason": "HW publishes whole-bp spreads (+/-0.5bp table rounding). Band covers that rounding plus the documented convention residual between finstack's tranche engine (losses settled and premium accrued daily, exact conditional binomial at n=100) and HW's mid-period premium-accrual recursion. An independent calculation with daily settlement gives 1467.37bp vs published 1487bp. QuantLib's own engines carry 1-10bp abs / 4-7% rel bands against this table."
     },
     "dv01": {
       "abs": 1e-06,
       "rel": 5e-09,
-      "tolerance_reason": "Internal deterministic regression pin, NOT a Hull-White value (the paper publishes only fair spreads). Computed by finstack's own dv01 calculator on this analytic fixture on 2026-07-22 and pinned at ~10x FP-residual tightness so refactor drift is caught; the external benchmark assertion for this fixture is par_spread."
+      "tolerance_reason": "Not a Hull-White value: the paper publishes only fair spreads. The reference integrates the same contract over 400 Gauss-Legendre nodes, so the band only allows for the engine's numerical error."
     }
   }
 }

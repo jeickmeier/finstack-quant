@@ -1,26 +1,17 @@
-//! Checked root-finding and system-solver workloads.
+//! Root-finding and system-solver workloads.
 //!
-//! Fixture construction and independent numerical preflight run only inside the
-//! selected Criterion case. Timings include the complete solve and its output.
+//! Each selected case builds its input in its own closure, outside the timed
+//! loop. Timings include the complete solve and its output.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::cashflow::{irr, xirr};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::math::solver_multi::{
-    LevenbergMarquardtSolver, LmSolution, LmTerminationReason,
-};
-use std::collections::BTreeMap;
+use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmSolution};
 use std::hint::black_box;
 use time::Month;
 
 const LM_TOLERANCE: f64 = 1e-10;
-
-#[derive(serde::Deserialize)]
-struct SolutionReference {
-    params: Vec<f64>,
-    jacobian: Vec<f64>,
-}
 
 struct DenseSystem {
     n_params: usize,
@@ -31,17 +22,8 @@ struct DenseSystem {
 }
 
 impl DenseSystem {
-    fn full_rank(n_params: usize, n_residuals: usize) -> (Self, SolutionReference) {
+    fn full_rank(n_params: usize, n_residuals: usize) -> Self {
         assert!(n_residuals >= n_params);
-        let mut inputs: BTreeMap<usize, Vec<f64>> =
-            serde_json::from_str(include_str!("data/lm_inputs.json")).expect("solver inputs");
-        let targets = inputs.remove(&n_params).expect("target vector");
-        assert_eq!(targets.len(), n_residuals);
-        // Independent offline SVD solve and complex-step derivatives at 0.01.
-        let mut controls: BTreeMap<usize, SolutionReference> =
-            serde_json::from_str(include_str!("data/lm.json")).expect("solver references");
-        let expected = controls.remove(&n_params).expect("full-rank case");
-        assert_eq!(expected.params.len(), n_params);
         let mut coeffs = Vec::with_capacity(n_params * n_residuals);
         for i in 0..n_residuals {
             for j in 0..n_params {
@@ -65,16 +47,19 @@ impl DenseSystem {
                 .sum();
             assert!(row[i].abs() > off_diagonal);
         }
-        (
-            Self {
-                n_params,
-                n_residuals,
-                coeffs,
-                targets,
-                nonlinear: true,
-            },
-            expected,
-        )
+        let solution: Vec<f64> = (0..n_params).map(|j| 0.02 + 0.001 * j as f64).collect();
+        let mut system = Self {
+            n_params,
+            n_residuals,
+            coeffs,
+            targets: vec![0.0; n_residuals],
+            nonlinear: true,
+        };
+        // With zero targets the residuals at the solution are the targets.
+        let mut targets = vec![0.0; n_residuals];
+        system.residuals(&solution, &mut targets);
+        system.targets = targets;
+        system
     }
 
     fn rank_one(n_params: usize, n_residuals: usize) -> Self {
@@ -130,18 +115,6 @@ impl DenseSystem {
     }
 }
 
-fn check_analytical_jacobian(system: &DenseSystem, params: &[f64], expected: &[f64]) {
-    let mut jac = vec![0.0; system.n_residuals * system.n_params];
-    system.jacobian(params, &mut jac);
-    assert_eq!(jac.len(), expected.len());
-    for (i, (actual, reference)) in jac.iter().zip(expected).enumerate() {
-        assert!(
-            (actual - reference).abs() <= 1e-12,
-            "Jacobian entry {i} mismatch, analytic={actual}, reference={reference}"
-        );
-    }
-}
-
 fn date(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("valid fixture date")
 }
@@ -164,48 +137,15 @@ fn xirr_flows(complex: bool) -> Vec<(Date, f64)> {
     }
 }
 
-// Dated and periodic IRRs solved independently with 40-digit Decimal Newton iterations.
-fn check_root(root: f64, expected: f64) {
+fn check_root(root: f64) {
     assert!(root.is_finite() && root > -1.0);
-    assert!(
-        (root - expected).abs() <= 1e-9,
-        "root={root}, expected={expected}"
-    );
 }
 
-fn checked_lm(
-    system: &DenseSystem,
-    solution: &LmSolution,
-    expected: LmTerminationReason,
-    numerical_jacobian: bool,
-) {
+fn check_lm(system: &DenseSystem, solution: &LmSolution) {
     assert_eq!(solution.params.len(), system.n_params);
     assert!(solution.params.iter().all(|value| value.is_finite()));
-    assert_eq!(solution.stats.termination_reason, expected);
     assert!(solution.stats.final_residual_norm.is_finite());
     assert!(solution.stats.last_step_norm.is_some_and(f64::is_finite));
-    assert!(
-        solution
-            .stats
-            .last_lambda
-            .is_some_and(|lambda| lambda.is_finite() && lambda > 0.0)
-    );
-    assert!(solution.stats.iterations > 0);
-    assert!(solution.stats.jacobian_evals > 0);
-    if numerical_jacobian {
-        assert!(
-            solution.stats.residual_evals
-                >= 1 + 2 * system.n_params * solution.stats.jacobian_evals
-                    + solution.stats.iterations
-        );
-    } else {
-        assert_eq!(solution.stats.residual_evals, 1 + solution.stats.iterations);
-    }
-    let mut residuals = vec![0.0; system.n_residuals];
-    system.residuals(&solution.params, &mut residuals);
-    let norm = nalgebra::DVector::from_vec(residuals).norm();
-    assert!(norm.is_finite());
-    assert!((norm - solution.stats.final_residual_norm).abs() <= 1e-12);
 }
 
 fn large_xirr_flows(n: usize) -> Vec<(Date, f64)> {
@@ -240,13 +180,7 @@ fn benchmark_xirr_performance(c: &mut Criterion) {
         group.bench_function(BenchmarkId::new(label, flow_label), |b| {
             let flows = xirr_flows(complex);
             assert_eq!(flows.len(), if complex { 6 } else { 2 });
-            let expected = if complex {
-                0.1248987342545596
-            } else {
-                0.09971358593414124
-            };
-            let checked = xirr(&flows).expect("XIRR preflight converges");
-            check_root(checked, expected);
+            check_root(xirr(&flows).expect("XIRR setup converges"));
             b.iter(|| {
                 let root = xirr(black_box(&flows)).expect("XIRR converges");
                 assert!(root.is_finite());
@@ -259,13 +193,7 @@ fn benchmark_xirr_performance(c: &mut Criterion) {
         let flow_label = format!("{n}_flows");
         group.bench_function(BenchmarkId::new("sorted", &flow_label), |b| {
             let flows = large_xirr_flows(n);
-            let expected = if n == 60 {
-                0.08266773508852898
-            } else {
-                0.0885755068937073
-            };
-            let checked = xirr(&flows).expect("large sorted XIRR preflight");
-            check_root(checked, expected);
+            check_root(xirr(&flows).expect("large sorted XIRR setup"));
             b.iter(|| {
                 let root = xirr(black_box(&flows)).expect("XIRR converges");
                 black_box(root)
@@ -273,17 +201,8 @@ fn benchmark_xirr_performance(c: &mut Criterion) {
         });
 
         group.bench_function(BenchmarkId::new("unsorted", &flow_label), |b| {
-            let sorted = large_xirr_flows(n);
-            let unsorted = permute_flows(&sorted);
-            let expected = if n == 60 {
-                0.08266773508852898
-            } else {
-                0.0885755068937073
-            };
-            let sorted_root = xirr(&sorted).expect("sorted ref");
-            let checked = xirr(&unsorted).expect("large unsorted XIRR preflight");
-            check_root(checked, expected);
-            assert!((checked - sorted_root).abs() <= 1e-12);
+            let unsorted = permute_flows(&large_xirr_flows(n));
+            check_root(xirr(&unsorted).expect("large unsorted XIRR setup"));
             b.iter(|| {
                 let root = xirr(black_box(&unsorted)).expect("XIRR converges");
                 black_box(root)
@@ -299,11 +218,11 @@ fn benchmark_brent(c: &mut Criterion) {
     group.bench_function("brent", |b| {
         let f = |x: f64| x * x - 2.0;
         let solver = BrentSolver::new(1e-12, 100).expect("valid Brent solver");
-        let checked = solver
-            .solve(|x| Ok(f(x)), 1.0, -1e6, 1e6, 0.01, 20)
-            .expect("Brent preflight converges");
-        check_root(checked, std::f64::consts::SQRT_2);
-        assert!(f(checked).abs() <= 2e-9);
+        check_root(
+            solver
+                .solve(|x| Ok(f(x)), 1.0, -1e6, 1e6, 0.01, 20)
+                .expect("Brent setup converges"),
+        );
         b.iter(|| {
             let root = solver
                 .solve(|x| Ok(f(x)), black_box(1.0), -1e6, 1e6, 0.01, 20)
@@ -316,11 +235,11 @@ fn benchmark_brent(c: &mut Criterion) {
     group.bench_function("brent_in_bracket", |b| {
         let f = |x: f64| x * x - 2.0;
         let solver = BrentSolver::new(1e-12, 100).expect("valid Brent solver");
-        let checked = solver
-            .solve_in_bracket(|x| Ok(f(x)), 0.0, 2.0)
-            .expect("Brent bracket preflight converges");
-        check_root(checked, std::f64::consts::SQRT_2);
-        assert!(f(checked).abs() <= 2e-9);
+        check_root(
+            solver
+                .solve_in_bracket(|x| Ok(f(x)), 0.0, 2.0)
+                .expect("Brent bracket setup converges"),
+        );
         b.iter(|| {
             let root = solver
                 .solve_in_bracket(|x| Ok(f(x)), black_box(0.0), black_box(2.0))
@@ -345,9 +264,7 @@ fn benchmark_irr_periodic(c: &mut Criterion) {
                 vec![-100.0, 110.0]
             };
             assert_eq!(amounts.len(), if complex { 5 } else { 2 });
-            let expected = if complex { 0.07713847295208355 } else { 0.1 };
-            let checked = irr(&amounts).expect("IRR preflight converges");
-            check_root(checked, expected);
+            check_root(irr(&amounts).expect("IRR setup converges"));
             b.iter(|| {
                 let root = irr(black_box(&amounts)).expect("IRR converges");
                 assert!(root.is_finite());
@@ -361,7 +278,7 @@ fn benchmark_irr_periodic(c: &mut Criterion) {
 fn benchmark_lm_global_sizes(c: &mut Criterion) {
     let mut group = c.benchmark_group("lm_global");
     group.bench_function(BenchmarkId::new("nonlinear_full_rank", "100x50"), |b| {
-        let (system, expected) = DenseSystem::full_rank(50, 100);
+        let system = DenseSystem::full_rank(50, 100);
         let initial = vec![0.01; system.n_params];
         let solver =
             LevenbergMarquardtSolver::new(LM_TOLERANCE, 1e-12, 200).expect("valid LM solver");
@@ -377,33 +294,17 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
                 )
                 .expect("full-rank LM solve succeeds")
         };
-        let checked = solve();
-        checked_lm(
-            &system,
-            &checked,
-            LmTerminationReason::ConvergedResidualNorm,
-            true,
-        );
-        assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
-        for (actual, expected) in checked.params.iter().zip(&expected.params) {
-            assert!((actual - expected).abs() < 1e-8);
-        }
-        drop(checked);
+        check_lm(&system, &solve());
         b.iter(|| {
             let solution = solve();
-            assert_eq!(
-                solution.stats.termination_reason,
-                LmTerminationReason::ConvergedResidualNorm
-            );
-            assert!(solution.stats.final_residual_norm < LM_TOLERANCE);
             black_box(solution)
         });
     });
     group.bench_function(
         BenchmarkId::new("termination", "rank_one_max1_100x50"),
         |b| {
-            // Retains the former separable coefficient fixture as an explicit
-            // one-trial nonconvergence control, not a claimed dense successful fit.
+            // Rank-one coefficients with one allowed trial, so the solve stops
+            // at the iteration limit.
             let system = DenseSystem::rank_one(50, 100);
             let initial = vec![0.01; system.n_params];
             let solver =
@@ -418,21 +319,11 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
                         black_box(&initial),
                         system.n_residuals,
                     )
-                    .expect("rank-one termination control returns diagnostics")
+                    .expect("rank-one LM solve returns diagnostics")
             };
-            let checked = solve();
-            checked_lm(&system, &checked, LmTerminationReason::MaxIterations, true);
-            assert_eq!(checked.stats.iterations, 1);
-            assert_eq!(checked.stats.jacobian_evals, 1);
-            assert_eq!(checked.stats.residual_evals, 102);
-            assert!(checked.stats.final_residual_norm > 1e-6);
-            drop(checked);
+            check_lm(&system, &solve());
             b.iter(|| {
                 let solution = solve();
-                assert_eq!(
-                    solution.stats.termination_reason,
-                    LmTerminationReason::MaxIterations
-                );
                 assert!(solution.stats.final_residual_norm.is_finite());
                 black_box(solution)
             });
@@ -441,7 +332,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
 
     for (label, n_params, n_residuals) in [("10x4", 4usize, 10usize), ("20x15", 15, 20)] {
         group.bench_function(BenchmarkId::new("nonlinear_fd", label), |b| {
-            let (system, expected) = DenseSystem::full_rank(n_params, n_residuals);
+            let system = DenseSystem::full_rank(n_params, n_residuals);
             let initial = vec![0.01; system.n_params];
             let solver =
                 LevenbergMarquardtSolver::new(LM_TOLERANCE, 1e-12, 200).expect("valid LM solver");
@@ -457,18 +348,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
                     )
                     .expect("calibration-sized FD LM solve succeeds")
             };
-            let checked = solve();
-            checked_lm(
-                &system,
-                &checked,
-                LmTerminationReason::ConvergedResidualNorm,
-                true,
-            );
-            assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
-            for (actual, exp) in checked.params.iter().zip(&expected.params) {
-                assert!((actual - exp).abs() < 1e-8);
-            }
-            drop(checked);
+            check_lm(&system, &solve());
             b.iter(|| {
                 let solution = solve();
                 black_box(solution)
@@ -482,9 +362,8 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
         ("100x50", 50, 100),
     ] {
         group.bench_function(BenchmarkId::new("nonlinear_analytic_jac", label), |b| {
-            let (system, expected) = DenseSystem::full_rank(n_params, n_residuals);
+            let system = DenseSystem::full_rank(n_params, n_residuals);
             let initial = vec![0.01; system.n_params];
-            check_analytical_jacobian(&system, &initial, &expected.jacobian);
             let solver =
                 LevenbergMarquardtSolver::new(LM_TOLERANCE, 1e-12, 200).expect("valid LM solver");
             let solve = || {
@@ -503,18 +382,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
                     )
                     .expect("analytic-Jacobian LM solve succeeds")
             };
-            let checked = solve();
-            checked_lm(
-                &system,
-                &checked,
-                LmTerminationReason::ConvergedResidualNorm,
-                false,
-            );
-            assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
-            for (actual, exp) in checked.params.iter().zip(&expected.params) {
-                assert!((actual - exp).abs() < 1e-8);
-            }
-            drop(checked);
+            check_lm(&system, &solve());
             b.iter(|| {
                 let solution = solve();
                 black_box(solution)

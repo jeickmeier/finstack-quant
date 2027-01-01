@@ -90,11 +90,22 @@ fn credit_spread_history_reuses_the_pricing_boundary_recalibration_provider() {
     );
     let shocked =
         apply_market_scenario(&shift, &market, Some(provider.as_ref())).expect("credit replay");
-    let shifted = shocked.get_hazard("ISSUER-A-CDS").unwrap();
-    assert_eq!(
-        shifted.hazard_calibration().unwrap().spread_risk_inputs()[0].quote["spread_bp"].as_f64(),
-        Some(90.)
-    );
+    let cached = apply_market_scenario(&shift, &market, Some(provider.as_ref())).expect("cached");
+    let fresh = CachedRecalibrationProvider::default();
+    let fresh = apply_market_scenario(&shift, &market, Some(&fresh)).expect("fresh provider");
+    // Only the shifted quote moves, whether or not the provider holds the solve.
+    for replayed in [&shocked, &cached, &fresh] {
+        let hazard = replayed
+            .get_hazard("ISSUER-A-CDS")
+            .expect("replayed hazard");
+        let recipe = hazard.hazard_calibration().expect("replay recipe");
+        let quotes: Vec<_> = recipe
+            .spread_risk_inputs()
+            .iter()
+            .map(|input| input.quote["spread_bp"].as_f64().expect("par quote"))
+            .collect();
+        assert_eq!(quotes, [90., 110., 130., 145., 155.]);
+    }
     let mut bond = Bond::fixed(
         "HVAR-CREDIT",
         Money::from((1_000_000_i64, Currency::USD)),

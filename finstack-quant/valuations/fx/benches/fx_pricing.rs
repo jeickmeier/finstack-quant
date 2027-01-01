@@ -1,10 +1,8 @@
-#![allow(clippy::unwrap_used)]
-
 //! FX instrument pricing benchmarks.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
@@ -15,11 +13,16 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_models::types::OptionType;
+use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_core::pricer::ModelKey;
+use finstack_quant_valuations_core::results::ValuationResult;
+use finstack_quant_valuations_fx::FxSpotBasis;
 use finstack_quant_valuations_fx::fx_forward::FxForward;
-use finstack_quant_valuations_fx::fx_option::{FxOption, FxOptionDelivery, FxOptionPosition};
+use finstack_quant_valuations_fx::fx_option::{
+    FxDeltaConvention, FxOption, FxOptionDelivery, FxOptionPosition,
+};
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 use finstack_quant_valuations_fx::fx_swap::FxSwap;
 use finstack_quant_valuations_fx::ndf::Ndf;
@@ -30,40 +33,35 @@ use std::hint::black_box;
 use std::sync::Arc;
 use time::Month;
 
-#[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
-#[path = "../tests/support/options.rs"]
-mod option_support;
-
 fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).unwrap()
 }
 
-fn create_market() -> MarketContext {
-    let base = base_date();
-    let usd_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base)
-        .knots([(0.0, 1.0), (10.0, 0.9)])
+/// Ten knots over ten years. The zero rate starts one percentage point below
+/// `long_rate` and rises towards it.
+fn discount_curve(id: &str, long_rate: f64) -> DiscountCurve {
+    let knots = [0.0, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0]
+        .map(|t: f64| (t, (-(long_rate - 0.01 * (-t / 3.0).exp()) * t).exp()));
+    DiscountCurve::builder(id)
+        .base_date(base_date())
+        .knots(knots)
         .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .day_count(DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .unwrap();
+        .unwrap()
+}
 
-    let eur_curve = DiscountCurve::builder("EUR-OIS")
-        .base_date(base)
-        .knots([(0.0, 1.0), (10.0, 0.95)])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+fn create_market() -> MarketContext {
+    let usd_curve = discount_curve("USD-OIS", 0.05);
+    let eur_curve = discount_curve("EUR-OIS", 0.0475);
 
     let fx_provider = Arc::new(SimpleFxProvider::new());
     fx_provider
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .unwrap();
     fx_provider
-        .set_quotes(&[(Currency::CNY, Currency::USD, 7.25)])
+        .set_quotes(&[(Currency::USD, Currency::CNY, 7.25)])
         .unwrap();
     let fx_matrix = FxMatrix::new(fx_provider, None);
 
@@ -90,6 +88,44 @@ fn create_market() -> MarketContext {
         .insert_surface(vol_surface)
 }
 
+fn call_option(id: String, expiry: Date) -> FxOption {
+    FxOption::builder()
+        .id(id.into())
+        .spot_basis(FxSpotBasis::Cash)
+        .delivery(FxOptionDelivery::CashAtExpiry)
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .strike(1.10)
+        .option_type(OptionType::Call)
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
+        .expiry(expiry)
+        .day_count(DayCount::Act365F)
+        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .domestic_discount_curve_id("USD-OIS".into())
+        .foreign_discount_curve_id("EUR-OIS".into())
+        .vol_surface_id("EURUSD-VOL".into())
+        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .attributes(Attributes::new())
+        .build()
+        .expect("valid FX option")
+}
+
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_usd(pv: &Money) {
+    assert_eq!(pv.currency(), Currency::USD);
+    assert!(pv.amount().is_finite());
+}
+
+fn check_metrics(result: &ValuationResult, ids: &[MetricId]) {
+    check_usd(&result.value);
+    for id in ids {
+        assert!(
+            result.metric(id.clone()).is_some_and(f64::is_finite),
+            "{id}"
+        );
+    }
+}
+
 fn bench_fx_spot_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("fx_spot_pv");
     group.bench_function("eurusd", |b| {
@@ -105,17 +141,13 @@ fn bench_fx_spot_pv(c: &mut Criterion) {
             .quote_calendar_id("weekends_only".into())
             .build()
             .expect("valid FX spot");
-        assert_eq!(spot.default_model(), ModelKey::Discounting);
         support::bench(
             b,
             || {
                 spot.value(black_box(&market), black_box(as_of))
                     .expect("FX spot PV")
             },
-            |value| {
-                assert_eq!(value.currency(), Currency::USD);
-                assert!(value.amount().is_finite());
-            },
+            check_usd,
         );
     });
     group.finish();
@@ -156,18 +188,13 @@ fn bench_fx_swap_pv(c: &mut Criterion) {
                     .foreign_discount_curve_id("EUR-OIS".into())
                     .build()
                     .unwrap();
-                assert_eq!(swap.default_model(), ModelKey::Discounting);
-                assert!(swap.near_date > as_of && swap.far_date > swap.near_date);
                 support::bench(
                     b,
                     || {
                         swap.value(black_box(&market), black_box(as_of))
                             .expect("FX swap PV")
                     },
-                    |value| {
-                        assert_eq!(value.currency(), Currency::USD);
-                        assert!(value.amount().is_finite());
-                    },
+                    check_usd,
                 );
             },
         );
@@ -184,7 +211,7 @@ fn bench_fx_forward_pv(c: &mut Criterion) {
             let as_of = base_date();
             let maturity = as_of + time::Duration::days(*days);
             let forward = FxForward::builder()
-                .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
+                .spot_basis(FxSpotBasis::Cash)
                 .id(InstrumentId::new(format!("EURUSD-FWD-{label}")))
                 .base_currency(Currency::EUR)
                 .quote_currency(Currency::USD)
@@ -196,8 +223,6 @@ fn bench_fx_forward_pv(c: &mut Criterion) {
                 .attributes(Attributes::new())
                 .build()
                 .unwrap();
-            assert_eq!(forward.default_model(), ModelKey::Discounting);
-            assert!(forward.maturity > as_of);
             support::bench(
                 b,
                 || {
@@ -205,10 +230,7 @@ fn bench_fx_forward_pv(c: &mut Criterion) {
                         .value(black_box(&market), black_box(as_of))
                         .expect("FX forward PV")
                 },
-                |value| {
-                    assert_eq!(value.currency(), Currency::USD);
-                    assert!(value.amount().is_finite());
-                },
+                check_usd,
             );
         });
     }
@@ -223,18 +245,7 @@ fn bench_fx_option_pv(c: &mut Criterion) {
             let market = create_market();
             let as_of = base_date();
             let expiry = as_of + time::Duration::days(*days);
-            let option = option_support::fx_option_european_call(
-                InstrumentId::new(format!("FX-CALL-{label}")),
-                Currency::EUR,
-                Currency::USD,
-                1.10,
-                expiry,
-                Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-                "EURUSD-VOL",
-            )
-            .unwrap();
-            assert_eq!(option.default_model(), ModelKey::Black76);
-            assert!(option.expiry > as_of);
+            let option = call_option(format!("FX-CALL-{label}"), expiry);
             support::bench(
                 b,
                 || {
@@ -242,10 +253,7 @@ fn bench_fx_option_pv(c: &mut Criterion) {
                         .value(black_box(&market), black_box(as_of))
                         .expect("FX option PV")
                 },
-                |value| {
-                    assert_eq!(value.currency(), Currency::USD);
-                    assert!(value.amount().is_finite());
-                },
+                check_usd,
             );
         });
     }
@@ -253,7 +261,7 @@ fn bench_fx_option_pv(c: &mut Criterion) {
 }
 
 fn bench_fx_option_greeks(c: &mut Criterion) {
-    let mut group = c.benchmark_group("fx_option_greeks");
+    let mut group = c.benchmark_group("fx_option_greeks_10_knots");
     group.bench_function("exercised_pending_delivery", |b| {
         let market = create_market();
         let as_of = base_date();
@@ -286,35 +294,14 @@ fn bench_fx_option_greeks(c: &mut Criterion) {
                     )
                     .expect("exercised exchange Greeks")
             },
-            |result| {
-                // Decimal ACT/365F interpolation of a EUR 1m delivery in one
-                // day on the linear 1.00 to 0.95 ten-year curve, in EUR.
-                let expected = 999_986.301_369_863;
-                let delta = result.metric(MetricId::Delta).unwrap();
-                assert!((delta - expected).abs() < 1e-7);
-                assert_eq!(result.metric(MetricId::Gamma), Some(0.0));
-                assert_eq!(result.metric(MetricId::Vega), Some(0.0));
-                for metric in [MetricId::Theta, MetricId::Rho, MetricId::ForeignRho] {
-                    let value = result.metric(metric).unwrap();
-                    assert!(value.is_finite() && value != 0.0);
-                }
-            },
+            |result| check_metrics(result, &greeks),
         );
     });
     group.bench_function("6M_delta_gamma_vega_theta_rho", |b| {
         let market = create_market();
         let as_of = base_date();
         let expiry = as_of + time::Duration::days(180);
-        let option = option_support::fx_option_european_call(
-            "FX-CALL-6M",
-            Currency::EUR,
-            Currency::USD,
-            1.10,
-            expiry,
-            Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-            "EURUSD-VOL",
-        )
-        .unwrap();
+        let option = call_option("FX-CALL-6M".to_string(), expiry);
         let greeks = [
             MetricId::Delta,
             MetricId::Gamma,
@@ -322,8 +309,6 @@ fn bench_fx_option_greeks(c: &mut Criterion) {
             MetricId::Theta,
             MetricId::Rho,
         ];
-        assert_eq!(option.default_model(), ModelKey::Black76);
-        assert!(option.expiry > as_of);
         support::bench(
             b,
             || {
@@ -336,19 +321,7 @@ fn bench_fx_option_greeks(c: &mut Criterion) {
                     )
                     .expect("FX option Greeks")
             },
-            |result| {
-                assert_eq!(result.value.currency(), Currency::USD);
-                assert!(result.value.amount().is_finite());
-                for metric in &greeks {
-                    assert!(
-                        result
-                            .get_measures()
-                            .get(metric)
-                            .expect("requested Greek")
-                            .is_finite()
-                    );
-                }
-            },
+            |result| check_metrics(result, &greeks),
         );
     });
     group.finish();
@@ -360,19 +333,13 @@ fn bench_ndf_pv(c: &mut Criterion) {
         let market = create_market();
         let as_of = base_date();
         let ndf = Ndf::example().expect("example");
-        assert_eq!(ndf.default_model(), ModelKey::Discounting);
-        assert!(ndf.fixing_date > as_of);
-        assert_eq!(ndf.quoted_forward, Some(7.25));
         support::bench(
             b,
             || {
                 ndf.value(black_box(&market), black_box(as_of))
                     .expect("NDF PV")
             },
-            |value| {
-                assert_eq!(value.currency(), Currency::USD);
-                assert!(value.amount().is_finite());
-            },
+            check_usd,
         );
     });
     group.finish();

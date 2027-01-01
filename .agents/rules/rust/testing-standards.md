@@ -71,6 +71,7 @@ These standards apply to all Rust crates in the Finstack Quant workspace (`finst
 ### Performance and benchmarks
 
 - Keep performance checks in Criterion benches under `benches/`. Benchmarks must not gate CI by default.
+- A bench builds its input in code, reads no data file and asserts no results ([ADR 0051](../../../docs/decisions/project/0051-goldens-harness.md)). Correctness checks go in goldens or crate tests.
 - Use realistic but small inputs to keep benches and tests fast; document scaling assumptions.
 
 ### CI and local workflow

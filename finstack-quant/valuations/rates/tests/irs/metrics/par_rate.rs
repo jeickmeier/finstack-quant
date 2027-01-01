@@ -96,7 +96,13 @@ fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
         SeriesExtrapolation::Error,
     )
     .unwrap();
-    let before = build_flat_curves(0.05, reset).insert_series(observations);
+    let curves = build_flat_curves(0.05, reset);
+    let error = swap
+        .value(&curves, date!(2025 - 01 - 03))
+        .expect_err("a swap past its reset needs the fixing")
+        .to_string();
+    assert!(error.contains("FIXING:USD_LIBOR_3M"), "{error}");
+    let before = curves.insert_series(observations);
     let after = before
         .clone()
         .with_published_fixings(reset, vec!["USD_LIBOR_3M".into()])

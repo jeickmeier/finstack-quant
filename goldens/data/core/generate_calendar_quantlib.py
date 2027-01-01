@@ -10,16 +10,21 @@ supported period when later, to 2050-12-31 that QuantLib closes. The
 test checks every weekday in that window against Finstack's calendar: a listed
 date must be a holiday and every other weekday a business day.
 
-Only pairs that agree on every weekday in the window are listed. The twelve
+Two further windows cover what that one leaves out. Four of the calendars are
+listed again for 2151, past the last year of the lunar and equinox tables, where
+every holiday comes from a rule. ``asx`` is listed from 2012 to 2025, the years in
+which it agrees with ``Australia(ASX)`` on every weekday.
+
+Only pairs that agree on every weekday in their window are listed. The twelve
 Finstack calendars below were checked against their nearest QuantLib 1.43
-calendar on 2026-12-05; ``bse``, ``jpx``, ``hkhk``, ``ficc_gsd``,
+calendar on 2026-12-05 over the main window; ``bse``, ``jpx``, ``hkhk``, ``ficc_gsd``,
 ``weekends_only`` and ``weekday-me`` have not been compared with QuantLib. Every date QuantLib closes and Finstack keeps open was checked
 against a primary source, as was every one-off Finstack closure below; for the
 four lunar calendars, Finstack-only closures rest on the per-date sources in
 their JSON (``sse``, ``nse``, and the ``hkex`` and ``sgsi`` exceptions) and on
 spot checks of the gazetted lists for rule-derived dates. ``hkex`` dates after
 2027 are statutory projections that no published list yet covers. Finstack is
-right wherever it was checked, so these calendars stay out:
+right wherever it was checked, so these calendars stay out of the main window:
 
 - ``sifma`` (``UnitedStates(GovernmentBond)``) and ``tsx`` (``Canada(TSX)``):
   QuantLib opens 12 September 2001. The Bond Market Association closed the US
@@ -97,28 +102,47 @@ PAIRS = {
     "nzau": ("NewZealand(NewZealand.Auckland)", ql.NewZealand(ql.NewZealand.Auckland), None),
     "brbd": ("Brazil(Brazil.Settlement)", ql.Brazil(ql.Brazil.Settlement), dt.date(2001, 1, 1)),
 }
+FAR_YEAR = 2151
+FAR_CALENDARS = ("nyse", "gblo", "target2", "usny")
+ASX = ("Australia(Australia.ASX)", ql.Australia(ql.Australia.ASX))
+ASX_WINDOW = (dt.date(2012, 1, 1), dt.date(2025, 12, 31))
 
 
-def weekday_holidays(calendar: ql.Calendar, start: dt.date) -> list[str]:
-    """Every weekday from ``start`` to ``END`` that ``calendar`` closes, as ISO dates."""
+def weekday_holidays(calendar: ql.Calendar, start: dt.date, end: dt.date) -> list[str]:
+    """Every weekday from ``start`` to ``end`` that ``calendar`` closes, as ISO dates."""
     holidays = []
     day = start
-    while day <= END:
+    while day <= end:
         if day.weekday() < 5 and not calendar.isBusinessDay(ql.Date(day.day, day.month, day.year)):
             holidays.append(day.isoformat())
         day += dt.timedelta(days=1)
     return holidays
 
 
+def case(case_id: str, calendar_id: str, label: str, calendar: ql.Calendar, start: dt.date, end: dt.date) -> dict:
+    """One Finstack calendar against its QuantLib counterpart over a window."""
+    return {
+        "id": case_id,
+        "description": f"{calendar_id} against QuantLib {label}",
+        "calendar": calendar_id,
+        "quantlib_calendar": label,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "weekday_holidays": weekday_holidays(calendar, start, end),
+    }
+
+
 def main() -> None:
     """Write the regenerated fixture."""
+    far_start, far_end = dt.date(FAR_YEAR, 1, 1), dt.date(FAR_YEAR, 12, 31)
     suite = {
         "meta": {
             "suite_id": "calendar_quantlib_parity",
             "description": (
                 "Weekday holidays of Finstack calendars that agree with a QuantLib calendar on every weekday "
-                f"from {START} to {END}. Each case lists the weekdays QuantLib closes; every other weekday "
-                "in the window is a business day."
+                f"of the case window: {START} to {END}, {FAR_YEAR} for four rule-based calendars and 2012 to "
+                "2025 for asx. Each case lists the weekdays QuantLib closes; every other weekday in the "
+                "window is a business day."
             ),
             "reference_source": {
                 "name": "QuantLib",
@@ -136,16 +160,15 @@ def main() -> None:
             "schema_version": 1,
         },
         "cases": [
-            {
-                "id": calendar_id,
-                "description": f"{calendar_id} against QuantLib {label}",
-                "calendar": calendar_id,
-                "quantlib_calendar": label,
-                "start_date": (supported or START).isoformat(),
-                "end_date": END.isoformat(),
-                "weekday_holidays": weekday_holidays(calendar, supported or START),
-            }
-            for calendar_id, (label, calendar, supported) in PAIRS.items()
+            *(
+                case(calendar_id, calendar_id, label, calendar, supported or START, END)
+                for calendar_id, (label, calendar, supported) in PAIRS.items()
+            ),
+            *(
+                case(f"{calendar_id}_{FAR_YEAR}", calendar_id, *PAIRS[calendar_id][:2], far_start, far_end)
+                for calendar_id in FAR_CALENDARS
+            ),
+            case("asx", "asx", *ASX, *ASX_WINDOW),
         ],
     }
     OUT.write_text(json.dumps(suite, indent=2) + "\n", encoding="utf-8")

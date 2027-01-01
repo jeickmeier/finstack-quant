@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "source": "generate_fra_strip.py in this directory: the closed form for a strip of two FRAs.",
+    "units": "Projection factor, one on the base date.",
+    "tolerance": "Absolute 5e-8: the solver stops at 1e-8 of value per unit notional, about four times that in a quarterly rate."
+  },
+  "inputs": {
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "fra-strip",
+        "quote_sets": {
+          "fras": [
+            "FRA-3X6",
+            "FRA-6X9"
+          ]
+        },
+        "steps": [
+          {
+            "id": "USD-SOFR-3M",
+            "quote_set": "fras",
+            "kind": "forward",
+            "curve_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "base_date": "2025-01-01",
+            "index_tenor": {
+              "count": 3,
+              "unit": "months"
+            },
+            "discount_curve_id": "USD-OIS",
+            "interpolation": "linear",
+            "conventions": {}
+          }
+        ],
+        "settings": {}
+      },
+      "market_data": [
+        {
+          "kind": "rate_quote",
+          "type": "fra",
+          "id": "FRA-3X6",
+          "index": "USD-SOFR-3M",
+          "start": {
+            "date": "2025-04-01"
+          },
+          "end": {
+            "date": "2025-07-01"
+          },
+          "rate": 0.047
+        },
+        {
+          "kind": "rate_quote",
+          "type": "fra",
+          "id": "FRA-6X9",
+          "index": "USD-SOFR-3M",
+          "start": {
+            "date": "2025-07-01"
+          },
+          "end": {
+            "date": "2025-10-01"
+          },
+          "rate": 0.048
+        }
+      ],
+      "prior_market": [
+        {
+          "kind": "discount_curve",
+          "id": "USD-OIS",
+          "base": "2025-01-01",
+          "day_count": "act_365f",
+          "interp_style": "log_linear",
+          "extrapolation": "extend",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.95
+            ],
+            [
+              5.0,
+              0.8
+            ]
+          ]
+        }
+      ]
+    },
+    "curve_id": "USD-SOFR-3M"
+  },
+  "expected": {
+    "factors": [
+      {
+        "date": "2025-04-01",
+        "factor": 0.9885212492571377
+      },
+      {
+        "date": "2025-07-01",
+        "factor": 0.9769149568393547
+      },
+      {
+        "date": "2025-10-01",
+        "factor": 0.9650766828629032
+      }
+    ],
+    "tolerance": 5e-08
+  }
+}

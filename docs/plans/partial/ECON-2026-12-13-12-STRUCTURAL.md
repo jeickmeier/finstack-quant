@@ -1,6 +1,6 @@
 # Econ stage 12 · Structural macroeconomics and policy
 
-Historical stage plan · [Remaining parity work](../todo/ECON-2026-12-13-PARITY.md) ·
+Historical stage plan · [Remaining validation](../todo/ECON-2026-12-31-VALIDATION.md) ·
 [Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
 [Statistical and numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md)
 

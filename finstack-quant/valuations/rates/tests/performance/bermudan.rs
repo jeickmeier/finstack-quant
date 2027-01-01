@@ -79,7 +79,7 @@ struct TreeReference {
     record_hash: String,
 }
 
-/// Match `benches/mc_pricing.rs` without sharing test work with its callbacks.
+/// A five-year semiannual Bermudan payer, first exercisable after one year.
 fn fixture() -> Fixture {
     let as_of = date!(2025 - 01 - 01);
     let swap_end = date!(2030 - 01 - 01);

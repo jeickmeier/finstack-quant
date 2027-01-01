@@ -1,32 +1,220 @@
-//! Fixed-size hot-path benchmarks for `finstack-quant-attribution`.
-//!
-//! Answers "how expensive is this call" at one representative size. Size
-//! sweeps live in `attribution_scale.rs`. Existing ids (`parallel_1_bond`,
-//! `waterfall_1_bond`, `parallel_5_bonds`) are preserved for baseline compare.
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
+//! Cost of each attribution call at one size. `attribution_scale` measures growth.
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/markets.rs"]
+mod markets;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_attribution::{
-    AttributionMethod, AttributionRequest, ExecutionPolicy, MarketRestoreFlags, MarketSnapshot,
-    ReturnContributionSpec, TaylorAttributionConfig, attribute_pnl, attribute_pnl_metrics_based,
-    attribute_return_contribution, default_waterfall_order, pnl_bridge,
-    translate_to_target_currency,
+    AttributionEnvelope, AttributionMethod, AttributionRequest, AttributionSpec, ExecutionPolicy,
+    MarketRestoreFlags, MarketSnapshot, ReturnContributionSpec, TaylorAttributionConfig,
+    attribute_pnl, attribute_pnl_metrics_based, attribute_return_contribution,
+    default_waterfall_order, pnl_bridge, translate_to_target_currency,
 };
+use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{Date, DayCount, StubKind};
+use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
+use finstack_quant_core::market_data::scalars::{InflationSeries, MarketScalar};
+use finstack_quant_core::market_data::term_structures::{HazardCurve, InflationCurve};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::money::Money;
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+use finstack_quant_core::types::Rate;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::PricingOptions;
+use finstack_quant_valuations::instruments::equity::spot::Equity;
+use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use finstack_quant_valuations::metrics::MetricId;
 use fixtures::{
-    BondMarkets, equity_markets, eur_fx_markets, parallel_spec_envelope, return_contribution_spec,
-    rich_markets, sample_bond, sample_equity, sample_eur_bond,
+    BASE_RATE, USD_OIS, build_flat_curve, calendar_date, return_contribution_spec, sample_bond,
 };
+use markets::BondMarkets;
 use std::hint::black_box;
 use std::sync::Arc;
+use time::Month;
+
+const EUR_OIS: &str = "EUR-OIS";
+
+fn sample_eur_bond(id: &str, maturity_year_offset: i32) -> Bond {
+    let issue = calendar_date(2025, 1, 1);
+    let maturity =
+        Date::from_calendar_date(2025 + maturity_year_offset, Month::January, 1).unwrap();
+    Bond::fixed(
+        id,
+        Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
+        Rate::from_decimal(0.05).expect("valid rate fixture"),
+        issue,
+        maturity,
+        StubKind::ShortFront,
+        EUR_OIS,
+    )
+    .unwrap()
+}
+
+/// Tenors in years of the ten knots on the credit and inflation curves.
+const TENORS: [f64; 10] = [0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 20.0, 30.0];
+
+/// Intensities that rise by 2 bp a year from `level`.
+fn hazard_curve(as_of: Date, level: f64) -> HazardCurve {
+    HazardCurve::builder("ACME-HAZ")
+        .base_date(as_of)
+        .knots(TENORS.map(|t| (t, level + 0.0002 * t)))
+        .recovery_rate(0.40)
+        .day_count(DayCount::Act365F)
+        .build()
+        .unwrap()
+}
+
+/// A price index that grows by 2% a year from `level`.
+fn cpi_curve(as_of: Date, level: f64) -> InflationCurve {
+    let mut knots = vec![(0.0, level)];
+    knots.extend(TENORS.map(|t| (t, level * (0.02 * t).exp())));
+    InflationCurve::builder("USD-CPI")
+        .series(InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ))
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .knots(knots)
+        .build()
+        .unwrap()
+}
+
+/// The bond markets with credit, inflation, FX and spot data that the bond does not use.
+fn rich_markets(shift_bp: f64) -> BondMarkets {
+    let lean = BondMarkets::new(shift_bp);
+    let hazard_t0 = hazard_curve(lean.as_of_t0, 0.0055);
+    let hazard_t1 = hazard_curve(lean.as_of_t1, 0.0060);
+    let cpi_t0 = cpi_curve(lean.as_of_t0, 100.0);
+    let cpi_t1 = cpi_curve(lean.as_of_t1, 100.2);
+    let fx_t0 = eur_usd(1.10);
+    let fx_t1 = eur_usd(1.12);
+
+    BondMarkets {
+        market_t0: lean
+            .market_t0
+            .insert(hazard_t0)
+            .expect("insert market curve")
+            .insert(cpi_t0)
+            .expect("insert market curve")
+            .insert_fx(fx_t0)
+            .insert_price(
+                "AAPL-SPOT",
+                MarketScalar::price(Money::new(180.0, Currency::USD).expect("valid money fixture")),
+            ),
+        market_t1: lean
+            .market_t1
+            .insert(hazard_t1)
+            .expect("insert market curve")
+            .insert(cpi_t1)
+            .expect("insert market curve")
+            .insert_fx(fx_t1)
+            .insert_price(
+                "AAPL-SPOT",
+                MarketScalar::price(Money::new(185.0, Currency::USD).expect("valid money fixture")),
+            ),
+        as_of_t0: lean.as_of_t0,
+        as_of_t1: lean.as_of_t1,
+        config: lean.config,
+    }
+}
+
+fn eur_usd(rate: f64) -> FxMatrix {
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
+        .unwrap();
+    FxMatrix::new(Arc::new(provider), None)
+}
+
+/// A EUR discount curve and EUR/USD rates.
+fn eur_fx_markets(shift_bp: f64) -> BondMarkets {
+    let as_of_t0 = calendar_date(2025, 1, 15);
+    let as_of_t1 = calendar_date(2025, 1, 16);
+    let fx_t0 = eur_usd(1.10);
+    let fx_t1 = eur_usd(1.12);
+    BondMarkets {
+        market_t0: MarketContext::new()
+            .insert(build_flat_curve(EUR_OIS, as_of_t0, BASE_RATE))
+            .expect("insert market curve")
+            .insert_fx(fx_t0),
+        market_t1: MarketContext::new()
+            .insert(build_flat_curve(
+                EUR_OIS,
+                as_of_t1,
+                BASE_RATE + shift_bp / 10_000.0,
+            ))
+            .expect("insert market curve")
+            .insert_fx(fx_t1),
+        as_of_t0,
+        as_of_t1,
+        config: FinstackConfig::default(),
+    }
+}
+
+fn sample_equity() -> Arc<dyn Instrument> {
+    Arc::new(
+        Equity::new("AAPL", "AAPL", Currency::USD, "USD-OIS")
+            .with_spot_id("AAPL-SPOT")
+            .with_quantity(100.0),
+    )
+}
+
+fn equity_markets() -> BondMarkets {
+    let as_of_t0 = calendar_date(2025, 1, 15);
+    let as_of_t1 = calendar_date(2025, 1, 16);
+    let disc_t0 = build_flat_curve(USD_OIS, as_of_t0, BASE_RATE);
+    let disc_t1 = build_flat_curve(USD_OIS, as_of_t1, BASE_RATE);
+    BondMarkets {
+        market_t0: MarketContext::new()
+            .insert(disc_t0)
+            .expect("insert market curve")
+            .insert_price(
+                "AAPL-SPOT",
+                MarketScalar::price(Money::new(180.0, Currency::USD).expect("valid money fixture")),
+            ),
+        market_t1: MarketContext::new()
+            .insert(disc_t1)
+            .expect("insert market curve")
+            .insert_price(
+                "AAPL-SPOT",
+                MarketScalar::price(Money::new(185.0, Currency::USD).expect("valid money fixture")),
+            ),
+        as_of_t0,
+        as_of_t1,
+        config: FinstackConfig::default(),
+    }
+}
+
+fn parallel_spec_envelope(shift_bp: f64) -> AttributionEnvelope {
+    let markets = BondMarkets::new(shift_bp);
+    let bond = sample_bond("BENCH-BOND-SPEC", 5);
+    let market_t0 =
+        MarketContextState::try_from(&markets.market_t0).expect("coherent market snapshot");
+    let market_t1 =
+        MarketContextState::try_from(&markets.market_t1).expect("coherent market snapshot");
+    AttributionEnvelope::new(AttributionSpec {
+        instrument: InstrumentJson::Bond(bond),
+        inputs: finstack_quant_attribution::AttributionInputs {
+            market_t0,
+            market_t1,
+            options: finstack_quant_attribution::AttributionOptions::new(
+                markets.as_of_t0,
+                markets.as_of_t1,
+                AttributionMethod::Parallel,
+            ),
+        },
+    })
+}
 
 fn bench_attribution_parallel_1_bond(c: &mut Criterion) {
     let fx = BondMarkets::new(5.0);
@@ -222,7 +410,7 @@ fn bench_hot_paths(c: &mut Criterion) {
                         black_box(&lean.market_t1),
                         black_box(lean.as_of_t0),
                         black_box(lean.as_of_t1),
-                        &finstack_quant_core::config::FinstackConfig::default(),
+                        &FinstackConfig::default(),
                     )
                 },
             )
@@ -243,7 +431,7 @@ fn bench_hot_paths(c: &mut Criterion) {
                         black_box(&lean.market_t1),
                         black_box(lean.as_of_t0),
                         black_box(lean.as_of_t1),
-                        &finstack_quant_core::config::FinstackConfig::default(),
+                        &FinstackConfig::default(),
                     )
                 },
             )

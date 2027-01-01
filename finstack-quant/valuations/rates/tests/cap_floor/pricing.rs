@@ -486,8 +486,14 @@ fn test_seasoned_caplet_uses_historical_fixing_after_reset() {
         .expect("insert market curve")
         .insert(fwd_curve)
         .expect("insert market curve")
-        .insert_surface(vol_surface)
-        .insert_series(fixings);
+        .insert_surface(vol_surface);
+    let error = caplet
+        .value(&market, as_of)
+        .expect_err("a fixed unpaid caplet needs its fixing")
+        .to_string();
+    assert!(error.contains("FIXING:USD_LIBOR_3M"), "{error}");
+    assert!(error.contains("2024-01-02"), "{error}");
+    let market = market.insert_series(fixings);
 
     let pv = caplet.value(&market, as_of).unwrap().amount();
 

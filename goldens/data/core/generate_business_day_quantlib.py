@@ -43,6 +43,7 @@ REGISTERED = {
     "gblo": ("UnitedKingdom(Settlement)", ql.UnitedKingdom(ql.UnitedKingdom.Settlement)),
     "usny": ("UnitedStates(FederalReserve)", ql.UnitedStates(ql.UnitedStates.FederalReserve)),
     "nyse": ("UnitedStates(NYSE)", ql.UnitedStates(ql.UnitedStates.NYSE)),
+    "jpto": ("Japan()", ql.Japan()),
     "weekends_only": ("WeekendsOnly()", ql.WeekendsOnly()),
 }
 
@@ -93,9 +94,9 @@ def calendar(spec: str | dict) -> tuple[dict, ql.Calendar]:
     if len(members) == 1:
         label, cal = REGISTERED[spec]
         return {"calendar": spec, "quantlib_calendar": label}, cal
-    (left_label, left), (right_label, right) = (REGISTERED[m] for m in members)
-    joint = ql.JointCalendar(left, right, ql.JoinHolidays)
-    return {"calendar": spec, "quantlib_calendar": f"JointCalendar({left_label}, {right_label}, JoinHolidays)"}, joint
+    labels, calendars = zip(*(REGISTERED[m] for m in members), strict=True)
+    joint = ql.JointCalendar(*calendars, ql.JoinHolidays)
+    return {"calendar": spec, "quantlib_calendar": f"JointCalendar({', '.join(labels)}, JoinHolidays)"}, joint
 
 
 def adjust_cases(case_id: str, spec: str | dict, date: str, description: str) -> list[dict]:
@@ -210,6 +211,7 @@ CASES: list[dict] = [
     advance_case("joint_gblo_target2_plus_twenty", "gblo+target2", "2025-04-17", 20, "Across May holidays."),
     advance_case("joint_gblo_nyse_over_memorial_day", "gblo+nyse", "2025-05-23", 1, "Across a shared holiday."),
     advance_case("joint_gblo_nyse_minus_sixty", "gblo+nyse", "2026-01-02", -60, "Back across year-end holidays."),
+    advance_case("joint_usny_target2_jpto_plus_two", "usny+target2+jpto", "2025-01-02", 2, "Over a Tokyo holiday."),
     advance_case("custom_long_closure_forward", LONG, "2024-12-31", 1, "Over a 120-day closure."),
     advance_case("custom_long_closure_backward", LONG, "2025-05-01", -1, "Back over a 120-day closure."),
     advance_case("custom_long_closure_closed_start", LONG, "2025-02-01", 1, "From inside the closure."),
@@ -237,6 +239,7 @@ CASES: list[dict] = [
     count_case("count_nyse_2025", "nyse", "2025-01-01", "2026-01-01", "NYSE sessions in 2025."),
     count_case("count_joint_gblo_target2_2025", "gblo+target2", "2025-01-01", "2026-01-01", "Joint 2025."),
     count_case("count_joint_gblo_nyse_2020_2030", "gblo+nyse", "2020-01-01", "2031-01-01", "Joint, 11 years."),
+    count_case("count_joint_usny_target2_jpto_2025", "usny+target2+jpto", "2025-01-01", "2026-01-01", "Three members."),
     count_case("count_custom_long_closure", LONG, "2024-12-01", "2025-06-01", "Across a 120-day closure."),
     count_case("count_custom_closed_june", JUNE, "2025-05-26", "2025-07-08", "Across a fully closed month."),
     count_case("count_custom_inside_closure", LONG, "2025-02-01", "2025-03-01", "Entirely closed."),

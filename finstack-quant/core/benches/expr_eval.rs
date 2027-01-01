@@ -13,28 +13,6 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::expr::{BinOp, CompiledExpr, Expr, Function, SimpleContext};
 use std::hint::black_box;
 
-// NumPy binary64 controls retain signed zero and intermediate rounding.
-// Null marks a required NaN. Only transcendental functions and two-decimal
-// rounding allow an absolute difference from the independent worksheet.
-fn check_rows(actual: &[f64], case: &str, tolerance: Option<f64>) {
-    let mut references: std::collections::BTreeMap<String, Vec<Option<f64>>> =
-        serde_json::from_str(include_str!("data/expression.json")).expect("expression controls");
-    let expected = references.remove(case).expect("expression case");
-    assert_eq!(actual.len(), expected.len());
-    for (row, (&value, reference)) in actual.iter().zip(expected).enumerate() {
-        match (reference, tolerance) {
-            (None, _) => assert!(value.is_nan(), "{case} row {row} must be NaN"),
-            (Some(target), None) => {
-                assert_eq!(value.to_bits(), target.to_bits(), "{case} row {row}")
-            }
-            (Some(target), Some(bound)) => assert!(
-                (value - target).abs() <= bound,
-                "{case} row {row}, got {value}, expected {target}"
-            ),
-        }
-    }
-}
-
 /// Build an arithmetic chain over distinct columns, sharing the 0.5 literal.
 fn build_expr(n_cols: usize) -> Expr {
     let mut acc = Expr::column("c0");
@@ -63,7 +41,6 @@ fn benchmark_eval(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{n_cols}cols_{n_rows}rows")),
             &(n_cols, n_rows),
             |b, _| {
-                // Criterion selects this case before any fixture or preflight work.
                 let names: Vec<String> = (0..n_cols).map(|i| format!("c{i}")).collect();
                 let ctx = SimpleContext::new(names).expect("context");
                 let data: Vec<Vec<f64>> = (0..n_cols)
@@ -77,10 +54,9 @@ fn benchmark_eval(c: &mut Criterion) {
                 let compiled =
                     CompiledExpr::new(build_expr(n_cols)).expect("elementwise expression compiles");
 
-                let checked = compiled.eval(&ctx, &cols, n_rows).expect("preflight eval");
-                assert_eq!(checked.len(), n_rows);
-                check_rows(&checked, &format!("chain_{n_cols}"), None);
-                drop(checked);
+                let rows = compiled.eval(&ctx, &cols, n_rows).expect("eval");
+                assert_eq!(rows.len(), n_rows);
+                drop(rows);
 
                 b.iter(|| {
                     let res = compiled
@@ -114,11 +90,10 @@ fn benchmark_compile(c: &mut Criterion) {
                     })
                     .collect();
                 let cols: Vec<&[f64]> = data.iter().map(Vec::as_slice).collect();
-                let compiled = CompiledExpr::new(expr.clone()).expect("compile preflight");
-                let checked = compiled.eval(&ctx, &cols, 16).expect("eval preflight");
-                assert_eq!(checked.len(), 16);
-                check_rows(&checked, &format!("compile_{n_cols}"), None);
-                drop((compiled, checked));
+                let compiled = CompiledExpr::new(expr.clone()).expect("compile expr");
+                let rows = compiled.eval(&ctx, &cols, 16).expect("eval");
+                assert_eq!(rows.len(), 16);
+                drop((compiled, rows));
 
                 b.iter(|| {
                     let compiled =
@@ -160,10 +135,9 @@ fn benchmark_branch_and_div(c: &mut Criterion) {
         let cols: Vec<&[f64]> = vec![&c0, &c1, &c2];
         let compiled = CompiledExpr::new(build_branch_div_expr()).expect("branch expr compiles");
 
-        let checked = compiled.eval(&ctx, &cols, N_ROWS).expect("preflight");
-        assert_eq!(checked.len(), N_ROWS);
-        check_rows(&checked, "branch", None);
-        drop(checked);
+        let rows = compiled.eval(&ctx, &cols, N_ROWS).expect("eval");
+        assert_eq!(rows.len(), N_ROWS);
+        drop(rows);
 
         b.iter(|| {
             black_box(
@@ -202,10 +176,9 @@ fn benchmark_scalar_functions(c: &mut Criterion) {
             ),
         );
         let compiled = CompiledExpr::new(expr).expect("scalar fns compile");
-        let checked = compiled.eval(&ctx, &cols, N_ROWS).expect("preflight");
-        assert_eq!(checked.len(), N_ROWS);
-        check_rows(&checked, "scalar", Some(1e-12));
-        drop(checked);
+        let rows = compiled.eval(&ctx, &cols, N_ROWS).expect("eval");
+        assert_eq!(rows.len(), N_ROWS);
+        drop(rows);
 
         b.iter(|| {
             black_box(
@@ -225,9 +198,6 @@ fn benchmark_scalar_functions(c: &mut Criterion) {
             vec![Expr::column("c0"), Expr::literal(0.25), Expr::literal(1.75)],
         );
         let compiled = CompiledExpr::new(expr).expect("clamp compiles");
-        let checked = compiled.eval(&ctx, &cols, N_ROWS).expect("preflight");
-        check_rows(&checked, "clamp", None);
-        drop(checked);
 
         b.iter(|| {
             black_box(
@@ -244,9 +214,6 @@ fn benchmark_scalar_functions(c: &mut Criterion) {
         let cols: Vec<&[f64]> = vec![&c0];
         let expr = Expr::call(Function::Round, vec![Expr::column("c0")]);
         let compiled = CompiledExpr::new(expr).expect("round 0dp compiles");
-        let checked = compiled.eval(&ctx, &cols, N_ROWS).expect("preflight");
-        check_rows(&checked, "round_0", None);
-        drop(checked);
 
         b.iter(|| {
             black_box(
@@ -267,9 +234,6 @@ fn benchmark_scalar_functions(c: &mut Criterion) {
             vec![Expr::column("c0"), Expr::literal(2.0)],
         );
         let compiled = CompiledExpr::new(expr).expect("round 2dp compiles");
-        let checked = compiled.eval(&ctx, &cols, N_ROWS).expect("preflight");
-        check_rows(&checked, "round_2", Some(1e-12));
-        drop(checked);
 
         b.iter(|| {
             black_box(
@@ -306,10 +270,6 @@ fn benchmark_nan_columns(c: &mut Criterion) {
             .collect();
         let cols: Vec<&[f64]> = data.iter().map(Vec::as_slice).collect();
         let compiled = CompiledExpr::new(build_expr(n_cols)).expect("arith compiles");
-        let checked = compiled.eval(&ctx, &cols, N_ROWS).expect("preflight");
-        check_rows(&checked, "nan_chain", None);
-        assert_eq!(checked.iter().filter(|v| v.is_nan()).count(), 26);
-        drop(checked);
 
         b.iter(|| {
             black_box(
@@ -355,10 +315,6 @@ fn benchmark_nan_columns(c: &mut Criterion) {
             ),
         );
         let compiled = CompiledExpr::new(expr).expect("branch fn nan compiles");
-        let checked = compiled.eval(&ctx, &cols, N_ROWS).expect("preflight");
-        check_rows(&checked, "nan_branch", Some(1e-12));
-        assert_eq!(checked.iter().filter(|v| v.is_nan()).count(), 26);
-        drop(checked);
 
         b.iter(|| {
             black_box(
@@ -389,10 +345,8 @@ fn benchmark_one_row(c: &mut Criterion) {
     let ctx = SimpleContext::new(["signal", "vol_a", "vol_b"]).expect("columns");
     let cols: [&[f64]; 3] = [&[-0.5], &[0.2], &[0.16]];
     let compiled = CompiledExpr::try_from(&expr).expect("one-row expression compiles");
-    let checked = compiled.eval(&ctx, &cols, 1).expect("preflight");
-    // A negative signal selects the ratio 0.20 / 0.16, inside the clamp bounds.
-    assert_eq!(checked.len(), 1);
-    assert!((checked[0] - 1.25).abs() <= 1e-12);
+    let rows = compiled.eval(&ctx, &cols, 1).expect("eval");
+    assert_eq!(rows.len(), 1);
 
     group.bench_function("compile_and_eval", |b| {
         b.iter(|| {

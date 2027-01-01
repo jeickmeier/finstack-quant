@@ -6,7 +6,7 @@ rows to the Julia comparison counts.
 
 **Release qualification remains open.** The [external comparisons](../../../../goldens/data/econ/julia/README.md)
 cover specific inputs and conventions within the rows below.
-This reconciliation compares the [frozen CSV](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
+This reconciliation compares the [frozen CSV](../../../../docs/plans/complete/ECON-2026-12-13-COVERAGE.csv)
 for [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
 with the [Quant 0.11.0 development evidence](EVIDENCE.md). It measures
 which source rows have a documented comparison or example. A row can

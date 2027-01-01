@@ -42,5 +42,9 @@ harness = false
 name = "analytics_coverage"
 harness = false
 
+[[bench]]
+name = "memory"
+harness = false
+
 [lints]
 workspace = true

@@ -1041,6 +1041,9 @@ entities and 20 periods, and 127 ms after dropping about one row in
 eleven. The balanced panel took one sweep of the fixed effects. The
 90,909-row unbalanced panel took nine. Both retained rank 5,029.
 
+The [bench README](benches/README.md) describes the heap target, which reports the
+peak heap of the large cases.
+
 There is currently no Python `econ` benchmark class in
 `finstack-quant-py/benchmarks/bench_bindings.py`.
 

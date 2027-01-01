@@ -7,10 +7,8 @@
 //! Barrier cases price total at-hit rebates under continuous and quarterly monitoring, plus
 //! analytical barrier FD Greeks (`barrier_option_fd_greeks_5_metrics`).
 //!
-//! Equity path-dependent MC benchmarks (`autocallable_mc`, `cliquet_option_mc`) live in
+//! Equity path-dependent MC benchmarks (autocallable and cliquet) live in
 //! `finstack-quant-valuations-equity`'s `equity_exotics_pricing` target.
-
-#![allow(clippy::unwrap_used)]
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -21,7 +19,7 @@ use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, BarrierType, CurveId, PayoutTiming, PriceId};
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
@@ -36,14 +34,15 @@ use finstack_quant_valuations_exotics::exotics::barrier_option::BarrierOption;
 use finstack_quant_valuations_exotics::exotics::lookback_option::{LookbackOption, LookbackType};
 use std::hint::black_box;
 use time::Month;
+use time::macros::date;
 
 #[path = "../../benches/support/equity_mc.rs"]
 mod equity_mc;
-use equity_mc::{as_of, assert_usd_value, create_mc_market, fixture_fields};
-#[path = "../../benches/support/record.rs"]
-mod record;
+use equity_mc::{as_of, create_mc_market};
 #[path = "../../benches/support/mod.rs"]
 mod support;
+
+const EXPIRY: Date = date!(2026 - 01 - 01);
 
 fn exotics_pricer_registry() -> PricerRegistry {
     let mut registry = PricerRegistry::new();
@@ -53,22 +52,29 @@ fn exotics_pricer_registry() -> PricerRegistry {
     registry
 }
 
-fn asian_option(mc_paths: usize) -> AsianOption {
-    let expiry = Date::from_calendar_date(2026, Month::January, 1).unwrap();
+/// First of each month from February to December 2025, then the expiry.
+fn monthly_observations() -> Vec<Date> {
+    (2..=12_u8)
+        .map(|month| {
+            let month = Month::try_from(month).expect("month");
+            Date::from_calendar_date(2025, month, 1).expect("observation date")
+        })
+        .chain(std::iter::once(EXPIRY))
+        .collect()
+}
+
+fn asian_option(mc_paths: usize, fixing_dates: Vec<Date>) -> AsianOption {
     AsianOption {
         id: "ASIAN-BENCH".into(),
         underlying_ticker: "SPOT".to_string(),
         spot_id: "SPOT".into(),
         strike: 100.0,
         option_type: OptionType::Call,
-        expiry,
+        expiry: EXPIRY,
         quantity: 1.0,
         currency: Currency::USD,
         averaging_method: AveragingMethod::Arithmetic,
-        fixing_dates: vec![
-            Date::from_calendar_date(2025, Month::July, 1).unwrap(),
-            expiry,
-        ],
+        fixing_dates,
         day_count: DayCount::Act365F,
         discount_curve_id: "USD-OIS".into(),
         vol_surface_id: "SPOT_VOL".into(),
@@ -82,7 +88,6 @@ fn asian_option(mc_paths: usize) -> AsianOption {
 }
 
 fn lookback_option(mc_paths: usize) -> LookbackOption {
-    let expiry = Date::from_calendar_date(2026, Month::January, 1).unwrap();
     LookbackOption::builder()
         .id("LOOKBACK-BENCH".into())
         .monitoring_start_opt(Some(as_of()))
@@ -90,7 +95,7 @@ fn lookback_option(mc_paths: usize) -> LookbackOption {
         .strike_opt(Some(100.0))
         .option_type(OptionType::Call)
         .lookback_type(LookbackType::FixedStrike)
-        .expiry(expiry)
+        .expiry(EXPIRY)
         .quantity(1.0)
         .currency(Currency::USD)
         .day_count(DayCount::Act365F)
@@ -99,29 +104,18 @@ fn lookback_option(mc_paths: usize) -> LookbackOption {
         .vol_surface_id(CurveId::new("SPOT_VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPOT_DIV")))
         .monitoring(Monitoring::Discrete {
-            // Monthly contractual observations through expiry.
-            observation_dates: (2..=12)
-                .map(|month| {
-                    Date::from_calendar_date(2025, Month::try_from(month).unwrap(), 1).unwrap()
-                })
-                .chain(std::iter::once(expiry))
-                .collect(),
+            observation_dates: monthly_observations(),
         })
         .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_mc_paths(mc_paths))
         .attributes(Attributes::new())
         .observed_max_opt(None)
         .build()
-        .unwrap()
+        .expect("lookback option")
 }
 
 fn bench_asian_option_mc(c: &mut Criterion) {
     let mut group = c.benchmark_group("asian_option_mc");
-    // These dated options have no control pilot. Compare the raw arithmetic
-    // call mean in USD on the independent Philox4x32-10 GBM panel.
-    let references: serde_json::Value =
-        serde_json::from_str(include_str!("../tests/performance/asian_option.json"))
-            .expect("seeded Asian references");
-    // Register the 10,000-path/12-fixing pivot only once across the two axes.
+    // The path axis and the fixing axis share the 10,000-path, 12-fixing case.
     for (name, paths, fixing_count, seasoned) in [
         ("2500", 2_500_usize, 2, false),
         ("paths_2500_fixings_12", 2_500, 12, false),
@@ -131,39 +125,27 @@ fn bench_asian_option_mc(c: &mut Criterion) {
         ("paths_10000_fixings_52", 10_000, 52, false),
         ("seasoned_paths_10000_fixings_12_past_6", 10_000, 12, true),
     ] {
-        let case = format!("asian_option_mc/{name}");
-        let expected = references[&case]["base"]["mean_x"]
-            .as_f64()
-            .expect("base case value");
         group.throughput(Throughput::Elements(paths as u64));
         group.bench_with_input(BenchmarkId::from_parameter(name), &paths, |b, &paths| {
             let as_of = if seasoned {
-                Date::from_calendar_date(2025, Month::July, 1).expect("seasoned valuation date")
+                date!(2025 - 07 - 01)
             } else {
                 as_of()
             };
             let market = create_mc_market(as_of);
-            let mut option = asian_option(paths);
-            if fixing_count == 12 {
-                option.fixing_dates = (2..=12)
-                    .map(|month| Date::from_calendar_date(2025, Month::try_from(month).unwrap(), 1).unwrap())
-                    .chain(std::iter::once(option.expiry))
-                    .collect();
-            } else if fixing_count == 52 {
-                option.fixing_dates = (1..=52)
-                    .map(|i| as_of + time::Duration::days(365 * i / 52))
-                    .collect();
-            }
+            let fixing_dates = match fixing_count {
+                2 => vec![date!(2025 - 07 - 01), EXPIRY],
+                12 => monthly_observations(),
+                n => (1..=n as i64)
+                    .map(|i| as_of + time::Duration::days(365 * i / n as i64))
+                    .collect(),
+            };
+            let mut option = asian_option(paths, fixing_dates);
             if seasoned {
-                option.past_fixings = option.fixing_dates.iter().copied().take(6)
-                    .zip([98.0, 101.0, 99.0, 102.0, 103.0, 100.0])
-                    .collect();
+                let past = option.fixing_dates.iter().copied();
+                option.past_fixings = past.zip([98.0, 101.0, 99.0, 102.0, 103.0, 100.0]).collect();
             }
             let registry = exotics_pricer_registry();
-            assert_eq!(option.instrument_pricing_overrides.model_config.mc_paths, Some(paths));
-            assert_eq!(option.instrument_pricing_overrides.model_config.asian_control_pilot_groups, None);
-            assert_eq!(option.fixing_dates.len(), fixing_count);
-            assert_eq!(option.past_fixings.len(), if seasoned { 6 } else { 0 });
             support::bench(
                 b,
                 || {
@@ -178,17 +160,7 @@ fn bench_asian_option_mc(c: &mut Criterion) {
                         )
                         .expect("Asian Monte Carlo price")
                 },
-                |result| {
-                    assert_usd_value(&result.value);
-                    assert_eq!(result.provenance.as_ref().expect("pricing provenance").model, ModelKey::MonteCarloGBM);
-                    assert!((result.value.amount() - expected).abs() <= 1e-10);
-                    record::capture(&case, || {
-                        serde_json::json!({
-                            "fixture": fixture_fields(&option, &market, as_of, ModelKey::MonteCarloGBM),
-                            "output": {"valuation": result},
-                        })
-                    });
-                },
+                |result| assert!(result.value.amount().is_finite()),
             );
         });
     }
@@ -204,10 +176,6 @@ fn bench_lookback_option_mc(c: &mut Criterion) {
         let market = create_mc_market(as_of);
         let option = lookback_option(paths as usize);
         assert_eq!(option.default_model(), ModelKey::MonteCarloGBM);
-        assert_eq!(
-            option.instrument_pricing_overrides.model_config.mc_paths,
-            Some(paths as usize)
-        );
         support::bench(
             b,
             || {
@@ -215,15 +183,7 @@ fn bench_lookback_option_mc(c: &mut Criterion) {
                     .value(black_box(&market), black_box(as_of))
                     .expect("lookback Monte Carlo price")
             },
-            |value| {
-                assert_usd_value(value);
-                record::capture(&format!("lookback_option_mc/{paths}"), || {
-                    serde_json::json!({
-                        "fixture": fixture_fields(&option, &market, as_of, ModelKey::MonteCarloGBM),
-                        "output": {"value": value},
-                    })
-                });
-            },
+            |value| assert!(value.amount().is_finite()),
         );
     });
     group.finish();
@@ -231,7 +191,7 @@ fn bench_lookback_option_mc(c: &mut Criterion) {
 
 fn bench_barrier_monitoring(c: &mut Criterion) {
     let as_of = as_of();
-    let mut group = c.benchmark_group("barrier_monitoring");
+    let mut group = c.benchmark_group("barrier_monitoring_10_knots");
     for (monitoring_name, monitoring) in [
         ("continuous", Monitoring::Continuous),
         (
@@ -250,12 +210,27 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
         ] {
             group.bench_function(format!("{monitoring_name}/{model_name}"), |b| {
                 let market = create_mc_market(as_of)
-                    .insert_price("HESTON_KAPPA", MarketScalar::unitless(2.0).expect("valid scalar"))
-                    .insert_price("HESTON_THETA", MarketScalar::unitless(0.0625).expect("valid scalar"))
-                    .insert_price("HESTON_SIGMA_V", MarketScalar::unitless(0.3).expect("valid scalar"))
-                    .insert_price("HESTON_RHO", MarketScalar::unitless(-0.5).expect("valid scalar"))
-                    .insert_price("HESTON_V0", MarketScalar::unitless(0.0625).expect("valid scalar"));
-                let mut option = BarrierOption::example().unwrap();
+                    .insert_price(
+                        "HESTON_KAPPA",
+                        MarketScalar::unitless(2.0).expect("valid scalar"),
+                    )
+                    .insert_price(
+                        "HESTON_THETA",
+                        MarketScalar::unitless(0.0625).expect("valid scalar"),
+                    )
+                    .insert_price(
+                        "HESTON_SIGMA_V",
+                        MarketScalar::unitless(0.3).expect("valid scalar"),
+                    )
+                    .insert_price(
+                        "HESTON_RHO",
+                        MarketScalar::unitless(-0.5).expect("valid scalar"),
+                    )
+                    .insert_price(
+                        "HESTON_V0",
+                        MarketScalar::unitless(0.0625).expect("valid scalar"),
+                    );
+                let mut option = BarrierOption::example().expect("barrier option");
                 option.expiry = as_of + time::Duration::days(365);
                 option.strike = 100.0;
                 option.barrier = 120.0;
@@ -269,10 +244,11 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
                 option.instrument_pricing_overrides =
                     InstrumentPricingOverrides::default().with_mc_paths(2_500);
                 option.monitoring = monitoring.clone();
+                option.monitoring_start_date =
+                    matches!(monitoring, Monitoring::Continuous).then_some(as_of);
                 let registry = exotics_pricer_registry();
                 let key = PricerKey::new(InstrumentType::BarrierOption, model);
                 let pricer = registry.get_pricer(key).expect("barrier model available");
-                assert_eq!(pricer.key(), key);
                 support::bench(
                     b,
                     || {
@@ -280,13 +256,7 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
                             .price_dyn(black_box(&option), black_box(&market), black_box(as_of))
                             .expect("barrier model price")
                     },
-                    |result| {
-                        assert_usd_value(&result.value);
-                        record::capture(&format!("barrier_monitoring/{monitoring_name}/{model_name}"), || {
-                            let fixture = fixture_fields(&option, &market, as_of, model);
-                            serde_json::json!({"fixture": fixture, "output": {"valuation": result}})
-                        });
-                    },
+                    |result| assert!(result.value.amount().is_finite()),
                 );
             });
         }
@@ -338,9 +308,9 @@ fn create_barrier_fd_market() -> MarketContext {
         ])
         .interp(InterpStyle::Linear)
         .day_count(DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
-        .unwrap();
+        .expect("discount curve");
     let vol_surface = VolSurface::from_grid(
         "SPX_VOL",
         &[0.25, 0.5, 1.0, 2.0],
@@ -353,7 +323,7 @@ fn create_barrier_fd_market() -> MarketContext {
         },
         None,
     )
-    .unwrap();
+    .expect("volatility surface");
 
     MarketContext::new()
         .insert(disc)
@@ -382,8 +352,6 @@ fn bench_barrier_option_fd_greeks(c: &mut Criterion) {
             MetricId::Volga,
         ];
         assert_eq!(option.default_model(), ModelKey::BarrierBSContinuous);
-        assert!(option.expiry > as_of);
-        assert!(option.barrier < 100.0);
         support::bench(
             b,
             || {
@@ -397,17 +365,8 @@ fn bench_barrier_option_fd_greeks(c: &mut Criterion) {
                     .expect("barrier option finite-difference Greeks")
             },
             |result| {
-                assert_eq!(result.value.currency(), Currency::USD);
-                assert!(result.value.amount().is_finite());
-                for metric in &greeks {
-                    assert!(
-                        result
-                            .get_measures()
-                            .get(metric)
-                            .expect("requested Greek")
-                            .is_finite()
-                    );
-                }
+                let measures = result.get_measures();
+                assert!(greeks.iter().all(|metric| measures.contains_key(metric)));
             },
         );
     });

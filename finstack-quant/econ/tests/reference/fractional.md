@@ -1,7 +1,7 @@
 # Stage 10.2 · Fractional integration
 
 D086 and the fractional part of E085 in the
-[frozen inventory](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv).
+[frozen inventory](../../../../docs/plans/complete/ECON-2026-12-13-COVERAGE.csv).
 The [Rust tests](../fractional.rs) for Quant 0.11.0 development use fixed
 targets from the [offline worksheet](fractional.R). Run
 `Rscript --vanilla finstack-quant/econ/tests/reference/fractional.R` with

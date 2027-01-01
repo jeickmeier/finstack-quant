@@ -1,6 +1,6 @@
 # Econ stage 9 · Time series and structural macroeconometrics
 
-Historical stage plan · [Remaining parity work](../todo/ECON-2026-12-13-PARITY.md) ·
+Historical stage plan · [Remaining validation](../todo/ECON-2026-12-31-VALIDATION.md) ·
 [Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
 [Numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md)
 

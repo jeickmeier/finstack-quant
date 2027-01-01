@@ -802,6 +802,7 @@ fn american_tree_prices_per_greek_menu() {
     let as_of = date(2025, 1, 1);
     let opt = option(date(2026, 1, 1), OptionType::Call, ExerciseStyle::American);
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.01);
+    let value = opt.value(&curves, as_of).expect("American option");
     for (ids, count) in [
         (vec![], 1),
         (vec![MetricId::Delta], 3),
@@ -827,6 +828,7 @@ fn american_tree_prices_per_greek_menu() {
             .price_with_metrics(&curves, as_of, &ids, PricingOptions::default())
             .expect("American option");
         assert_eq!(black::TREE_PRICES.with(|n| n.get()), count, "{ids:?}");
+        assert_eq!(result.value, value, "{ids:?}");
         for id in ids {
             assert!(result.metric(id).is_some_and(|v| v.is_finite() && v != 0.0));
         }

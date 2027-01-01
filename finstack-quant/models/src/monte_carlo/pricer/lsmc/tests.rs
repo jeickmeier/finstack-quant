@@ -80,6 +80,50 @@ fn put() -> OptionMarketParams {
     }
 }
 
+/// Monthly put, 5,000 antithetic pairs per stage: legs in the money, pairs with
+/// such a leg and exercised training legs on each date. The counts come from
+/// NumPy on the same normals, with `Polynomial.fit` on the in-the-money legs.
+#[test]
+fn exercise_counts_match_an_independent_quadratic_regression() {
+    let result = LsmcPricer::new(LsmcSettings {
+        time_grid: TimeGridSpec::Uniform {
+            expiry: 1.0,
+            num_steps: 12,
+        },
+        exercise_at_start: false,
+        training_paths: 5000,
+        num_paths: 5000,
+        ..settings()
+    })
+    .unwrap()
+    .price_american(&OptionMarketParams {
+        dividend_yield: 0.02,
+        ..put()
+    })
+    .unwrap();
+    let counts: Vec<_> = result
+        .exercise_boundary
+        .iter()
+        .map(|p| [p.step, p.itm_paths, p.itm_groups, p.exercised_paths])
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            [1, 4948, 4948, 10],
+            [2, 4928, 4928, 0],
+            [3, 4901, 4901, 452],
+            [4, 4893, 4893, 484],
+            [5, 4854, 4854, 1021],
+            [6, 4842, 4842, 907],
+            [7, 4848, 4848, 1164],
+            [8, 4839, 4839, 1717],
+            [9, 4820, 4820, 2027],
+            [10, 4826, 4826, 2075],
+            [11, 4822, 4822, 2745],
+        ]
+    );
+}
+
 // The host bindings turn this kind into the documented `ValueError`.
 #[test]
 fn an_exhausted_iteration_budget_is_a_validation_error() {

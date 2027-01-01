@@ -1,19 +1,19 @@
-//! Checked execution shared by valuation benchmarks.
+//! Timing helper shared by the valuation benches.
 
 use criterion::Bencher;
 use std::hint::black_box;
 
-/// Validate the selected operation outside its timing loop, then measure it.
+/// Run `operation` once untimed, check the shape of its output, then time it.
 ///
-/// Call this inside Criterion's selected-case closure so unselected cases do
-/// not execute their preflight. `operation` must require success on every call
-/// (for example with `expect`), including the measured calls. Structural and
-/// numerical output checks belong in `validate`, outside the measured loop.
+/// Call this inside the closure of the case, so that a case that is not selected
+/// does not run.
 ///
 /// # Arguments
-/// - `bencher`: Criterion's runner for the selected case; only `iter` is timed.
-/// - `operation`: The same successful pricing operation for preflight and timing.
-/// - `validate`: Untimed assertions on the selected operation's successful output.
+/// - `bencher`: Criterion's runner for the case. Only its `iter` loop is timed.
+/// - `operation`: The operation to time. It must panic when it fails, for example
+///   with `expect`.
+/// - `validate`: Shape check on the untimed output, such as the number of rows. It
+///   stops a failed setup from being timed as work. It does not check values.
 pub fn bench<T>(
     bencher: &mut Bencher<'_>,
     mut operation: impl FnMut() -> T,

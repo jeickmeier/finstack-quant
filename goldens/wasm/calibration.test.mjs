@@ -25,3 +25,20 @@ test('a tranche on the Student-t fit is worth its discounted cash upfront', () =
     market.free();
   }
 });
+
+test('a FRA strip calibrates to its closed-form projection factors', () => {
+  const { inputs, expected } = load('calibration/fra_strip.json');
+  const state = calibration.calibrate(inputs.envelope).result.final_market;
+  const market = core.MarketContext.fromJson(JSON.stringify(state));
+  const curve = market.getForward(inputs.curve_id);
+  try {
+    assert.equal(expected.factors.length, 3);
+    for (const { date, factor } of expected.factors) {
+      const actual = curve.df(date);
+      assert.ok(Math.abs(actual - factor) <= expected.tolerance, `${date}: ${actual}`);
+    }
+  } finally {
+    curve.free();
+    market.free();
+  }
+});

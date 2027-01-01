@@ -698,6 +698,8 @@ fn performance_tail_metrics_reject_confidence_outside_open_unit_interval() {
         );
     }
 
+    assert!(is_validation(perf.value_at_risk(0.5)));
+    assert!(is_validation(perf.expected_shortfall(0.5)));
     assert!(perf.value_at_risk(0.95).is_ok());
     assert!(perf.summary(0.0, 0.0, 0.0, 0.95).is_ok());
 }

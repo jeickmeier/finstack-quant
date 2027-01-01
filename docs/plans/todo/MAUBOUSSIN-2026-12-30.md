@@ -1,6 +1,7 @@
 # Mauboussin corporate value, accounting reality and base-rate analytics
 
-30 December 2026 · **Proposed** · Implementation and qualification open
+30 December 2026 · **Proposed** · Implementation and qualification open ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
 
 | Phase | Specification and implementation plan | Owning crates | First deliverable |
 | --- | --- | --- | --- |
@@ -121,6 +122,13 @@ implementing each affected slice.
   `crate::utils::to_js_value`, never raw `serde_wasm_bindgen::to_value`.
 
 ## Delivery sequence
+
+> **Cross-roadmap sequencing** ([master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)):
+> Run in **Waves 2–3**. **`M2.1`** resolves the `opex`/`sga_expense` alias
+> collision and unblocks `C1.3` and `G1.3`–`G1.5`; **`M1.1`** unblocks `G1.2`;
+> **`M3.4`** unblocks `G5.5` (and aligns HHI conventions for `G4.1`/`G4.5`).
+> Phase 3 `econ` slices (`M3.1`–`M3.5`) target post-split `econ/*` family
+> crates after [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md).
 
 | Slice | Scope | Depends on | Owning crate(s) | Release evidence |
 | --- | --- | --- | --- | --- |

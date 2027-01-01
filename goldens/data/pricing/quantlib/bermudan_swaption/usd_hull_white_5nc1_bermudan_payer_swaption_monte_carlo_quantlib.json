@@ -28,7 +28,7 @@
           "model_config": {
             "hw1f_mean_reversion": 0.03,
             "hw1f_sigma": 0.01,
-            "mc_paths": 100000
+            "mc_paths": 400000
           }
         },
         "notional": {
@@ -118,29 +118,29 @@
   },
   "metadata": {
     "captured_by": "finstack-quant",
-    "captured_on": "2026-11-25",
+    "captured_on": "2026-12-31",
     "description": "Hull-White one-factor Bermudan payer swaption priced by least-squares Monte Carlo.",
     "domain": "rates.bermudan_swaption",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-11-25",
+    "last_reviewed_on": "2026-12-31",
     "name": "usd_hull_white_5nc1_bermudan_payer_swaption_monte_carlo_quantlib",
     "regen_command": "uv run python -m goldens.generators.quantlib.generate --product hull_white_bermudan_swaption_monte_carlo",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 FdHullWhiteSwaptionEngine (800 time steps, 1600 rate steps) on HullWhite(a=0.03, sigma=0.01) over a flat 0.04 continuous Act/365F curve; co-terminal exercise into a single-curve annual Act/365F swap ending 2032-04-30, exercisable on each 30 April from 2027 to 2031, physical settlement. Independent NumPy replications (24 seeds, 100000 antithetic groups each) estimate a 320.0 NPV and 28.0 1bp DV01 standard deviation after upward rounding to two significant figures. Each shift refits a cubic stopping policy.",
+    "source_detail": "QuantLib 1.44.1 FdHullWhiteSwaptionEngine (800 time steps, 1600 rate steps) on HullWhite(a=0.03, sigma=0.01) over a flat 0.04 continuous Act/365F curve; co-terminal exercise into a single-curve annual Act/365F swap ending 2032-04-30, exercisable on each 30 April from 2027 to 2031, physical settlement. Independent NumPy replications (24 seeds, 400000 antithetic groups each) estimate a 230.0 NPV and 11.0 1bp DV01 standard deviation after upward rounding to two significant figures. Each shift refits a cubic stopping policy.",
     "valuation_date": "2026-04-30"
   },
   "model": "monte_carlo_hull_white_1f",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "dv01": {
-      "abs": 42.93430310526479,
-      "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 100000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit. Each replication refits the stopping rule on both 1bp shifts using common Gaussian paths and exact joint Hull-White factor and bank-account transitions."
+      "abs": 33.001797937268826,
+      "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 400000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit. Each replication refits the stopping rule on both 1bp shifts using common Gaussian paths and exact joint Hull-White factor and bank-account transitions."
     },
     "npv": {
-      "abs": 960.2146974671431,
-      "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 100000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit."
+      "abs": 690.2146974671431,
+      "tolerance_reason": "Three standard deviations of 24 independently simulated cubic-policy estimates with 400000 antithetic groups each, plus the QuantLib finite-difference reference's 1e-6 relative error, capped at the original dollar qualification limit."
     }
   }
 }

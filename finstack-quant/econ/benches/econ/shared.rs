@@ -1,6 +1,4 @@
-//! Bounded estimation, checked matrix operations and nonlinear forecasts.
-//! Fixed comparison values are documented under tests/reference/numerics.md
-//! and tests/reference/expectations.md. Keep input construction outside timing.
+//! Bounded estimation, matrix operations with diagnostics and nonlinear forecasts.
 
 use criterion::Criterion;
 use finstack_quant_econ::{
@@ -24,13 +22,6 @@ pub(super) fn studies(c: &mut Criterion) {
         cholesky: Some(CholeskyPolicy::Strict),
         ..Default::default()
     };
-    let fit = matrix_diagnostics(&matrix).expect("positive definite");
-    assert_eq!(fit.rank, 2);
-    assert!(fit.residual.is_some_and(|r| r.abs() <= 2e-12));
-    eprintln!(
-        "matrix workspace {} bytes, solve {:?}, inverse {:?}, Cholesky {:?}",
-        fit.workspace_bytes, fit.residual, fit.inverse_residual, fit.cholesky_residual
-    );
     group.bench_function("matrix", |b| {
         b.iter(|| matrix_diagnostics(black_box(&matrix)).expect("positive definite"))
     });
@@ -50,13 +41,6 @@ pub(super) fn studies(c: &mut Criterion) {
         method: BoundOptimizer::Lbfgs,
         max_iterations: 500,
     };
-    let fit = bounded_regression(&spec).expect("bounded exposure");
-    assert!((fit.objective - 6.).abs() <= 2e-12);
-    assert!(fit.projected_gradient.iter().all(|v| v.abs() <= 1e-7));
-    eprintln!(
-        "projected gradient {:?}, iterations {}",
-        fit.projected_gradient, fit.iterations
-    );
     group.bench_function("bounded", |b| {
         b.iter(|| bounded_regression(black_box(&spec)).expect("bounded exposure"))
     });
@@ -65,15 +49,10 @@ pub(super) fn studies(c: &mut Criterion) {
         method: BoundOptimizer::ActiveSet,
         ..spec
     };
-    let fit = bounded_regression(&active).expect("active face");
-    assert!((fit.objective - 6.).abs() <= 2e-12);
-    assert!((fit.upper_multipliers[0] - 4.).abs() <= 2e-12);
-    assert!(fit.projected_gradient.iter().all(|v| v.abs() <= 2e-12));
     group.bench_function("active_set", |b| {
         b.iter(|| bounded_regression(black_box(&active)).expect("active face"))
     });
 
-    // Independent indexed NumPy coordinates in tests/reference/generators.md.
     let batch = GeneratorBatchSpec {
         sample: GeneratorSpec {
             design: GeneratorDesign::Hac { rho: 0.5 },
@@ -88,11 +67,6 @@ pub(super) fn studies(c: &mut Criterion) {
         replications: 64,
         chunk_size: 32,
     };
-    let draws = generate_batch(&batch).expect("indexed batch");
-    assert_eq!(draws.failed, 0);
-    assert_eq!(draws.outcomes.len(), 64);
-    let third = draws.outcomes[2].sample.as_ref().expect("third stream");
-    assert!((third.innovations[0][0] - 1.1188575611885438).abs() <= 1e-13);
     group.bench_function("batch_64x64", |b| {
         b.iter(|| generate_batch(black_box(&batch)).expect("indexed batch"))
     });
@@ -115,10 +89,6 @@ pub(super) fn studies(c: &mut Criterion) {
         order: 5,
         tolerance: Some(1e-10),
     };
-    let fit = expectation(&law).expect("Gaussian moments");
-    assert!((fit.values[0] - 1.).abs() <= 1e-12);
-    assert!((fit.values[1] - 48.).abs() <= 1e-11);
-    eprintln!("{} nodes, successive changes {:?}", fit.nodes, fit.changes);
     group.bench_function("moments", |b| {
         b.iter(|| expectation(black_box(&law)).expect("Gaussian moments"))
     });

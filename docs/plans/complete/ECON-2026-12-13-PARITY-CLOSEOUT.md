@@ -2,7 +2,7 @@
 
 **Status:** Complete for the cases listed below. No milestone or grouped
 inventory row is marked fully equivalent by this closeout. The
-[remaining parity work](../todo/ECON-2026-12-13-PARITY.md) owns variant
+[remaining validation plan](../todo/ECON-2026-12-31-VALIDATION.md) owns variant
 coverage, unresolved differences and release-level qualification.
 
 The [first release](ECON-2026-12-13-IMPLEMENTATION-PLAN.md) shipped the

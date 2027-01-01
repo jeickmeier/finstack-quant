@@ -1,19 +1,8 @@
-//! Checked serial Monte Carlo pricing, regression and rough-path workloads.
+//! Serial Monte Carlo pricing, regression and rough-path workloads.
 //!
 //! Run with `mise run rust-bench-crate -- finstack-quant-models mc_hot_paths`.
-//! Selected cases validate untimed outputs before entering the original timed
-//! full-pricing or direct-step boundary. See `benches/README.md` for counts.
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
-
-#[path = "support/mc_reference.rs"]
-mod mc_reference;
-use finstack_quant_models::monte_carlo::results::Sampling;
-use mc_reference::{check_sample, preflight, reference};
-
-#[path = "support/validity.rs"]
-mod validity;
+//! Each selected case times one full price, one regression batch or one stepped
+//! path. `mc_scaling` holds the path and step axes of the shared pricers.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -38,16 +27,13 @@ use finstack_quant_models::monte_carlo::process::ou::{HullWhite1FParams, HullWhi
 use finstack_quant_models::monte_carlo::process::rough_heston::{
     RoughHestonParams, RoughHestonProcess,
 };
+use finstack_quant_models::monte_carlo::results::Sampling;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 use finstack_quant_models::monte_carlo::traits::Discretization;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::heston::HestonParams;
 use std::hint::black_box;
-use validity::{
-    check_against_reference, check_bermudan, check_estimate, check_gbm, check_heston, check_lsq,
-    check_repeat, check_rough_first_step,
-};
 
 fn serial_config(num_paths: usize, num_steps: usize) -> McEngineConfig {
     let mut config = McEngineConfig::uniform(num_paths, 1.0, num_steps, false, false)
@@ -63,10 +49,10 @@ fn bench_european_pricer(c: &mut Criterion) {
     group.bench_with_input(BenchmarkId::new("paths", num_paths), &num_paths, |b, &n| {
         let process = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.20).expect("valid GBM"));
         let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
-        let df = 0.951_229_424_500_714;
+        let df = (-0.05_f64).exp();
         let pricer = EuropeanPricer::new(n, 42, false, false).expect("positive path count");
-        // The public pricer creates its fixed-count, no-capture engine inside
-        // price. Keep grid construction timed, as in the original workload.
+        // The pricer consumes its grid and builds its engine inside `price`,
+        // so both are timed.
         let price = || {
             pricer.price(
                 &process,
@@ -77,7 +63,7 @@ fn bench_european_pricer(c: &mut Criterion) {
                 df,
             )
         };
-        let checked = preflight("european_pricer/paths/10000", price).expect("European price");
+        let checked = price().expect("European price");
         let run = checked.run.as_ref().expect("European replay metadata");
         assert_eq!(run.seed, Some(42));
         assert!(!run.use_parallel && !run.antithetic);
@@ -85,10 +71,13 @@ fn bench_european_pricer(c: &mut Criterion) {
         assert_eq!(run.chunk_size, 156);
         assert!(checked.capture.is_none());
         assert_eq!(checked.estimate.sampling, Sampling::Independent);
-        check_estimate(&checked.estimate, 10000, 10000);
-        check_gbm(&checked.estimate);
-        check_sample(&checked.estimate, reference().european);
-        check_repeat(&checked.estimate, &price().unwrap().estimate);
+        assert_eq!(
+            (
+                checked.estimate.num_paths,
+                checked.estimate.num_simulated_paths
+            ),
+            (n, n)
+        );
         b.iter(|| black_box(price().expect("European price")).estimate);
     });
     group.finish();
@@ -127,12 +116,7 @@ fn bench_lsmc_pricer(c: &mut Criterion) {
                 option_type: OptionType::Put,
             };
             let price = || pricer.price_american(&market);
-            let checked = preflight(
-                "lsmc_pricer/estimators/5000_per_stage_physical_paths_20000",
-                price,
-            )
-            .expect("LSMC price");
-            let reference = reference();
+            let checked = price().expect("LSMC price");
             assert_eq!(pricer.settings().seed, 42);
             assert_eq!(
                 (checked.training_groups, checked.training_simulated_paths),
@@ -147,26 +131,17 @@ fn bench_lsmc_pricer(c: &mut Criterion) {
             assert_eq!(checked.basis_degree, 2);
             assert_eq!(checked.rank_tolerance, 1e-10);
             assert_eq!(checked.estimate.sampling, Sampling::Antithetic);
-            check_estimate(&checked.estimate, 5000, 10000);
-            check_bermudan(&checked.estimate);
-            check_sample(&checked.estimate, reference.bermudan);
+            assert_eq!(
+                (
+                    checked.estimate.num_paths,
+                    checked.estimate.num_simulated_paths
+                ),
+                (5000, 10000)
+            );
             assert_eq!(checked.exercise_boundary.len(), 11);
-            for (point, expected) in checked.exercise_boundary.iter().zip(reference.exercise) {
-                assert_eq!(
-                    [
-                        point.step,
-                        point.itm_paths,
-                        point.itm_groups,
-                        point.exercised_paths
-                    ],
-                    expected
-                );
-                assert!(!point.continue_only);
+            for point in &checked.exercise_boundary {
                 assert_eq!(point.continuation_coeffs.len(), 3);
             }
-            let repeat = price().unwrap();
-            check_repeat(&checked.estimate, &repeat.estimate);
-            assert_eq!(checked.exercise_boundary, repeat.exercise_boundary);
             b.iter(|| black_box(price().expect("LSMC price")).estimate);
         },
     );
@@ -179,19 +154,79 @@ fn bench_lsq_regression(c: &mut Criterion) {
     group.throughput(Throughput::Elements(n as u64));
     group.bench_with_input(BenchmarkId::new("observations", n), &n, |b, &n| {
         let k = 3; // Quadratic basis: {1, x, x^2}.
-        let (design, y): (Vec<f64>, Vec<f64>) =
-            serde_json::from_str(include_str!("support/quadratic500.json"))
-                .expect("frozen design and response");
+        let mut design = Vec::with_capacity(n * k);
+        let mut y = Vec::with_capacity(n);
+        for i in 0..n {
+            let x = i as f64 / n as f64;
+            design.extend([1.0, x, x * x]);
+            y.push(1.0 + 7.0 * x + 3.0 * x * x);
+        }
         let solve = || solve_least_squares(black_box(&design), black_box(&y), n, k);
-        let checked = preflight("lsq_regression/observations/500", solve).expect("quadratic solve");
-        check_lsq(&checked, &reference().quadratic, &design, &y);
-        assert_eq!(
-            checked,
-            solve().unwrap(),
-            "deterministic regression must repeat"
-        );
+        assert_eq!(solve().expect("quadratic solve").len(), k);
         b.iter(|| solve().expect("least-squares solve should succeed"));
     });
+    group.finish();
+}
+
+#[derive(Clone, Copy)]
+struct Regression {
+    design: &'static [f64],
+    y: &'static [f64],
+}
+
+impl Regression {
+    fn solve(&self) -> finstack_quant_core::Result<Vec<f64>> {
+        solve_least_squares(self.design, self.y, 4, 2)
+    }
+}
+
+fn bench_regression_cases(c: &mut Criterion) {
+    // One line fit in ordinary and extreme units, duplicate columns, and a
+    // response one row short, which times the dimension error.
+    const EXACT: Regression = Regression {
+        design: &[1., 0., 1., 1., 1., 2., 1., 3.],
+        y: &[2., 5., 8., 11.],
+    };
+    const SCALED: Regression = Regression {
+        design: &[1e300, 0., 1e300, 1e300, 1e300, 2e300, 1e300, 3e300],
+        y: &[2e300, 5e300, 8e300, 11e300],
+    };
+    const SINGULAR: Regression = Regression {
+        design: &[1., 1., 2., 2., 3., 3., 4., 4.],
+        y: &[4., 8., 12., 16.],
+    };
+    const INVALID: Regression = Regression {
+        design: EXACT.design,
+        y: &[2., 5., 8.],
+    };
+    const TINY: Regression = Regression {
+        design: &[1e-300, -1e-300, 1e-300, 0., 1e-300, 1e-300, 1e-300, 2e-300],
+        y: &[9e-300, 5e-300, 1e-300, -3e-300],
+    };
+    let mut group = c.benchmark_group("mc_remediation");
+    for (name, sequence) in [
+        ("exact", &[EXACT][..]),
+        ("scaled", &[SCALED][..]),
+        ("singular", &[SINGULAR][..]),
+        ("invalid", &[INVALID][..]),
+        ("mixed", &[EXACT, EXACT, SCALED, SINGULAR, INVALID][..]),
+        ("held_out", &[INVALID, TINY, SINGULAR, EXACT, TINY][..]),
+    ] {
+        group.throughput(Throughput::Elements(sequence.len() as u64));
+        group.bench_function(name, |b| {
+            // Only the short response may fail.
+            assert!(
+                sequence
+                    .iter()
+                    .all(|input| input.solve().is_ok() == (input.y.len() == 4))
+            );
+            b.iter(|| {
+                for input in black_box(sequence) {
+                    drop(black_box(input.solve()));
+                }
+            });
+        });
+    }
     group.finish();
 }
 
@@ -207,7 +242,7 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
         let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
         let rng = PhiloxRng::with_stream(42, 0);
         let engine = McEngine::new(serial_config(n, 252));
-        let df = 0.970_445_533_548_508_2;
+        let df = (-0.03_f64).exp();
         let price = || {
             engine
                 .price(McPricingInputs {
@@ -223,9 +258,7 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
                 .estimate
         };
         let checked = price();
-        check_estimate(&checked, n, n);
-        check_repeat(&checked, &price());
-        check_heston(&checked);
+        assert_eq!((checked.num_paths, checked.num_simulated_paths), (n, n));
         b.iter(price);
     });
     group.finish();
@@ -239,24 +272,18 @@ fn bench_rough_heston_step(c: &mut Criterion) {
         ));
         group.bench_with_input(BenchmarkId::new("steps", num_steps), &num_steps, |b, &n| {
             let times: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
-            let dt = 1.0 / n as f64;
             let process = RoughHestonProcess::new(
                 RoughHestonParams::new(
                     0.03,
-                    0.,
-                    HurstExponent::new(0.1).unwrap(),
-                    HestonParams::new(0.04, 2., 0.04, 0.3, -0.7).unwrap(),
+                    0.0,
+                    HurstExponent::new(0.1).expect("valid Hurst exponent"),
+                    HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid Heston"),
                 )
-                .unwrap(),
+                .expect("valid rough Heston"),
             );
             let scheme = RoughHestonHybrid::new(&times, &process).expect("valid scheme");
             let mut work = vec![0.0; scheme.work_size(&process)];
             let z = [0.5_f64, -0.3, 0.2];
-            let mut first = [100.0_f64, 0.04];
-            scheme
-                .step(&process, 0.0, dt, &mut first, &z, &mut work)
-                .expect("valid simulation step");
-            check_rough_first_step(&first, n);
             let path = |work: &mut [f64]| {
                 let mut x = [100.0_f64, 0.04];
                 work.fill(0.0);
@@ -269,10 +296,8 @@ fn bench_rough_heston_step(c: &mut Criterion) {
             };
             let checked = path(&mut work);
             assert!(checked.iter().all(|value| value.is_finite()));
-            assert!(checked[0] > 0.0 && checked[1] >= 0.0);
             assert!(work.iter().all(|value| value.is_finite()));
             assert_eq!(work.len(), n);
-            assert_eq!(checked.map(f64::to_bits), path(&mut work).map(f64::to_bits));
             b.iter(|| black_box(path(&mut work)));
         });
     }
@@ -281,40 +306,37 @@ fn bench_rough_heston_step(c: &mut Criterion) {
 
 fn bench_hw1f_pricer(c: &mut Criterion) {
     let mut group = c.benchmark_group("hw1f_pricer");
-    let num_paths = 20_000;
-    group.throughput(Throughput::Elements(num_paths as u64));
-    group.bench_with_input(BenchmarkId::new("paths", num_paths), &num_paths, |b, &n| {
-        let process = HullWhite1FProcess::new(
-            HullWhite1FParams::new(0.1, 0.01, 0.03).expect("valid Hull-White parameters"),
-        );
-        let disc = ExactHullWhite1F::new();
-        let payoff =
-            European::on_short_rate(OptionType::Call, 0.03, 1.0, 252).expect("valid payoff");
-        let rng = PhiloxRng::with_stream(42, 0);
-        let engine = McEngine::new(serial_config(n, 252));
-        let df = 0.970_445_533_548_508_2;
-        let price = || {
-            engine
-                .price(McPricingInputs {
-                    rng: &rng,
-                    process: &process,
-                    disc: &disc,
-                    initial_state: &[0.03],
-                    payoff: &payoff,
-                    currency: Currency::USD,
-                    discount_factor: df,
-                })
-                .expect("Hull-White pricing should succeed")
-                .estimate
-        };
-        let checked = price();
-        check_estimate(&checked, n, n);
-        check_repeat(&checked, &price());
-        // Synthetic call on r_T with a scalar discount multiplier. Its exact
-        // normal-call expectation at mean=strike is df*Std[r_T]/sqrt(2*pi).
-        check_against_reference(&checked, 0.003_685_770_576_764_390_3, 0.000_19, 0.000_05);
-        b.iter(price);
-    });
+    for num_paths in [1_000_usize, 5_000, 20_000] {
+        group.throughput(Throughput::Elements(num_paths as u64));
+        group.bench_with_input(BenchmarkId::new("paths", num_paths), &num_paths, |b, &n| {
+            let process = HullWhite1FProcess::new(
+                HullWhite1FParams::new(0.1, 0.01, 0.03).expect("valid Hull-White parameters"),
+            );
+            let disc = ExactHullWhite1F::new();
+            let payoff =
+                European::on_short_rate(OptionType::Call, 0.03, 1.0, 252).expect("valid payoff");
+            let rng = PhiloxRng::with_stream(42, 0);
+            let engine = McEngine::new(serial_config(n, 252));
+            let df = (-0.03_f64).exp();
+            let price = || {
+                engine
+                    .price(McPricingInputs {
+                        rng: &rng,
+                        process: &process,
+                        disc: &disc,
+                        initial_state: &[0.03],
+                        payoff: &payoff,
+                        currency: Currency::USD,
+                        discount_factor: df,
+                    })
+                    .expect("Hull-White pricing should succeed")
+                    .estimate
+            };
+            let checked = price();
+            assert_eq!((checked.num_paths, checked.num_simulated_paths), (n, n));
+            b.iter(price);
+        });
+    }
     group.finish();
 }
 
@@ -358,17 +380,20 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
                 min_steps: 8,
                 antithetic: false,
                 sobol: Some(SobolProfile {
-                    seed: 42, replicates: 16, points_per_replicate: points/16,
-                    construction: if bridge { SobolConstruction::BrownianBridge } else { SobolConstruction::Chronological }
+                    seed: 42,
+                    replicates: 16,
+                    points_per_replicate: points / 16,
+                    construction: if bridge {
+                        SobolConstruction::BrownianBridge
+                    } else {
+                        SobolConstruction::Chronological
+                    },
                 }),
             };
-            config
-                .validate()
-                .expect("supported frozen Sobol configuration");
+            config.validate().expect("supported Sobol configuration");
             let pricer = PathDependentPricer::new(config);
             let price = || {
-                // Keep construction of the consumed grid inside the full price
-                // boundary, including any future grid-owned preparation.
+                // The pricer consumes its grid, so building it is timed.
                 let grid = if irregular {
                     TimeGrid::from_times(
                         (0..=steps)
@@ -386,22 +411,16 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
                         grid,
                         &payoff,
                         Currency::USD,
-                        0.951_229_424_500_714,
+                        (-0.05_f64).exp(),
                     )
-                    .expect("supported Sobol Asian price").estimate
+                    .expect("supported Sobol Asian price")
+                    .estimate
             };
             let checked = price();
-            assert_eq!((checked.num_paths,checked.num_simulated_paths),(16,points));
-            assert_eq!(checked.mean.currency(),Currency::USD);
-            assert!(checked.mean.amount().is_finite() && checked.mean.amount()>0.0);
-            assert!(checked.stderr.is_none() && checked.ci_95.is_none() && checked.std_dev.is_none());
-            assert!(matches!(checked.sampling, finstack_quant_models::monte_carlo::results::Sampling::Sobol { replicate_std_dev, .. } if replicate_std_dev > 0.0));
-            // NumPy 450,000 independent GBM draws per averaging grid.
-            // Bounds are below five IID standard errors at each point count.
-            let target=match steps {8=>5.717_58,17=>3.862_77,32=>5.306_21,40=>5.257_20,_=>unreachable!("Asian grid")};
-            let tolerance=match points {4096=>0.42,16384=>0.21,_=>unreachable!("Sobol size")};
-            assert!((checked.mean.amount()-target).abs()<=tolerance);
-            drop(checked);
+            assert_eq!(
+                (checked.num_paths, checked.num_simulated_paths),
+                (16, points)
+            );
             b.iter(|| black_box(price()));
         });
     }
@@ -413,7 +432,7 @@ criterion_group!(
     bench_european_pricer,
     bench_lsmc_pricer,
     bench_lsq_regression,
-    mc_reference::bench_regression_cases,
+    bench_regression_cases,
     bench_heston_qe_pricer,
     bench_rough_heston_step,
     bench_hw1f_pricer,

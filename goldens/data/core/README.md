@@ -88,12 +88,12 @@ Each case's `expected` object holds `year_fraction` and a plain `tolerance`
 checked against the calendar's `count_business_days`) or `actual_days`
 (documentation).
 
-## `calendar_quantlib.json` — 10 cases
+## `calendar_quantlib.json` — 15 cases
 
 Holiday calendars, driven by `goldens/rust/tests/core/calendar.rs` through the public
 `calendar_by_id_strict`. Regenerate with
 `uv run --no-sync python goldens/data/core/generate_calendar_quantlib.py`,
-which runs QuantLib (1.43 at the last generation). Each case pairs a Finstack
+which runs QuantLib (1.44.1 at the last generation). Each case pairs a Finstack
 calendar with a QuantLib calendar and lists every weekday from 2000-01-01 (or
 the start of the Finstack calendar's supported period: 2018-04-02 for `sofr`,
 2011 for `nerc`, 2022 for `chzh`, 2001 for `brbd`) to 2050-12-31 that QuantLib
@@ -113,6 +113,10 @@ so a listed date must be a holiday and any other weekday a business day.
 | `nzau` | `NewZealand(Auckland)` |
 | `brbd` | `Brazil(Settlement)` |
 
+Five more cases use other windows. `target2`, `gblo`, `usny` and `nyse` are listed
+again for 2151, past the last year of the lunar and equinox tables. `asx` is listed
+against `Australia(ASX)` for 2012 to 2025, the years in which they agree.
+
 Only calendars that agree on every weekday are listed. The twelve calendars in
 the table below were checked against their nearest QuantLib 1.43 calendar on
 2026-12-05; `bse`, `jpx`, `hkhk`, `ficc_gsd`, `weekends_only` and `weekday-me`
@@ -120,7 +124,7 @@ have not been compared with QuantLib. For the twelve, every QuantLib-only closur
 one-off Finstack closure was checked against a primary source; Finstack-only
 closures in the lunar calendars rest on the per-date sources in their JSON and
 on spot checks. Finstack is right wherever it was checked, so these calendars
-stay out. The generator's docstring cites the source for each:
+stay out of the main window. The generator's docstring cites the source for each:
 
 | Finstack | QuantLib | Why it stays out |
 |----------|----------|------------------|
@@ -137,7 +141,7 @@ stay out. The generator's docstring cites the source for each:
 | `sse` | `China(SSE)` | QuantLib applies the 2008 Qingming, Dragon Boat and Mid-Autumn dates to every earlier year |
 | `nse` | `India(NSE)` | QuantLib's NSE calendar lists clearing holidays, not trading holidays |
 
-## `business_day_quantlib.json` — 214 cases
+## `business_day_quantlib.json` — 216 cases
 
 Business-day adjustment, offsets and counts, driven by
 `goldens/rust/tests/core/business_day.rs` through the public `adjust`,
@@ -149,14 +153,14 @@ which runs QuantLib (1.44.1 at the last generation).
 | Operation | QuantLib | Cases |
 |-----------|----------|------:|
 | `adjust`, six conventions | `Calendar.adjust` | 168 |
-| `add_business_days`, `n != 0` | `Calendar.advance(date, n, Days)` | 21 |
+| `add_business_days`, `n != 0` | `Calendar.advance(date, n, Days)` | 22 |
 | `add_weekdays`, `n != 0` | `WeekendsOnly().advance(date, n, Days)` | 11 |
-| `count_business_days`, `[start, end)` | `Calendar.businessDaysBetween(start, end, True, False)` | 14 |
+| `count_business_days`, `[start, end)` | `Calendar.businessDaysBetween(start, end, True, False)` | 15 |
 
 A case names a registered calendar paired with QuantLib as in
 `calendar_quantlib.json` (`target2`, `gblo`, `usny`, `nyse`, and
-`weekends_only` with `WeekendsOnly()`), a joint `gblo+target2` or `gblo+nyse`
-(QuantLib `JoinHolidays`), or lists the closed ranges of a custom calendar that
+`weekends_only` with `WeekendsOnly()`), a joint `gblo+target2`, `gblo+nyse` or
+`usny+target2+jpto` (QuantLib `JoinHolidays`), or lists the closed ranges of a custom calendar that
 also closes weekends (a QuantLib `BespokeCalendar`): a Nearest tie, a
 four-month closure, a fully closed June and a year-end closure. Every
 registered or joint case runs again on the calendar restored from a
@@ -284,6 +288,33 @@ from the transcription, the declared coverage and the strict-next rule of
 CORE-CONVENTIONS-010. It probes the first of each maintained month, the days
 around each settlement, equality and the month end, the month before each
 class's coverage, and lookups and searches at the -9999..9999 year limits.
+
+## Numerics — `binomial_pmf.json`, `gauss_legendre_grid.json`, `gauss_hermite.json`, `correlation_factor.json`, `nearest_correlation.json`, `interpolation.json`
+
+Six fixtures from Python `decimal` and NumPy, driven by
+`goldens/rust/tests/core/numerics.rs`. The Python and WASM suites repeat the
+correlation factor, the nearest correlation matrix and the CPI curve, the three
+that they expose. Regenerate the files with
+`uv run --no-sync python goldens/data/core/generate_numerics.py`. Its docstring
+gives each method.
+
+| File | Checks | Bound |
+|------|--------|-------|
+| `binomial_pmf.json` | Every cell for (25, 1%), (125, 20%), (1000, 50%), (125, 1e-8) and (125, 1 − 1e-8) | 1e-12 relative, with a floor of 1e-300 |
+| `gauss_legendre_grid.json` | Points and weights of orders 8 and 16 on 1 and 8 panels of [0, 4] | 1e-14 for a point, 1e-15 for a weight |
+| `gauss_hermite.json` | Points and weights of orders 5, 7, 10, 15 and 20 for the weight exp(-x^2) | 1e-13 for a point, 1e-14 for a weight |
+| `correlation_factor.json` | A 32 by 32 correlation matrix of rank 16: rank and every entry | 1e-12 |
+| `nearest_correlation.json` | The closest correlation matrix to an indefinite one, for 8 and 32 variables | 1e-9 |
+| `interpolation.json` | A log-linear CPI curve between knots, and a linear curve left of its first knot | 2e-13 relative |
+
+The references are exact to binary64 rounding, so most bounds allow only the
+engine's own accumulated rounding. The nearest correlation also allows for its
+stopping rule, a relative change of 1e-12 in the whole matrix. Its eigenvalues
+are zero or above, without a positive floor; a floor of 1e-8 moves entries by
+several 1e-9 and fails the bound. The tail cells need a relative bound because an
+absolute one accepts any value near zero. The floor covers cells too small for
+binary64 to hold with full precision. The correlation matrix has 32 variables
+because the factorization takes a different path above 16.
 
 ## Published holidays and sessions — `published_holiday_sources.json`
 

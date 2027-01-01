@@ -1,0 +1,182 @@
+{
+  "source": "50-digit Decimal calculation from goldens/generators/academic/zero_spread_risk_reference.py: the value change of a one-year zero-coupon bond when its continuous z-spread rises by one basis point. The absolute tolerance of 1e-7 covers the spread solve.",
+  "tolerance": 1e-07,
+  "portfolio": {
+    "id": "ZEROS",
+    "as_of": "2025-01-01",
+    "base_currency": "USD",
+    "entities": {
+      "FUND": {
+        "id": "FUND"
+      }
+    },
+    "positions": [
+      {
+        "position_id": "POS-USD",
+        "entity_id": "FUND",
+        "instrument_id": "ZERO-USD",
+        "instrument_spec": {
+          "type": "bond",
+          "spec": {
+            "id": "ZERO-USD",
+            "notional": {
+              "amount": "100000",
+              "currency": "USD"
+            },
+            "issue_date": "2025-01-01",
+            "maturity": "2026-01-01",
+            "cashflow_spec": {
+              "fixed": {
+                "coupon_type": "cash",
+                "rate": "0",
+                "schedule": {
+                  "frequency": {
+                    "count": 1,
+                    "unit": "years"
+                  },
+                  "day_count": "act_365f",
+                  "business_day_convention": "following",
+                  "calendar_id": "weekends_only",
+                  "stub": "short_front",
+                  "grid": "natural",
+                  "payment_lag_days": 0,
+                  "adjust_accrual_dates": false
+                }
+              }
+            },
+            "quote_compounding": "continuous",
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": null,
+            "call_put": null,
+            "attributes": {}
+          }
+        },
+        "quantity": 1,
+        "unit": "units"
+      },
+      {
+        "position_id": "POS-EUR",
+        "entity_id": "FUND",
+        "instrument_id": "ZERO-EUR",
+        "instrument_spec": {
+          "type": "bond",
+          "spec": {
+            "id": "ZERO-EUR",
+            "notional": {
+              "amount": "100000",
+              "currency": "EUR"
+            },
+            "issue_date": "2025-01-01",
+            "maturity": "2026-01-01",
+            "cashflow_spec": {
+              "fixed": {
+                "coupon_type": "cash",
+                "rate": "0",
+                "schedule": {
+                  "frequency": {
+                    "count": 1,
+                    "unit": "years"
+                  },
+                  "day_count": "act_365f",
+                  "business_day_convention": "following",
+                  "calendar_id": "weekends_only",
+                  "stub": "short_front",
+                  "grid": "natural",
+                  "payment_lag_days": 0,
+                  "adjust_accrual_dates": false
+                }
+              }
+            },
+            "quote_compounding": "continuous",
+            "discount_curve_id": "EUR-OIS",
+            "credit_curve_id": null,
+            "call_put": null,
+            "attributes": {}
+          }
+        },
+        "quantity": 1,
+        "unit": "units"
+      }
+    ]
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2025-01-01",
+        "day_count": "act_365f",
+        "knot_points": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0.96
+          ]
+        ],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      },
+      {
+        "type": "discount",
+        "id": "EUR-OIS",
+        "base": "2025-01-01",
+        "day_count": "act_365f",
+        "knot_points": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0.97
+          ]
+        ],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      }
+    ],
+    "fx": {
+      "config": {
+        "cache_capacity": 256,
+        "pivot_currency": null
+      },
+      "pinned_quotes": [],
+      "provider_pinned_quotes": [],
+      "provider_quotes": [],
+      "quotes": [
+        [
+          "EUR",
+          "USD",
+          1.1
+        ]
+      ]
+    },
+    "surfaces": [],
+    "prices": {},
+    "series": [],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  },
+  "expected": {
+    "POS-USD": {
+      "native": -9.5995200159996,
+      "usd": -9.5995200159996
+    },
+    "POS-EUR": {
+      "native": -9.699515016166263,
+      "usd": -10.669466517782888
+    }
+  }
+}

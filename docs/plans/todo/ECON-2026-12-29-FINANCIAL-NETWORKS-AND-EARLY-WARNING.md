@@ -1,10 +1,19 @@
 # Econ 9.10–9.15 · Financial networks, bubbles and early warning
 
-29 December 2026 · **Open** · Extension to
-[Stage 9](../partial/ECON-2026-12-13-09-TIME-SERIES.md).
+29 December 2026 · **Proposed** · Extension to
+[Stage 9](../partial/ECON-2026-12-13-09-TIME-SERIES.md) ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
+[Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md).
 Track these milestones separately from the
-[Julia parity work](ECON-2026-12-13-PARITY.md) and its
-[fixed inventory](ECON-2026-12-13-COVERAGE.csv).
+[remaining Econ validation](ECON-2026-12-31-VALIDATION.md) and its
+[fixed inventory](../complete/ECON-2026-12-13-COVERAGE.csv).
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), this plan
+runs in **Wave 4** after
+[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) and
+[ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) S5–S6 stabilize
+`exuber`, DCC, and regimes. Once `9.15` Baseline lands, `9.10` (→ `9.11`),
+`9.13`, `9.12`, and `9.14` can execute in parallel across `econ/*`.
 
 ## Objective and delivery order
 

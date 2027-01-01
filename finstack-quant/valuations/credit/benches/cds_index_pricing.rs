@@ -19,9 +19,6 @@ use finstack_quant_valuations_credit::cds_index::{
 use std::hint::black_box;
 use time::Month;
 
-#[path = "../../benches/support/mod.rs"]
-mod support;
-
 fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
     let start = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let end = Date::from_calendar_date(2025 + tenor_years, Month::January, 1).unwrap();
@@ -54,7 +51,6 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
 fn create_cds_index_constituents(tenor_years: i32, num_names: usize) -> CdsIndex {
     let index = create_cds_index_single_curve(tenor_years);
 
-    assert_eq!(num_names, 50);
     let mut constituents = Vec::with_capacity(num_names);
 
     for i in 0..num_names {
@@ -64,7 +60,7 @@ fn create_cds_index_constituents(tenor_years: i32, num_names: usize) -> CdsIndex
                 credit_curve_id: format!("HAZARD-{:03}", i + 1).into(),
                 recovery_rate: 0.40,
             },
-            weight: 0.02,
+            weight: 1.0 / num_names as f64,
             defaulted: false,
         });
     }
@@ -129,11 +125,6 @@ fn create_market_constituents(num_names: usize) -> MarketContext {
     market
 }
 
-fn validate_price(value: &Money) {
-    assert_eq!(value.currency(), Currency::USD);
-    assert!(value.amount().is_finite());
-}
-
 fn bench_cds_index_pv_single(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_index_pv_single");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -145,16 +136,11 @@ fn bench_cds_index_pv_single(c: &mut Criterion) {
             |b, _| {
                 let index = create_cds_index_single_curve(*tenor);
                 let market = create_market_single_curve();
-                assert_eq!(index.pricing, IndexPricing::SingleCurve);
-                support::bench(
-                    b,
-                    || {
-                        index
-                            .value(black_box(&market), black_box(as_of))
-                            .expect("CDS index value")
-                    },
-                    validate_price,
-                );
+                b.iter(|| {
+                    index
+                        .value(black_box(&market), black_box(as_of))
+                        .expect("CDS index value")
+                });
             },
         );
     }
@@ -174,16 +160,11 @@ fn bench_cds_index_pv_constituents(c: &mut Criterion) {
             let index = create_cds_index_constituents(tenor, *num_names);
             let market = create_market_constituents(*num_names);
             assert_eq!(index.pricing, IndexPricing::Constituents);
-            assert_eq!(index.constituents.len(), *num_names);
-            support::bench(
-                b,
-                || {
-                    index
-                        .value(black_box(&market), black_box(as_of))
-                        .expect("CDS index value")
-                },
-                validate_price,
-            );
+            b.iter(|| {
+                index
+                    .value(black_box(&market), black_box(as_of))
+                    .expect("CDS index value")
+            });
         },
     );
     group.finish();
@@ -200,16 +181,11 @@ fn bench_cds_index_par_spread(c: &mut Criterion) {
             |b, _| {
                 let index = create_cds_index_single_curve(*tenor);
                 let market = create_market_single_curve();
-                assert_eq!(index.pricing, IndexPricing::SingleCurve);
-                support::bench(
-                    b,
-                    || {
-                        index
-                            .par_spread(black_box(&market), black_box(as_of))
-                            .expect("CDS index par_spread")
-                    },
-                    |value| assert!(value.is_finite()),
-                );
+                b.iter(|| {
+                    index
+                        .par_spread(black_box(&market), black_box(as_of))
+                        .expect("CDS index par_spread")
+                });
             },
         );
     }
@@ -227,16 +203,11 @@ fn bench_cds_index_risky_pv01(c: &mut Criterion) {
             |b, _| {
                 let index = create_cds_index_single_curve(*tenor);
                 let market = create_market_single_curve();
-                assert_eq!(index.pricing, IndexPricing::SingleCurve);
-                support::bench(
-                    b,
-                    || {
-                        index
-                            .risky_pv01(black_box(&market), black_box(as_of))
-                            .expect("CDS index risky_pv01")
-                    },
-                    |value| assert!(value.is_finite()),
-                );
+                b.iter(|| {
+                    index
+                        .risky_pv01(black_box(&market), black_box(as_of))
+                        .expect("CDS index risky_pv01")
+                });
             },
         );
     }

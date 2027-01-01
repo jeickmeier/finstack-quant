@@ -415,10 +415,12 @@ usage = '''
 arg "<package>" help="Cargo package (e.g. finstack-quant-valuations)"
 flag "--all-features" help="Enable all crate features"
 flag "--lib" help="Library target only"
+flag "--benches" help="Also lint the Criterion benches, which no gate stage compiles"
 '''
 run = '''
 status=0
 targets="--lib --tests --bins --examples"; [ "${usage_lib:-false}" = "true" ] && targets="--lib"
+[ "${usage_benches:-false}" = "true" ] && targets="$targets --benches"
 features=""; [ "${usage_all_features:-false}" = "true" ] && features="--all-features"
 cargo fmt --all -- --check || status=1
 cargo clippy -p "${usage_package?}" $targets $features --keep-going -- -D warnings || status=1
@@ -488,7 +490,7 @@ description = "Validate crate publish order and dry-run the first crate"
 run = "uv run --no-sync python scripts/release/cargo_publish_checks.py"
 
 [rust-bench]
-description = "Run every Criterion benchmark with reduced timing (FQ_BENCH_* to override)"
+description = "Run every benchmark, Criterion with reduced timing (FQ_BENCH_* to override)"
 run = "cargo bench --bench '*' -- --sample-size ${FQ_BENCH_SAMPLE_SIZE:-10} --warm-up-time ${FQ_BENCH_WARM_UP_TIME:-1} --measurement-time ${FQ_BENCH_MEASUREMENT_TIME:-1} --nresamples ${FQ_BENCH_NRESAMPLES:-1000} --noplot"
 
 [rust-bench-crate]
@@ -532,6 +534,13 @@ if [ -n "${usage_filter:-}" ]; then
 fi
 cargo bench -p "${usage_package?}" --bench "${usage_bench?}" -- "$@"
 '''
+
+[rust-bench-memory]
+description = "Report peak heap and allocation counts of one crate's large bench cases"
+usage = '''
+arg "<package>" help="Cargo package with a memory bench target (e.g. finstack-quant-portfolio)"
+'''
+run = 'cargo bench -p "${usage_package?}" --bench memory'
 
 [rust-check-schemas]
 description = "Verify the JSON schemas and serde coverage match the Rust types (a stage of gen-check)"

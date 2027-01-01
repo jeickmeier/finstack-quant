@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run one case per process to isolate the WASM memory high-water mark.
-// Match the synthetic designs in finstack-quant/econ/benches/econ.rs.
+// Match the synthetic designs in finstack-quant/econ/benches: econ.rs and support/panels.rs.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

@@ -482,3 +482,67 @@ fn sofr_swap_ending_on_good_friday_bootstraps_its_own_quote() {
         "{discount}"
     );
 }
+
+/// A par worksheet on ACT/360. Deposits settle on 3 January, and the first linear
+/// segment fixes the spot factor. The one-year swap pays on 2 January 2026. The
+/// two-year swap accrues 364 and 367 days and pays two business days late.
+#[test]
+fn ois_bootstrap_pays_annual_coupons_after_the_payment_lag() {
+    let base_date = time::macros::date!(2025 - 01 - 01);
+    let deposit = |days: i64, rate| {
+        MarketQuote::Rates(RateQuote::Deposit {
+            id: QuoteId::new(format!("DEP-{days}D")),
+            index: IndexId::new("USD-SOFR"),
+            pillar: Pillar::Date(base_date + time::Duration::days(days)),
+            rate,
+        })
+    };
+    let swap = |years: i64, rate| {
+        MarketQuote::Rates(RateQuote::Swap {
+            id: QuoteId::new(format!("SWP-{years}Y")),
+            index: IndexId::new("USD-SOFR-OIS"),
+            pillar: Pillar::Date(base_date + time::Duration::days(365 * years)),
+            rate,
+            spread_decimal: None,
+        })
+    };
+    let step = StepParams::Discount(DiscountCurveParams {
+        curve_id: "USD-OIS".into(),
+        currency: Currency::USD,
+        base_date,
+        method: CalibrationMethod::Bootstrap,
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
+        extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        overnight_projection: Some(OvernightProjection {
+            index_id: "USD-SOFR-OIS".into(),
+            projection_curve_id: "USD-OIS".into(),
+        }),
+        pricing_forward_id: None,
+        conventions: Default::default(),
+    });
+    let quotes = [
+        deposit(30, 0.045),
+        deposit(90, 0.046),
+        swap(1, 0.047),
+        swap(2, 0.048),
+    ];
+    let (market, report) = cal_utils::execute_step(
+        &step,
+        &quotes,
+        &MarketContext::new(),
+        &CalibrationConfig::default(),
+    )
+    .unwrap();
+    assert!(report.success);
+    let curve = market.get_discount("USD-OIS").unwrap();
+    for (date, expected) in [
+        (time::macros::date!(2025 - 01 - 31), 0.9962640099626402),
+        (time::macros::date!(2025 - 04 - 01), 0.9886342906405293),
+        (time::macros::date!(2026 - 01 - 02), 0.9543959190446859),
+        (time::macros::date!(2027 - 01 - 06), 0.9087054148113847),
+    ] {
+        let factor = curve.df_on_date(date).unwrap();
+        // Two legs, each fitted to 1e-8 per unit.
+        assert!((factor - expected).abs() < 3e-8, "{date}: {factor}");
+    }
+}

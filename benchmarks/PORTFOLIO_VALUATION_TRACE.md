@@ -5,7 +5,7 @@ The workload is a USD book on 1 January 2025 with five funds and 250 holdings ac
 CDS, 12 equities, 12 equity options and two index tranches. The remaining positions
 exercise FX, inflation, optional and structured products. See the
 [fixture](../finstack-quant/portfolio/benches/bench_common.rs) and
-[trace cases](../finstack-quant/portfolio/benches/support/trace.rs).
+[trace cases](../finstack-quant/portfolio/benches/portfolio_valuation.rs).
 
 After the workspace checks finished, the four-worker median for PV plus
 DV01 fell from **33.57 ms to 13.27 ms** against the intermediate correctness

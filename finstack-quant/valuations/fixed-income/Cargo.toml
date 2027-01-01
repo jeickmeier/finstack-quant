@@ -72,3 +72,7 @@ harness = false
 [[bench]]
 name = "metrics"
 harness = false
+
+[[bench]]
+name = "memory"
+harness = false
