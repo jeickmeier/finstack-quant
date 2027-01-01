@@ -503,3 +503,63 @@ fn non_recoverable_advances_come_off_the_top_of_collections_when_configured() {
         assert!((run[2].interest_collections.amount() - march).abs() < 0.01);
     }
 }
+
+/// Record 04 item 3 (SC #15): Seasoned `PoolAsset` opening arrears and
+/// servicer advances initialize `PoolState` cleanly, propagate through cure
+/// reimbursement, and validate currency/non-negativity.
+#[test]
+fn seasoned_pool_asset_opening_arrears_and_advances_restore_and_validate() {
+    use finstack_quant_valuations_structured_credit::structured_credit::PoolAsset;
+
+    let mut base = abs_with_defaults(
+        DelinquencyModel {
+            advancing: advancing(false),
+            ..DelinquencyModel::new(vec![0.0, 0.0], vec![1.0, 1.0])
+        },
+        DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
+    );
+    base.pool.assets[0].delinquency_buckets = Some(vec![usd(100_000.0), usd(0.0)]);
+    let mut with_opening = base.clone();
+    with_opening.pool.assets[0].arrears_interest = Some(usd(5_000.0));
+    with_opening.pool.assets[0].arrears_principal = Some(usd(2_000.0));
+    with_opening.pool.assets[0].advances = Some(usd(3_000.0));
+
+    let base_p = periods(&base);
+    let opening_p = periods(&with_opening);
+    // On 100% cure in month 1, missed month-1 interest on 100k @ 6% 30/360 is 500.
+    // Base repays 500 interest -> +500 to trust interest.
+    // Seasoned repays 5,500 interest + 2,000 principal = 7,500 total; 3,000
+    // reimburses opening servicer advances leaving 4,500 to trust, split
+    // proportionally: 4,500 * 5,500 / 7,500 = 3,300 interest (+2,800 vs base)
+    // and 4,500 * 2,000 / 7,500 = 1,200 principal (+1,200 vs base).
+    let int_diff =
+        opening_p[0].interest_collections.amount() - base_p[0].interest_collections.amount();
+    let prin_diff =
+        opening_p[0].principal_collections.amount() - base_p[0].principal_collections.amount();
+    assert!(
+        (int_diff - 2_800.0).abs() < 1e-6,
+        "opening arrears less advances must add +2,800 to month-1 interest: got {int_diff}"
+    );
+    assert!(
+        (prin_diff - 1_200.0).abs() < 1e-6,
+        "opening principal arrears net of proportional reimbursement must add +1,200 to month-1 principal: got {prin_diff}"
+    );
+    assert_eq!(opening_p[0].servicer_advances_outstanding.amount(), 0.0);
+
+    // JSON round-trip preserves optional opening snapshot fields and defaults omitted fields to None.
+    let json = serde_json::to_string(&with_opening.pool.assets[0]).expect("serialize asset");
+    let decoded: PoolAsset = serde_json::from_str(&json).expect("deserialize asset");
+    assert_eq!(decoded.arrears_interest, Some(usd(5_000.0)));
+    assert_eq!(decoded.arrears_principal, Some(usd(2_000.0)));
+    assert_eq!(decoded.advances, Some(usd(3_000.0)));
+
+    // Validation rejects negative or wrong-currency opening arrears/advances.
+    let mut neg = with_opening.clone();
+    neg.pool.assets[0].advances = Some(usd(-1.0));
+    assert!(neg.run_simulation(&market(), close()).is_err());
+
+    let mut wrong_ccy = with_opening;
+    wrong_ccy.pool.assets[0].arrears_interest =
+        Some(Money::new(100.0, Currency::EUR).expect("EUR"));
+    assert!(wrong_ccy.run_simulation(&market(), close()).is_err());
+}

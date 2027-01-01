@@ -1029,12 +1029,301 @@ fn rec17_zero_vol_stochastic_oas_recovers_deterministic_on_steep_curve() {
     )
     .expect("zero-vol stochastic-rate OAS");
 
+    // Offline 60-digit Python Decimal semiannual OAS reference on the steep
+    // MonotoneConvex curve (par target 100.0, 5% Act/360 monthly ABS tranche,
+    // 15% CPR, 0% CDR): -179.705040 bp (Wave 9 M4 independent non-zero pin).
+    let expected_oas = -0.017_970_503_965_044_f64;
+    assert!(
+        (det.oas - expected_oas).abs() < 1e-6,
+        "deterministic OAS ({}) must match independent offline reference ({expected_oas})",
+        det.oas
+    );
     assert!(
         (zero_vol.oas - det.oas).abs() < 1e-10,
         "zero-vol OAS ({}) must match deterministic OAS ({}) on steep curve",
         zero_vol.oas,
         det.oas
     );
+}
+
+/// Framework #17: All 4 structured-credit `base_value_raw_with_currency`
+/// kernels compute true unrounded binary64 PV without intermediate currency
+/// rounding while agreeing with `base_value` within 1 minor unit.
+#[test]
+fn framework17_structured_credit_raw_pv_kernels_preserve_sub_cent_precision() {
+    use finstack_quant_valuations_structured_credit::cmo::AgencyCmo;
+    use finstack_quant_valuations_structured_credit::structured_credit::StructuredCreditTranche;
+
+    let close = date!(2024 - 01 - 01);
+    let mat = date!(2026 - 01 - 01);
+    let market = flat_market(close, 0.043_719_f64);
+
+    // 1. StructuredCredit + 2. StructuredCreditTranche
+    let mut pool = AssetPool::new("RAW-PV-P", DealType::Abs, Currency::USD);
+    pool.assets.push(PoolAsset::fixed_rate_bond(
+        "L1",
+        usd(1_234_567.89),
+        0.067_321,
+        mat,
+        DayCount::Thirty360,
+    ));
+    let tranches = TrancheStructure::new(vec![fixed_tranche(
+        "A",
+        0.0,
+        100.0,
+        TrancheSeniority::Senior,
+        1_234_567.89,
+        0.051_234,
+        mat,
+    )])
+    .expect("tranches");
+    let deal = StructuredCredit::new_standard(
+        DealType::Abs,
+        StandardDealParams {
+            id: "RAW-PV-ABS".into(),
+            pool: pool.clone(),
+            tranches,
+            closing_date: close,
+            maturity: mat,
+            discount_curve_id: "USD-OIS".into(),
+            calendar_id: Some("nyse".into()),
+        },
+    )
+    .expect("deal");
+    let (deal_raw, deal_ccy) = deal
+        .base_value_raw_with_currency(&market, close)
+        .expect("deal raw pv");
+    let deal_money = deal.base_value(&market, close).expect("deal money pv");
+    assert_eq!(deal_ccy, Currency::USD);
+    assert!((deal_raw - deal_money.amount()).abs() < 0.01);
+    assert!(
+        (deal_raw * 100.0 - (deal_raw * 100.0).round()).abs() > 1e-6,
+        "deal raw PV ({deal_raw}) must retain sub-cent precision"
+    );
+
+    let tranche_view = StructuredCreditTranche::from_deal(deal, "A").expect("tranche view");
+    let (tranche_raw, tranche_ccy) = tranche_view
+        .base_value_raw_with_currency(&market, close)
+        .expect("tranche raw pv");
+    let tranche_money = tranche_view
+        .base_value(&market, close)
+        .expect("tranche money pv");
+    assert_eq!(tranche_ccy, Currency::USD);
+    assert!((tranche_raw - tranche_money.amount()).abs() < 0.01);
+    assert!(
+        (tranche_raw * 100.0 - (tranche_raw * 100.0).round()).abs() > 1e-6,
+        "tranche raw PV ({tranche_raw}) must retain sub-cent precision"
+    );
+
+    // 3. AssetBackedFacility
+    let facility = AssetBackedFacility::builder()
+        .id(finstack_quant_core::types::InstrumentId::new("RAW-PV-ABF"))
+        .collateral(pool)
+        .borrowing_base_rules(BorrowingBaseRules {
+            advance_rates: vec![AdvanceRate {
+                asset_class: "*".into(),
+                rate: 0.90,
+                eligibility: EligibilityRule::default(),
+            }],
+            concentration_limits: Vec::new(),
+        })
+        .commitment(usd(1_500_000.0))
+        .drawn(usd(900_000.0))
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(575, 4),
+        })
+        .day_count(DayCount::Act360)
+        .frequency(Tenor::quarterly())
+        .quote_compounding(Compounding::QUARTERLY)
+        .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("cpr"))
+        .default_spec(DefaultModelSpec::constant_cdr(0.0).expect("cdr"))
+        .recovery_spec(RecoveryModelSpec::constant(0.4, 12).expect("rec"))
+        .closing_date(close)
+        .revolving_end(date!(2025 - 01 - 01))
+        .maturity(mat)
+        .discount_curve_id("USD-OIS".into())
+        .calendar_id("nyse".into())
+        .residual_capital(usd(334_567.89))
+        .build()
+        .expect("facility");
+    let (abf_raw, abf_ccy) = facility
+        .base_value_raw_with_currency(&market, close)
+        .expect("abf raw pv");
+    let abf_money = facility.base_value(&market, close).expect("abf money pv");
+    assert_eq!(abf_ccy, Currency::USD);
+    assert!((abf_raw - abf_money.amount()).abs() < 0.01);
+    assert!(
+        (abf_raw * 100.0 - (abf_raw * 100.0).round()).abs() > 1e-6,
+        "ABF raw PV ({abf_raw}) must retain sub-cent precision"
+    );
+
+    // 4. AgencyCmo
+    let cmo = AgencyCmo::example().expect("cmo");
+    let cmo_as_of = date!(2024 - 01 - 15);
+    let cmo_market = flat_market(cmo_as_of, 0.043_719_f64);
+    let (cmo_raw, cmo_ccy) = cmo
+        .base_value_raw_with_currency(&cmo_market, cmo_as_of)
+        .expect("cmo raw pv");
+    let cmo_money = cmo
+        .base_value(&cmo_market, cmo_as_of)
+        .expect("cmo money pv");
+    assert_eq!(cmo_ccy, Currency::USD);
+    assert!((cmo_raw - cmo_money.amount()).abs() < 0.01);
+    assert!(
+        (cmo_raw * 100.0 - (cmo_raw * 100.0).round()).abs() > 1e-6,
+        "CMO raw PV ({cmo_raw}) must retain sub-cent precision"
+    );
+}
+
+/// Record 13 item 5 (SC #3): Seasoned early-amortization state restoration
+/// carries opening excess-spread history, opening breach date, and breach
+/// reason cleanly into simulation and diagnostics.
+#[test]
+fn rec13_seasoned_early_amortization_restores_history_date_and_reason() {
+    use finstack_quant_valuations_structured_credit::structured_credit::{
+        EarlyAmortizationSpec, ExcessSpreadObservation,
+    };
+
+    let close = date!(2024 - 01 - 01);
+    let mat = date!(2026 - 01 - 01);
+    let rev_end = date!(2025 - 07 - 01);
+    let market = flat_market(close, 0.04);
+
+    let build_revolving_deal = |ea: EarlyAmortizationSpec| {
+        let mut pool = AssetPool::new("EA-RESTORE", DealType::Abs, Currency::USD);
+        pool.assets.push(PoolAsset::fixed_rate_bond(
+            "L1",
+            usd(10_000_000.0),
+            0.05,
+            mat,
+            DayCount::Thirty360,
+        ));
+        pool.reinvestment_period = Some(ReinvestmentPeriod {
+            end: rev_end,
+            is_active: true,
+            criteria: ReinvestmentCriteria::default(),
+            assumptions: Some(ReinvestmentAssumptions {
+                spread_bp: 500.0,
+                price_pct: 100.0,
+                maturity_months: 36,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+                day_count: DayCount::Thirty360,
+            }),
+            amortizing_tranches: Vec::new(),
+        });
+        let tranches = TrancheStructure::new(vec![
+            fixed_tranche(
+                "A",
+                0.0,
+                90.0,
+                TrancheSeniority::Senior,
+                9_000_000.0,
+                0.06,
+                mat,
+            ),
+            fixed_tranche(
+                "EQ",
+                90.0,
+                100.0,
+                TrancheSeniority::Equity,
+                1_000_000.0,
+                0.0,
+                mat,
+            ),
+        ])
+        .expect("tranches");
+        let mut deal = StructuredCredit::new_standard(
+            DealType::Abs,
+            StandardDealParams {
+                id: "EA-SEASONED".into(),
+                pool,
+                tranches,
+                closing_date: close,
+                maturity: mat,
+                discount_curve_id: "USD-OIS".into(),
+                calendar_id: Some("nyse".into()),
+            },
+        )
+        .expect("deal");
+        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20).expect("cpr");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("cdr");
+        deal.waterfall_rules = Some(WaterfallRules {
+            early_amortization: Some(ea),
+            ..WaterfallRules::default()
+        });
+        deal
+    };
+
+    // Case 1: Restore 2 completed prior months of negative excess spread ->
+    // 1st simulated month completes 3m trailing average below 0.0 -> triggers on period 2.
+    let seeded_history = build_revolving_deal(EarlyAmortizationSpec {
+        max_cumulative_loss: None,
+        min_excess_spread_3m: Some(0.0),
+        excess_spread_history: vec![
+            ExcessSpreadObservation {
+                months: 1.0,
+                annualized_rate: -0.02,
+            },
+            ExcessSpreadObservation {
+                months: 1.0,
+                annualized_rate: -0.02,
+            },
+        ],
+        early_amortization_date: None,
+        early_amortization_reason: None,
+    });
+    let run_history = seeded_history
+        .run_simulation(&market, close)
+        .expect("seeded history simulation");
+    assert_eq!(
+        run_history.diagnostics.early_amortization_date,
+        Some(date!(2024 - 03 - 01)),
+        "two opening months + first simulated month complete the 3m window on period 2"
+    );
+    assert_eq!(
+        run_history.diagnostics.early_amortization_reason.as_deref(),
+        Some("excess_spread_3m")
+    );
+
+    // Case 2: Restore an already-latched opening breach date and reason ->
+    // stops reinvestment immediately on period 1 and preserves date & reason.
+    let restored_breach_date = date!(2023 - 11 - 15);
+    let latched = build_revolving_deal(EarlyAmortizationSpec {
+        max_cumulative_loss: None,
+        min_excess_spread_3m: Some(0.0),
+        excess_spread_history: Vec::new(),
+        early_amortization_date: Some(restored_breach_date),
+        early_amortization_reason: Some("prior_servicer_breach".into()),
+    });
+    let run_latched = latched
+        .run_simulation(&market, close)
+        .expect("latched breach simulation");
+    assert_eq!(
+        run_latched.diagnostics.early_amortization_date,
+        Some(restored_breach_date)
+    );
+    assert_eq!(
+        run_latched.diagnostics.early_amortization_reason.as_deref(),
+        Some("prior_servicer_breach")
+    );
+    // Principal pays down senior immediately on period 1 (no reinvestment).
+    assert!(
+        run_latched.tranches["A"].principal_flows[0].0 == date!(2024 - 02 - 01)
+            && run_latched.tranches["A"].principal_flows[0].1.amount() > 0.0,
+        "latched opening early amortization must amortize senior on period 1"
+    );
+
+    // Case 3: Validation rejects breach reason without breach date.
+    let invalid = build_revolving_deal(EarlyAmortizationSpec {
+        max_cumulative_loss: None,
+        min_excess_spread_3m: None,
+        excess_spread_history: Vec::new(),
+        early_amortization_date: None,
+        early_amortization_reason: Some("orphan_reason".into()),
+    });
+    assert!(invalid.run_simulation(&market, close).is_err());
 }
 
 /// Record 19: Weekend-rolled period-1 payment dates (`2024-02-03` Saturday ->

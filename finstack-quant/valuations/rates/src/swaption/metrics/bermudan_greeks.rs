@@ -108,12 +108,45 @@ fn price_bumped_pair(
     Ok((prices[0], prices[1]))
 }
 
+/// Per-group held-out PV observations for stochastic Bermudan models
+/// (`MonteCarloHullWhite1F` and `LmmMonteCarlo`) on the supplied market.
+///
+/// Returns `Ok(None)` for deterministic models (such as `HullWhite1F` tree) or
+/// origin-only/settled contracts without simulated paths.
+fn stochastic_group_observations(
+    swaption: &BermudanSwaption,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    model: Option<finstack_quant_valuations_core::pricer::ModelKey>,
+) -> Result<Option<Vec<f64>>> {
+    use finstack_quant_valuations_core::pricer::ModelKey;
+    match model {
+        Some(ModelKey::MonteCarloHullWhite1F) => {
+            let pricer = crate::swaption::BermudanSwaptionPricer::lsmc();
+            let (_, obs) = pricer
+                .price_lsmc_observations(swaption, market, as_of)
+                .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
+            Ok(obs)
+        }
+        Some(ModelKey::LmmMonteCarlo) => {
+            let pricer = crate::swaption::BermudanSwaptionLmmPricer::default();
+            let (_, obs) = pricer
+                .price_with_observations(swaption, market, as_of)
+                .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
+            Ok(obs)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// The two first derivatives share the request's parallel rate bump. Gamma
 /// uses a wider, separately configured stencil and never reads this entry.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct ParallelRateChange {
     difference: f64,
     bump_bp: f64,
+    /// Per-group paired `(V_up_i - V_dn_i)` observations on stochastic models.
+    paired_differences: Option<Vec<f64>>,
 }
 
 fn parallel_rate_change(context: &mut MetricContext) -> Result<ParallelRateChange> {
@@ -123,29 +156,76 @@ fn parallel_rate_change(context: &mut MetricContext) -> Result<ParallelRateChang
     if let Some(change) = context.ext::<ParallelRateChange>()
         && change.bump_bp.to_bits() == bump_bp.to_bits()
     {
-        return Ok(*change);
+        return Ok(change.clone());
     }
     let swaption = context.instrument_as::<BermudanSwaption>()?;
-    let (up, down) = price_bumped_pair(swaption, context, bump_bp)?;
+    let curve_id = swaption.get_discount_curve_id().clone();
+    let curves_up = context
+        .curves
+        .bump([MarketDataTarget::DiscountCurve(curve_id.clone())
+            .into_bump(BumpSpec::parallel_bp(bump_bp))])?;
+    let curves_dn =
+        context
+            .curves
+            .bump([MarketDataTarget::DiscountCurve(curve_id)
+                .into_bump(BumpSpec::parallel_bp(-bump_bp))])?;
+    let model = context.pricing_model();
+    let (up, down, paired_differences) = if matches!(
+        model,
+        Some(
+            finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F
+                | finstack_quant_valuations_core::pricer::ModelKey::LmmMonteCarlo
+        )
+    ) {
+        let obs_up = stochastic_group_observations(swaption, &curves_up, context.as_of, model)?;
+        let obs_dn = stochastic_group_observations(swaption, &curves_dn, context.as_of, model)?;
+        match (obs_up, obs_dn) {
+            (Some(u), Some(d)) if u.len() == d.len() && u.len() >= 2 => {
+                let diffs: Vec<f64> = u.iter().zip(&d).map(|(a, b)| a - b).collect();
+                let up_mean = u.iter().sum::<f64>() / u.len() as f64;
+                let dn_mean = d.iter().sum::<f64>() / d.len() as f64;
+                (up_mean, dn_mean, Some(diffs))
+            }
+            _ => {
+                let (u, d) = price_bumped_pair(swaption, context, bump_bp)?;
+                (u, d, None)
+            }
+        }
+    } else {
+        let (u, d) = price_bumped_pair(swaption, context, bump_bp)?;
+        (u, d, None)
+    };
     let change = ParallelRateChange {
         difference: up - down,
         bump_bp,
+        paired_differences,
     };
-    context.set_ext(change);
+    context.set_ext(change.clone());
     Ok(change)
 }
 
 /// Delta calculator for Bermudan swaptions.
 ///
 /// Computes sensitivity to parallel rate shifts via bump-and-revalue, sized by
-/// the resolved `rate_bump_bp`.
+/// the resolved `rate_bump_bp`. Under stochastic models (`MonteCarloHullWhite1F`
+/// and `LmmMonteCarlo`), publishes paired Student-t 95% CI diagnostics.
 #[derive(Debug, Clone)]
 pub(crate) struct BermudanDeltaCalculator;
 
 impl MetricCalculator for BermudanDeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let change = parallel_rate_change(context)?;
-        Ok(change.difference / (2.0 * (change.bump_bp / 10000.0)))
+        let denom = 2.0 * (change.bump_bp / 10000.0);
+        if let Some(diffs) = &change.paired_differences {
+            let obs: Vec<f64> = diffs.iter().map(|d| d / denom).collect();
+            let summary =
+                finstack_quant_valuations_core::instruments::pricing::monte_carlo::paired_fd_from_group_observations(&obs)?;
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_paired_fd_summary(
+                context, "delta", &summary,
+            )?;
+            return Ok(summary.mean);
+        }
+        Ok(change.difference / denom)
     }
 }
 
@@ -157,14 +237,25 @@ impl MetricCalculator for BermudanDeltaCalculator {
 /// curve, from a central difference sized by the resolved `rate_bump_bp`. The
 /// Hull-White parameters are held fixed. This is [`BermudanDeltaCalculator`]
 /// expressed per basis point, the unit `dv01` carries on every other rates
-/// instrument.
+/// instrument. Under stochastic models (`MonteCarloHullWhite1F` and
+/// `LmmMonteCarlo`), publishes paired Student-t 95% CI diagnostics.
 #[derive(Debug, Clone)]
 pub(crate) struct BermudanDv01Calculator;
 
 impl MetricCalculator for BermudanDv01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let change = parallel_rate_change(context)?;
-        Ok(change.difference / (2.0 * change.bump_bp))
+        let denom = 2.0 * change.bump_bp;
+        if let Some(diffs) = &change.paired_differences {
+            let obs: Vec<f64> = diffs.iter().map(|d| d / denom).collect();
+            let summary =
+                finstack_quant_valuations_core::instruments::pricing::monte_carlo::paired_fd_from_group_observations(&obs)?;
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_paired_fd_summary(
+                context, "dv01", &summary,
+            )?;
+            return Ok(summary.mean);
+        }
+        Ok(change.difference / denom)
     }
 }
 
@@ -239,7 +330,50 @@ impl MetricCalculator for BermudanGammaCalculator {
             return Ok(0.0);
         }
 
-        // Rec 08 / Rec 09 cl. 10: center MUST be a raw reprice, never rounded base_value.
+        // Rec 08 / Rec 09 cl. 10-11: center MUST be a raw reprice, never rounded base_value.
+        // Under stochastic models (`MonteCarloHullWhite1F`, `LmmMonteCarlo`), compute
+        // paired full-reprice curvature per independent group and publish Student-t 95% CI.
+        let model = context.pricing_model();
+        if matches!(
+            model,
+            Some(
+                finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F
+                    | finstack_quant_valuations_core::pricer::ModelKey::LmmMonteCarlo
+            )
+        ) {
+            let curve_id = swaption.get_discount_curve_id().clone();
+            let curves_up = context
+                .curves
+                .bump([MarketDataTarget::DiscountCurve(curve_id.clone())
+                    .into_bump(BumpSpec::parallel_bp(bump_bp))])?;
+            let curves_dn = context
+                .curves
+                .bump([MarketDataTarget::DiscountCurve(curve_id)
+                    .into_bump(BumpSpec::parallel_bp(-bump_bp))])?;
+            let obs_base =
+                stochastic_group_observations(swaption, &context.curves, context.as_of, model)?;
+            let obs_up = stochastic_group_observations(swaption, &curves_up, context.as_of, model)?;
+            let obs_dn = stochastic_group_observations(swaption, &curves_dn, context.as_of, model)?;
+            if let (Some(b), Some(u), Some(d)) = (obs_base, obs_up, obs_dn)
+                && b.len() == u.len()
+                && b.len() == d.len()
+                && b.len() >= 2
+            {
+                let inv_h2 = 1.0 / (bump * bump);
+                let obs: Vec<f64> = u
+                    .iter()
+                    .zip(&b)
+                    .zip(&d)
+                    .map(|((&vu, &vb), &vd)| (vu - 2.0 * vb + vd) * inv_h2)
+                    .collect();
+                let summary =
+                    finstack_quant_valuations_core::instruments::pricing::monte_carlo::paired_fd_from_group_observations(&obs)?;
+                finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_paired_fd_summary(
+                    context, "gamma", &summary,
+                )?;
+                return Ok(summary.mean);
+            }
+        }
         let base_price = context.reprice_raw(&context.curves, context.as_of)?;
         let (price_up, price_dn) = price_bumped_pair(swaption, context, bump_bp)?;
         Ok((price_up - 2.0 * base_price + price_dn) / (bump * bump))
@@ -254,19 +388,24 @@ impl MetricCalculator for BermudanGammaCalculator {
 /// `E[τ | exercise] = Σ tᵢ·pᵢ / Σ pᵢ`. The unconditional sum `Σ tᵢ·pᵢ` drops
 /// the surviving (never-exercised) probability mass and is biased toward 0 for
 /// OTM swaptions; normalizing by the total exercise probability removes that
-/// bias. If the swaption never exercises on the tree (`Σ pᵢ = 0`) the
-/// conditional expectation is undefined and `0.0` is returned.
+/// bias. When total exercise probability is zero (`Σ pᵢ = 0`), returns
+/// [`Error::MetricNotApplicable`](finstack_quant_core::Error::MetricNotApplicable)
+/// instead of a synthetic `0.0` (Rec 08 Cl. 6).
 pub(crate) fn expected_exercise_time(
     valuator: &BermudanSwaptionTreeValuator,
 ) -> finstack_quant_core::Result<f64> {
     let tree_probs = valuator.exercise_probabilities()?;
     let total_exercise_prob: f64 = tree_probs.iter().map(|(_, p)| p).sum();
+    if total_exercise_prob <= 0.0 {
+        return Err(finstack_quant_core::Error::MetricNotApplicable {
+            metric_id: finstack_quant_valuations_core::metrics::MetricId::ExpectedExerciseTime
+                .to_string(),
+            instrument_type:
+                finstack_quant_valuations_core::pricer::InstrumentType::BermudanSwaption.to_string(),
+        });
+    }
     let weighted_time: f64 = tree_probs.iter().map(|(t, p)| t * p).sum();
-    Ok(if total_exercise_prob > 1e-12 {
-        weighted_time / total_exercise_prob
-    } else {
-        0.0
-    })
+    Ok(weighted_time / total_exercise_prob)
 }
 
 #[cfg(test)]

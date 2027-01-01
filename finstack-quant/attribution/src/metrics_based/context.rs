@@ -15,19 +15,31 @@ use finstack_quant_valuations::results::ValuationResult;
 use std::sync::Arc;
 
 use super::shifts::{
-    CreditKeyRateBucket, CreditMoveBasis, RateCurveFamily, average_over, extract_credit_keyrates,
-    extract_keyrate_per_curve, measure_credit_curve_shift_bp, measure_per_tenor_rate_shift,
-    measure_rate_curve_shift_bp, measure_scalar_native_amount_diff,
+    CreditKeyRateBucket, CreditMoveBasis, DIAGNOSTIC_RATE_TENORS_YEARS, RateCurveFamily,
+    average_over, extract_credit_keyrates, extract_keyrate_per_curve,
+    measure_credit_curve_shift_bp, measure_per_tenor_credit_curve_shift_bp,
+    measure_per_tenor_rate_shift, measure_rate_curve_shift_bp, measure_scalar_native_amount_diff,
 };
+
+const PARALLEL_SHIFT_TOL: f64 = 1e-6;
 
 pub(super) struct MarketShifts {
     pub(super) avg_rate_shift_bp: Option<f64>,
     pub(super) rate_curves_measured: usize,
+    /// True iff every active rate curve moved uniformly across the diagnostic
+    /// tenor grid within [`PARALLEL_SHIFT_TOL`] of `avg_rate_shift_bp`.
+    pub(super) rate_shift_is_parallel: bool,
     pub(super) avg_credit_shift_bp: Option<f64>,
     pub(super) credit_curves_measured: usize,
+    /// True iff every active credit curve moved uniformly across its pillars or
+    /// diagnostic tenor grid within [`PARALLEL_SHIFT_TOL`] of `avg_credit_shift_bp`.
+    pub(super) credit_shift_is_parallel: bool,
     /// Elected parallel sensitivity and its verified common intensity move in bp.
     pub(super) unmeasured_hazard_moved: bool,
     pub(super) avg_vol_shift_abs: Option<f64>,
+    /// True iff every active volatility source moved uniformly (full-surface
+    /// parallel shift, never merely a single-point skew shift).
+    pub(super) vol_shift_is_parallel: bool,
     pub(super) vol_shift_error: Option<String>,
     /// Percentage move of the primary FX pair (`fx_exposure()`, else the
     /// first declared FX pair).
@@ -241,6 +253,27 @@ impl<'a> MetricsContext<'a> {
             Ok(movement) => (movement, None),
             Err(error) => (None, Some(error.to_string())),
         };
+        let rate_shift_is_parallel = check_rate_curves_parallel(
+            &rates_curves,
+            rate_curves_measured,
+            avg_rate_shift_bp,
+            &market_t0_rolled,
+            market_t1,
+        );
+        let credit_shift_is_parallel = check_credit_curves_parallel(
+            &market_deps.curves.credit_curves,
+            credit_curves_measured,
+            avg_credit_shift_bp,
+            &credit_basis,
+        );
+        let vol_shift_is_parallel = check_vol_sources_parallel(
+            instrument.as_ref(),
+            &market_deps,
+            market_t0,
+            market_t1,
+            as_of_t1,
+            avg_vol_shift_abs,
+        );
         // `fx_exposure()` names the pair explicitly; instruments whose FX
         // risk is declared only as a dependency (FX options, cross-currency
         // swaps, quantos) use their first declared pair.
@@ -275,10 +308,13 @@ impl<'a> MetricsContext<'a> {
             shifts: MarketShifts {
                 avg_rate_shift_bp,
                 rate_curves_measured,
+                rate_shift_is_parallel,
                 avg_credit_shift_bp,
                 credit_curves_measured,
+                credit_shift_is_parallel,
                 unmeasured_hazard_moved,
                 avg_vol_shift_abs,
+                vol_shift_is_parallel,
                 vol_shift_error,
                 fx_shift_pct,
                 fx_spot_diff,
@@ -408,4 +444,112 @@ fn volatility_shift(
         result = Some(shift);
     }
     Ok(result)
+}
+
+fn check_rate_curves_parallel(
+    rates_curves: &[(CurveId, RateCurveFamily)],
+    rate_curves_measured: usize,
+    avg_rate_shift_bp: Option<f64>,
+    market_t0_rolled: &MarketContext,
+    market_t1: &MarketContext,
+) -> bool {
+    if rates_curves.is_empty() || rate_curves_measured != rates_curves.len() {
+        return false;
+    }
+    let Some(avg) = avg_rate_shift_bp else {
+        return false;
+    };
+    let scale = avg.abs().max(1.0);
+    rates_curves.iter().all(|(id, family)| {
+        measure_per_tenor_rate_shift(
+            id.as_str(),
+            *family,
+            market_t0_rolled,
+            market_t1,
+            &DIAGNOSTIC_RATE_TENORS_YEARS,
+        )
+        .is_ok_and(|moves| {
+            !moves.is_empty()
+                && moves
+                    .iter()
+                    .all(|m| m.is_finite() && (m - avg).abs() <= PARALLEL_SHIFT_TOL * scale)
+        })
+    })
+}
+
+fn check_credit_curves_parallel(
+    credit_curves: &[CurveId],
+    credit_curves_measured: usize,
+    avg_credit_shift_bp: Option<f64>,
+    basis: &CreditMoveBasis<'_>,
+) -> bool {
+    if credit_curves.is_empty() || credit_curves_measured != credit_curves.len() {
+        return false;
+    }
+    let Some(avg) = avg_credit_shift_bp else {
+        return false;
+    };
+    let scale = avg.abs().max(1.0);
+    credit_curves.iter().all(|id| {
+        if let Ok(opening) = basis.opening.get_hazard(id.as_str())
+            && opening.hazard_calibration().is_some()
+        {
+            return basis.hazard_pillar_moves(id.as_str()).is_ok_and(|pillars| {
+                let live: Vec<f64> = pillars.iter().filter_map(|p| p.move_bp).collect();
+                !live.is_empty()
+                    && live
+                        .iter()
+                        .all(|m| m.is_finite() && (m - avg).abs() <= PARALLEL_SHIFT_TOL * scale)
+            });
+        }
+        measure_per_tenor_credit_curve_shift_bp(id.as_str(), basis, &DIAGNOSTIC_RATE_TENORS_YEARS)
+            .is_ok_and(|moves| {
+                !moves.is_empty()
+                    && moves
+                        .iter()
+                        .all(|m| m.is_finite() && (m - avg).abs() <= PARALLEL_SHIFT_TOL * scale)
+            })
+    })
+}
+
+fn check_vol_sources_parallel(
+    instrument: &dyn Instrument,
+    deps: &MarketDependencies,
+    t0: &MarketContext,
+    t1: &MarketContext,
+    as_of_t1: Date,
+    avg_vol_shift_abs: Option<f64>,
+) -> bool {
+    let Some(avg) = avg_vol_shift_abs else {
+        return false;
+    };
+    if instrument.expiry().is_some_and(|expiry| expiry <= as_of_t1) {
+        return true;
+    }
+    let ids = deps.unique_vol_surface_ids();
+    if ids.is_empty() {
+        return false;
+    }
+    let scale = avg.abs().max(1.0);
+    let mut verified_any = false;
+    for id in ids {
+        let shift = if t0.get_surface(id.as_str()).is_ok() {
+            let Ok(raw) = crate::pnl_support::uniform_vol_surface_shift(id.as_str(), t0, t1) else {
+                return false;
+            };
+            100.0 * raw
+        } else if t0.get_price(id.as_str()).is_ok() {
+            let Ok(raw) = measure_scalar_native_amount_diff(id.as_str(), t0, t1) else {
+                return false;
+            };
+            100.0 * raw
+        } else {
+            return false;
+        };
+        if !shift.is_finite() || (shift - avg).abs() > PARALLEL_SHIFT_TOL * scale {
+            return false;
+        }
+        verified_any = true;
+    }
+    verified_any
 }

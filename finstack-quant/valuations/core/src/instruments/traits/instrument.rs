@@ -1319,6 +1319,66 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         None
     }
 
+    /// Paired Monte Carlo spot finite-difference estimator using shared draws
+    /// (`models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate`).
+    ///
+    /// Stochastic instruments that support exact paired spot-stencil replay
+    /// override this method so generic finite-difference calculators
+    /// (`GenericFdDelta`, `GenericFdGamma`) publish paired means together with
+    /// Student-t 95% confidence bounds and CRN variance-reduction diagnostics
+    /// (Rec 11 Cl. 4). The default returns `Ok(None)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `_market` - Immutable market snapshot at the valuation date.
+    /// * `_as_of` - Effective valuation date.
+    /// * `_model` - Active pricing model selected for the valuation.
+    /// * `_bump_fraction` - Relative spot bump fraction in `(0, 1)`.
+    /// * `_unit` - Spot sensitivity order (`CurrencyPerSpot` or `CurrencyPerSpotSquared`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation or model error if the paired estimator rejects the
+    /// requested stencil or simulation inputs.
+    fn paired_mc_spot_greek(
+        &self,
+        _market: &MarketContext,
+        _as_of: Date,
+        _model: ModelKey,
+        _bump_fraction: f64,
+        _unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> finstack_quant_core::Result<
+        Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>,
+    > {
+        Ok(None)
+    }
+
+    /// Model-aware cashflow export terms used by [`instrument_cashflows`](crate::instruments::cashflow_export::instrument_cashflows).
+    ///
+    /// Products whose cashflow decomposition depends on the selected model
+    /// (e.g. `Black76` vs `StaticReplication`, `Normal`, or `HullWhite1F`)
+    /// override this method so cashflow export always matches the selected
+    /// valuation model instead of silently mixing methods. The default delegates
+    /// to [`Self::cashflow_export_terms`].
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market the flows are projected in.
+    /// * `as_of` - Effective valuation date the exported flows are discounted to.
+    /// * `_model` - Pricing model validated by [`Self::validate_cashflow_export`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates the schedule projection error.
+    fn cashflow_export_terms_for_model(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        _model: ModelKey,
+    ) -> finstack_quant_core::Result<crate::instruments::cashflow_export::CashflowExportTerms> {
+        self.cashflow_export_terms(market, as_of)
+    }
+
     /// The flows and discounting the cashflow exporter decomposes this
     /// instrument with.
     ///

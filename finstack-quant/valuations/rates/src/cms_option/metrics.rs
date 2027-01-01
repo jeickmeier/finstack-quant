@@ -7,7 +7,8 @@
 //! - `ForwardPv01`: projection-only parallel rate sensitivity
 //! - `Vega`: surface parallel volatility sensitivity (per 0.01 sigma)
 //! - `Volga`: second-order volatility sensitivity (per 0.01^2 sigma)
-//! - `Vanna`: full-reprice mixed projection-rate / volatility derivative
+//! - `CrossGammaRatesVol`: full-reprice mixed projection-rate / volatility derivative
+//!   per +1 bp × 1 vol point (retired the duplicate `Vanna` alias per Rec 11 Cl. 8)
 //! - `CrossGammaRatesVol`: four-corner mixed projection-rate / volatility derivative
 //! - `ConvexityAdjustmentRisk`: `PV(full) - PV(linear)` on `Black76` only
 //!
@@ -73,7 +74,6 @@ pub(crate) fn register_cms_option_metrics(
                 Dv01CalculatorConfig::parallel_per_curve()
                     .with_series_id(MetricId::Pv01),
             )),
-            (Vanna, VannaCalculator),
             (CrossGammaRatesVol, CrossGammaRatesVolCalculator::<CmsOption>(std::marker::PhantomData)),
             (Volga, VolgaCalculator),
             (BucketedDv01, UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_key_rate())),
@@ -153,71 +153,6 @@ impl MetricCalculator for VegaCalculator {
 
         let base_pv = context.reprice_raw(&std::sync::Arc::clone(&context.curves), as_of)?;
         Ok((pv_up - base_pv) / denom_points)
-    }
-}
-
-// Vanna Calculator
-
-/// Full-reprice mixed projection-rate / volatility sensitivity for CMS options.
-///
-/// Evaluates the active model at all four central corners
-/// `(r +/- dr, sigma +/- dsigma)` so convexity adjustment, ATM smile lookup at
-/// the bumped forward, strike volatility, and discounting are all
-/// differentiated consistently. Reports currency per unit decimal rate change
-/// per volatility point (`0.01` sigma).
-pub(crate) struct VannaCalculator;
-
-impl MetricCalculator for VannaCalculator {
-    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let cfg = bump_config::resolve(context)?;
-        let rate_bump_bp = cfg.rate_bump_bp;
-        let vol_bump = cfg.vol_bump_decimal;
-        if !rate_bump_bp.is_finite() || rate_bump_bp <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CMS Vanna requires positive finite rate_bump_bp, got {rate_bump_bp}"
-            )));
-        }
-        if !vol_bump.is_finite() || vol_bump <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CMS Vanna requires positive finite vol_bump_decimal, got {vol_bump}"
-            )));
-        }
-        let as_of = context.as_of;
-        let (forward_curve_id, vol_surface_id) = {
-            let option: &CmsOption = context.instrument_as()?;
-            if !option.has_live_option_period(&context.curves, as_of)? {
-                return Ok(0.0);
-            }
-            (
-                option.forward_curve_id.clone(),
-                option.vol_surface_id.clone(),
-            )
-        };
-        let target = context.curves.curve_target(&forward_curve_id)?;
-        let curves_ru = context.curves.bump([target
-            .clone()
-            .into_bump(BumpSpec::parallel_bp(rate_bump_bp))])?;
-        let curves_rd = context
-            .curves
-            .bump([target.into_bump(BumpSpec::parallel_bp(-rate_bump_bp))])?;
-        let curves_uu = bump_surface_vol_absolute(&curves_ru, vol_surface_id.as_str(), vol_bump)?;
-        let curves_ud = bump_surface_vol_absolute(&curves_ru, vol_surface_id.as_str(), -vol_bump)?;
-        let curves_du = bump_surface_vol_absolute(&curves_rd, vol_surface_id.as_str(), vol_bump)?;
-        let curves_dd = bump_surface_vol_absolute(&curves_rd, vol_surface_id.as_str(), -vol_bump)?;
-        let pv_uu = context.reprice_raw(&curves_uu, as_of)?;
-        let pv_ud = context.reprice_raw(&curves_ud, as_of)?;
-        let pv_du = context.reprice_raw(&curves_du, as_of)?;
-        let pv_dd = context.reprice_raw(&curves_dd, as_of)?;
-
-        let rate_step = rate_bump_bp * finstack_quant_core::math::units::ONE_BASIS_POINT;
-        let vol_step_pts = vol_bump * VOL_POINTS_PER_ABSOLUTE_VOL;
-        let vanna = (pv_uu - pv_ud - pv_du + pv_dd) / (4.0 * rate_step * vol_step_pts);
-        if !vanna.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "CMS Vanna produced a non-finite value".into(),
-            ));
-        }
-        Ok(vanna)
     }
 }
 

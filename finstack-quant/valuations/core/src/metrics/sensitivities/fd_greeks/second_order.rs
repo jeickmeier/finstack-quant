@@ -36,6 +36,25 @@ pub struct GenericFdGamma;
 impl MetricCalculator for GenericFdGamma {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let defaults = bump_config::resolve_greek_bumps(context)?;
+        let bump_fraction = defaults.spot_bump_decimal;
+        let active_model = context
+            .pricing_model()
+            .unwrap_or_else(|| context.instrument.default_model());
+        if active_model.is_monte_carlo()
+            && let Some(estimate) = context.instrument.paired_mc_spot_greek(
+                &context.curves,
+                context.as_of,
+                active_model,
+                bump_fraction,
+                finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit::CurrencyPerSpotSquared,
+            )?
+        {
+            let mean = ensure_finite(estimate.mean, "fd_gamma")?;
+            crate::instruments::pricing::monte_carlo::attach_paired_fd_diagnostics(
+                context, "gamma", &estimate,
+            )?;
+            return Ok(mean);
+        }
 
         let setup = cached_spot_and_surfaces(context, true, false, "gamma")?;
         let seeded_instrument = setup.seeded;
@@ -45,9 +64,6 @@ impl MetricCalculator for GenericFdGamma {
             )
         })?;
         let current_spot = current_spot(&context.curves, &spot_id, "gamma")?;
-
-        // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
-        let bump_fraction = defaults.spot_bump_decimal;
 
         // Use the actual represented upper and lower widths in the denominator.
         let bump = effective_spot_bump(current_spot, bump_fraction)?;

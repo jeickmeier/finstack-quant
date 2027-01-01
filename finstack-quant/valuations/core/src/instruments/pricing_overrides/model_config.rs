@@ -478,6 +478,129 @@ pub struct ModelConfig {
     /// Ignored for other default models.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structured_credit_pool_granularity: Option<PoolGranularity>,
+    /// Explicit checked configuration for LMM/BGM Bermudan swaption pricing.
+    ///
+    /// Supplies authored displacement, loading profile, disjoint training and
+    /// held-out pricing base-group budgets, root Philox seed, discretization
+    /// step count, polynomial basis degree, and out-of-sample LSMC flag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lmm_bermudan: Option<LmmBermudanConfig>,
+}
+
+/// Versioned constant two-factor loading profile for displaced LMM Bermudans.
+///
+/// For zero-based original period index `i` and original contractual period
+/// count `m`, `LinearTwoFactorV1` sets `g_i = (1 - 0.4 * i / m, 0.4 * i / m)`
+/// and `lambda_i = base_vol * g_i`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum LmmLoadingProfile {
+    /// Two-factor linear decay profile with slope parameter 0.4.
+    LinearTwoFactorV1,
+}
+
+impl LmmLoadingProfile {
+    /// Evaluate the normalized two-factor loading vector for original period
+    /// `original_index` out of `original_count` contractual periods.
+    ///
+    /// # Arguments
+    ///
+    /// * `original_index` - Zero-based index of the period in the original swap schedule.
+    /// * `original_count` - Total number of periods in the original swap schedule.
+    #[must_use]
+    pub fn shape(self, original_index: usize, original_count: usize) -> [f64; 3] {
+        match self {
+            Self::LinearTwoFactorV1 => {
+                let frac = original_index as f64 / original_count as f64;
+                [1.0 - 0.4 * frac, 0.4 * frac, 0.0]
+            }
+        }
+    }
+}
+
+/// Checked explicit configuration for LMM Bermudan pricing.
+///
+/// Carries no implicit path, seed, basis, displacement, loading-profile, or
+/// in-sample defaults. Training and pricing base-group budgets are disjoint:
+/// Philox training groups use `[0, train_groups)` and held-out pricing groups
+/// use `[train_groups, train_groups + price_groups)`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct LmmBermudanConfig {
+    /// Signed common displacement `d` for shifted-lognormal forwards.
+    pub displacement: f64,
+    /// Explicit versioned two-factor loading shape.
+    pub loading_profile: LmmLoadingProfile,
+    /// Disjoint training base-group count (must lie in `2..=10_000_000`).
+    #[schemars(range(min = 2, max = 10000000))]
+    pub train_groups: usize,
+    /// Disjoint held-out pricing base-group count (must lie in `2..=10_000_000`).
+    #[schemars(range(min = 2, max = 10000000))]
+    pub price_groups: usize,
+    /// Exact Philox root seed serialized as a decimal string on the wire.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
+    pub seed: u64,
+    /// Pair each base group as `(Z, -Z)` antithetic legs.
+    pub antithetic: bool,
+    /// Minimum simulation intervals between consecutive critical dates.
+    #[schemars(range(min = 1))]
+    pub min_steps_between_events: usize,
+    /// Total-degree polynomial regression order (`0..=3`).
+    #[schemars(range(min = 0, max = 3))]
+    pub basis_degree: usize,
+    /// Held-out out-of-sample policy evaluation (required `true`).
+    pub oos_lsmc: bool,
+}
+
+impl LmmBermudanConfig {
+    /// Validate all explicit LMM run controls before simulation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when displacement is non-finite, either
+    /// disjoint stage count is outside `2..=10_000_000`, step count is zero,
+    /// `basis_degree > 3`, or `oos_lsmc` is `false`.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if !self.displacement.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM displacement must be finite, got {}",
+                self.displacement
+            )));
+        }
+        for (name, count) in [
+            ("train_groups", self.train_groups),
+            ("price_groups", self.price_groups),
+        ] {
+            if !(2..=10_000_000).contains(&count) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LMM {name} must lie in [2, 10_000_000], got {count}"
+                )));
+            }
+        }
+        if self.min_steps_between_events == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM min_steps_between_events must be positive".into(),
+            ));
+        }
+        if self.basis_degree > 3 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM basis_degree must be <= 3, got {}",
+                self.basis_degree
+            )));
+        }
+        if !self.oos_lsmc {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM checked configuration requires out-of-sample evaluation (oos_lsmc = true)"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl ModelConfig {
@@ -624,6 +747,9 @@ impl ModelConfig {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "rate_credit_correlation must be finite and in [-1, 1], got {rho}"
             )));
+        }
+        if let Some(lmm) = &self.lmm_bermudan {
+            lmm.validate()?;
         }
         Ok(())
     }

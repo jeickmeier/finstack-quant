@@ -418,9 +418,10 @@ const QUOTE_SPACE_CREDIT_METRICS: [MetricId; 6] = [
 ];
 
 /// Default-menu metrics that need a parallel volatility move.
-const VOLATILITY_METRICS: [MetricId; 5] = [
+const VOLATILITY_METRICS: [MetricId; 6] = [
     MetricId::Vega,
     MetricId::Volga,
+    MetricId::CrossGammaRatesVol,
     MetricId::CrossGammaSpotVol,
     MetricId::CrossGammaFxVol,
     MetricId::CrossGammaCreditVol,

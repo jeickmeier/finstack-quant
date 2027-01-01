@@ -4,6 +4,7 @@ use super::{PreparedPrepayment, PreparedRun, StochasticPricer};
 use crate::structured_credit::pricing::simulation_engine::{PerNamePeriodInput, PeriodPoolShock};
 use crate::structured_credit::types::StructuredCredit;
 use finstack_quant_core::Result;
+use finstack_quant_core::dates::{Date, DateExt};
 
 use finstack_quant_models::credit::pool::{PrepaymentState, StochasticPrepaySpec};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
@@ -147,6 +148,60 @@ impl StochasticPricer {
         evolved
     }
 
+    /// Day-weighted model-month overlaps `(month_zero_index, weight)` for
+    /// contractual accrual interval `[start, end)` relative to `anchor`
+    /// (Record 15 item 3).
+    ///
+    /// Model month `m` covers `[anchor + mM, anchor + (m+1)M)` and contributes
+    /// `w_m = overlap_days / month_days`. Regular month-aligned periods yield
+    /// exact unit weights `1.0`, while stub or irregular periods yield
+    /// fractional weights `w_m in (0, 1]`.
+    pub(super) fn period_month_overlaps(
+        anchor: Date,
+        start: Date,
+        end: Date,
+        max_months: usize,
+    ) -> Result<Vec<(usize, f64)>> {
+        if end <= start || max_months == 0 {
+            return Ok(Vec::new());
+        }
+        let start_month = if start > anchor {
+            anchor.months_until(start)?
+        } else {
+            0
+        };
+        let end_month = if end > anchor {
+            anchor.months_until(end)? + 1
+        } else {
+            1
+        };
+        let mut overlaps = Vec::new();
+        for m_zero in start_month..=end_month {
+            let idx = m_zero as usize;
+            if idx >= max_months {
+                break;
+            }
+            let m_start = anchor.add_months(i32::try_from(m_zero).map_err(|_| {
+                finstack_quant_core::Error::Validation("pool model month overflow".into())
+            })?)?;
+            let m_end = anchor.add_months(i32::try_from(m_zero + 1).map_err(|_| {
+                finstack_quant_core::Error::Validation("pool model month overflow".into())
+            })?)?;
+            let overlap_start = start.max(m_start);
+            let overlap_end = end.min(m_end);
+            if overlap_end <= overlap_start {
+                continue;
+            }
+            let month_days = (m_end - m_start).whole_days() as f64;
+            let overlap_days = (overlap_end - overlap_start).whole_days() as f64;
+            let weight = overlap_days / month_days.max(1.0);
+            if weight > 0.0 {
+                overlaps.push((idx, weight));
+            }
+        }
+        Ok(overlaps)
+    }
+
     pub(super) fn path_shocks_from_factors(
         &self,
         instrument: &StructuredCredit,
@@ -178,16 +233,57 @@ impl StochasticPricer {
         // Burnout and the latent regime persist across payment periods.
         let mut prepayment = self.prepayment_path(prepared, path)?;
         let mut shocks = Vec::with_capacity(payment_periods);
+        let anchor = prepared.sim.state_anchor;
+        // Cache the last evaluated boundary model month so two adjacent stub
+        // periods splitting one model month do not double-advance burnout or
+        // regime transitions.
+        let mut cached_month: Option<(u32, (f64, f64, f64))> = None;
+        let mut next_month_idx: usize = 0;
 
-        for (period, month_slice) in factors.chunks_exact(months_per_period).enumerate() {
-            let start = period * months_per_period;
-            shocks.push(self.aggregate_monthly_shocks(
+        for period in 0..payment_periods {
+            let overlaps = if let Some(contractual) = prepared.sim.periods.get(period) {
+                Self::period_month_overlaps(
+                    anchor,
+                    contractual.get_accrual_start(),
+                    contractual.get_accrual_end(),
+                    factors.len(),
+                )?
+            } else {
+                let start = next_month_idx;
+                if start + months_per_period > factors.len() {
+                    break;
+                }
+                (start..start + months_per_period)
+                    .map(|idx| (idx, 1.0))
+                    .collect()
+            };
+            if overlaps.is_empty() {
+                break;
+            }
+            if let Some(&(last_idx, _)) = overlaps.last() {
+                next_month_idx = last_idx + 1;
+            }
+            let mut month_indices = Vec::with_capacity(overlaps.len());
+            let mut period_factors = Vec::with_capacity(overlaps.len());
+            let mut period_weights = Vec::with_capacity(overlaps.len());
+            for (idx, weight) in overlaps {
+                let month_one_based = u32::try_from(idx)
+                    .ok()
+                    .and_then(|n| n.checked_add(1))
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation("pool model month overflow".into())
+                    })?;
+                month_indices.push(month_one_based);
+                period_factors.push(factors[idx]);
+                period_weights.push(weight);
+            }
+            shocks.push(self.aggregate_monthly_shocks_weighted(
                 prepared,
-                u32::try_from(start).map_err(|_| {
-                    finstack_quant_core::Error::Validation("pool model month overflow".into())
-                })?,
-                month_slice,
+                &month_indices,
+                &period_factors,
+                &period_weights,
                 &mut prepayment,
+                &mut cached_month,
             )?);
         }
 
@@ -248,56 +344,67 @@ impl StochasticPricer {
     }
 
     /// Uniform-weight period systematic factor convenience.
+    #[cfg(test)]
     pub(super) fn period_systematic_z(&self, prepared: &PreparedRun, factors: &[f64]) -> f64 {
         let weights = vec![1.0; factors.len()];
         self.period_systematic_z_weighted(prepared, factors, &weights)
     }
 
-    pub(super) fn aggregate_monthly_shocks(
+    /// Aggregate weighted monthly shocks into one period shock using fractional
+    /// model-month exposure weights `weights` (Record 15 item 3).
+    pub(super) fn aggregate_monthly_shocks_weighted(
         &self,
         prepared: &PreparedRun,
-        start_month: u32,
+        month_indices: &[u32],
         factors: &[f64],
+        weights: &[f64],
         prepayment: &mut PrepaymentPath,
+        cached_month: &mut Option<(u32, (f64, f64, f64))>,
     ) -> Result<PeriodPoolShock> {
-        if factors.is_empty() {
+        if factors.is_empty()
+            || factors.len() != weights.len()
+            || factors.len() != month_indices.len()
+        {
             return Err(finstack_quant_core::Error::Validation(
-                "a payment period requires at least one monthly factor".into(),
+                "a payment period requires aligned non-empty monthly factors and exposure weights"
+                    .into(),
             ));
         }
 
         let mut log_prepay_survival = 0.0;
         let mut log_default_survival = 0.0;
         let mut recovery_factor_sum = 0.0;
-        for (offset, factor) in factors.iter().enumerate() {
-            let (smm, mdr, factor) = self.monthly_rates(
-                prepared,
-                u32::try_from(offset)
-                    .ok()
-                    .and_then(|n| n.checked_add(1))
-                    .and_then(|n| start_month.checked_add(n))
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation("pool model month overflow".into())
-                    })?,
-                *factor,
-                prepayment,
-            )?;
-            log_prepay_survival += (-smm).ln_1p();
-            log_default_survival += (-mdr).ln_1p();
-            recovery_factor_sum += factor;
+        let mut total_weight = 0.0;
+        for ((&month_idx, &z), &weight) in month_indices.iter().zip(factors).zip(weights) {
+            if !weight.is_finite() || weight <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "model-month exposure weight must be finite and positive, got {weight}"
+                )));
+            }
+            let (smm, mdr, factor) = match *cached_month {
+                Some((cached_idx, rates)) if cached_idx == month_idx => rates,
+                _ => {
+                    let rates = self.monthly_rates(prepared, month_idx, z, prepayment)?;
+                    *cached_month = Some((month_idx, rates));
+                    rates
+                }
+            };
+            log_prepay_survival += weight * (-smm).ln_1p();
+            log_default_survival += weight * (-mdr).ln_1p();
+            recovery_factor_sum += weight * factor;
+            total_weight += weight;
         }
 
-        let months = factors.len() as f64;
-        let recovery_factor = recovery_factor_sum / months;
+        let recovery_factor = recovery_factor_sum / total_weight;
         let mut shock = PeriodPoolShock::pool_wide(
-            -(log_prepay_survival / months).exp_m1(),
-            -(log_default_survival / months).exp_m1(),
+            -(log_prepay_survival / total_weight).exp_m1(),
+            -(log_default_survival / total_weight).exp_m1(),
             prepared
                 .recovery_model
                 .conditional_recovery(recovery_factor)?,
         );
         shock.recovery_factor = recovery_factor;
-        shock.systematic_z = self.period_systematic_z(prepared, factors);
+        shock.systematic_z = self.period_systematic_z_weighted(prepared, factors, weights);
         if !shock.systematic_z.is_finite() {
             return Err(finstack_quant_core::Error::Validation(
                 "nonfinite systematic period factor".into(),
@@ -310,6 +417,37 @@ impl StochasticPricer {
             marginal_pd: -log_default_survival.exp_m1(),
         });
         Ok(shock)
+    }
+
+    #[cfg(test)]
+    pub(super) fn aggregate_monthly_shocks(
+        &self,
+        prepared: &PreparedRun,
+        start_month: u32,
+        factors: &[f64],
+        prepayment: &mut PrepaymentPath,
+    ) -> Result<PeriodPoolShock> {
+        let mut month_indices = Vec::with_capacity(factors.len());
+        for offset in 0..factors.len() {
+            let month_idx = u32::try_from(offset)
+                .ok()
+                .and_then(|n| n.checked_add(1))
+                .and_then(|n| start_month.checked_add(n))
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("pool model month overflow".into())
+                })?;
+            month_indices.push(month_idx);
+        }
+        let weights = vec![1.0; factors.len()];
+        let mut cached_month = None;
+        self.aggregate_monthly_shocks_weighted(
+            prepared,
+            &month_indices,
+            factors,
+            &weights,
+            prepayment,
+            &mut cached_month,
+        )
     }
 
     #[cfg(test)]

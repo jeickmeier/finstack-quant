@@ -137,6 +137,7 @@ impl SwaptionLsmcPricer {
     /// Returns an error for no paths, no pricing streams in split-sample mode,
     /// exercise indices outside the grid, excessive storage, a nonfinite rate or
     /// immediate amount, or an exercise callback/regression failure.
+    #[cfg(test)]
     pub fn price_bermudan_with_grid<E>(
         &self,
         exercise_value: E,
@@ -145,6 +146,47 @@ impl SwaptionLsmcPricer {
         basis: PolynomialDegree,
         currency: Currency,
     ) -> Result<MoneyEstimate>
+    where
+        E: Fn(usize, f64) -> Result<(f64, f64)>,
+    {
+        self.price_bermudan_with_grid_observations(
+            exercise_value,
+            time_grid,
+            exercise_indices,
+            basis,
+            currency,
+            None,
+        )
+        .map(|(est, _)| est)
+    }
+
+    /// Price a Bermudan swaption with optional origin exercise freeze and return
+    /// both the [`MoneyEstimate`] and per-group held-out PV observations (for
+    /// paired finite-difference Student-t confidence intervals, Rec 08 Cl. 9, 11).
+    ///
+    /// # Arguments
+    ///
+    /// * `exercise_value` - Deterministic callback returning `(swap_rate, exercise_pv)`.
+    /// * `time_grid` - Exercise-aligned simulation time grid.
+    /// * `exercise_indices` - Exact grid indices for future exercise dates.
+    /// * `basis` - Standardized polynomial regression degree (`0..=3`).
+    /// * `currency` - Currency of the payoff.
+    /// * `origin_exercise_value` - Optional immediate exercise value at `t = 0`
+    ///   when `as_of` is a live exercise date; frozen against mean training
+    ///   continuation before held-out pricing.
+    ///
+    /// # Errors
+    ///
+    /// Propagates grid, storage, callback, regression, and estimator errors.
+    pub(crate) fn price_bermudan_with_grid_observations<E>(
+        &self,
+        exercise_value: E,
+        time_grid: &TimeGrid,
+        exercise_indices: &[usize],
+        basis: PolynomialDegree,
+        currency: Currency,
+        origin_exercise_value: Option<f64>,
+    ) -> Result<(MoneyEstimate, Vec<f64>)>
     where
         E: Fn(usize, f64) -> Result<(f64, f64)>,
     {
@@ -177,7 +219,7 @@ impl SwaptionLsmcPricer {
         let paths = self.generate_rate_paths_with_grid(time_grid)?;
 
         // Step 2: Backward induction with exact exercise indices
-        let values = self.backward_induction_swaption_grid(
+        let mut values = self.backward_induction_swaption_grid(
             &paths,
             &exercise_value,
             exercise_indices,
@@ -186,9 +228,60 @@ impl SwaptionLsmcPricer {
             recorder,
         )?;
 
+        let split = self.config.split();
+        // Rec 08 Cl. 9: freeze origin exercise decision against mean training
+        // continuation before evaluating held-out pricing paths (strict `>`).
+        if let Some(origin_ev) = origin_exercise_value {
+            let mut train_sum = 0.0_f64;
+            let mut train_count = 0_usize;
+            for (i, &val) in values.iter().enumerate() {
+                if split.is_train(i) {
+                    train_sum += val;
+                    train_count += 1;
+                }
+            }
+            let train_mean = if train_count > 0 {
+                train_sum / train_count as f64
+            } else {
+                0.0
+            };
+            if origin_ev > train_mean && origin_ev > 0.0 {
+                values.fill(origin_ev);
+            }
+            if path_request().is_some_and(|r| r.events) {
+                let decision = if origin_ev > train_mean && origin_ev > 0.0 {
+                    "exercise"
+                } else {
+                    "hold"
+                };
+                let value = train_mean.max(origin_ev);
+                finstack_quant_models::capture::publish_event(
+                    finstack_quant_models::capture::PricingEvent {
+                        step: 0,
+                        time: 0.0,
+                        kind: decision.into(),
+                        value: Some(value),
+                        exercise: Some(origin_ev),
+                        continuation: Some(train_mean),
+                    },
+                );
+            }
+        }
+
+        let mut group_observations = Vec::new();
+        for (pair_idx, chunk) in values.chunks(split.multiplicity).enumerate() {
+            let first_path = pair_idx * split.multiplicity;
+            if split.oos_lsmc && split.is_train(first_path) {
+                continue;
+            }
+            let group_pv = chunk.iter().sum::<f64>() / chunk.len() as f64;
+            group_observations.push(group_pv);
+        }
+
         // Each antithetic pair is one estimator; train-only streams do not
         // contribute to the price or its sampling statistics.
-        money_estimate_from_pairs(&values, self.config.split(), 1.0, currency)
+        let est = money_estimate_from_pairs(&values, split, 1.0, currency)?;
+        Ok((est, group_observations))
     }
 
     fn training_paths(&self) -> usize {

@@ -69,9 +69,9 @@ pub use types::waterfall::coverage::{
     CoverageTestType, DefaultedValuation, DiscountObligationRule,
 };
 pub use types::waterfall::rules::{
-    AfcSpec, ControlledAccumulationSpec, EarlyAmortizationSpec, ExcessSpreadSpec,
-    ReserveAccountSpec, ReserveTarget, ShiftMode, ShiftingInterestSpec, ShiftingInterestStep,
-    StepDownSpec, StepDownTrigger, TargetOcSpec, WaterfallRules,
+    AfcSpec, ControlledAccumulationSpec, EarlyAmortizationSpec, ExcessSpreadObservation,
+    ExcessSpreadSpec, ReserveAccountSpec, ReserveTarget, ShiftMode, ShiftingInterestSpec,
+    ShiftingInterestStep, StepDownSpec, StepDownTrigger, TargetOcSpec, WaterfallRules,
 };
 pub use types::waterfall::spec::{
     AllocationMode, DiversionRecord, EquityHistory, FundingSource, ManagementFeeType,

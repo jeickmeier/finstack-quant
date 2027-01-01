@@ -692,6 +692,51 @@ fn replication_cashflow_export_dispatches_active_model_and_rejects_missing_suppo
         .get_amount()
         .amount();
     assert!((cms_flow_repl - cms_flow_black).abs() > 1e-6);
+
+    // Carrying `replication_support: Some(...)` must NOT cause `raw_cashflow_schedule`
+    // or `instrument_cashflows(..., "black76")` to silently mix StaticReplication
+    // flows with Black76 PV (Rec 11 Cl. 10, Rec 12 Cl. 8).
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
+    let mut swap_with_support = swap;
+    swap_with_support.replication_support = Some(support);
+    let default_sched = swap_with_support
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("default raw_cashflow_schedule");
+    let default_cms_flow = default_sched
+        .get_flows()
+        .iter()
+        .find(|f| f.get_amount().amount() > 0.0)
+        .expect("default cms flow")
+        .get_amount()
+        .amount();
+    assert!(
+        (default_cms_flow - cms_flow_black).abs() < 1e-9,
+        "raw_cashflow_schedule must stay aligned to default Black76 ({cms_flow_black}), got {default_cms_flow}"
+    );
+    let black_export = instrument_cashflows(&swap_with_support, &market, "2025-01-01", "black76")
+        .expect("CmsSwap black76 export");
+    let black_pv = swap_with_support
+        .value(&market, as_of)
+        .expect("Black76 PV")
+        .amount();
+    let black_export_pv: f64 = black_export.flows.iter().map(|row| row.pv).sum();
+    assert!((black_export_pv - black_pv).abs() < 1e-6);
+
+    let repl_export = instrument_cashflows(
+        &swap_with_support,
+        &market,
+        "2025-01-01",
+        "static_replication",
+    )
+    .expect("CmsSwap static_replication export");
+    let repl_pv = CmsSwapReplicationPricer
+        .price_with_support(&swap_with_support, &market, as_of, support)
+        .expect("replication PV")
+        .amount();
+    let repl_export_pv: f64 = repl_export.flows.iter().map(|row| row.pv).sum();
+    assert!((repl_export_pv - repl_pv).abs() < 1e-6);
+    assert!((repl_export_pv - black_export_pv).abs() > 1e-6);
 }
 
 /// Seasoned fixing: both models must value the coupon identically off the

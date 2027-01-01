@@ -9,7 +9,9 @@ use finstack_quant_core::market_data::scalars::{
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, InflationCurve};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::inflation_linked_bond::InflationLinkedBond;
-use finstack_quant_valuations::instruments::rates::inflation_swap::InflationSwap;
+use finstack_quant_valuations::instruments::rates::inflation_swap::{
+    FixedCompoundingBasis, InflationSwap,
+};
 use finstack_quant_valuations::instruments::rates::repo::Repo;
 use finstack_quant_valuations::market::conventions::{
     ConventionRegistry,
@@ -39,6 +41,7 @@ fn b17_fixed_inflation_leg_compounds_one_per_annual_period() {
         .require_inflation_swap(&InflationSwapConventionId::new("USD-CPI"))
         .expect("USD inflation")
         .day_count;
+    swap.fixed_compounding_basis = FixedCompoundingBasis::AnnualGridShortFront;
     // Annual compounding at 2% on USD 1M with no discounting.
     for (maturity, expected) in [
         (date!(2029 - 01 - 15), 104_080.803_2),
@@ -77,6 +80,7 @@ fn fixed_inflation_leg_counts_a_stub_as_a_fraction_of_a_year() {
         .expect("insert market curve");
     let mut swap = InflationSwap::example().expect("example");
     swap.day_count = DayCount::OneOne;
+    swap.fixed_compounding_basis = FixedCompoundingBasis::AnnualGridShortFront;
     assert_eq!(
         swap.start_date, as_of,
         "fixture starts on the valuation date"

@@ -481,8 +481,29 @@ impl Instrument for StructuredCredit {
         context: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
-        let pv = self.base_value(context, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        let disc = context.get_discount(self.discount_curve_id.as_str())?;
+        let flows = self.get_settlements(context, as_of, as_of, self.include_same_day_cashflows)?;
+        let Some(&(_, first)) = flows.first() else {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        };
+        let ccy = first.currency();
+        let mut raw_flows = Vec::with_capacity(flows.len());
+        for &(date, amount) in &flows {
+            if amount.currency() != ccy {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: ccy,
+                    actual: amount.currency(),
+                });
+            }
+            raw_flows.push((date, amount.amount()));
+        }
+        let pv = finstack_quant_core::cashflow::npv_amounts(
+            disc.as_ref(),
+            as_of,
+            &raw_flows,
+            self.include_same_day_cashflows,
+        )?;
+        Ok((pv, ccy))
     }
 
     fn seed_metric_context(
@@ -714,6 +735,21 @@ impl StructuredCredit {
             }
         }
         for asset in &self.pool.assets {
+            for (field, value) in [
+                ("arrears_interest", asset.arrears_interest),
+                ("arrears_principal", asset.arrears_principal),
+                ("advances", asset.advances),
+            ] {
+                if let Some(amount) = value
+                    && (amount.currency() != asset.balance.currency() || amount.amount() < 0.0)
+                {
+                    return Err(invalid(format!(
+                        "asset {} {field} must be a non-negative amount in {}",
+                        asset.id,
+                        asset.balance.currency()
+                    )));
+                }
+            }
             let Some(buckets) = &asset.delinquency_buckets else {
                 continue;
             };

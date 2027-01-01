@@ -289,6 +289,165 @@ pub fn check_mc_precision(
     Ok(())
 }
 
+/// Summary of a paired common-random-number Monte Carlo finite-difference
+/// sensitivity estimate with exact Student-t 95% confidence bounds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PairedFdEstimate {
+    /// Sample mean of paired per-group finite-difference observations.
+    pub mean: f64,
+    /// Unbiased sample standard deviation across independent groups (divisor `N - 1`).
+    pub std_dev: f64,
+    /// Standard error of the group mean (`std_dev / sqrt(N)`).
+    pub stderr: f64,
+    /// Two-sided 95% Student-t confidence interval with `N - 1` degrees of freedom.
+    pub ci_95: (f64, f64),
+    /// Number of independent estimator groups.
+    pub num_groups: usize,
+}
+
+/// Reduce paired per-group finite-difference stencil observations into a
+/// [`PairedFdEstimate`] with exact Student-t 95% confidence bounds.
+///
+/// # Arguments
+///
+/// * `observations` - Slice of at least two finite paired stencil observations
+///   (one per independent Monte Carlo estimator group).
+///
+/// # Errors
+///
+/// Returns a validation error when fewer than two observations are supplied or
+/// any observation or derived statistic is non-finite.
+pub fn paired_fd_from_group_observations(
+    observations: &[f64],
+) -> finstack_quant_core::Result<PairedFdEstimate> {
+    use finstack_quant_core::Error;
+    use finstack_quant_core::math::special_functions::student_t_inv_cdf;
+    use finstack_quant_core::math::stats::OnlineStats;
+
+    if observations.len() < MIN_MC_PATHS {
+        return Err(Error::Validation(format!(
+            "paired finite-difference uncertainty requires at least {MIN_MC_PATHS} independent groups, got {}",
+            observations.len()
+        )));
+    }
+    let mut stats = OnlineStats::new();
+    for &obs in observations {
+        if !obs.is_finite() {
+            return Err(Error::Validation(format!(
+                "paired finite-difference observation must be finite, got {obs}"
+            )));
+        }
+        stats.update(obs)?;
+    }
+    let mean = stats
+        .get_mean()?
+        .ok_or_else(|| Error::Validation("paired finite-difference mean unavailable".into()))?;
+    let std_dev = stats
+        .get_std_dev()?
+        .ok_or_else(|| Error::Validation("paired finite-difference std_dev unavailable".into()))?;
+    let stderr = stats
+        .get_stderr()?
+        .ok_or_else(|| Error::Validation("paired finite-difference stderr unavailable".into()))?;
+    let n = observations.len();
+    let half_width = if stderr > 0.0 {
+        -student_t_inv_cdf(0.025, (n - 1) as f64)? * stderr
+    } else {
+        0.0
+    };
+    let ci_95 = (mean - half_width, mean + half_width);
+    if !mean.is_finite()
+        || !std_dev.is_finite()
+        || !stderr.is_finite()
+        || !ci_95.0.is_finite()
+        || !ci_95.1.is_finite()
+    {
+        return Err(Error::Validation(
+            "paired finite-difference uncertainty produced non-finite statistics".into(),
+        ));
+    }
+    Ok(PairedFdEstimate {
+        mean,
+        std_dev,
+        stderr,
+        ci_95,
+        num_groups: n,
+    })
+}
+
+/// Record paired Monte Carlo spot finite-difference uncertainty diagnostics from
+/// a [`FiniteDiffEstimate`](finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate)
+/// into a [`MetricContext`](crate::metrics::MetricContext).
+///
+/// Publishes `<prefix>_mc_stderr`, `<prefix>_mc_ci_95_low`, `<prefix>_mc_ci_95_high`,
+/// and `<prefix>_mc_independent_stderr`.
+///
+/// # Arguments
+///
+/// * `context` - Metric context receiving the paired uncertainty diagnostics.
+/// * `prefix` - Metric identifier prefix (for example `"delta"` or `"gamma"`).
+/// * `estimate` - Completed paired finite-difference estimate.
+///
+/// # Errors
+///
+/// Propagates non-finite or duplicate metric insertion errors.
+pub fn attach_paired_fd_diagnostics(
+    context: &mut crate::metrics::MetricContext,
+    prefix: &str,
+    estimate: &finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate,
+) -> finstack_quant_core::Result<()> {
+    context.insert_computed(
+        MetricId::custom(format!("{prefix}_mc_stderr")),
+        estimate.stderr,
+    )?;
+    context.insert_computed(
+        MetricId::custom(format!("{prefix}_mc_ci_95_low")),
+        estimate.ci_95.0,
+    )?;
+    context.insert_computed(
+        MetricId::custom(format!("{prefix}_mc_ci_95_high")),
+        estimate.ci_95.1,
+    )?;
+    context.insert_computed(
+        MetricId::custom(format!("{prefix}_mc_independent_stderr")),
+        estimate.independent_stderr,
+    )?;
+    Ok(())
+}
+
+/// Record paired finite-difference uncertainty diagnostics from a
+/// [`PairedFdEstimate`] into a [`MetricContext`](crate::metrics::MetricContext).
+///
+/// Publishes `<prefix>_mc_stderr`, `<prefix>_mc_ci_95_low`, and `<prefix>_mc_ci_95_high`.
+///
+/// # Arguments
+///
+/// * `context` - Metric context receiving the paired uncertainty diagnostics.
+/// * `prefix` - Metric identifier prefix (for example `"dv01"` or `"gamma"`).
+/// * `estimate` - Completed paired finite-difference summary.
+///
+/// # Errors
+///
+/// Propagates non-finite or duplicate metric insertion errors.
+pub fn attach_paired_fd_summary(
+    context: &mut crate::metrics::MetricContext,
+    prefix: &str,
+    estimate: &PairedFdEstimate,
+) -> finstack_quant_core::Result<()> {
+    context.insert_computed(
+        MetricId::custom(format!("{prefix}_mc_stderr")),
+        estimate.stderr,
+    )?;
+    context.insert_computed(
+        MetricId::custom(format!("{prefix}_mc_ci_95_low")),
+        estimate.ci_95.0,
+    )?;
+    context.insert_computed(
+        MetricId::custom(format!("{prefix}_mc_ci_95_high")),
+        estimate.ci_95.1,
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

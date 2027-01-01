@@ -11,9 +11,11 @@
 //! These calculators implement guards against numerical instability:
 //! - **Represented spot nodes**: Validates `0 < bump_fraction < 1` and distinct
 //!   ordered represented nodes `0 < S- < S0 < S+` with no absolute bump floor.
-//! - **Common random numbers (CRN)**: For Monte Carlo priced instruments, all bump
-//!   scenarios use the same seed ("greeks_crn") to ensure variance reduction and
-//!   stable finite differences.
+//! - **Common random numbers (CRN)**: For Monte Carlo priced instruments,
+//!   configured seed scenarios are preserved and unset scenarios bind an
+//!   explicit CRN scenario across all bump nodes. Instruments implementing
+//!   `Instrument::paired_mc_spot_greek` reuse `models::monte_carlo::greeks`
+//!   to publish paired means and Student-t 95% confidence bounds.
 //! - **Non-positive spot validation**: Returns an error if spot price is non-positive.
 
 pub(crate) mod bump;

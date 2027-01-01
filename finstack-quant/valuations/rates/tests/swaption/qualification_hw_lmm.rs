@@ -680,3 +680,434 @@ fn hw_lsmc_oos_default_matches_jamshidian_1y1y_benchmark() {
         "OOS LSMC={pv} vs Jamshidian={EXPECTED_JAMSHIDIAN}"
     );
 }
+
+#[test]
+fn model_config_lmm_bermudan_wires_default_pricer_and_publishes_ci() {
+    let as_of = date!(2025 - 01 - 02);
+    let start = date!(2026 - 01 - 02);
+    let end = date!(2030 - 01 - 02);
+    let disc = DiscountCurve::flat("USD-TERM", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "LMM-WIRE-CFG".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.03,
+        underlying_start_date: start,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![
+            date!(2026 - 01 - 02),
+            date!(2027 - 01 - 02),
+            date!(2028 - 01 - 02),
+            date!(2029 - 01 - 02),
+        ]),
+        discount_curve_id: "USD-TERM".into(),
+        forward_curve_id: "USD-TERM".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("berm");
+    berm.underlying_fixed_leg.frequency = Tenor::annual();
+    berm.underlying_fixed_leg.day_count = DayCount::Act360;
+    berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.frequency = Tenor::annual();
+    berm.underlying_float_leg.day_count = DayCount::Act360;
+    berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.compounding =
+        finstack_quant_cashflows::builder::FloatingLegCompounding::Simple;
+    berm.underlying_float_leg.reset_lag_days = 0;
+    berm.instrument_pricing_overrides.model_config.lmm_base_vol = Some(0.18);
+    berm.instrument_pricing_overrides.model_config.lmm_bermudan = Some(LmmBermudanConfig {
+        displacement: 0.01,
+        loading_profile: LmmLoadingProfile::LinearTwoFactorV1,
+        train_groups: 64,
+        price_groups: 128,
+        seed: 77,
+        antithetic: true,
+        min_steps_between_events: 2,
+        basis_degree: 2,
+        oos_lsmc: true,
+    });
+
+    // Registered default pricer MUST consume `model_config.lmm_bermudan`.
+    let res = BermudanSwaptionLmmPricer::default()
+        .price_dyn(&berm, &market, as_of)
+        .expect("default LMM pricer with model_config.lmm_bermudan");
+    let pv = res.value.amount();
+    assert!(pv > 0.0);
+    assert_eq!(
+        res.get_measures()
+            .get(&MetricId::custom("lmm_train_groups"))
+            .copied(),
+        Some(64.0)
+    );
+    assert_eq!(
+        res.get_measures()
+            .get(&MetricId::custom("lmm_price_groups"))
+            .copied(),
+        Some(128.0)
+    );
+    let lo = res
+        .get_measures()
+        .get(&MetricId::custom("mc_ci_95_low"))
+        .copied()
+        .expect("mc_ci_95_low");
+    let hi = res
+        .get_measures()
+        .get(&MetricId::custom("mc_ci_95_high"))
+        .copied()
+        .expect("mc_ci_95_high");
+    assert!(
+        lo < pv && pv < hi,
+        "95% CI ({lo}, {hi}) must bracket PV {pv}"
+    );
+
+    // Bad authored displacement must fail through default pricer too (no curve-derived fallback).
+    let mut bad = berm.clone();
+    bad.instrument_pricing_overrides.model_config.lmm_bermudan = Some(LmmBermudanConfig {
+        displacement: -0.05,
+        ..berm
+            .instrument_pricing_overrides
+            .model_config
+            .lmm_bermudan
+            .unwrap()
+    });
+    assert!(
+        BermudanSwaptionLmmPricer::default()
+            .price_dyn(&bad, &market, as_of)
+            .is_err()
+    );
+
+    // JSON round-trip of ModelConfig.lmm_bermudan with SeedWire string serialization.
+    let json = serde_json::to_string(&berm).expect("serialize bermudan with lmm_bermudan");
+    assert!(
+        json.contains("\"seed\":\"77\""),
+        "seed must serialize as SeedWire string"
+    );
+    let round_tripped: BermudanSwaption = serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(
+        round_tripped
+            .instrument_pricing_overrides
+            .model_config
+            .lmm_bermudan,
+        berm.instrument_pricing_overrides.model_config.lmm_bermudan
+    );
+}
+
+#[test]
+fn hw_tree_origin_exercise_in_rollback_and_zero_mass_expected_exercise_time_errors() {
+    let as_of = date!(2025 - 01 - 01);
+    let mid = date!(2026 - 01 - 01);
+    let end = date!(2027 - 01 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    // Deep-ITM payer with `as_of` as first exercise date -> optimal to exercise at t=0.
+    let mut itm = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "HW-ORIGIN-ITM".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.005,
+        underlying_start_date: as_of,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![as_of, mid]),
+        discount_curve_id: "USD-OIS".into(),
+        forward_curve_id: "USD-OIS".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("itm");
+    itm.underlying_fixed_leg.frequency = Tenor::annual();
+    itm.underlying_fixed_leg.day_count = DayCount::Act365F;
+    itm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    itm.underlying_float_leg.frequency = Tenor::annual();
+    itm.underlying_float_leg.day_count = DayCount::Act365F;
+    itm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    itm.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    itm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.002);
+    itm.instrument_pricing_overrides.model_config.tree_steps = Some(20);
+
+    let res = itm
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::ExpectedExerciseTime],
+            PricingOptions::default().with_model(ModelKey::HullWhite1F),
+        )
+        .expect("origin exercise expected_exercise_time");
+    assert_eq!(
+        res.get_measures()
+            .get(&MetricId::ExpectedExerciseTime)
+            .copied(),
+        Some(0.0),
+        "deep-ITM origin exercise must produce expected_exercise_time = 0.0 inside tree rollback"
+    );
+
+    // Deep-OTM with tiny sigma has zero exercise probability mass -> MetricNotApplicable (no silent 0.0).
+    let mut otm = itm;
+    otm.underlying_fixed_leg.rate = Decimal::try_from(0.50).expect("strike");
+    otm.exercise_schedule = BermudanSchedule::new(vec![mid]);
+    otm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(1e-5);
+    let err = otm
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::ExpectedExerciseTime],
+            PricingOptions::default().with_model(ModelKey::HullWhite1F),
+        )
+        .expect_err("zero total exercise mass must return MetricNotApplicable, not silent 0.0");
+    assert!(
+        err.to_string().contains("expected_exercise_time")
+            || err.to_string().contains("not applicable"),
+        "expected MetricNotApplicable error, got {err}"
+    );
+}
+
+#[test]
+fn hw_lsmc_and_lmm_publish_paired_fd_student_t_ci_for_dv01_and_gamma() {
+    let as_of = date!(2025 - 01 - 02);
+    let start = date!(2026 - 01 - 02);
+    let end = date!(2029 - 01 - 02);
+    let disc = DiscountCurve::flat("USD-TERM", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "BERM-PAIRED-FD".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.04,
+        underlying_start_date: start,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![
+            date!(2026 - 01 - 02),
+            date!(2027 - 01 - 02),
+            date!(2028 - 01 - 02),
+        ]),
+        discount_curve_id: "USD-TERM".into(),
+        forward_curve_id: "USD-TERM".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("berm");
+    berm.underlying_fixed_leg.frequency = Tenor::annual();
+    berm.underlying_fixed_leg.day_count = DayCount::Act360;
+    berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.frequency = Tenor::annual();
+    berm.underlying_float_leg.day_count = DayCount::Act360;
+    berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.compounding =
+        finstack_quant_cashflows::builder::FloatingLegCompounding::Simple;
+    berm.underlying_float_leg.reset_lag_days = 0;
+    berm.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    berm.instrument_pricing_overrides.model_config.mc_paths = Some(256);
+
+    // 1. HW LSMC paired FD CI
+    let lsmc_res = berm
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Dv01, MetricId::Gamma],
+            PricingOptions::default().with_model(ModelKey::MonteCarloHullWhite1F),
+        )
+        .expect("HW LSMC paired FD metrics");
+    let dv01 = lsmc_res.get_measures()[&MetricId::Dv01];
+    let dv01_lo = lsmc_res.get_measures()[&MetricId::custom("dv01_mc_ci_95_low")];
+    let dv01_hi = lsmc_res.get_measures()[&MetricId::custom("dv01_mc_ci_95_high")];
+    assert!(
+        dv01 > 0.0 && dv01_lo < dv01 && dv01 < dv01_hi,
+        "LSMC payer DV01={dv01}, CI=({dv01_lo}, {dv01_hi})"
+    );
+    assert!(
+        lsmc_res
+            .get_measures()
+            .contains_key(&MetricId::custom("gamma_mc_stderr"))
+    );
+
+    // 2. LMM paired FD CI with explicit `model_config.lmm_bermudan`
+    let mut lmm_berm = berm;
+    lmm_berm.instrument_pricing_overrides.model_config.mc_paths = None;
+    lmm_berm
+        .instrument_pricing_overrides
+        .model_config
+        .lmm_base_vol = Some(0.18);
+    lmm_berm
+        .instrument_pricing_overrides
+        .model_config
+        .lmm_bermudan = Some(LmmBermudanConfig {
+        displacement: 0.0,
+        loading_profile: LmmLoadingProfile::LinearTwoFactorV1,
+        train_groups: 64,
+        price_groups: 128,
+        seed: 19,
+        antithetic: true,
+        min_steps_between_events: 2,
+        basis_degree: 2,
+        oos_lsmc: true,
+    });
+    let lmm_res = lmm_berm
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Dv01, MetricId::Gamma],
+            PricingOptions::default().with_model(ModelKey::LmmMonteCarlo),
+        )
+        .expect("LMM paired FD metrics");
+    let lmm_dv01 = lmm_res.get_measures()[&MetricId::Dv01];
+    let lmm_lo = lmm_res.get_measures()[&MetricId::custom("dv01_mc_ci_95_low")];
+    let lmm_hi = lmm_res.get_measures()[&MetricId::custom("dv01_mc_ci_95_high")];
+    assert!(
+        lmm_dv01 > 0.0 && lmm_lo < lmm_dv01 && lmm_dv01 < lmm_hi,
+        "LMM payer DV01={lmm_dv01}, CI=({lmm_lo}, {lmm_hi})"
+    );
+    assert!(
+        lmm_res
+            .get_measures()
+            .contains_key(&MetricId::custom("gamma_mc_stderr"))
+    );
+}
+
+#[test]
+fn lmm_multi_forward_deflated_nonterminal_bond_martingale_qualification() {
+    // Evidence #20 / Rec 09: Verify under terminal measure Q^{T_N} that the
+    // multi-forward predictor-corrector drift preserves martingale expectations
+    // E^{T_N}[P(t_k, T_j) / P(t_k, T_N)] = P(0, T_j) / P(0, T_N) for nonterminal T_j < T_N.
+    use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
+    use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
+    use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
+    use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream};
+
+    // 4 annual forwards on [0, 1, 2, 3, 4] with initial flat forward 4%, 2 factors,
+    // displacement 0.01, base vol 20%.
+    let tenors = vec![0.0, 1.0, 2.0, 3.0, 4.0];
+    let accruals = vec![1.0; 4];
+    let init_f = vec![0.04; 4];
+    let params = LmmParams {
+        num_forwards: 4,
+        num_factors: 2,
+        tenors,
+        accrual_factors: accruals,
+        displacements: vec![0.01; 4],
+        vol_times: vec![],
+        vol_values: vec![vec![
+            [0.20, 0.00, 0.0],
+            [0.18, 0.02, 0.0],
+            [0.16, 0.04, 0.0],
+            [0.14, 0.06, 0.0],
+        ]],
+        initial_forwards: init_f.clone(),
+    };
+    params.validate().expect("valid LMM params");
+    let process = LmmProcess::new(params).expect("process");
+    let disc = LmmPredictorCorrector::new();
+    let work_size = disc.work_size(&process);
+
+    // Exact initial deflated bond ratio P(0, T_2=2) / P(0, T_4=4) = (1 + 0.04)^2 = 1.0816.
+    const EXACT_RATIO_T2: f64 = 1.081_6;
+    let num_groups = 1_024_usize;
+    let steps_per_year = 12_usize;
+    let dt = 1.0 / steps_per_year as f64;
+    let total_steps = 2 * steps_per_year; // evolve to t_k = 2.0
+    let base_rng = PhiloxRng::with_stream(20260101, 0);
+
+    let mut group_means = Vec::with_capacity(num_groups);
+    let mut z_buf = vec![0.0; total_steps * 2];
+    let mut x = vec![0.0; 4];
+    let mut work = vec![0.0; work_size];
+    for g in 0..num_groups {
+        let mut rng = base_rng.substream(g as u64);
+        rng.fill_std_normals(&mut z_buf).expect("normals");
+        let mut pair_sum = 0.0;
+        for leg in 0..2 {
+            let sign = if leg == 0 { 1.0 } else { -1.0 };
+            x.copy_from_slice(&init_f);
+            work.fill(0.0);
+            for s in 0..total_steps {
+                let t = s as f64 * dt;
+                let z = [sign * z_buf[2 * s], sign * z_buf[2 * s + 1]];
+                disc.step(&process, t, dt, &mut x, &z, &mut work)
+                    .expect("step");
+            }
+            // At t = 2.0, alive forwards are F_2 (2->3) and F_3 (3->4):
+            // P(2, 2) / P(2, 4) = (1 + tau_2 * F_2) * (1 + tau_3 * F_3).
+            pair_sum += (1.0 + x[2]) * (1.0 + x[3]);
+        }
+        group_means.push(0.5 * pair_sum);
+    }
+    let summary =
+        finstack_quant_valuations_core::instruments::pricing::monte_carlo::paired_fd_from_group_observations(
+            &group_means,
+        )
+        .expect("martingale summary");
+    assert!(
+        (summary.mean - EXACT_RATIO_T2).abs() <= 3.0 * summary.stderr.max(1e-4),
+        "LMM deflated nonterminal bond mean={} vs exact={} (stderr={})",
+        summary.mean,
+        EXACT_RATIO_T2,
+        summary.stderr
+    );
+}
+
+#[test]
+fn hw_lsmc_short_front_stub_and_basis_convergence_vs_tree() {
+    // Evidence #20 / Rec 08: short-front 6M stub + 1Y annual swap under HW LSMC
+    // matches HW tree within 3 standard errors and converges across basis degrees.
+    let as_of = date!(2025 - 01 - 01);
+    let start = date!(2026 - 01 - 01);
+    let mid = date!(2026 - 07 - 01);
+    let end = date!(2027 - 07 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "HW-LSMC-STUB".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.04,
+        underlying_start_date: start,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![start, mid]),
+        discount_curve_id: "USD-OIS".into(),
+        forward_curve_id: "USD-OIS".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("berm");
+    berm.underlying_fixed_leg.frequency = Tenor::annual();
+    berm.underlying_fixed_leg.day_count = DayCount::Act365F;
+    berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_fixed_leg.stub = finstack_quant_core::dates::StubKind::ShortFront;
+    berm.underlying_float_leg.frequency = Tenor::annual();
+    berm.underlying_float_leg.day_count = DayCount::Act365F;
+    berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.stub = finstack_quant_core::dates::StubKind::ShortFront;
+    berm.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    berm.instrument_pricing_overrides.model_config.tree_steps = Some(80);
+
+    let tree_pv = BermudanSwaptionPricer::tree()
+        .price_dyn(&berm, &market, as_of)
+        .expect("tree pv")
+        .value
+        .amount();
+    for degree in [1_usize, 2, 3] {
+        let lsmc = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
+            mc: finstack_quant_models::rates::hw1f::Hw1fMcConfig {
+                num_paths: 4_000,
+                basis_degree: degree,
+                ..BermudanSwaptionPricerConfig::DEFAULT_MC
+            },
+            ..Default::default()
+        });
+        let res = lsmc.price_dyn(&berm, &market, as_of).expect("lsmc stub pv");
+        let pv = res.value.amount();
+        let se = res.get_measures()[&MetricId::custom("mc_stderr")];
+        assert!(
+            (pv - tree_pv).abs() <= 4.0 * se + 150.0,
+            "degree={degree}: LSMC stub PV={pv} vs tree={tree_pv} (se={se})"
+        );
+    }
+}

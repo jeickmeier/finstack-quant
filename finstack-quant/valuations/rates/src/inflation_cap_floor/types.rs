@@ -602,6 +602,40 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationCapFlo
         finstack_quant_valuations_core::pricer::ModelKey::Black76
     }
 
+    fn validate_cashflow_export(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<()> {
+        match model {
+            ModelKey::Black76 | ModelKey::Normal => Ok(()),
+            _ => Err(finstack_quant_core::Error::Validation(format!(
+                "InflationCapFloor '{}' supports cashflow export only for Black76 or Normal, got {model}",
+                self.id
+            ))),
+        }
+    }
+
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
+    fn cashflow_export_terms_for_model(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        model: ModelKey,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        self.validate_cashflow_export(model)?;
+        let schedule = self.raw_cashflow_schedule_for_model(market, as_of, model)?;
+        Ok(
+            finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
+                schedule,
+            ),
+        )
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -708,28 +742,41 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationCapFlo
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for InflationCapFloor {
-    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
-        Ok(Some(self.notional))
-    }
-
-    fn raw_cashflow_schedule(
+impl InflationCapFloor {
+    /// Project the undiscounted forward-measure cashflow schedule under an
+    /// explicit valuation `model` (`ModelKey::Black76` or `ModelKey::Normal`).
+    ///
+    /// # Arguments
+    ///
+    /// * `curves` - Market context with discount curve, inflation index/curve, and vol surface.
+    /// * `as_of` - Effective valuation date.
+    /// * `model` - Selected pricing model (`Black76` for lognormal or `Normal` for Bachelier).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for unsupported models or invalid inputs.
+    pub fn raw_cashflow_schedule_for_model(
         &self,
         curves: &MarketContext,
         as_of: Date,
+        model: ModelKey,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         use finstack_quant_cashflows::builder::{
             CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
         };
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-
         use finstack_quant_valuations_core::instruments::Instrument;
 
         self.validate_for_pricing()?;
-        let model = self.default_model();
         let convention = match model {
+            ModelKey::Black76 => VolatilityConvention::Lognormal,
             ModelKey::Normal => VolatilityConvention::Normal,
-            _ => VolatilityConvention::Lognormal,
+            _ => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "InflationCapFloor '{}' does not support cashflow schedule for model {model}",
+                    self.id
+                )));
+            }
         };
         let disc = curves.get_discounting(self.discount_curve_id.as_str())?;
         let strike = self.strike_f64();
@@ -763,6 +810,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationCapFloor {
                 };
                 DayCount::Act365F.signed_year_fraction(as_of, expiry, DayCountContext::default())?
             };
+            if model == ModelKey::Normal && 1.0 + period.accrual * strike <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "InflationCapFloor '{}' Normal model requires 1 + A*K > 0 (positive CPI bound), got A={}, K={strike}",
+                    self.id, period.accrual
+                )));
+            }
             let quote = if t_fix > 0.0 {
                 resolve_volatility(
                     &self.instrument_pricing_overrides.market_quotes,
@@ -816,5 +869,20 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationCapFloor {
             None,
             CashFlowMeta::new(CashflowRepresentation::Projected),
         )
+    }
+}
+
+impl finstack_quant_cashflows::CashflowScheduleSource for InflationCapFloor {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_valuations_core::instruments::Instrument;
+        self.raw_cashflow_schedule_for_model(curves, as_of, self.default_model())
     }
 }

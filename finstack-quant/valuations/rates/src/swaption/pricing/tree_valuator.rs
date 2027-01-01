@@ -34,6 +34,9 @@ pub struct BermudanSwaptionTreeValuator<'a> {
     discount_curve: ModelDiscountCurve<'a>,
     exercise_steps: FxHashSet<usize>,
     exercise_cashflows: finstack_quant_core::FxHashMap<usize, HwSwaptionCashflows>,
+    /// Exact market-curve immediate exercise value at `t = 0` when `as_of` is
+    /// a live exercise date (Rec 08 Cl. 6).
+    origin_exercise: Option<f64>,
     /// Strike rate as f64, validated at construction
     strike: f64,
 }
@@ -63,17 +66,30 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
             ));
         }
 
+        let raw_discount_curve = discount_curve;
         let discount_curve = ModelDiscountCurve::new(discount_curve, as_of)?;
         model.tree().validate_curve_match(&discount_curve)?;
         model.validate_horizon(swaption.time_to_maturity(as_of)?)?;
         let tree = model.tree();
         let exercise_times = swaption.exercise_times(as_of)?;
-        let exercise_steps: FxHashSet<usize> = exercise_times
+        let mut exercise_steps: FxHashSet<usize> = exercise_times
             .iter()
             .map(|&t| tree.step_at_time(t))
             .collect::<Result<_>>()?;
         let mut exercise_cashflows = finstack_quant_core::FxHashMap::default();
-        for &date in &swaption.exercise_schedule.exercise_dates {
+        let mut origin_exercise = None;
+        for &date in &swaption.exercise_schedule.effective_dates() {
+            if date == as_of {
+                // Include origin exercise inside the tree rollback using the
+                // exact market-curve `exercise_today_value` so PV, root
+                // capture, and `exercise_probabilities` / `expected_exercise_time`
+                // are all consistent (Rec 08 Cl. 6).
+                let ev =
+                    super::hw_cashflows::exercise_today_value(swaption, raw_discount_curve, as_of)?;
+                exercise_steps.insert(0);
+                origin_exercise = Some(ev);
+                continue;
+            }
             let time = model_time(as_of, date);
             if !exercise_times.contains(&time) {
                 continue;
@@ -91,6 +107,7 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
             discount_curve,
             exercise_steps,
             exercise_cashflows,
+            origin_exercise,
             strike,
         })
     }
@@ -127,7 +144,32 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
                     retain(step, values);
                     let exercise = self.exercise_values(step, values.len())?;
                     super::hw_cashflows::record_exercise(observed, &exercise);
-                    smoothed_max(values, &exercise);
+                    if step == 0
+                        && let Some(origin_ev) = self.origin_exercise
+                        && let Some(&continuation) = values.first()
+                    {
+                        let value = continuation.max(origin_ev);
+                        values[0] = value;
+                        if finstack_quant_models::capture::tree_window().is_some() {
+                            let decision = if origin_ev > continuation && origin_ev > 0.0 {
+                                "exercise"
+                            } else {
+                                "hold"
+                            };
+                            finstack_quant_models::capture::publish_event(
+                                finstack_quant_models::capture::PricingEvent {
+                                    step: 0,
+                                    time: 0.0,
+                                    kind: decision.into(),
+                                    value: Some(value),
+                                    exercise: Some(origin_ev),
+                                    continuation: Some(continuation),
+                                },
+                            );
+                        }
+                    } else {
+                        smoothed_max(values, &exercise);
+                    }
                 }
                 Ok(())
             })
@@ -156,6 +198,11 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
     /// For a payer swaption: (S - K) × A × N, for a receiver (K - S) × A × N.
     /// The value is signed; the level-wide exercise decision floors it.
     fn exercise_value(&self, step: usize, node_idx: usize) -> Result<f64> {
+        if step == 0
+            && let Some(ev) = self.origin_exercise
+        {
+            return Ok(ev);
+        }
         let flows = self.exercise_cashflows.get(&step).ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "missing swaption cashflows at exercise step {step}"
@@ -225,7 +272,8 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
                             )
                         })?
                     };
-                    if exercise_val >= cont_val && exercise_val > 0.0 {
+                    // Rec 08 Cl. 6: strict `>` — equality continues.
+                    if exercise_val > cont_val && exercise_val > 0.0 {
                         step_prob += *surv;
                         *surv = 0.0; // Exercised
                     }

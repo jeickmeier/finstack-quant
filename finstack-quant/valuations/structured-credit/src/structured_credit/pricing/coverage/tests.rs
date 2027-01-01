@@ -68,6 +68,7 @@ mod coverage_tests {
             interest_claim_caps: &uncapped_claims(&["TEST_TRANCHE"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = test.evaluate(&context).expect("calculation should succeed");
@@ -118,6 +119,7 @@ mod coverage_tests {
             interest_claim_caps: &uncapped_claims(&["TEST_TRANCHE"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = test.evaluate(&context).expect("calculation should succeed");
@@ -173,6 +175,7 @@ mod coverage_tests {
             interest_claim_caps: &uncapped_claims(&["TEST_TRANCHE"]),
             floating_rate_shift: 0.0,
             deferred_interest: Some(&deferred),
+            prior_breach_states: None,
         };
 
         let result = test.evaluate(&context).expect("calculation should succeed");
@@ -234,6 +237,7 @@ mod coverage_tests {
             interest_claim_caps: &uncapped_claims(&["TEST_TRANCHE"]),
             floating_rate_shift: 0.0,
             deferred_interest: Some(&deferred),
+            prior_breach_states: None,
         };
 
         let result = test.evaluate(&context).expect("calculation should succeed");
@@ -298,6 +302,7 @@ mod coverage_tests {
             interest_claim_caps: &uncapped_claims(&["SENIOR"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = test.evaluate(&context).expect("calculation should succeed");
@@ -381,6 +386,7 @@ mod coverage_tests {
             interest_claim_caps: &uncapped_claims(&["SENIOR"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = test.evaluate(&context).expect("calculation should succeed");
@@ -547,6 +553,7 @@ mod coverage_tests {
             interest_claim_caps: &uncapped_claims(&["TEST_TRANCHE"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = test.evaluate(&context).expect("calculation should succeed");
@@ -670,6 +677,7 @@ mod haircut_tests {
                 interest_claim_caps: &uncapped_claims(&["A"]),
                 floating_rate_shift: 0.0,
                 deferred_interest: None,
+                prior_breach_states: None,
             };
             CoverageTestSpec::ic("A", 1.20)
                 .evaluate(&ctx)
@@ -735,6 +743,7 @@ mod haircut_tests {
             interest_claim_caps: &uncapped_claims(&["A"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = CoverageTestSpec::ic("A", 1.20)
@@ -809,6 +818,7 @@ mod haircut_tests {
             interest_claim_caps: &uncapped_claims(&["B"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = CoverageTestSpec::ic("B", trigger_level)
@@ -907,6 +917,7 @@ mod haircut_tests {
             interest_claim_caps: &uncapped_claims(&["A"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let ic = CoverageTestSpec::ic("A", trigger_level);
@@ -998,6 +1009,7 @@ mod haircut_tests {
             interest_claim_caps: &uncapped_claims(&["A"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = CoverageTestSpec::oc("A", 1.0)
@@ -1054,6 +1066,7 @@ mod haircut_tests {
             interest_claim_caps: &uncapped_claims(&["A"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = CoverageTestSpec::oc("A", 1.0)
@@ -1098,6 +1111,7 @@ mod haircut_tests {
             interest_claim_caps: &uncapped_claims(&["A"]),
             floating_rate_shift: 0.0,
             deferred_interest: None,
+            prior_breach_states: None,
         };
 
         let result = CoverageTestSpec::oc("A", 1.0)
@@ -1108,5 +1122,147 @@ mod haircut_tests {
             "without haircuts the ratio is 400k / 500k = 0.80, got {}",
             result.ratio
         );
+    }
+
+    /// Record 12 item 5 + Independent Check #3: entry 1.20 and cure 1.25
+    /// applied to 1.19, 1.20, 1.24, 1.25, and 1.20 give breach, breach,
+    /// breach, cure, and clear; opening `in_breach` persists until cure;
+    /// `cure_threshold < trigger_level` is rejected.
+    #[test]
+    fn coverage_hysteresis_and_opening_breach_state_follow_rec12_item5() {
+        let pool = rated_pool();
+        let tranches = single_tranche();
+        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+        let spec = CoverageTestSpec::oc("A", 1.20).with_cure_threshold(1.25);
+
+        let eval_at = |ratio: f64, prior: Option<&finstack_quant_core::FxHashMap<String, bool>>| {
+            let ctx = TestContext {
+                pool: &pool,
+                tranches: &tranches,
+                as_of,
+                valuation_date: as_of,
+                period_start: None,
+                cash_balance: Money::from((0_i64, Currency::USD)),
+                interest_collections: Money::from((0_i64, Currency::USD)),
+                rules: None,
+                market: None,
+                tranche_balances: None,
+                opening_tranche_balances: None,
+                payable_principal_tranche_ids: None,
+                asset_balances: None,
+                live_collateral: None,
+                current_pool_balance: Some(
+                    Money::new(500_000.0 * ratio, Currency::USD).expect("money"),
+                ),
+                senior_fees: Money::from((0_i64, Currency::USD)),
+                restricted_cash: Money::from((0_i64, Currency::USD)),
+                defaulted_collateral_value: Money::from((0_i64, Currency::USD)),
+                interest_claim_caps: &uncapped_claims(&["A"]),
+                floating_rate_shift: 0.0,
+                deferred_interest: None,
+                prior_breach_states: prior,
+            };
+            spec.evaluate(&ctx).expect("evaluate")
+        };
+
+        let mut breach_states = finstack_quant_core::FxHashMap::default();
+        let expected_passing = [false, false, false, true, true];
+        for (&ratio, &want_pass) in [1.19, 1.20, 1.24, 1.25, 1.20].iter().zip(&expected_passing) {
+            let res = eval_at(ratio, Some(&breach_states));
+            assert_eq!(
+                res.passing, want_pass,
+                "ratio {ratio} with prior={breach_states:?}"
+            );
+            breach_states.insert(res.test_id.clone(), !res.passing);
+        }
+
+        // Opening in_breach = true without external state map stays breached at 1.22.
+        let seasoned = CoverageTestSpec::oc("A", 1.20)
+            .with_cure_threshold(1.25)
+            .with_in_breach(true);
+        let ctx_122 = TestContext {
+            pool: &pool,
+            tranches: &tranches,
+            as_of,
+            valuation_date: as_of,
+            period_start: None,
+            cash_balance: Money::from((0_i64, Currency::USD)),
+            interest_collections: Money::from((0_i64, Currency::USD)),
+            rules: None,
+            market: None,
+            tranche_balances: None,
+            opening_tranche_balances: None,
+            payable_principal_tranche_ids: None,
+            asset_balances: None,
+            live_collateral: None,
+            current_pool_balance: Some(Money::new(500_000.0 * 1.22, Currency::USD).expect("money")),
+            senior_fees: Money::from((0_i64, Currency::USD)),
+            restricted_cash: Money::from((0_i64, Currency::USD)),
+            defaulted_collateral_value: Money::from((0_i64, Currency::USD)),
+            interest_claim_caps: &uncapped_claims(&["A"]),
+            floating_rate_shift: 0.0,
+            deferred_interest: None,
+            prior_breach_states: None,
+        };
+        let res_seasoned = seasoned.evaluate(&ctx_122).expect("seasoned oc");
+        assert!(!res_seasoned.passing);
+        // Cure targets cure_threshold 1.25: 500k - 610k / 1.25 = 12,000.
+        assert!((res_seasoned.cure_amount.expect("cure").amount() - 12_000.0).abs() < 1e-6);
+
+        // Invalid cure_threshold < trigger_level errors.
+        let invalid = CoverageTestSpec::oc("A", 1.20).with_cure_threshold(1.15);
+        assert!(invalid.evaluate(&ctx_122).is_err());
+    }
+
+    /// Record 12 item 7: failing IC test reports current-period interest
+    /// shortfall separately from prospective pro forma principal-paydown cure.
+    #[test]
+    fn ic_test_separates_current_shortfall_from_prospective_principal_cure() {
+        let pool = rated_pool();
+        let tranches = single_tranche();
+        let as_of = Date::from_calendar_date(2025, Month::April, 1).expect("date");
+        let period_start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+        // Single 500k senior tranche at 5% Act/360 for 90 days -> coupon due = 6,250.
+        // Interest collections = 5,000, senior fees = 0 -> IC = 0.80 < 1.20.
+        // Current interest shortfall = 1.20 * 6,250 - 5,000 = 2,500.
+        // Prospective principal cure = (6,250 - 5,000 / 1.20) / (0.05 * 90/360) = 166,666.66666666666.
+        let ctx = TestContext {
+            pool: &pool,
+            tranches: &tranches,
+            as_of,
+            valuation_date: as_of,
+            period_start: Some(period_start),
+            cash_balance: Money::from((0_i64, Currency::USD)),
+            interest_collections: Money::from((5_000_i64, Currency::USD)),
+            rules: None,
+            market: None,
+            tranche_balances: None,
+            opening_tranche_balances: None,
+            payable_principal_tranche_ids: None,
+            asset_balances: None,
+            live_collateral: None,
+            current_pool_balance: None,
+            senior_fees: Money::from((0_i64, Currency::USD)),
+            restricted_cash: Money::from((0_i64, Currency::USD)),
+            defaulted_collateral_value: Money::from((0_i64, Currency::USD)),
+            interest_claim_caps: &uncapped_claims(&["A"]),
+            floating_rate_shift: 0.0,
+            deferred_interest: None,
+            prior_breach_states: None,
+        };
+        let res = CoverageTestSpec::ic("A", 1.20)
+            .evaluate(&ctx)
+            .expect("ic eval");
+        assert!(!res.passing);
+        assert!((res.ratio - 0.80).abs() < 1e-12);
+        assert!(
+            (res.current_shortfall.expect("current shortfall").amount() - 2_500.0).abs() < 1e-6
+        );
+        let prospective = res
+            .prospective_cure_amount
+            .expect("prospective cure")
+            .amount();
+        assert!((prospective - 166_666.666_666_666_66).abs() < 1e-6);
+        assert!((res.cure_amount.expect("cure").amount() - prospective).abs() < 1e-9);
     }
 }

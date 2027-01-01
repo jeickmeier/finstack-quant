@@ -210,6 +210,7 @@ impl AssetBackedFacility {
                 early_amortization: Some(EarlyAmortizationSpec {
                     max_cumulative_loss: max_loss,
                     min_excess_spread_3m: min_excess_spread,
+                    ..EarlyAmortizationSpec::default()
                 }),
                 ..WaterfallRules::default()
             });
@@ -658,8 +659,25 @@ impl Instrument for AssetBackedFacility {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
-        let pv = self.base_value(market, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        let disc = market.get_discount(self.discount_curve_id.as_str())?;
+        let flows = self.get_settlements(market, as_of, as_of, false)?;
+        let Some(&(_, first)) = flows.first() else {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        };
+        let ccy = first.currency();
+        let mut raw_flows = Vec::with_capacity(flows.len());
+        for &(date, amount) in &flows {
+            if amount.currency() != ccy {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: ccy,
+                    actual: amount.currency(),
+                });
+            }
+            raw_flows.push((date, amount.amount()));
+        }
+        let pv =
+            finstack_quant_core::cashflow::npv_amounts(disc.as_ref(), as_of, &raw_flows, false)?;
+        Ok((pv, ccy))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

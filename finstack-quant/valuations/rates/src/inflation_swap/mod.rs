@@ -65,4 +65,4 @@ mod yoy;
 mod zero_coupon;
 
 pub use yoy::{YoYInflationSwap, YoYInflationSwapBuilder};
-pub use zero_coupon::{InflationSwap, InflationSwapBuilder};
+pub use zero_coupon::{FixedCompoundingBasis, InflationSwap, InflationSwapBuilder};

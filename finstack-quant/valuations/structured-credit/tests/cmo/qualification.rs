@@ -425,3 +425,284 @@ fn cmo_zspread_honors_oas_quote_compounding_override() {
         "continuous Z-spread: {z_cont}"
     );
 }
+
+/// Item #8 (Rec 18): Seasoned FHLMC Gold REMIC prospectus-style Sequential +
+/// Accrual Z benchmark.
+///
+/// Exact deal terms:
+/// - Collateral: FHLMC Gold PC, 24-month seasoned (`WALA = 24`, `WAM = 60`),
+///   `$100M` face, `6.50%` WAC, `6.00%` pass-through coupon, 25 bp servicing +
+///   25 bp guarantee fee, `MbsPaymentRule::fhlmc_gold("usny")` (15th Following).
+/// - Structure: Sequential `A-1` (`$45M`, 5.50%, priority 1), Sequential `A-2`
+///   (`$40M`, 6.00%, priority 2), Accrual `Z` (`$15M`, 6.00%, priority 3).
+/// - Discount curve: flat `4.75%` continuous ACT/365F as of `2024-01-01`.
+/// - Offline 60-digit Python Decimal references pinned across 150 PSA and 250 PSA.
+#[test]
+fn fhlmc_gold_seasoned_sequential_and_accrual_z_qualification() {
+    let as_of = date!(2024 - 01 - 01);
+    let maturity = date!(2029 - 01 - 01);
+    let market = flat_curve(as_of, 0.0475);
+
+    let scenarios = [
+        (
+            "150 PSA",
+            PrepaymentModelSpec::psa(1.5).expect("150 PSA"),
+            [
+                ("A-1", 45_215_120.664_879_f64),
+                ("A-2", 41_226_970.182_705_f64),
+                ("Z", 15_808_879.818_892_f64),
+            ],
+        ),
+        (
+            "250 PSA",
+            PrepaymentModelSpec::psa(2.5).expect("250 PSA"),
+            [
+                ("A-1", 45_170_422.660_810_f64),
+                ("A-2", 41_093_830.882_740_f64),
+                ("Z", 15_776_063.336_856_f64),
+            ],
+        ),
+    ];
+
+    for (label, prepay, expected) in scenarios {
+        let collateral = AgencyMbsPassthrough::builder()
+            .id(InstrumentId::new("FHLMC-GOLD-SEASONED-24M"))
+            .pool_id("FHLMC-G0-QUAL-24M".into())
+            .agency(AgencyProgram::Fhlmc)
+            .pool_type(PoolType::Generic)
+            .original_face(usd(100_000_000.0))
+            .current_face(usd(100_000_000.0))
+            .wac(0.065)
+            .coupon(0.06)
+            .servicing_fee_bp(25.0)
+            .guarantee_fee_bp(25.0)
+            .wam_months(60)
+            .issue_date(as_of)
+            .issue_loan_age_months(24)
+            .maturity(maturity)
+            .day_count(DayCount::Thirty360)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .payment_rule(MbsPaymentRule::fhlmc_gold("usny").expect("FHLMC Gold rule"))
+            .prepayment_spec(prepay)
+            .build()
+            .expect("FHLMC collateral");
+
+        let waterfall = CmoWaterfall::new(vec![
+            CmoTranche {
+                id: "A-1".into(),
+                tranche_type: CmoTrancheType::Sequential,
+                original_face: usd(45_000_000.0),
+                current_face: usd(45_000_000.0),
+                coupon: 0.055,
+                priority: 1,
+                pac_schedule: None,
+            },
+            CmoTranche {
+                id: "A-2".into(),
+                tranche_type: CmoTrancheType::Sequential,
+                original_face: usd(40_000_000.0),
+                current_face: usd(40_000_000.0),
+                coupon: 0.06,
+                priority: 2,
+                pac_schedule: None,
+            },
+            CmoTranche {
+                id: "Z".into(),
+                tranche_type: CmoTrancheType::Accrual,
+                original_face: usd(15_000_000.0),
+                current_face: usd(15_000_000.0),
+                coupon: 0.06,
+                priority: 3,
+                pac_schedule: None,
+            },
+        ]);
+
+        for (tranche_id, expected_pv) in expected {
+            let cmo = AgencyCmo::builder()
+                .id(InstrumentId::new(format!("FHR-QUAL-{tranche_id}")))
+                .deal_name("FHR 2024-QUAL-SEQ".into())
+                .agency(AgencyProgram::Fhlmc)
+                .issue_date(as_of)
+                .waterfall(waterfall.clone())
+                .reference_tranche_id(tranche_id.to_string())
+                .collateral(Box::new(collateral.clone()))
+                .discount_curve_id(CurveId::new("USD-OIS"))
+                .build()
+                .expect("FHLMC CMO");
+            let pv = cmo
+                .value(&market, as_of)
+                .unwrap_or_else(|e| panic!("{label}/{tranche_id} failed: {e:?}"))
+                .amount();
+            assert!(
+                (pv - expected_pv).abs() < 1e-3,
+                "{label}/{tranche_id} PV: got {pv}, expected {expected_pv}"
+            );
+        }
+    }
+}
+
+/// Item #8 (Rec 18): Seasoned GNMA I REMIC prospectus-style PAC / Support /
+/// PO / IO benchmark verifying exact PAC collar invariance across 125 PSA,
+/// 200 PSA (interior speed), and 275 PSA, plus collar break at 400 PSA.
+///
+/// Exact deal terms:
+/// - Collateral: GNMA I pool, 30-month seasoned (`WALA = 30`, `WAM = 48`),
+///   `$100M` face, `5.50%` WAC, `5.00%` pass-through coupon, 44 bp servicing +
+///   6 bp guarantee fee, `MbsPaymentRule::for_agency(GnmaI, "usny")` (15th Following).
+/// - Structure: PAC `$55M` (4.50%, 125–275 PSA collar, priority 1), IO `$100M`
+///   notional (0.25%, priority 1), Support `$40M` (5.00%, priority 2), PO `$5M`
+///   (0.00%, priority 3).
+/// - Discount curve: flat `4.25%` continuous ACT/365F as of `2024-01-01`.
+#[test]
+fn gnma_i_seasoned_pac_support_po_io_collar_invariance_and_break_qualification() {
+    let as_of = date!(2024 - 01 - 01);
+    let maturity = date!(2028 - 01 - 01);
+    let market = flat_curve(as_of, 0.0425);
+    let cal = calendar_by_id_strict("usny").expect("USNY calendar");
+    let pay_dates: Vec<Date> = (0..48_u32)
+        .map(|k| {
+            let unadj = date!(2024 - 02 - 01)
+                .add_months(i32::try_from(k).expect("month"))
+                .expect("month")
+                + time::Duration::days(14);
+            adjust(unadj, BusinessDayConvention::Following, cal).expect("adjusted pay date")
+        })
+        .collect();
+    let pac_schedule = PacSchedule::generate(
+        100_000_000.0,
+        55_000_000.0,
+        &pay_dates,
+        0.055,
+        30,
+        PacCollar::new(1.25, 2.75),
+    )
+    .expect("valid GNMA PAC schedule");
+
+    let scenarios = [
+        (
+            "125 PSA (lower collar)",
+            PrepaymentModelSpec::psa(1.25).expect("125 PSA"),
+            [
+                ("PAC", 55_037_011.364_519_f64),
+                ("SUP", 40_737_434.076_289_f64),
+                ("PO", 4_225_148.266_179_f64),
+                ("IO", 450_995.973_881_f64),
+            ],
+        ),
+        (
+            "200 PSA (interior)",
+            PrepaymentModelSpec::psa(2.0).expect("200 PSA"),
+            [
+                ("PAC", 55_037_011.364_519_f64),
+                ("SUP", 40_660_392.739_070_f64),
+                ("PO", 4_230_128.951_648_f64),
+                ("IO", 424_762.587_223_f64),
+            ],
+        ),
+        (
+            "275 PSA (upper collar)",
+            PrepaymentModelSpec::psa(2.75).expect("275 PSA"),
+            [
+                ("PAC", 55_037_011.364_519_f64),
+                ("SUP", 40_586_914.155_293_f64),
+                ("PO", 4_235_622.402_843_f64),
+                ("IO", 399_690.728_426_f64),
+            ],
+        ),
+        (
+            "400 PSA (broken collar)",
+            PrepaymentModelSpec::psa(4.0).expect("400 PSA"),
+            [
+                ("PAC", 55_037_027.766_418_f64),
+                ("SUP", 40_472_326.398_555_f64),
+                ("PO", 4_248_327.358_078_f64),
+                ("IO", 360_358.782_615_f64),
+            ],
+        ),
+    ];
+
+    for (label, prepay, expected) in scenarios {
+        let collateral = AgencyMbsPassthrough::builder()
+            .id(InstrumentId::new("GNMA-I-SEASONED-30M"))
+            .pool_id("GNMA-I-QUAL-30M".into())
+            .agency(AgencyProgram::GnmaI)
+            .pool_type(PoolType::Generic)
+            .original_face(usd(100_000_000.0))
+            .current_face(usd(100_000_000.0))
+            .wac(0.055)
+            .coupon(0.05)
+            .servicing_fee_bp(44.0)
+            .guarantee_fee_bp(6.0)
+            .wam_months(48)
+            .issue_date(as_of)
+            .issue_loan_age_months(30)
+            .maturity(maturity)
+            .day_count(DayCount::Thirty360)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .payment_rule(MbsPaymentRule::for_agency(AgencyProgram::GnmaI, "usny").expect("GNMA I"))
+            .prepayment_spec(prepay)
+            .build()
+            .expect("GNMA collateral");
+
+        let waterfall = CmoWaterfall::new(vec![
+            CmoTranche {
+                id: "PAC".into(),
+                tranche_type: CmoTrancheType::Pac,
+                original_face: usd(55_000_000.0),
+                current_face: usd(55_000_000.0),
+                coupon: 0.045,
+                priority: 1,
+                pac_schedule: Some(pac_schedule.clone()),
+            },
+            CmoTranche {
+                id: "IO".into(),
+                tranche_type: CmoTrancheType::InterestOnly,
+                original_face: usd(100_000_000.0),
+                current_face: usd(100_000_000.0),
+                coupon: 0.0025,
+                priority: 1,
+                pac_schedule: None,
+            },
+            CmoTranche {
+                id: "SUP".into(),
+                tranche_type: CmoTrancheType::Support,
+                original_face: usd(40_000_000.0),
+                current_face: usd(40_000_000.0),
+                coupon: 0.05,
+                priority: 2,
+                pac_schedule: None,
+            },
+            CmoTranche {
+                id: "PO".into(),
+                tranche_type: CmoTrancheType::PrincipalOnly,
+                original_face: usd(5_000_000.0),
+                current_face: usd(5_000_000.0),
+                coupon: 0.0,
+                priority: 3,
+                pac_schedule: None,
+            },
+        ]);
+
+        for (tranche_id, expected_pv) in expected {
+            let cmo = AgencyCmo::builder()
+                .id(InstrumentId::new(format!("GNR-QUAL-{tranche_id}")))
+                .deal_name("GNR 2024-QUAL-PAC".into())
+                .agency(AgencyProgram::GnmaI)
+                .issue_date(as_of)
+                .waterfall(waterfall.clone())
+                .reference_tranche_id(tranche_id.to_string())
+                .collateral(Box::new(collateral.clone()))
+                .discount_curve_id(CurveId::new("USD-OIS"))
+                .build()
+                .expect("GNMA CMO");
+            let pv = cmo
+                .value(&market, as_of)
+                .unwrap_or_else(|e| panic!("{label}/{tranche_id} failed: {e:?}"))
+                .amount();
+            assert!(
+                (pv - expected_pv).abs() < 1e-3,
+                "{label}/{tranche_id} PV: got {pv}, expected {expected_pv}"
+            );
+        }
+    }
+}

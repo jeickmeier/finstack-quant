@@ -5,7 +5,8 @@
 //! `(BermudanSwaption, LmmMonteCarlo)`.
 
 use super::bermudan::{apply_exercise_today, require_discount_curve, settled_result};
-use super::lmm_bermudan::{LmmBermudanSwap, price_bermudan_lmm_with_split};
+use super::hw_cashflows::exercise_today_value;
+use super::lmm_bermudan::{LmmBermudanOptions, LmmBermudanSwap, price_bermudan_lmm_with_options};
 use crate::swaption::BermudanSwaption;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::dates::{DayCount, DayCountContext};
@@ -15,6 +16,9 @@ use finstack_quant_models::monte_carlo::process::lmm::LmmParams;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::SettlementType;
+pub use finstack_quant_valuations_core::instruments::pricing_overrides::{
+    LmmBermudanConfig, LmmLoadingProfile,
+};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
 };
@@ -61,103 +65,6 @@ pub fn lmm_bermudan_mc_config() -> Hw1fMcConfig {
         min_steps_between_events: 4,
         basis_degree: 3,
         oos_lsmc: true,
-    }
-}
-
-/// Versioned constant two-factor loading profile for displaced LMM Bermudans.
-///
-/// For zero-based original period index `i` and original contractual period
-/// count `m`, `LinearTwoFactorV1` sets `g_i = (1 - 0.4 * i / m, 0.4 * i / m)`
-/// and `lambda_i = base_vol * g_i`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LmmLoadingProfile {
-    /// Two-factor linear decay profile with slope parameter 0.4.
-    LinearTwoFactorV1,
-}
-
-impl LmmLoadingProfile {
-    fn shape(self, original_index: usize, original_count: usize) -> [f64; 3] {
-        match self {
-            Self::LinearTwoFactorV1 => {
-                let frac = original_index as f64 / original_count as f64;
-                [1.0 - 0.4 * frac, 0.4 * frac, 0.0]
-            }
-        }
-    }
-}
-
-/// Checked explicit configuration for LMM Bermudan pricing.
-///
-/// Carries no implicit path, seed, basis, displacement, loading-profile, or
-/// in-sample defaults. Training and pricing base-group budgets are disjoint:
-/// Philox training groups use `[0, train_groups)` and held-out pricing groups
-/// use `[train_groups, train_groups + price_groups)`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LmmBermudanConfig {
-    /// Signed common displacement `d` for shifted-lognormal forwards.
-    pub displacement: f64,
-    /// Explicit versioned two-factor loading shape.
-    pub loading_profile: LmmLoadingProfile,
-    /// Disjoint training base-group count (must lie in `2..=10_000_000`).
-    pub train_groups: usize,
-    /// Disjoint held-out pricing base-group count (must lie in `2..=10_000_000`).
-    pub price_groups: usize,
-    /// Exact Philox root seed.
-    pub seed: u64,
-    /// Pair each base group as `(Z, -Z)` antithetic legs.
-    pub antithetic: bool,
-    /// Minimum simulation intervals between consecutive critical dates.
-    pub min_steps_between_events: usize,
-    /// Total-degree polynomial regression order (`0..=3`).
-    pub basis_degree: usize,
-    /// Held-out out-of-sample policy evaluation (required `true`).
-    pub oos_lsmc: bool,
-}
-
-impl LmmBermudanConfig {
-    /// Validate all explicit LMM run controls before simulation.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when displacement is non-finite, either
-    /// disjoint stage count is outside `2..=10_000_000`, step count is zero,
-    /// `basis_degree > 3`, or `oos_lsmc` is `false`.
-    pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        if !self.displacement.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "LMM displacement must be finite, got {}",
-                self.displacement
-            )));
-        }
-        for (name, count) in [
-            ("train_groups", self.train_groups),
-            ("price_groups", self.price_groups),
-        ] {
-            if !(2..=10_000_000).contains(&count) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "LMM {name} must lie in [2, 10_000_000], got {count}"
-                )));
-            }
-        }
-        if self.min_steps_between_events == 0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "LMM min_steps_between_events must be positive".into(),
-            ));
-        }
-        if self.basis_degree > 3 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "LMM basis_degree must be <= 3, got {}",
-                self.basis_degree
-            )));
-        }
-        if !self.oos_lsmc {
-            return Err(finstack_quant_core::Error::Validation(
-                "LMM checked configuration requires out-of-sample evaluation (oos_lsmc = true)"
-                    .into(),
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -517,22 +424,15 @@ impl BermudanSwaptionLmmPricer {
     }
 }
 
-impl Pricer for BermudanSwaptionLmmPricer {
-    fn key(&self) -> PricerKey {
-        PricerKey::new(InstrumentType::BermudanSwaption, ModelKey::LmmMonteCarlo)
-    }
-
-    fn price_dyn(
+impl BermudanSwaptionLmmPricer {
+    /// Price the Bermudan swaption under LMM/BGM dynamics and optionally return
+    /// per-group held-out PV observations for paired finite-difference Student-t CI.
+    pub(crate) fn price_with_observations(
         &self,
-        instrument: &dyn Instrument,
+        swaption: &BermudanSwaption,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<ValuationResult, PricingError> {
-        let swaption = finstack_quant_valuations_core::pricer::expect_inst::<BermudanSwaption>(
-            instrument,
-            InstrumentType::BermudanSwaption,
-        )?;
-
+    ) -> std::result::Result<(ValuationResult, Option<Vec<f64>>), PricingError> {
         // Audit #3 / Rec 09 cl. 1: enforce the complete LMM contract gate
         // BEFORE any origin/maturity/empty-future-exercise early return so
         // cash-settled, multi-curve, or mismatched-schedule trades can never
@@ -543,14 +443,14 @@ impl Pricer for BermudanSwaptionLmmPricer {
 
         let ttm = swaption.time_to_maturity(as_of)?;
         if ttm <= 0.0 {
-            return Ok(settled_result(swaption, as_of));
+            return Ok((settled_result(swaption, as_of), None));
         }
 
         let exercise_times = swaption.exercise_times(as_of)?;
         if exercise_times.is_empty() {
             let mut result = settled_result(swaption, as_of);
             apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
-            return Ok(result);
+            return Ok((result, None));
         }
 
         let base_vol = swaption
@@ -569,7 +469,16 @@ impl Pricer for BermudanSwaptionLmmPricer {
                 )
             })?;
         market.validate_term_projection(swaption.get_forward_curve_id())?;
-        let lmm_params = if let Some(lmm_cfg) = self.lmm_config {
+
+        // Wire `model_config.lmm_bermudan` into the registered default pricer
+        // path as well as explicit `with_lmm_config` instances (Rec 09 Cl. 2-5).
+        let effective_lmm_cfg = self.lmm_config.or(swaption
+            .instrument_pricing_overrides
+            .model_config
+            .lmm_bermudan);
+
+        let lmm_params = if let Some(lmm_cfg) = effective_lmm_cfg {
+            lmm_cfg.validate().map_err(PricingError::from)?;
             Self::build_lmm_params_checked(
                 swaption,
                 disc.as_ref(),
@@ -592,10 +501,10 @@ impl Pricer for BermudanSwaptionLmmPricer {
         let df_terminal = disc.df_between_dates(as_of, swaption.get_underlying_maturity())?;
 
         // Price via LSMC with LMM dynamics. An explicit `LmmBermudanConfig`
-        // owns its disjoint `(train_groups, price_groups)` split; reject a
+        // owns its disjoint `(train_groups, price_groups)` split and explicit
+        // discretization grid without implicit monthly floor; reject a
         // conflicting `model_config.mc_paths` override instead of overwriting it.
-        let mut config = self.config;
-        let explicit_split = if let Some(lmm_cfg) = self.lmm_config {
+        let (config, explicit_split, use_explicit_grid) = if let Some(lmm_cfg) = effective_lmm_cfg {
             if let Some(mc_paths) = swaption.instrument_pricing_overrides.model_config.mc_paths {
                 return Err(PricingError::model_failure_with_context(
                     format!(
@@ -605,14 +514,48 @@ impl Pricer for BermudanSwaptionLmmPricer {
                     PricingErrorContext::default(),
                 ));
             }
-            Some((lmm_cfg.train_groups, lmm_cfg.price_groups))
+            let num_paths = lmm_cfg
+                .train_groups
+                .checked_add(lmm_cfg.price_groups)
+                .ok_or_else(|| {
+                    PricingError::model_failure_with_context(
+                        "LMM train_groups + price_groups overflows usize",
+                        PricingErrorContext::default(),
+                    )
+                })?;
+            let cfg = Hw1fMcConfig {
+                num_paths,
+                seed: lmm_cfg.seed,
+                antithetic: lmm_cfg.antithetic,
+                min_steps_between_events: lmm_cfg.min_steps_between_events,
+                basis_degree: lmm_cfg.basis_degree,
+                oos_lsmc: lmm_cfg.oos_lsmc,
+            };
+            (
+                cfg,
+                Some((lmm_cfg.train_groups, lmm_cfg.price_groups)),
+                true,
+            )
         } else {
+            let mut cfg = self.config;
             if let Some(mc_paths) = swaption.instrument_pricing_overrides.model_config.mc_paths {
-                config.num_paths = mc_paths;
+                cfg.num_paths = mc_paths;
             }
+            (cfg, None, false)
+        };
+
+        // Origin exercise policy frozen against training continuation inside rollback (Rec 09 Cl. 2, 8).
+        let origin_exercise_value = if swaption
+            .exercise_schedule
+            .effective_dates()
+            .contains(&as_of)
+        {
+            Some(exercise_today_value(swaption, disc.as_ref(), as_of)?)
+        } else {
             None
         };
-        let estimate = price_bermudan_lmm_with_split(
+
+        let (estimate, observations) = price_bermudan_lmm_with_options(
             &lmm_params,
             &exercise_times,
             &LmmBermudanSwap {
@@ -623,7 +566,11 @@ impl Pricer for BermudanSwaptionLmmPricer {
                 currency,
             },
             &config,
-            explicit_split,
+            LmmBermudanOptions {
+                explicit_split,
+                origin_exercise_value,
+                use_explicit_grid,
+            },
         )?;
 
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
@@ -631,14 +578,52 @@ impl Pricer for BermudanSwaptionLmmPricer {
             finstack_quant_valuations_core::metrics::MetricId::custom("lmm_num_paths"),
             estimate.num_paths as f64,
         )?;
+        if let Some((train_groups, price_groups)) = explicit_split {
+            result.set_measure(
+                finstack_quant_valuations_core::metrics::MetricId::custom("lmm_train_groups"),
+                train_groups as f64,
+            )?;
+            result.set_measure(
+                finstack_quant_valuations_core::metrics::MetricId::custom("lmm_price_groups"),
+                price_groups as f64,
+            )?;
+        }
         if let Some(stderr) = estimate.stderr {
             result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
                 stderr,
             )?;
         }
-        apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
-        Ok(result)
+        if let Some((ci_low, ci_high)) = estimate.ci_95 {
+            result.set_measure(
+                finstack_quant_valuations_core::metrics::MetricId::custom("mc_ci_95_low"),
+                ci_low.amount(),
+            )?;
+            result.set_measure(
+                finstack_quant_valuations_core::metrics::MetricId::custom("mc_ci_95_high"),
+                ci_high.amount(),
+            )?;
+        }
+        Ok((result, Some(observations)))
+    }
+}
+
+impl Pricer for BermudanSwaptionLmmPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(InstrumentType::BermudanSwaption, ModelKey::LmmMonteCarlo)
+    }
+
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let swaption = finstack_quant_valuations_core::pricer::expect_inst::<BermudanSwaption>(
+            instrument,
+            InstrumentType::BermudanSwaption,
+        )?;
+        Ok(self.price_with_observations(swaption, market, as_of)?.0)
     }
 
     fn price_raw_with_currency_dyn(

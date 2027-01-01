@@ -175,16 +175,16 @@ pub(super) fn defaulted_collateral_value(
 ///
 /// Returns `Error::Validation` if a cumulative-loss early-amortization rule is
 /// configured on a deal with a non-positive original pool balance.
-pub(super) fn early_amortization_event(
+pub(super) fn early_amortization_trigger_reason(
     state: &SimulationState,
     instrument: &StructuredCredit,
-) -> Result<bool> {
+) -> Result<Option<&'static str>> {
     let Some(spec) = instrument
         .waterfall_rules
         .as_ref()
         .and_then(|rules| rules.early_amortization.as_ref())
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let loss_breached = match spec.max_cumulative_loss {
         Some(max_loss) => {
@@ -199,6 +199,9 @@ pub(super) fn early_amortization_event(
         }
         None => false,
     };
+    if loss_breached {
+        return Ok(Some("cumulative_loss_threshold"));
+    }
     let spread_breached = spec.min_excess_spread_3m.is_some_and(|floor| {
         const TARGET_MONTHS: f64 = 3.0;
         let mut remaining = TARGET_MONTHS;
@@ -213,7 +216,15 @@ pub(super) fn early_amortization_event(
         }
         remaining <= 1e-9 && (weighted_sum / TARGET_MONTHS) < floor
     });
-    Ok(loss_breached || spread_breached)
+    Ok(spread_breached.then_some("excess_spread_3m"))
+}
+
+#[cfg(test)]
+pub(super) fn early_amortization_event(
+    state: &SimulationState,
+    instrument: &StructuredCredit,
+) -> Result<bool> {
+    Ok(early_amortization_trigger_reason(state, instrument)?.is_some())
 }
 
 #[cfg(test)]
@@ -233,6 +244,7 @@ mod tests {
             early_amortization: Some(EarlyAmortizationSpec {
                 max_cumulative_loss: Some(0.05),
                 min_excess_spread_3m: Some(0.02),
+                ..EarlyAmortizationSpec::default()
             }),
             ..WaterfallRules::default()
         });

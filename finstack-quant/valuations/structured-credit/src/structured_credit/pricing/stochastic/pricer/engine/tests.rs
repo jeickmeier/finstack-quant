@@ -1116,8 +1116,10 @@ mod per_name_copula_tests {
     #[test]
     fn multi_month_copula_systematic_factor_aggregates_all_months() {
         // Quarterly deal ⇒ 3 months per payment period.
+        use finstack_quant_core::dates::DateExt;
         let mut deal = clo_deal(60, 1_666_666.666_666_666_7);
         deal.frequency = finstack_quant_core::dates::Tenor::quarterly();
+        deal.first_payment_date = deal.closing_date.add_months(3).expect("q1 payment");
 
         let mut cfg = copula_config(
             0.05,
@@ -1172,6 +1174,48 @@ mod per_name_copula_tests {
              stress, not the benign month-1 value {}",
             period0.systematic_z,
             factors[0],
+        );
+    }
+
+    /// Record 15 item 3 + Independent Check #1: irregular / stub periods wire
+    /// actual day-weighted model-month exposure weights `w_m` into
+    /// `period_systematic_z_weighted` and `aggregate_monthly_shocks_weighted`.
+    #[test]
+    fn stub_period_uses_fractional_model_month_exposure_weights() {
+        // 1. Direct verification of Record 15 Independent Check #1:
+        // weights = [0.5, 1.0], phi = 0.5 => var = 1.75, factors = [-1.0, 0.25]
+        // => standardized factor = -0.25 / sqrt(1.75) = -0.1889822365046136.
+        let scale = StochasticPricer::period_factor_scale_weighted(&[0.5, 1.0], 0.5);
+        assert!((scale - 1.322_875_655_532_295_4).abs() < 1e-12);
+        let z_check = (-0.5 * 1.0 + 1.0 * 0.25) / scale;
+        assert!((z_check - (-0.188_982_236_504_613_6)).abs() < 1e-12);
+
+        // 2. End-to-end `path_shocks_from_factors` on a 1.5-month stub first
+        // period [2024-01-01, 2024-02-15): w_0 = 31/31 = 1.0, w_1 = 14/29.
+        let mut deal = clo_deal(60, 1_666_666.666_666_666_7);
+        deal.frequency = finstack_quant_core::dates::Tenor::quarterly();
+        deal.first_payment_date =
+            Date::from_calendar_date(2024, Month::February, 15).expect("stub");
+        let mut cfg = copula_config(0.05, 0.30, 12, PoolGranularity::PerName, 16);
+        cfg.tree_config.factor_mean_reversion = 6.0;
+        let pricer = StochasticPricer::new(cfg);
+        let prepared = pricer
+            .prepare_run(&deal, &MarketContext::new())
+            .expect("prepared run");
+        let mut factors = vec![0.0_f64; pricer.month_count(&deal)];
+        factors[0] = 1.0;
+        factors[1] = -2.0;
+        let shocks = pricer
+            .path_shocks_from_factors(&deal, &factors, (0, false), &prepared, None)
+            .expect("stub path shocks");
+
+        // Offline reference for kappa=6, innovations [1.0, -2.0], w = [1.0, 14/29]:
+        // weighted Z = 0.3894193457932659 (uniform [1,1] would be 0.0091550636).
+        let expected_weighted_z = 0.389_419_345_793_265_9;
+        assert!(
+            (shocks[0].systematic_z - expected_weighted_z).abs() < 1e-10,
+            "stub period Z ({}) must match fractional w_m reference ({expected_weighted_z})",
+            shocks[0].systematic_z
         );
     }
 

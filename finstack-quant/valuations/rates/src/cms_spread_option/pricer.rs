@@ -156,9 +156,6 @@ pub struct CmsSpreadOptionPricer {
 }
 
 impl CmsSpreadOptionPricer {
-    /// Pending canonical model key name to wire up in Wave 4.
-    pub const PENDING_MODEL_KEY_NAME: &'static str = "cms_spread_lognormal";
-
     /// Create a pricer with default validated adaptive Gauss–Legendre controls.
     pub fn new() -> Self {
         Self {

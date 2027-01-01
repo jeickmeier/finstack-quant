@@ -600,6 +600,26 @@ impl_key_strings!(
     CmsSpreadLognormal => "cms_spread_lognormal",
 );
 
+impl ModelKey {
+    /// Return whether this model key dispatches to a stochastic Monte Carlo simulation.
+    #[must_use]
+    pub const fn is_monte_carlo(self) -> bool {
+        matches!(
+            self,
+            Self::MonteCarloGBM
+                | Self::MonteCarloHeston
+                | Self::MonteCarloHullWhite1F
+                | Self::MonteCarloThreeFactor
+                | Self::MonteCarloSchwartzSmith
+                | Self::LmmMonteCarlo
+                | Self::MertonMc
+                | Self::StructuredCreditStochastic
+                | Self::MonteCarloRoughBergomi
+                | Self::MonteCarloRoughHeston
+        )
+    }
+}
+
 /// Composite key identifying a specific (instrument, model) pricing combination.
 ///
 /// The pricer registry uses `PricerKey` to dispatch instruments to the

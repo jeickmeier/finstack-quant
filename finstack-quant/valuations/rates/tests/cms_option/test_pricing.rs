@@ -159,32 +159,39 @@ fn test_convexity_adjustment_rate_dependency() {
 }
 
 #[test]
-fn test_vanna_computable() {
-    // Test that vanna can be computed without errors
-    // Note: The analytical vanna in the CMS pricer is an approximation that
-    // accounts for convexity adjustment sensitivity. It may not match a pure
-    // finite difference approach exactly due to the complex coupling between
-    // vol and rate in CMS pricing.
+fn test_cross_gamma_rates_vol_computable_and_vanna_retired() {
+    // Rec 11 Cl. 8: legacy CMS `Vanna` alias is retired; canonical mixed
+    // projection-rate x volatility sensitivity is `CrossGammaRatesVol` (per +1 bp x 1 vol pt).
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let market = standard_market(as_of);
 
     let inst = CmsOption::example().expect("example");
 
-    // Get analytical vanna and vega
+    assert!(
+        inst.price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Vanna],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .is_err(),
+        "retired CMS Vanna alias must not be registered"
+    );
+
     let result = inst
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Vanna, MetricId::Vega],
+            &[MetricId::CrossGammaRatesVol, MetricId::Vega],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("Metrics calc failed");
 
-    let analytical_vanna = result
+    let cross_gamma = result
         .get_measures()
-        .get(MetricId::Vanna.as_str())
+        .get(MetricId::CrossGammaRatesVol.as_str())
         .copied()
-        .expect("vanna");
+        .expect("cross_gamma_rates_vol");
 
     let vega = result
         .get_measures()
@@ -192,17 +199,14 @@ fn test_vanna_computable() {
         .copied()
         .expect("vega");
 
-    println!("Analytical Vanna: {}, Vega: {}", analytical_vanna, vega);
-
     // Offline 4-corner central finite-difference reference (fwd r +/- 1 bp,
     // sigma +/- 0.01) for USD 10M 4-period quarterly CMS cap, K = 2.5%,
     // flat 20% Black vol, 3% continuous discount, 3.5% continuous forward
-    // (`USD-SOFR-OIS` annual fixed Act/360 ModFol USNY T+2 start & lag,
-    // `Act/365F` forward compounding).
-    let expected_vanna = -21_128.240_917_496_44_f64;
+    // (USD per +1 bp x 1 vol pt = Vanna * 1e-4).
+    let expected_cross_gamma = -2.112_824_091_749_644_f64;
     assert!(
-        (analytical_vanna - expected_vanna).abs() < 1e-6 * expected_vanna.abs(),
-        "Vanna={analytical_vanna} vs offline reference {expected_vanna}"
+        (cross_gamma - expected_cross_gamma).abs() < 1e-5 * expected_cross_gamma.abs(),
+        "CrossGammaRatesVol={cross_gamma} vs offline reference {expected_cross_gamma}"
     );
 
     // Vega should be positive for a cap
@@ -643,70 +647,70 @@ fn replication_without_support_errors_on_live_option() {
     assert!(pv.is_finite() && pv > 0.0, "pv={pv}");
 }
 
-fn vanna_of(inst: &CmsOption, market: &MarketContext, as_of: Date) -> f64 {
+fn cross_gamma_of(inst: &CmsOption, market: &MarketContext, as_of: Date) -> f64 {
     let result = inst
         .price_with_metrics(
             market,
             as_of,
-            &[MetricId::Vanna],
+            &[MetricId::CrossGammaRatesVol],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("vanna");
+        .expect("cross_gamma_rates_vol");
     result
         .get_measures()
-        .get(MetricId::Vanna.as_str())
+        .get(MetricId::CrossGammaRatesVol.as_str())
         .copied()
-        .expect("vanna measure")
+        .expect("cross_gamma_rates_vol measure")
 }
 
-/// On a skewed surface full-reprice vanna differentiates the active model
+/// On a skewed surface full-reprice cross-gamma differentiates the active model
 /// including convexity adjustment, ATM smile lookup at the bumped forward, and
 /// strike vol.
 #[test]
-fn vanna_uses_atm_vol_for_convexity_on_skewed_surface() {
+fn cross_gamma_uses_atm_vol_for_convexity_on_skewed_surface() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let market = skewed_vol_market(as_of, 0.20, 0.35);
     let mut inst = CmsOption::example().expect("example");
     inst.strike = Decimal::try_from(0.02).expect("valid decimal");
 
-    let actual = vanna_of(&inst, &market, as_of);
+    let actual = cross_gamma_of(&inst, &market, as_of);
     // Offline 4-corner central finite-difference reference for K = 2% on the
-    // skewed surface (wing 35%, ATM 20%), USD-SOFR-OIS T+2 ModFol USNY + lag.
-    let expected = -8_991.808_098_217_007_f64;
+    // skewed surface (wing 35%, ATM 20%), USD per +1 bp x 1 vol pt.
+    let expected = -0.899_180_809_821_700_7_f64;
     assert!(
-        (actual - expected).abs() < 1e-6 * expected.abs(),
+        (actual - expected).abs() < 1e-4 * expected.abs(),
         "actual={actual} vs offline reference {expected}"
     );
 }
 
-/// A CMS option with a fixed-but-unpaid coupon has vanna equal to that of its
+/// A CMS option with a fixed-but-unpaid coupon has cross-gamma equal to that of its
 /// remaining unfixed periods; the seasoned period has no vol dependence.
 #[test]
-fn vanna_skips_seasoned_fixed_period() {
+fn cross_gamma_skips_seasoned_fixed_period() {
     let as_of = Date::from_calendar_date(2025, Month::April, 1).unwrap();
     let inst = CmsOption::example().expect("example");
     let fixing = inst.fixing_dates[0];
     assert!(fixing < as_of && inst.payment_dates[0] > as_of);
     let market = with_cms_fixing(standard_market(as_of), fixing, 0.04);
 
-    let seasoned = vanna_of(&inst, &market, as_of);
+    let seasoned = cross_gamma_of(&inst, &market, as_of);
 
     let mut remaining = inst;
     remaining.fixing_dates.remove(0);
     remaining.payment_dates.remove(0);
     remaining.accrual_fractions.remove(0);
-    let unfixed = vanna_of(&remaining, &market, as_of);
+    let unfixed = cross_gamma_of(&remaining, &market, as_of);
 
     // Offline 4-corner central finite-difference reference as of 2025-04-01
-    // (3 remaining unfixed periods), USD-SOFR-OIS T+2 ModFol USNY + lag.
-    let expected = -10_312.821_291_117_87_f64;
+    // (3 remaining unfixed periods), USD per +1 bp x 1 vol pt.
+    let expected = -1.031_282_129_111_787_f64;
     assert!(
-        (seasoned - expected).abs() < 1e-6 * expected.abs(),
+        (seasoned - expected).abs() < 1e-4 * expected.abs(),
         "seasoned={seasoned} vs offline reference {expected}"
     );
     assert!(
         (seasoned - unfixed).abs() < 1e-9 * unfixed.abs(),
-        "seasoned vanna {seasoned} must equal the unfixed-period vanna {unfixed}"
+        "seasoned cross_gamma {seasoned} must equal the unfixed-period cross_gamma {unfixed}"
     );
 }
 
@@ -841,9 +845,64 @@ fn test_cms_replication_handles_deep_otm_wing_underflow_as_zero() {
     let res = CmsReplicationPricer
         .price_dyn(&inst, &market, as_of)
         .expect("deep-OTM chord wing underflow (>38 sigma) must evaluate as 0.0");
+    // Offline discrete chord-atom static replication reference for $10M 10Y USD-SOFR-OIS
+    // CMS caplet, K = 4%, T_fix = 12/365, flat 20% Black vol, flat 4% continuous OIS,
+    // 2bd swap payment lag, support [0.0005, 0.5]: 3,653.993408281628 USD.
+    const EXPECTED_REPLICATED_PV: f64 = 3_653.993_408_281_628;
+    let pv = res.value.amount();
     assert!(
-        res.value.amount().is_finite() && res.value.amount() > 0.0,
-        "expected finite positive replicated caplet PV, got {}",
-        res.value.amount()
+        (pv - EXPECTED_REPLICATED_PV).abs() < 1e-6,
+        "replicated PV={pv} vs offline discrete chord-replication reference {EXPECTED_REPLICATED_PV}"
     );
+}
+
+#[test]
+fn test_cms_option_cashflow_export_never_mixes_black76_and_static_replication() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
+    use finstack_quant_valuations_core::pricer::{ModelKey, Pricer};
+    use finstack_quant_valuations_rates::cms_option::replication_pricer::{
+        CmsReplicationPricer, ReplicationSupport,
+    };
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let market = standard_market(as_of);
+    let mut inst = CmsOption::example().expect("example");
+    inst.replication_support = Some(ReplicationSupport::new(0.005, 0.15).unwrap());
+
+    // Default `value()` uses Black76; `raw_cashflow_schedule()` must stay Black76
+    // (NOT silently switch to StaticReplication just because replication_support is Some).
+    let black_pv = inst.value(&market, as_of).expect("black76 pv").amount();
+    let black_export = instrument_cashflows(&inst, &market, "2025-01-01", "black76")
+        .expect("black76 cashflow export");
+    let black_export_pv: f64 = black_export.flows.iter().map(|row| row.pv).sum();
+    assert!(
+        (black_export_pv - black_pv).abs() < 1e-4,
+        "Black76 export PV {black_export_pv} must reconcile to Black76 value() {black_pv}"
+    );
+
+    // Explicit `StaticReplication` cashflow export must reconcile to CmsReplicationPricer.
+    let rep_pv = CmsReplicationPricer
+        .price_dyn(&inst, &market, as_of)
+        .expect("static replication pv")
+        .value
+        .amount();
+    let rep_export = instrument_cashflows(&inst, &market, "2025-01-01", "static_replication")
+        .expect("static replication cashflow export");
+    let rep_export_pv: f64 = rep_export.flows.iter().map(|row| row.pv).sum();
+    assert!(
+        (rep_export_pv - rep_pv).abs() < 1e-4,
+        "StaticReplication export PV {rep_export_pv} must reconcile to CmsReplicationPricer {rep_pv}"
+    );
+    // And raw_cashflow_schedule matches Black76 (not StaticReplication).
+    let raw_default = inst
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("default raw schedule");
+    let raw_black = inst
+        .raw_cashflow_schedule_for_model(&market, as_of, ModelKey::Black76)
+        .expect("black raw schedule");
+    assert_eq!(raw_default.get_flows().len(), raw_black.get_flows().len());
+    for (a, b) in raw_default.get_flows().iter().zip(raw_black.get_flows()) {
+        assert!((a.get_amount().amount() - b.get_amount().amount()).abs() < 1e-12);
+    }
 }

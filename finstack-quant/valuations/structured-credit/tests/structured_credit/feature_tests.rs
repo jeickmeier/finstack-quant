@@ -87,6 +87,9 @@ fn build_pool(n_assets: usize, balance_each: f64) -> AssetPool {
             io_months: None,
             market_price_pct: None,
             delinquency_buckets: None,
+            arrears_interest: None,
+            arrears_principal: None,
+            advances: None,
             balloon: None,
             prepayment_penalty: None,
             special_servicing: None,
@@ -1462,6 +1465,9 @@ mod shifting_interest_tests {
             io_months: None,
             market_price_pct: None,
             delinquency_buckets: None,
+            arrears_interest: None,
+            arrears_principal: None,
+            advances: None,
             balloon: None,
             prepayment_penalty: None,
             special_servicing: None,
@@ -1797,6 +1803,7 @@ mod early_amortization_tests {
                 early_amortization: Some(EarlyAmortizationSpec {
                     max_cumulative_loss: Some(threshold),
                     min_excess_spread_3m: None,
+                    ..EarlyAmortizationSpec::default()
                 }),
                 controlled_accumulation: None,
                 reserve: None,
@@ -2049,6 +2056,7 @@ mod controlled_accumulation_tests {
             rules.early_amortization = Some(EarlyAmortizationSpec {
                 max_cumulative_loss: Some(max_loss),
                 min_excess_spread_3m: None,
+                ..EarlyAmortizationSpec::default()
             });
             sc.credit_model.default_spec =
                 DefaultModelSpec::constant_cdr(0.03).expect("valid model");

@@ -3,9 +3,7 @@
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::cashflow::CashFlowAccrual;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, StubKind, Tenor,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
 use finstack_quant_core::math::{growth, proportional_change};
@@ -16,6 +14,36 @@ use finstack_quant_core::validation;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use rust_decimal::Decimal;
+
+/// Fixed-leg compounding exponent basis for zero-coupon inflation swaps (Rec 13 Cl. 5).
+///
+/// Keeps generic [`DayCount::OneOne`] as a single contractual unit (`1.0`) and
+/// exposes the product-owned annual backward-rolled grid with short-front stub
+/// prorating as an explicit election.
+#[derive(
+    PartialEq,
+    Eq,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum FixedCompoundingBasis {
+    /// Evaluate `day_count.year_fraction(start_date, maturity)` directly.
+    #[default]
+    DayCount,
+    /// Product-owned annual grid stepped backward from `maturity` with
+    /// actual/actual short-front stub prorating (`full_years + stub_days / ref_year_days`).
+    AnnualGridShortFront,
+}
+
+fn is_default_compounding_basis(basis: &FixedCompoundingBasis) -> bool {
+    *basis == FixedCompoundingBasis::DayCount
+}
 
 /// Zero-coupon Inflation Swap instrument.
 ///
@@ -69,6 +97,11 @@ pub struct InflationSwap {
     pub discount_curve_id: CurveId,
     /// Day count for accrual calculation (fixed leg compounding)
     pub day_count: DayCount,
+    /// Fixed-leg compounding exponent basis (`DayCount` direct span vs product-owned
+    /// `AnnualGridShortFront` stub prorating).
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "is_default_compounding_basis")]
+    pub fixed_compounding_basis: FixedCompoundingBasis,
     /// Trade side
     pub side: PayReceive,
     /// Explicit contractual CPI observation lag; missing terms fail reference resolution.
@@ -309,47 +342,41 @@ impl InflationSwap {
 
     /// Compounding term τ of the fixed leg in years.
     ///
-    /// Under 1/1 every full annual period, rolled back from maturity, counts
-    /// exactly one. A swap whose term is not a whole number of years has a
-    /// short first period; it counts as its share of the annual period that
-    /// ends on the first roll date, so τ is continuous in the maturity date
-    /// (a 5-year-and-one-day swap compounds for 5.003 years, not 6).
+    /// Under [`FixedCompoundingBasis::DayCount`], delegates directly to
+    /// `self.day_count.year_fraction(start_date, maturity)` (so generic
+    /// `DayCount::OneOne` returns a single unit `1.0`). Under
+    /// [`FixedCompoundingBasis::AnnualGridShortFront`], steps nominal annual
+    /// boundaries backward from `maturity` and prorates any short front stub by
+    /// `actual_stub_days / actual_reference_year_days` (Rec 13 Cl. 5).
     fn fixed_accrual(&self) -> finstack_quant_core::Result<f64> {
-        if self.day_count != DayCount::OneOne {
-            return self.day_count.year_fraction(
+        match self.fixed_compounding_basis {
+            FixedCompoundingBasis::DayCount => self.day_count.year_fraction(
                 self.start_date,
                 self.maturity,
                 DayCountContext::default(),
-            );
+            ),
+            FixedCompoundingBasis::AnnualGridShortFront => {
+                if self.maturity <= self.start_date {
+                    return Ok(0.0);
+                }
+                let mut full_years = 0_usize;
+                let mut current_end = self.maturity;
+                loop {
+                    let prev = current_end.add_months(-12)?;
+                    if prev <= self.start_date {
+                        if prev == self.start_date {
+                            full_years += 1;
+                            return Ok(full_years as f64);
+                        }
+                        let stub_days = (current_end - self.start_date).whole_days() as f64;
+                        let ref_days = (current_end - prev).whole_days() as f64;
+                        return Ok(full_years as f64 + stub_days / ref_days);
+                    }
+                    full_years += 1;
+                    current_end = prev;
+                }
+            }
         }
-        let periods = finstack_quant_cashflows::builder::build_periods(
-            finstack_quant_cashflows::builder::BuildPeriodsParams {
-                start: self.start_date,
-                end: self.maturity,
-                frequency: Tenor::annual(),
-                stub: StubKind::ShortFront,
-                business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: Some(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-                grid: finstack_quant_core::dates::GridMode::Natural,
-                day_count: DayCount::OneOne,
-                payment_lag_days: 0,
-                end_is_termination_date: Some(true),
-                fixing_calendar_id: None,
-                reset_lag_days: None,
-                adjust_accrual_dates: false,
-            },
-        )?;
-        let Some(first) = periods.first() else {
-            return Ok(0.0);
-        };
-        let reference_start = first.get_accrual_end().add_months(-12)?;
-        let first_fraction = if first.get_accrual_start() <= reference_start {
-            1.0
-        } else {
-            (first.get_accrual_end() - first.get_accrual_start()).whole_days() as f64
-                / (first.get_accrual_end() - reference_start).whole_days() as f64
-        };
-        Ok((periods.len() - 1) as f64 + first_fraction)
     }
 
     fn fixed_growth(&self) -> finstack_quant_core::Result<f64> {

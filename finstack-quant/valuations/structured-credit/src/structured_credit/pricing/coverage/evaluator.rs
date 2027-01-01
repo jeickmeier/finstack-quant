@@ -29,6 +29,7 @@ impl CoverageTestSpec {
     /// test has no `coverage_rules.borrowing_base`, or a balance, rate or
     /// money computation fails.
     pub fn evaluate(&self, context: &TestContext) -> Result<TestResult> {
+        self.validate()?;
         match self.kind {
             CoverageTestType::Oc => oc_test(self, context),
             CoverageTestType::Ic => ic_test(self, context),
@@ -37,15 +38,26 @@ impl CoverageTestSpec {
     }
 }
 
+/// Resolve the active pass/fail threshold for `spec` honoring hysteresis and
+/// prior breach state (Record 12 item 5): breach below `trigger_level`, clear
+/// at or above `cure_threshold` (`>= trigger_level`).
+fn active_threshold(spec: &CoverageTestSpec, context: &TestContext<'_>) -> f64 {
+    let was_in_breach = context
+        .prior_breach_states
+        .and_then(|states| states.get(&spec.id).copied())
+        .unwrap_or(spec.in_breach);
+    if was_in_breach {
+        spec.effective_cure_threshold()
+    } else {
+        spec.trigger_level
+    }
+}
+
 /// Borrowing base over the tested stack: numerator from the live asset
 /// balances (or the closing balances) under `rules.borrowing_base`, the
 /// OC denominator; the cure is the paydown that restores the ratio.
 fn borrowing_base_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult> {
-    let (test_id, tranche_id, trigger_level) = (
-        spec.id.clone(),
-        spec.tranche_id.as_str(),
-        spec.trigger_level,
-    );
+    let (test_id, tranche_id) = (spec.id.clone(), spec.tranche_id.as_str());
     let rules = context
         .rules
         .and_then(|rules| rules.borrowing_base.as_ref())
@@ -89,9 +101,10 @@ fn borrowing_base_test(spec: &CoverageTestSpec, context: &TestContext) -> Result
     } else {
         f64::INFINITY
     };
-    let passing = ratio >= trigger_level;
-    let cure_amount = if !passing && trigger_level > 0.0 {
-        let paydown = (denominator.amount() - numerator.amount() / trigger_level)
+    let effective_threshold = active_threshold(spec, context);
+    let passing = ratio >= effective_threshold;
+    let cure_amount = if !passing && effective_threshold > 0.0 {
+        let paydown = (denominator.amount() - numerator.amount() / effective_threshold)
             .max(0.0)
             .min(denominator.amount());
         Some(Money::from_model_value(paydown, denominator.currency())?)
@@ -104,6 +117,8 @@ fn borrowing_base_test(spec: &CoverageTestSpec, context: &TestContext) -> Result
         ratio,
         passing,
         cure_amount,
+        current_shortfall: None,
+        prospective_cure_amount: None,
     })
 }
 
@@ -111,11 +126,7 @@ fn borrowing_base_test(spec: &CoverageTestSpec, context: &TestContext) -> Result
 /// plus the period's principal collections, trust-held cash and defaulted
 /// collateral at its recovery value, over the tested class and its seniors.
 fn oc_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult> {
-    let (test_id, tranche_id, trigger_level) = (
-        spec.id.clone(),
-        spec.tranche_id.as_str(),
-        spec.trigger_level,
-    );
+    let (test_id, tranche_id) = (spec.id.clone(), spec.tranche_id.as_str());
     let tranche = context.tranches.require(tranche_id)?;
 
     // Coverage tests use live tranche balances when available.
@@ -181,23 +192,23 @@ fn oc_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
         f64::INFINITY
     };
 
-    let passing = ratio >= trigger_level;
+    let effective_threshold = active_threshold(spec, context);
+    let passing = ratio >= effective_threshold;
 
-    // Size the cure under the test's action and funding basis (Record 12 items 6-7):
+    // Size the cure for interest-funded waterfall diversion (Record 12 item 6):
+    // `CoverageTest` tiers in `waterfall::execute` exclusively divert
+    // `interest_remaining` (cash outside the OC numerator):
     // - `Reinvest`: retains interest as newly eligible collateral cash (adds X
     //   to the OC numerator without shrinking debt), needing `T * D - N`.
-    // - `PayDownSenior` funded from interest (outside OC numerator): shrinks
-    //   debt only, needing `D - N / T` capped at `D`.
-    // - `PayDownSenior` funded from principal counted in the OC numerator at
-    //   par: shrinks both numerator and denominator by X, needing
-    //   `(T * D - N) / (T - 1)` when `T > 1`, else full debt `D`.
-    let cure_amount = if !passing && trigger_level > 0.0 {
+    // - `PayDownSenior`: pays down senior notes from interest outside the OC
+    //   numerator (shrinks debt only), needing `D - N / T` capped at `D`.
+    let cure_amount = if !passing && effective_threshold > 0.0 {
         let paydown_needed = match spec.action {
             CoverageTestAction::Reinvest => {
-                (trigger_level * denominator.amount() - numerator.amount()).max(0.0)
+                (effective_threshold * denominator.amount() - numerator.amount()).max(0.0)
             }
             CoverageTestAction::PayDownSenior => {
-                let raw = denominator.amount() - numerator.amount() / trigger_level;
+                let raw = denominator.amount() - numerator.amount() / effective_threshold;
                 raw.max(0.0).min(denominator.amount())
             }
         };
@@ -215,17 +226,30 @@ fn oc_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
         ratio,
         passing,
         cure_amount,
+        current_shortfall: None,
+        prospective_cure_amount: None,
     })
 }
 
-/// Interest coverage: interest collections net of senior fees over the
-/// interest due to the tested class and its seniors.
-fn ic_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult> {
-    let (test_id, tranche_id, trigger_level) = (
-        spec.id.clone(),
-        spec.tranche_id.as_str(),
-        spec.trigger_level,
-    );
+/// Current-period IC assessment prior to any prospective principal paydown
+/// (Record 12 items 4 & 7). Principal paydown leaves current earned coupon and
+/// carried arrears intact; current IC evaluation is therefore kept strictly
+/// separate from prospective pro forma principal-paydown cure sizing.
+struct CurrentIcAssessment<'a> {
+    ratio: f64,
+    passing: bool,
+    effective_threshold: f64,
+    net_collections: f64,
+    total_interest_due: f64,
+    current_shortfall: f64,
+    payable_tranches: Vec<(&'a Tranche, bool)>,
+}
+
+fn evaluate_current_ic<'a>(
+    spec: &CoverageTestSpec,
+    context: &TestContext<'a>,
+) -> Result<CurrentIcAssessment<'a>> {
+    let tranche_id = spec.tranche_id.as_str();
     let tranche = context.tranches.require(tranche_id)?;
 
     // IC coupon entitlement uses opening pre-writedown tranche balances when
@@ -295,84 +319,116 @@ fn ic_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
         },
     )?;
 
-    let total_interest_due = interest_due.checked_add(senior_interest_due)?;
+    let total_interest_due = interest_due.checked_add(senior_interest_due)?.amount();
 
     // Senior fees rank ahead of every note and reduce the IC numerator.
     let net_collections =
         (context.interest_collections.amount() - context.senior_fees.amount()).max(0.0);
 
-    let ratio = if total_interest_due.amount() > 0.0 {
-        net_collections / total_interest_due.amount()
+    let ratio = if total_interest_due > 0.0 {
+        net_collections / total_interest_due
     } else {
         f64::INFINITY
     };
 
-    let passing = ratio >= trigger_level;
-
-    // Size the cure as principal paydown in the diversion tier's recipient
-    // order. Every recipient consumes cure cash, while only tested-or-senior
-    // notes with positive `rate × accrual` reduce interest due toward
-    // `net_collections / trigger_level`. Exhausted stacks return the
-    // principal consumed; an absent payable stack reports the cash shortfall.
-    let cure_amount = if !passing {
-        let cash_shortfall =
-            (trigger_level * total_interest_due.amount() - net_collections).max(0.0);
-        let cure = if trigger_level > 0.0 {
-            let target_due = net_collections / trigger_level;
-            let mut remaining_reduction = (total_interest_due.amount() - target_due).max(0.0);
-            let mut principal_cure = 0.0;
-            let mut found_payable_principal = false;
-            for (payable, reduces_test_interest) in &payable_tranches {
-                let balance = context
-                    .tranche_balances
-                    .and_then(|balances| balances.get(payable.id.as_str()))
-                    .copied()
-                    .unwrap_or(payable.current_balance)
-                    .amount()
-                    .max(0.0);
-                if balance <= 0.0 {
-                    continue;
-                }
-                found_payable_principal = true;
-                if !reduces_test_interest {
-                    principal_cure += balance;
-                    continue;
-                }
-                let (rate, accrual) = rate_and_accrual(payable, context)?;
-                let rate_accrual = rate * accrual;
-                if rate_accrual <= 1e-12 {
-                    principal_cure += balance;
-                    continue;
-                }
-                let paydown = (remaining_reduction / rate_accrual).min(balance);
-                principal_cure += paydown;
-                remaining_reduction = (remaining_reduction - paydown * rate_accrual).max(0.0);
-                if remaining_reduction <= 1e-12 {
-                    break;
-                }
-            }
-            if found_payable_principal {
-                principal_cure
-            } else {
-                cash_shortfall
-            }
-        } else {
-            cash_shortfall
-        };
-        Some(Money::from_model_value(
-            cure,
-            context.interest_collections.currency(),
-        )?)
+    let effective_threshold = active_threshold(spec, context);
+    let passing = ratio >= effective_threshold;
+    let current_shortfall = if passing {
+        0.0
     } else {
-        None
+        (effective_threshold * total_interest_due - net_collections).max(0.0)
+    };
+
+    Ok(CurrentIcAssessment {
+        ratio,
+        passing,
+        effective_threshold,
+        net_collections,
+        total_interest_due,
+        current_shortfall,
+        payable_tranches,
+    })
+}
+
+/// Size the prospective pro forma principal paydown authorized by a failing
+/// current IC test (Record 12 item 7).
+///
+/// Principal paydown does not alter the current period's already-earned coupon
+/// or carried arrears; instead it reduces prospective coupon obligations in the
+/// diversion tier's recipient order toward `net_collections / threshold`.
+/// Returns `Ok(None)` when no payable principal stack exists.
+fn size_prospective_ic_principal_cure(
+    assessment: &CurrentIcAssessment<'_>,
+    context: &TestContext<'_>,
+) -> Result<Option<f64>> {
+    if assessment.passing || assessment.effective_threshold <= 0.0 {
+        return Ok(None);
+    }
+    let target_due = assessment.net_collections / assessment.effective_threshold;
+    let mut remaining_reduction = (assessment.total_interest_due - target_due).max(0.0);
+    let mut principal_cure = 0.0;
+    let mut found_payable_principal = false;
+    for (payable, reduces_test_interest) in &assessment.payable_tranches {
+        let balance = context
+            .tranche_balances
+            .and_then(|balances| balances.get(payable.id.as_str()))
+            .copied()
+            .unwrap_or(payable.current_balance)
+            .amount()
+            .max(0.0);
+        if balance <= 0.0 {
+            continue;
+        }
+        found_payable_principal = true;
+        if !reduces_test_interest {
+            principal_cure += balance;
+            continue;
+        }
+        let (rate, accrual) = rate_and_accrual(payable, context)?;
+        let rate_accrual = rate * accrual;
+        if rate_accrual <= 1e-12 {
+            principal_cure += balance;
+            continue;
+        }
+        let paydown = (remaining_reduction / rate_accrual).min(balance);
+        principal_cure += paydown;
+        remaining_reduction = (remaining_reduction - paydown * rate_accrual).max(0.0);
+        if remaining_reduction <= 1e-12 {
+            break;
+        }
+    }
+    Ok(found_payable_principal.then_some(principal_cure))
+}
+
+/// Interest coverage: interest collections net of senior fees over the
+/// interest due to the tested class and its seniors, keeping current IC
+/// evaluation distinct from prospective principal-paydown cure sizing
+/// (Record 12 items 4, 5 & 7).
+fn ic_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult> {
+    let assessment = evaluate_current_ic(spec, context)?;
+    let ccy = context.interest_collections.currency();
+
+    let (current_shortfall, prospective_cure_amount, cure_amount) = if !assessment.passing {
+        let shortfall = Money::from_model_value(assessment.current_shortfall, ccy)?;
+        let prospective = size_prospective_ic_principal_cure(&assessment, context)?
+            .map(|amt| Money::from_model_value(amt, ccy))
+            .transpose()?;
+        // Authorized waterfall diversion amount: prospective principal paydown
+        // when a payable debt stack exists, else the current cash shortfall.
+        let authorized_cure = prospective.unwrap_or(shortfall);
+        (Some(shortfall), prospective, Some(authorized_cure))
+    } else {
+        (None, None, None)
     };
 
     Ok(TestResult {
-        test_id,
-        tranche_id: tranche_id.to_string(),
-        ratio,
-        passing,
+        test_id: spec.id.clone(),
+        tranche_id: spec.tranche_id.clone(),
+        ratio: assessment.ratio,
+        passing: assessment.passing,
         cure_amount,
+        current_shortfall,
+        prospective_cure_amount,
     })
 }
 
@@ -525,6 +581,10 @@ pub struct TestContext<'a> {
     /// IC uses the same denominator so a carried shortfall cannot make the
     /// test look healthier than the cash the structure actually owes.
     pub deferred_interest: Option<&'a FxHashMap<String, Money>>,
+    /// Prior breach status by `test_id` for hysteresis evaluation across
+    /// periods (Record 12 item 5). When `None`, each spec's opening
+    /// `in_breach` flag supplies the prior state.
+    pub prior_breach_states: Option<&'a FxHashMap<String, bool>>,
 }
 
 /// Result of a coverage test calculation.
@@ -537,14 +597,26 @@ pub struct TestResult {
     pub tranche_id: String,
     /// Current calculated ratio.
     pub ratio: f64,
-    /// Whether test is currently passing.
+    /// Whether test is currently passing (honoring `cure_threshold` hysteresis
+    /// when previously in breach).
     pub passing: bool,
-    /// Cure amount if failing. For OC tests this is the note paydown, funded
-    /// from the interest ranked below the test, that restores the ratio
-    /// (`denominator − numerator / trigger_level`); for IC tests it is the
-    /// senior principal paydown needed to reduce the interest denominator
-    /// enough for the test to clear.
+    /// Authorized cure diversion amount if failing. For OC tests this is the
+    /// interest-funded diversion that restores the ratio (`D - N / T` for
+    /// `PayDownSenior`, `T * D - N` for `Reinvest`); for IC tests this is the
+    /// authorized prospective principal-paydown deleveraging amount (or
+    /// `current_shortfall` when no payable debt stack exists).
     pub cure_amount: Option<Money>,
+    /// Current-period coverage cash shortfall prior to any prospective
+    /// principal paydown (populated on failing IC tests as
+    /// `max(0, T * interest_due - net_collections)`, keeping current IC
+    /// results distinct from prospective deleveraging per Record 12 item 7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_shortfall: Option<Money>,
+    /// Prospective pro forma principal-paydown cure sized on the payable debt
+    /// stack for a failing IC test (Record 12 item 7). Principal paydown leaves
+    /// current earned coupon and arrears intact and improves prospective IC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prospective_cure_amount: Option<Money>,
 }
 
 /// Whether an unrated row is unrated by construction rather than by credit:

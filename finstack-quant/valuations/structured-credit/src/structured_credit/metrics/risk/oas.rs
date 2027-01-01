@@ -913,8 +913,15 @@ mod tests {
         let forwards = monthly_forwards_from(&curve, as_of, 1).expect("forwards");
         let mut rng = PhiloxRng::with_stream(42, 0);
         let path = simulate_exact_hw_path(&grid, &forwards, &mut rng, false).expect("path");
-        for &date in &dates {
-            let expected_df = curve.df_between_dates(as_of, date).expect("df");
+        // Offline 60-digit Python Decimal log-linear ACT/365F discount factors
+        // on `steep_curve()` at 0d, 366d (2024 leap year), 1827d, and 3653d.
+        let expected_dfs = [
+            1.0_f64,
+            0.969_871_992_136_515_2_f64,
+            0.799_718_113_346_220_4_f64,
+            0.579_693_475_269_614_2_f64,
+        ];
+        for (&date, &expected_df) in dates.iter().zip(&expected_dfs) {
             let sim_df = *path.dfs_by_date.get(&date).expect("node df");
             assert!(
                 (sim_df - expected_df).abs() < 1e-12,
@@ -1030,8 +1037,15 @@ mod tests {
                 sums[i] += 0.5 * (d_pos + d_neg);
             }
         }
-        for (i, &date) in dates.iter().enumerate() {
-            let expected = curve.df_between_dates(as_of, date).expect("df");
+        // Offline 60-digit Python Decimal log-linear ACT/365F discount factors
+        // on `steep_curve()` at 0d, 366d (2024 leap year), 1827d, and 3653d.
+        let expected_dfs = [
+            1.0_f64,
+            0.969_871_992_136_515_2_f64,
+            0.799_718_113_346_220_4_f64,
+            0.579_693_475_269_614_2_f64,
+        ];
+        for (i, (&date, &expected)) in dates.iter().zip(&expected_dfs).enumerate() {
             let mean = sums[i] / (n_groups as f64);
             assert!(
                 (mean - expected).abs() < 2e-3,

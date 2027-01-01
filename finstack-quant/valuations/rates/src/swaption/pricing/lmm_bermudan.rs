@@ -108,9 +108,23 @@ pub fn price_bermudan_lmm(
     price_bermudan_lmm_with_split(params, exercise_times, swap, config, None)
 }
 
+/// Internal options controlling split-sample partition, origin exercise freeze,
+/// and explicit discretization grid behavior for LMM Bermudans.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct LmmBermudanOptions {
+    /// Optional disjoint `(train_groups, price_groups)` split.
+    pub(super) explicit_split: Option<(usize, usize)>,
+    /// Optional immediate exercise value at `t = 0` when `as_of` is an exercise date.
+    pub(super) origin_exercise_value: Option<f64>,
+    /// When `true`, honor `config.min_steps_between_events` directly without
+    /// enforcing an implicit monthly subdivision floor (Rec 09 Cl. 4).
+    pub(super) use_explicit_grid: bool,
+}
+
 /// Internal LMM Bermudan entry point supporting an explicit disjoint
 /// `(train_groups, price_groups)` partition (`[0, train_groups)` trains,
 /// `[train_groups, train_groups + price_groups)` prices out-of-sample).
+#[cfg(test)]
 pub(super) fn price_bermudan_lmm_with_split(
     params: &LmmParams,
     exercise_times: &[f64],
@@ -118,6 +132,30 @@ pub(super) fn price_bermudan_lmm_with_split(
     config: &Hw1fMcConfig,
     explicit_split: Option<(usize, usize)>,
 ) -> Result<MoneyEstimate> {
+    price_bermudan_lmm_with_options(
+        params,
+        exercise_times,
+        swap,
+        config,
+        LmmBermudanOptions {
+            explicit_split,
+            origin_exercise_value: None,
+            use_explicit_grid: false,
+        },
+    )
+    .map(|(estimate, _)| estimate)
+}
+
+/// Internal LMM Bermudan entry point returning both the [`MoneyEstimate`] and
+/// the held-out per-group PV observations (for paired finite-difference Student-t CI).
+pub(super) fn price_bermudan_lmm_with_options(
+    params: &LmmParams,
+    exercise_times: &[f64],
+    swap: &LmmBermudanSwap,
+    config: &Hw1fMcConfig,
+    options: LmmBermudanOptions,
+) -> Result<(MoneyEstimate, Vec<f64>)> {
+    let explicit_split = options.explicit_split;
     let &LmmBermudanSwap {
         strike,
         payer,
@@ -147,8 +185,16 @@ pub(super) fn price_bermudan_lmm_with_split(
     {
         return Err(finstack_quant_core::Error::Validation("LMM requires finite strike, positive finite notional and positive finite terminal discount factor".into()));
     }
-    let (time_grid, exercise_step_indices) =
-        build_exercise_aligned_grid(exercise_times, params, config.min_steps_between_events)?;
+    let (time_grid, exercise_step_indices) = if options.use_explicit_grid {
+        build_exercise_aligned_grid_inner(
+            exercise_times,
+            params,
+            config.min_steps_between_events,
+            false,
+        )?
+    } else {
+        build_exercise_aligned_grid(exercise_times, params, config.min_steps_between_events)?
+    };
 
     let n = params.num_forwards;
     let process = LmmProcess::new(params.clone())?;
@@ -439,6 +485,34 @@ pub(super) fn price_bermudan_lmm_with_split(
         }
     }
 
+    // Origin exercise decision (Rec 09 Cl. 2, 8): compare immediate exercise
+    // value against mean training continuation in terminal units and freeze
+    // the decision prior to held-out pricing (strict `>` — equality continues).
+    if let Some(origin_ev) = options.origin_exercise_value {
+        let mut train_sum = 0.0_f64;
+        let mut train_count = 0_usize;
+        for (i, &cf) in cashflow.iter().enumerate() {
+            let group = i / split.multiplicity;
+            let is_train = match explicit_split {
+                Some((train_groups, _)) => group < train_groups,
+                None => split.is_train(i),
+            };
+            if is_train {
+                train_sum += cf * discount_factor_terminal;
+                train_count += 1;
+            }
+        }
+        let train_mean_pv = if train_count > 0 {
+            train_sum / train_count as f64
+        } else {
+            0.0
+        };
+        if origin_ev > train_mean_pv && origin_ev > 0.0 {
+            let deflated_origin = origin_ev / discount_factor_terminal;
+            cashflow.fill(deflated_origin);
+        }
+    }
+
     // --- Phase 3: Recover the time-0 price ---
     //
     // `cashflow[i]` is the terminal-measure-deflated payoff
@@ -493,17 +567,37 @@ pub(super) fn price_bermudan_lmm_with_split(
             finstack_quant_models::monte_carlo::estimate::IndependentEstimatorAccumulator::new(
                 split.multiplicity == 2,
             );
+        let mut group_observations = Vec::new();
         for (pair_idx, chunk) in cashflow.chunks(split.multiplicity).enumerate() {
             if pair_idx < train_groups {
                 continue;
             }
+            let mut group_sum = 0.0;
             for value in chunk {
-                acc.observe(value * discount_factor_terminal)?;
+                let pv = value * discount_factor_terminal;
+                acc.observe(pv)?;
+                group_sum += pv;
             }
+            group_observations.push(group_sum / chunk.len() as f64);
         }
-        return MoneyEstimate::from_estimate(acc.finish_estimate()?, currency);
+        let est = MoneyEstimate::from_estimate(acc.finish_estimate()?, currency)?;
+        return Ok((est, group_observations));
     }
-    money_estimate_from_pairs(&cashflow, split, discount_factor_terminal, currency)
+    let mut group_observations = Vec::new();
+    for (pair_idx, chunk) in cashflow.chunks(split.multiplicity).enumerate() {
+        let first_path = pair_idx * split.multiplicity;
+        if split.oos_lsmc && split.is_train(first_path) {
+            continue;
+        }
+        let group_pv: f64 = chunk
+            .iter()
+            .map(|v| v * discount_factor_terminal)
+            .sum::<f64>()
+            / chunk.len() as f64;
+        group_observations.push(group_pv);
+    }
+    let est = money_estimate_from_pairs(&cashflow, split, discount_factor_terminal, currency)?;
+    Ok((est, group_observations))
 }
 
 /// Build a time grid with steps aligned to exercise dates.
@@ -538,6 +632,15 @@ pub fn build_exercise_aligned_grid(
     params: &LmmParams,
     min_steps_between: usize,
 ) -> Result<(TimeGrid, Vec<usize>)> {
+    build_exercise_aligned_grid_inner(exercise_times, params, min_steps_between, true)
+}
+
+fn build_exercise_aligned_grid_inner(
+    exercise_times: &[f64],
+    params: &LmmParams,
+    min_steps_between: usize,
+    enforce_monthly_floor: bool,
+) -> Result<(TimeGrid, Vec<usize>)> {
     let maturity = *params
         .tenors
         .last()
@@ -567,9 +670,13 @@ pub fn build_exercise_aligned_grid(
     events.insert(0, 0.0);
     events.push(maturity);
     let subdivisions = |pair: &[f64]| {
-        min_steps_between
-            .max(1)
-            .max(((pair[1] - pair[0]) * 12.0).ceil() as usize)
+        if enforce_monthly_floor {
+            min_steps_between
+                .max(1)
+                .max(((pair[1] - pair[0]) * 12.0).ceil() as usize)
+        } else {
+            min_steps_between.max(1)
+        }
     };
     let nodes = events.windows(2).try_fold(1_usize, |total, pair| {
         total

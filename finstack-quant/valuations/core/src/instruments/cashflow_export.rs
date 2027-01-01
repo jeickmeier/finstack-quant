@@ -963,12 +963,6 @@ fn instrument_cashflows_using(
 
 /// Reject models and instruments whose value is not a sum of static cashflow PVs.
 fn ensure_decomposable(instrument: &dyn Instrument, model_key: ModelKey) -> Result<()> {
-    if !matches!(model_key, ModelKey::Discounting | ModelKey::HazardRate) {
-        return Err(Error::Validation(format!(
-            "model '{model_key}' not supported for instrument_cashflows; supported: 'discounting', 'hazard_rate'"
-        )));
-    }
-
     instrument.validate_cashflow_export(model_key)
 }
 
@@ -1111,7 +1105,7 @@ fn envelope_for_priced(
     let instrument_id = instrument.id().to_string();
     let as_of_date = canonical_result.as_of;
 
-    let terms = instrument.cashflow_export_terms(market, as_of_date)?;
+    let terms = instrument.cashflow_export_terms_for_model(market, as_of_date, model_key)?;
     let schedule = terms.schedule;
     if instrument.cashflow_discount_curve().is_none()
         && terms.discount_curve_id.is_none()

@@ -321,10 +321,15 @@ pub struct SimulationDiagnostics {
     /// Revolver repayments diverted to replenish the reserve over the simulation.
     pub reserve_replenished: Money,
     /// Payment date on which an early-amortization event (or a coverage-test
-    /// acceleration) ended the revolving period, when one fired.
+    /// acceleration) ended the revolving period, when one fired or was restored
+    /// from seasoned deal state.
     #[serde(default)]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub early_amortization_date: Option<Date>,
+    /// Reason recorded when early amortization fired or was restored from
+    /// seasoned deal state (Record 13 item 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_amortization_reason: Option<String>,
     /// Lender draws applied to notes, as `(tranche id, payment date, amount)`.
     #[serde(default)]
     #[schemars(with = "Vec<(String, finstack_quant_core::wire::DateWire, Money)>")]

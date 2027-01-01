@@ -1582,6 +1582,9 @@ mod cases {
             io_months: None,
             market_price_pct: None,
             delinquency_buckets: None,
+            arrears_interest: None,
+            arrears_principal: None,
+            advances: None,
             balloon: None,
             prepayment_penalty: None,
             special_servicing: None,
@@ -2369,6 +2372,7 @@ mod cases {
                 recovery_proceeds: Money::from((0_i64, ccy)),
                 floating_rate_shift: 0.0,
                 equity_history: None,
+                prior_breach_states: None,
             },
         )
         .expect("waterfall executes");
@@ -2429,6 +2433,7 @@ mod cases {
                 recovery_proceeds: Money::from((0_i64, ccy)),
                 floating_rate_shift: 0.0,
                 equity_history: None,
+                prior_breach_states: None,
             },
         )
         .expect("waterfall executes");

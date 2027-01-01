@@ -81,6 +81,10 @@ pub struct WaterfallContext<'a> {
     /// recipient's hurdle test; `None`
     /// pays no incentive fee.
     pub equity_history: Option<&'a EquityHistory>,
+    /// Prior breach state by coverage test ID for hysteresis persistence across
+    /// simulation periods (Record 12 item 5). `None` uses each spec's opening
+    /// `in_breach` flag.
+    pub prior_breach_states: Option<&'a FxHashMap<String, bool>>,
 }
 
 /// Balance of the specially serviced collateral, the base of the CMBS
@@ -228,6 +232,7 @@ pub fn execute_waterfall(
             restricted_cash: context.restricted_cash,
             defaulted_collateral_value: context.defaulted_collateral_value,
             floating_rate_shift: context.floating_rate_shift,
+            prior_breach_states: context.prior_breach_states,
         },
     )?;
 
@@ -504,6 +509,7 @@ pub(crate) struct WaterfallCoverageParams<'a> {
     pub(crate) restricted_cash: Money,
     pub(crate) defaulted_collateral_value: Money,
     pub(crate) floating_rate_shift: f64,
+    pub(crate) prior_breach_states: Option<&'a FxHashMap<String, bool>>,
 }
 
 fn earliest_principal_tier(
@@ -580,6 +586,7 @@ pub(crate) fn evaluate_waterfall_coverage(
             interest_claim_caps: &claim_caps,
             floating_rate_shift: params.floating_rate_shift,
             deferred_interest: params.deferred_interest,
+            prior_breach_states: params.prior_breach_states,
         },
     )
 }

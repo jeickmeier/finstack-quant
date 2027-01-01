@@ -828,8 +828,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyCmo {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
-        let pv = crate::cmo::pricer::price_cmo(self, market, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        crate::cmo::pricer::price_cmo_raw(self, market, as_of)
     }
 
     fn rate_risk_rebuild(

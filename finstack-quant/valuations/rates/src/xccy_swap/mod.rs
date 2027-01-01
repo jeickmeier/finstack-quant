@@ -15,4 +15,4 @@ pub(crate) mod pricing_mtm;
 mod tests;
 mod types;
 
-pub use types::{XccySwap, XccySwapBuilder, XccySwapLeg};
+pub use types::{MtMFxResetSpec, XccySwap, XccySwapBuilder, XccySwapLeg};

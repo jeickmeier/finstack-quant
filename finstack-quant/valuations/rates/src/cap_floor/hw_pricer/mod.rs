@@ -28,4 +28,6 @@ mod pricer;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use pricer::{CapFloorHullWhitePricer, resolve_capfloor_hw1f_model_params};
+pub(crate) use pricer::{
+    CapFloorHullWhitePricer, price_caplet_hw1f_raw, resolve_capfloor_hw1f_model_params,
+};

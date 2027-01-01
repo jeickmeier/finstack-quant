@@ -938,6 +938,7 @@ fn knobs() -> Vec<Knob> {
                     early_amortization: Some(EarlyAmortizationSpec {
                         max_cumulative_loss: Some(1.0),
                         min_excess_spread_3m: Some(0.5),
+                        ..EarlyAmortizationSpec::default()
                     }),
                     controlled_accumulation: None,
                     reserve: None,
