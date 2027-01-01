@@ -33,6 +33,7 @@ from finstack_quant.valuations.instruments import (
     standard_option_greeks,
     validate_instrument_json,
 )
+from tests._bond_factory import make_fixed_bond
 from tests.tests_typed_helpers import projection_curve
 
 AS_OF = datetime.date(2024, 1, 15)
@@ -56,7 +57,7 @@ def _market() -> MarketContext:
 
 
 def _bond() -> Bond:
-    return Bond.fixed(
+    return make_fixed_bond(
         "B1",
         Money(1_000_000.0, Currency("USD")),
         Rate(0.05),
@@ -77,6 +78,7 @@ def _swap() -> InterestRateSwap:
         rate="0.04",
         frequency=Tenor.semi_annual(),
         day_count=DayCount.THIRTY_360,
+        business_day_convention="modified_following",
         start=start,
         end=end,
     )
@@ -87,6 +89,7 @@ def _swap() -> InterestRateSwap:
         spread_bp="0",
         frequency=Tenor.quarterly(),
         day_count=DayCount.ACT_360,
+        business_day_convention="modified_following",
         start=start,
         end=end,
     )
@@ -248,6 +251,7 @@ def test_validation_failure_raises_value_error() -> None:
                 rate="0.04",
                 frequency=Tenor.semi_annual(),
                 day_count=DayCount.THIRTY_360,
+                business_day_convention="modified_following",
                 start=start,
                 end=end,
             )
@@ -260,6 +264,7 @@ def test_validation_failure_raises_value_error() -> None:
                 spread_bp="0",
                 frequency=Tenor.quarterly(),
                 day_count=DayCount.ACT_360,
+                business_day_convention="modified_following",
                 start=start,
                 end=end,
             )
@@ -835,7 +840,7 @@ def test_calculate_var_config_model_and_result_round_trip() -> None:
 def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
     as_of = datetime.date(2024, 1, 2)
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
-    bond = Bond.fixed(
+    bond = make_fixed_bond(
         "A",
         Money(1e6, Currency("USD")),
         Rate(0.05),
@@ -896,9 +901,11 @@ def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
 def test_instrument_envelope_from_spec_wraps_and_validates_bare_spec() -> None:
     spec = {
         "id": "EURUSD-SPOT",
+        "position": "long",
         "base_currency": "EUR",
         "quote_currency": "USD",
         "settlement_date": "2025-01-17",
+        "contract_rate": 1.2,
         "quoted_spot": 1.2,
         "notional": {"amount": "1000000", "currency": "EUR"},
         "attributes": {},

@@ -12,7 +12,8 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Rate
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
 from finstack_quant.valuations import ValuationResult
-from finstack_quant.valuations.instruments import Bond, Equity, RiskLadder, price_instrument, risk_ladder
+from finstack_quant.valuations.instruments import Equity, RiskLadder, price_instrument, risk_ladder
+from tests._bond_factory import make_fixed_bond
 
 _AS_OF = date(2024, 1, 15)
 
@@ -63,7 +64,9 @@ def test_stored_ladder_rejects_inconsistent_columns_and_coordinates() -> None:
 
 
 def test_basis_point_shocks_use_signed_slope_and_full_curvature() -> None:
-    bond = Bond.fixed("B", Money(1_000_000, "USD"), Rate(0.05), _AS_OF, date(2029, 1, 15), StubKind.NONE, "USD-OIS")
+    bond = make_fixed_bond(
+        "B", Money(1_000_000, "USD"), Rate(0.05), _AS_OF, date(2029, 1, 15), StubKind.NONE, "USD-OIS"
+    )
 
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", _AS_OF, 0.04, "act_365f"))
 

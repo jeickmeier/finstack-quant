@@ -620,7 +620,17 @@ class PikTogglePlots(_ObjectPlots):
     >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel, ToggleExerciseModel
     >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
-    >>> bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("T")
+    ...     .notional(Money(100, "USD"))
+    ...     .issue_date("2025-01-15")
+    ...     .maturity("2027-01-15")
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
+    ... )
     >>> runs = {
     ...     assets: bond.price_merton_mc(
     ...         MertonMcConfig(
@@ -682,7 +692,17 @@ class PikTogglePlots(_ObjectPlots):
         >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel, ToggleExerciseModel
         >>> from finstack_quant import reporting
         >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
-        >>> bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+        >>> bond = (
+        ...     Bond
+        ...     .example()
+        ...     .to_builder()
+        ...     .id("T")
+        ...     .notional(Money(100, "USD"))
+        ...     .issue_date("2025-01-15")
+        ...     .maturity("2027-01-15")
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
+        ... )
         >>> runs = {
         ...     assets: bond.price_merton_mc(
         ...         MertonMcConfig(

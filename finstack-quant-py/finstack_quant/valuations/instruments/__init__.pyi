@@ -36,6 +36,7 @@ from finstack_quant.valuations.instruments._term_loan import (
 from finstack_quant.valuations.instruments._bond_quotes import (
     BondQuoteSet as BondQuoteSet,
     compute_quotes as compute_quotes,
+    price_from_asw_par as price_from_asw_par,
 )
 from finstack_quant.valuations.instruments._bond_breakeven import (
     BondBreakevenLadder as BondBreakevenLadder,
@@ -102,6 +103,7 @@ from finstack_quant.valuations.instruments._bond_future_basis import (
     BondFutureBasis as BondFutureBasis,
     BondFutureBasisRow as BondFutureBasisRow,
     bond_future_basis as bond_future_basis,
+    delivery_invoice as delivery_invoice,
     ust_conversion_factor as ust_conversion_factor,
 )
 from finstack_quant.valuations.instruments._listed import (
@@ -472,6 +474,7 @@ from finstack_quant.valuations.instruments._structured_credit.tranche_analytics 
     OasResult as OasResult,
     ScenarioTable as ScenarioTable,
     TrancheMetrics as TrancheMetrics,
+    calculate_yield_risk as calculate_yield_risk,
     tranche_breakeven_cdr as tranche_breakeven_cdr,
     tranche_discount_margin as tranche_discount_margin,
     tranche_metrics as tranche_metrics,
@@ -713,8 +716,11 @@ __all__ = [
     "bond_workout_ladder",
     "bond_future_basis",
     "calculate_pool_stats",
+    "calculate_yield_risk",
     "compute_quotes",
     "convertible_spot_ladder",
+    "delivery_invoice",
+    "price_from_asw_par",
     "instrument_cashflows",
     "instrument_envelope_from_spec",
     "list_models",

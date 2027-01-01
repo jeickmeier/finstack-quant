@@ -39,20 +39,37 @@ class ValuationResult(_FactoryOnly):
     --------
     >>> import datetime
     >>> from finstack_quant.core.currency import Currency
-    >>> from finstack_quant.core.dates import StubKind
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
     >>> from finstack_quant.core.money import Money
-    >>> from finstack_quant.core.types import Rate
     >>> from finstack_quant.valuations.instruments import Bond, price_instrument
     >>> as_of = datetime.date(2024, 1, 15)
-    >>> bond = Bond.fixed(
-    ...     "B",
-    ...     Money(1000.0, Currency("USD")),
-    ...     Rate(0.05),
-    ...     as_of,
-    ...     datetime.date(2026, 1, 15),
-    ...     StubKind.NONE,
-    ...     "USD-OIS",
+    >>> spec = {
+    ...     "fixed": {
+    ...         "coupon_type": "cash",
+    ...         "rate": "0.05",
+    ...         "schedule": {
+    ...             "frequency": {"count": 6, "unit": "months"},
+    ...             "day_count": "30_360",
+    ...             "business_day_convention": "following",
+    ...             "calendar_id": "weekends_only",
+    ...             "stub": "none",
+    ...             "grid": "natural",
+    ...             "payment_lag_days": 0,
+    ...             "adjust_accrual_dates": False,
+    ...         },
+    ...     }
+    ... }
+    >>> bond = (
+    ...     Bond
+    ...     .builder()
+    ...     .id("B")
+    ...     .notional(Money(1000.0, Currency("USD")))
+    ...     .issue_date(as_of)
+    ...     .maturity(datetime.date(2026, 1, 15))
+    ...     .cashflow_spec(spec)
+    ...     .quote_compounding("semi_annual")
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
     ... )
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
     >>> result = price_instrument(bond, market, "2024-01-15", metrics=["ytm", "dv01"])
@@ -90,21 +107,38 @@ class ValuationResult(_FactoryOnly):
         --------
         >>> import datetime
         >>> from finstack_quant.core.currency import Currency
-        >>> from finstack_quant.core.dates import StubKind
         >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
         >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.core.types import Rate
         >>> from finstack_quant.valuations import ValuationResult
         >>> from finstack_quant.valuations.instruments import Bond, price_instrument
         >>> as_of = datetime.date(2024, 1, 15)
-        >>> bond = Bond.fixed(
-        ...     "B",
-        ...     Money(1000.0, Currency("USD")),
-        ...     Rate(0.05),
-        ...     as_of,
-        ...     datetime.date(2026, 1, 15),
-        ...     StubKind.NONE,
-        ...     "USD-OIS",
+        >>> spec = {
+        ...     "fixed": {
+        ...         "coupon_type": "cash",
+        ...         "rate": "0.05",
+        ...         "schedule": {
+        ...             "frequency": {"count": 6, "unit": "months"},
+        ...             "day_count": "30_360",
+        ...             "business_day_convention": "following",
+        ...             "calendar_id": "weekends_only",
+        ...             "stub": "none",
+        ...             "grid": "natural",
+        ...             "payment_lag_days": 0,
+        ...             "adjust_accrual_dates": False,
+        ...         },
+        ...     }
+        ... }
+        >>> bond = (
+        ...     Bond
+        ...     .builder()
+        ...     .id("B")
+        ...     .notional(Money(1000.0, Currency("USD")))
+        ...     .issue_date(as_of)
+        ...     .maturity(datetime.date(2026, 1, 15))
+        ...     .cashflow_spec(spec)
+        ...     .quote_compounding("semi_annual")
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
         ... )
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
         >>> result = ValuationResult.from_json(price_instrument(bond, market, "2024-01-15").to_json())
@@ -647,6 +681,25 @@ class ValuationResult(_FactoryOnly):
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
     @property
+    def metric_conventions(self) -> dict[str, dict[str, Any]]:
+        """
+        Economic conventions (unit, normalization, denominator) recorded for each metric key.
+
+        Returns
+        -------
+        dict[str, dict[str, Any]]
+            Mapping from fully qualified metric key to its serialized
+            ``MetricConvention`` dictionary (``unit``, and optional
+            ``normalization`` and ``denominator``).
+
+        Raises
+        ------
+        ValueError
+            If a convention entry cannot be serialized to a Python object.
+        """
+        ...
+
+    @property
     def meta(self) -> dict[str, Any]:
         """
         Policy stamps from the Rust ``ResultsMeta`` envelope.
@@ -690,7 +743,7 @@ class ValuationResult(_FactoryOnly):
         Named Monte Carlo estimates the pricer reported beside the value.
 
         A stochastically drawn revolving facility reports ``"pv"`` (the
-        facility value) and ``"draw_option_cost"`` (the value to the lender of
+        facility value) and ``"draw_spread_attribution"`` (the value to the lender of
         draws at the contractual margin against each path's fair spread), both
         from the same paths, each with its mean, standard error, 95% interval
         and path counts in the commitment currency. Every other result returns
@@ -711,15 +764,10 @@ class ValuationResult(_FactoryOnly):
         Examples
         --------
         >>> import datetime
-        >>> from finstack_quant.core.dates import StubKind
         >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-        >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.core.types import Rate
         >>> from finstack_quant.valuations.instruments import Bond, price_instrument
         >>> as_of = datetime.date(2024, 1, 15)
-        >>> bond = Bond.fixed(
-        ...     "B", Money(1000.0, "USD"), Rate(0.05), as_of, datetime.date(2026, 1, 15), StubKind.NONE, "USD-OIS"
-        ... )
+        >>> bond = Bond.example().to_builder().id("B").discount_curve_id("USD-OIS").build()
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
         >>> price_instrument(bond, market, as_of).estimates  # deterministic pricing reports none
         {}
@@ -749,7 +797,7 @@ class ValuationResult(_FactoryOnly):
         and model error.
 
         A stochastic revolving facility uses ``type="revolving_credit"``.
-        Its ``data["pv"]`` and ``data["draw_option_cost"]`` are serialized
+        Its ``data["pv"]`` and ``data["draw_spread_attribution"]`` are serialized
         MoneyEstimate values for the full simulation, including paired
         estimator counts, standard errors and confidence intervals.
         Individual paths belong to ``result.capture.paths`` when requested.

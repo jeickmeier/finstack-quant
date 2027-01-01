@@ -170,7 +170,7 @@ def _use(name: str, value: Any) -> None:
         InterestRateSwap.from_conventions(value)
         return
     if name.startswith("BOND_FLOATING_"):
-        Bond.floating(value)
+        Bond.floating_with_convention(value, "us_corporate")
         return
     if name.startswith("FX_FORWARD_"):
         FxForward.from_trade_date(value)

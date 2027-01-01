@@ -71,7 +71,7 @@ fn tranche_discount_margin(
 #[pyfunction]
 #[pyo3(
     name = "tranche_breakeven_cdr",
-    text_signature = "(instrument, tranche_id, market, as_of)"
+    text_signature = "(instrument, tranche_id, market, as_of, config)"
 )]
 fn tranche_breakeven_cdr<'py>(
     py: Python<'py>,
@@ -79,12 +79,47 @@ fn tranche_breakeven_cdr<'py>(
     tranche_id: &str,
     market: PyRef<'_, PyMarketContext>,
     as_of: &Bound<'_, PyAny>,
+    config: &Bound<'_, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let market = &market.inner;
+    let config: PyResult<sc::BreakevenCdrConfig> = py_to_serde(py, config, "BreakevenCdrConfig");
     let outcome = with_deal(py, instrument, as_of, |deal, as_of| {
-        sc::tranche_breakeven_cdr(deal, tranche_id, market, as_of).map_err(DetachError::Core)
+        let config = config.map_err(DetachError::Py)?;
+        sc::tranche_breakeven_cdr(deal, tranche_id, market, as_of, &config)
+            .map_err(DetachError::Core)
     })?;
     crate::bindings::json_bridge::serde_to_py(py, &outcome)
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "calculate_yield_risk")]
+#[pyfunction]
+#[pyo3(
+    name = "calculate_yield_risk",
+    text_signature = "(cashflows, settlement, yield_rate, frequency, day_count)"
+)]
+fn calculate_yield_risk<'py>(
+    py: Python<'py>,
+    cashflows: Vec<(
+        Bound<'_, PyAny>,
+        PyRef<'_, crate::bindings::core::money::PyMoney>,
+    )>,
+    settlement: &Bound<'_, PyAny>,
+    yield_rate: f64,
+    frequency: u32,
+    day_count: &Bound<'_, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let flows: Vec<(
+        finstack_quant_core::dates::Date,
+        finstack_quant_core::money::Money,
+    )> = cashflows
+        .iter()
+        .map(|(date, amount)| Ok((crate::bindings::date_utils::py_to_date(date)?, amount.inner)))
+        .collect::<PyResult<_>>()?;
+    let settlement = crate::bindings::date_utils::py_to_date(settlement)?;
+    let day_count = crate::bindings::core::dates::daycount::extract_day_count(day_count)?;
+    let result = sc::calculate_yield_risk(&flows, settlement, yield_rate, frequency, day_count)
+        .map_err(crate::errors::core_to_py)?;
+    crate::bindings::json_bridge::serde_to_py(py, &result)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_oas")]
@@ -225,6 +260,15 @@ crate::bindings::macros::py_getters!(PyOasResult("OasResult", module = "finstack
     num_paths -> usize = s.inner.num_paths;
 
     price_std_error -> Option<f64> = s.inner.price_std_error;
+
+    residual -> f64 = s.inner.residual;
+
+    physical_paths -> usize = s.inner.physical_paths;
+
+    antithetic -> bool = s.inner.antithetic;
+
+    compounding -> crate::bindings::core::math::compounding::PyCompounding =
+        crate::bindings::core::math::compounding::PyCompounding::from_inner(s.inner.compounding);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics")]
@@ -301,9 +345,9 @@ crate::bindings::macros::py_getters!(PyTrancheMetrics("TrancheMetrics", module =
 
     spread_convexity -> f64 = s.inner.spread_convexity;
 
-    effective_duration -> f64 = s.inner.effective_duration;
+    effective_duration -> Option<f64> = s.inner.effective_duration;
 
-    effective_convexity -> f64 = s.inner.effective_convexity;
+    effective_convexity -> Option<f64> = s.inner.effective_convexity;
 
     dm_bp -> Option<f64> = s.inner.dm_bp;
 
@@ -383,6 +427,7 @@ crate::bindings::macros::py_getters!(PyScenarioTable("ScenarioTable", module = "
 pub(super) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     parent.add_function(wrap_pyfunction!(tranche_discount_margin, parent)?)?;
     parent.add_function(wrap_pyfunction!(tranche_breakeven_cdr, parent)?)?;
+    parent.add_function(wrap_pyfunction!(calculate_yield_risk, parent)?)?;
     parent.add_function(wrap_pyfunction!(tranche_oas, parent)?)?;
     parent.add_function(wrap_pyfunction!(tranche_metrics, parent)?)?;
     parent.add_function(wrap_pyfunction!(tranche_scenario_table, parent)?)?;

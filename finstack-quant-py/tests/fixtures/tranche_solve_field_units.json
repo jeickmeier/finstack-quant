@@ -27,13 +27,23 @@
     },
     {
       "field": "num_paths",
-      "label": "paths",
+      "label": "independent groups",
       "source": "valuations::OasResult::num_paths"
     },
     {
       "field": "price_std_error",
       "label": "% of current balance",
       "source": "valuations::OasResult::price_std_error"
+    },
+    {
+      "field": "residual",
+      "label": "currency",
+      "source": "valuations::OasResult::residual"
+    },
+    {
+      "field": "physical_paths",
+      "label": "paths",
+      "source": "valuations::OasResult::physical_paths"
     }
   ]
 }

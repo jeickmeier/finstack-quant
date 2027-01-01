@@ -9,7 +9,13 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import AgencyMbsPassthrough, InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    AgencyMbsPassthrough,
+    GenericPoolAssumptions,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+    TbaDeliveryState,
+)
 from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
 class AgencyTba(_FactoryOnly):
@@ -476,17 +482,68 @@ class AgencyTba(_FactoryOnly):
         ...
 
     @property
-    def prepayment_spec(self) -> dict[str, object] | str | None:
-        """Read the contract's prepayment spec.
+    def generic_assumptions(self) -> dict[str, Any] | None:
+        """Read expressly authored generic collateral assumptions when no pool is allocated.
 
         Returns
         -------
-        dict[str, object] | str | None
-            Prepayment model of the generic assumed pool. Applies only when assumed_pool is absent (an explicit pool carries its own model); None uses the embedded generic PSA assumption. Setting it together with assumed_pool is rejected.
+        dict[str, Any] | None
+            Serialized ``GenericPoolAssumptions`` dictionary, or ``None``.
 
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    @property
+    def delivery_allocation(self) -> list[dict[str, Any]] | None:
+        """Read authorized SIFMA Chapter 8 multi-lot delivery allocation, if present.
+
+        Returns
+        -------
+        list[dict[str, Any]] | None
+            List of serialized ``TbaDeliveryLot`` dictionaries, or ``None``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def delivery_state(self) -> dict[str, Any]:
+        """Read settlement and DVP delivery lifecycle state of this TBA forward.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``TbaDeliveryState`` tagged dictionary.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    def physical_exchange(self, side: str) -> dict[str, Any]:
+        """Report the typed physical exchange (signed bilateral dirty invoice cash and delivered securities).
+
+        Parameters
+        ----------
+        side : str
+            Contractual side: ``"buy"`` (pays dirty invoice, receives security face)
+            or ``"sell"`` (receives dirty invoice, delivers security face).
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``TbaPhysicalExchange`` report.
+
+        Raises
+        ------
+        ValueError
+            If ``side`` is unknown or the TBA cannot build its physical exchange report.
         """
         ...
 
@@ -794,13 +851,13 @@ class AgencyTbaBuilder(_FactoryOnly):
         """
         ...
 
-    def prepayment_spec(self, value: PrepaymentModelSpec | None) -> AgencyTbaBuilder:
-        """Set the contract's prepayment spec.
+    def generic_assumptions(self, value: GenericPoolAssumptions | None) -> AgencyTbaBuilder:
+        """Set expressly authored generic collateral assumptions.
 
         Parameters
         ----------
-        value : PrepaymentModelSpec | None
-            Prepayment model of the generic assumed pool. Applies only when assumed_pool is absent (an explicit pool carries its own model); None uses the embedded generic PSA assumption. Setting it together with assumed_pool is rejected.
+        value : dict[str, Any] | None
+            Serialized ``GenericPoolAssumptions`` dictionary, or ``None`` to clear.
 
         Returns
         -------
@@ -810,7 +867,47 @@ class AgencyTbaBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the value cannot be converted or the builder has been consumed.
+            If the value is malformed or the builder has been consumed.
+        """
+        ...
+
+    def delivery_allocation(self, value: list[dict[str, Any]] | None) -> AgencyTbaBuilder:
+        """Set authorized SIFMA Chapter 8 multi-lot delivery allocation.
+
+        Parameters
+        ----------
+        value : list[dict[str, Any]] | None
+            List of serialized ``TbaDeliveryLot`` dictionaries, or ``None`` to clear.
+
+        Returns
+        -------
+        AgencyTbaBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value is malformed or the builder has been consumed.
+        """
+        ...
+
+    def delivery_state(self, value: TbaDeliveryState) -> AgencyTbaBuilder:
+        """Set settlement and DVP delivery lifecycle state.
+
+        Parameters
+        ----------
+        value : dict[str, Any]
+            Serialized ``TbaDeliveryState`` tagged dictionary.
+
+        Returns
+        -------
+        AgencyTbaBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value is malformed or the builder has been consumed.
         """
         ...
 

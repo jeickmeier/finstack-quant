@@ -9,6 +9,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    CommodityMcParams,
     CommoditySpotOptionExercise,
     CommodityUnderlyingParams,
     InstrumentPricingOverrides,
@@ -359,6 +360,22 @@ class CommoditySpotOption(_FactoryOnly):
         ...
 
     @property
+    def mc_params(self) -> dict[str, Any] | None:
+        """Read the Schwartz-Smith Monte Carlo simulation parameters, if configured.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``CommodityMcParams`` dict, or ``None`` when unset.
+
+        Raises
+        ------
+        ValueError
+            If the stored parameters cannot be serialized.
+        """
+        ...
+
+    @property
     def expiry(self) -> date:
         """Read the contract's expiry.
 
@@ -516,6 +533,21 @@ class CommoditySpotOption(_FactoryOnly):
         -------
         DayCount
             Day count convention for time to expiry.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
 
         Notes
         -----
@@ -894,6 +926,26 @@ class CommoditySpotOptionBuilder(_FactoryOnly):
         """
         ...
 
+    def mc_params(self, value: CommodityMcParams | None) -> CommoditySpotOptionBuilder:
+        """Set the Schwartz-Smith Monte Carlo simulation parameters.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``CommodityMcParams`` dict, or ``None`` to clear it.
+
+        Returns
+        -------
+        CommoditySpotOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
+        """
+        ...
+
     def attributes(self, value: Attributes | dict[str, Any]) -> CommoditySpotOptionBuilder:
         """Set the commodity spot option grouping and filter attributes.
 
@@ -980,5 +1032,24 @@ class CommoditySpotOptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> CommoditySpotOptionBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        CommoditySpotOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
         """
         ...

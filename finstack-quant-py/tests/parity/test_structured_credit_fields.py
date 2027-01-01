@@ -100,7 +100,8 @@ def test_every_public_rust_field_is_readable(definition: str, cls: type) -> None
 
 def test_every_deal_field_has_a_builder_setter() -> None:
     """``StructuredCreditBuilder`` carries one setter per settable Rust field."""
-    expected = _fields("StructuredCredit") - RUST_ONLY_DEAL_FIELDS
+    # `factor_mean_reversion` is set via `credit_model(...)` on Rust `StructuredCreditBuilder`.
+    expected = _fields("StructuredCredit") - RUST_ONLY_DEAL_FIELDS - {"factor_mean_reversion"}
     missing = sorted(name for name in expected if not callable(getattr(StructuredCreditBuilder, name, None)))
     assert missing == [], f"StructuredCreditBuilder setters missing: {missing}"
 

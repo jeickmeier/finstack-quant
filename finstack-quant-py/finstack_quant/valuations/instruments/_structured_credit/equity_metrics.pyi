@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
 class EquityMetrics(_FactoryOnly):
@@ -24,7 +25,8 @@ class EquityMetrics(_FactoryOnly):
     >>> from finstack_quant.valuations.instruments import EquityMetrics
     >>> metrics = EquityMetrics.from_json(
     ...     '{"tranche_id": "E", "currency": "USD", "invested": 100.0, "irr": 0.12,'
-    ...     ' "moic": 1.5, "nav_pct": 90.0, "cash_on_cash": [["2025-01-15", 0.1]]}'
+    ...     ' "moic": 1.5, "nav": {"amount": "90.0", "currency": "USD"}, "nav_pct": 90.0,'
+    ...     ' "cash_on_cash": [["2025-01-15", 0.1]]}'
     ... )
     >>> metrics.moic, list(metrics.to_pandas().columns)
     (1.5, ['date', 'cash_on_cash'])
@@ -266,14 +268,30 @@ class EquityMetrics(_FactoryOnly):
         ...
 
     @property
-    def nav_pct(self) -> float:
+    def nav(self) -> Money:
+        """
+        Present value of projected equity distributions discounted on the deal's discount curve to the valuation date.
+
+        Returns
+        -------
+        Money
+            Currency-tagged net asset value.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def nav_pct(self) -> float | None:
         """
         Distributions discounted on the deal's discount curve to the valuation date, as a percent of the equity's current balance.
 
         Returns
         -------
-        float
-            The NAV percent (``62.5`` is 62.5%); it does not depend on the purchase price.
+        float | None
+            The NAV percent (``62.5`` is 62.5%), or ``None`` when current equity balance is zero.
 
         Notes
         -----

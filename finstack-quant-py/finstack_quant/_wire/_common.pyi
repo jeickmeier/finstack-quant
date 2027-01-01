@@ -28028,13 +28028,15 @@ class CommoditySpreadOptionDict(TypedDict):
     The spread option is priced using Kirk's approximation, which maps the
     two-asset problem into a single-asset Black-76 framework:
 
-    1. Forward prices F1, F2 from respective price curves
-    2. Adjusted strike: K_adj = F2 + K
-    3. Kirk's volatility:
-       sigma_kirk = sqrt(sigma1^2 - 2*rho*sigma1*sigma2*F2/(F2+K) + (sigma2*F2/(F2+K))^2)
-    4. Price via Black-76 on F1 vs K_adj with sigma_kirk
-
-    For puts, put-call parity is used: P = C - DF * (F1 - F2 - K)
+    1. Native forwards `F1_native, F2_native` from respective price curves, with
+       ATM Black-lognormal volatilities `sigma1, sigma2` sampled before price-unit
+       conversion and variance-bridged onto the fixing clock.
+    2. Normalized forwards `F1 = F1_native * leg1_conversion`, `F2 = F2_native * leg2_conversion`
+    3. Adjusted strike: `K_adj = F2 + K` (strictly positive)
+    4. Weight: `w = F2 / K_adj`
+    5. Cancellation-free Kirk volatility:
+       `sigma_kirk = hypot(sigma1 - rho * w * sigma2, w * sigma2 * sqrt((1 - rho)(1 + rho)))`
+    6. Direct Black-76 call or put on `(F1, K_adj, sigma_kirk, T)`, discounted to `payment_date`
 
     # Correlation
 

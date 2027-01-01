@@ -469,13 +469,13 @@ class Ndf(_FactoryOnly):
         ...
 
     @property
-    def contract_rate(self) -> float | None:
+    def contract_rate(self) -> float:
         """Read the contract's contract rate.
 
         Returns
         -------
-        float | None
-            Contract forward rate. Interpretation depends on quote_convention: - BasePerSettlement: base per settlement (e.g., 7.25 CNY per USD) - SettlementPerBase: settlement per base (e.g., 0.138 USD per CNY) None values the NDF at-market: the contract rate equals the market forward, so the settlement amount and PV are zero.
+        float
+            Contractual forward rate interpreted according to ``quote_convention``.
 
         Notes
         -----
@@ -767,13 +767,13 @@ class NdfBuilder(_FactoryOnly):
         """
         ...
 
-    def contract_rate(self, value: float | None) -> NdfBuilder:
+    def contract_rate(self, value: float) -> NdfBuilder:
         """Set the contract's contract rate.
 
         Parameters
         ----------
-        value : float | None
-            Contract forward rate. Interpretation depends on quote_convention: - BasePerSettlement: base per settlement (e.g., 7.25 CNY per USD) - SettlementPerBase: settlement per base (e.g., 0.138 USD per CNY) None values the NDF at-market: the contract rate equals the market forward, so the settlement amount and PV are zero.
+        value : float
+            Contractual forward rate interpreted according to ``quote_convention``.
 
         Returns
         -------

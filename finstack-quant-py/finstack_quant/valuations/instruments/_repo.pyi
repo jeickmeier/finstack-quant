@@ -14,7 +14,9 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 from finstack_quant._wire.valuations import (
     CollateralSpec,
     InstrumentPricingOverrides,
+    OvernightRepoParams,
     ScenarioPricingOverrides,
+    TermRepoParams,
 )
 
 class Repo(_FactoryOnly):
@@ -84,140 +86,110 @@ class Repo(_FactoryOnly):
         ...
 
     @staticmethod
-    def overnight(
-        id: str,
-        cash_amount: Money,
-        collateral: CollateralSpec,
-        repo_rate: float,
-        start_date: date | str,
-        calendar_id: str,
-        discount_curve_id: str,
-    ) -> Repo:
+    def overnight(params: OvernightRepoParams) -> Repo:
         """
-        Build a standard overnight repo (mirrors Rust ``Repo::overnight``):
-        the start date is rolled Following on ``calendar_id`` and the maturity
-        is the next business day after it. Haircut, tri-party flag, day count
-        and business-day convention are the market defaults of the cash
-        currency.
+        Build an overnight repo with explicit contractual conventions (mirrors Rust ``Repo::overnight``).
+
+        The start date is adjusted using ``params["business_day_convention"]`` on
+        ``params["calendar_id"]``, and maturity is the next business day after the
+        adjusted start date. Every convention (haircut, day count, business-day
+        convention, and settlement calendar) is explicit; no currency defaults are inferred.
 
         Parameters
         ----------
-        id : str
-            Unique instrument identifier.
-        cash_amount : Money
-            Cash lent or borrowed; its currency selects the market defaults.
-        collateral : CollateralSpec
-            ``CollateralSpec`` as a dict, every key required:
-            ``collateral_type`` (``"general"``, or the special-collateral
-            form), ``instrument_id``, ``quantity`` and ``market_value_id`` (the
-            price identifier in the market context).
-        repo_rate : float
-            Annual repo rate as a decimal (``0.0525`` is 5.25%).
-        start_date : datetime.date | str
-            Start date, ISO 8601; rolled to the next business day when it is
-            not one.
-        calendar_id : str
-            Holiday calendar for the start-date roll and the one-day maturity
-            (``"usny"``, ``"target2"``).
-        discount_curve_id : str
-            Discount curve identifier for valuation.
+        params : dict[str, Any]
+            ``OvernightRepoParams`` mapping with keys ``id``, ``cash_amount``,
+            ``collateral``, ``repo_rate`` (decimal), ``start_date``, ``haircut``
+            (decimal in ``[0, 1)``), ``day_count``, ``business_day_convention``,
+            ``calendar_id``, and ``discount_curve_id``.
 
         Returns
         -------
         Repo
-            Validated repo of type ``"overnight"``.
+            Validated overnight repo.
 
         Raises
         ------
         ValueError
-            If ``collateral`` is malformed, the cash currency has no repo
-            defaults, the rate is not finite, or the repo fails validation.
+            If ``params`` is malformed, missing a required field, has an unknown
+            field, or fails validation.
         KeyError
             If ``calendar_id`` is unknown.
-        TypeError
-            If ``start_date`` is not date-like.
 
         Examples
         --------
-        >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import Repo
-        >>> collateral = {
-        ...     "collateral_type": "general",
-        ...     "instrument_id": "UST-10Y",
-        ...     "quantity": 10000.0,
-        ...     "market_value_id": "UST_10Y_PRICE",
-        ... }
-        >>> repo = Repo.overnight(
-        ...     "REPO-ON", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-05", "usny", "USD-OIS"
-        ... )
+        >>> repo = Repo.overnight({
+        ...     "id": "REPO-ON",
+        ...     "cash_amount": {"amount": "10000000", "currency": "USD"},
+        ...     "collateral": {
+        ...         "collateral_type": "general",
+        ...         "instrument_id": "UST-10Y",
+        ...         "quantity": 10000.0,
+        ...         "market_value_id": "UST_10Y_PRICE",
+        ...     },
+        ...     "repo_rate": 0.0525,
+        ...     "start_date": "2024-01-05",
+        ...     "haircut": 0.02,
+        ...     "day_count": "act_360",
+        ...     "business_day_convention": "following",
+        ...     "calendar_id": "usny",
+        ...     "discount_curve_id": "USD-OIS",
+        ... })
         >>> (repo.start_date, repo.maturity)
         (datetime.date(2024, 1, 5), datetime.date(2024, 1, 8))
         """
         ...
 
     @staticmethod
-    def term(
-        id: str,
-        cash_amount: Money,
-        collateral: CollateralSpec,
-        repo_rate: float,
-        start_date: date | str,
-        maturity: date | str,
-        discount_curve_id: str,
-    ) -> Repo:
+    def term(params: TermRepoParams) -> Repo:
         """
-        Build a term repo with a stated maturity (mirrors Rust ``Repo::term``).
-        Haircut, tri-party flag, day count, business-day convention and
-        calendar are the market defaults of the cash currency; the dates are
-        taken as given.
+        Build a term repo with explicit contractual conventions and maturity (mirrors Rust ``Repo::term``).
+
+        Every convention (haircut, day count, business-day convention, and
+        settlement calendar) is supplied explicitly in ``params``; no currency
+        defaults are inferred.
 
         Parameters
         ----------
-        id : str
-            Unique instrument identifier.
-        cash_amount : Money
-            Cash lent or borrowed; its currency selects the market defaults.
-        collateral : CollateralSpec
-            ``CollateralSpec`` as a dict, every key required:
-            ``collateral_type`` (``"general"``, or the special-collateral
-            form), ``instrument_id``, ``quantity`` and ``market_value_id`` (the
-            price identifier in the market context).
-        repo_rate : float
-            Annual repo rate as a decimal (``0.0525`` is 5.25%).
-        start_date : datetime.date | str
-            Start date, ISO 8601.
-        maturity : datetime.date | str
-            Maturity date, ISO 8601; after ``start_date``.
-        discount_curve_id : str
-            Discount curve identifier for valuation.
+        params : dict[str, Any]
+            ``TermRepoParams`` mapping with keys ``id``, ``cash_amount``,
+            ``collateral``, ``repo_rate`` (decimal), ``start_date``, ``maturity``,
+            ``haircut`` (decimal in ``[0, 1)``), ``day_count``,
+            ``business_day_convention``, ``calendar_id``, and ``discount_curve_id``.
 
         Returns
         -------
         Repo
-            Validated repo of type ``"term"``.
+            Validated term repo.
 
         Raises
         ------
         ValueError
-            If ``collateral`` is malformed, the cash currency has no repo
-            defaults, the rate is not finite, or the repo fails validation
-            (for example a maturity that is not after the start date).
-        TypeError
-            If ``start_date`` or ``maturity`` is not date-like.
+            If ``params`` is malformed, missing a required field, has an unknown
+            field, or fails validation (for example ``maturity <= start_date``).
 
         Examples
         --------
-        >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import Repo
-        >>> collateral = {
-        ...     "collateral_type": "general",
-        ...     "instrument_id": "UST-10Y",
-        ...     "quantity": 10000.0,
-        ...     "market_value_id": "UST_10Y_PRICE",
-        ... }
-        >>> repo = Repo.term(
-        ...     "REPO-GC-7D", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-02", "2024-01-09", "USD-OIS"
-        ... )
+        >>> repo = Repo.term({
+        ...     "id": "REPO-GC-7D",
+        ...     "cash_amount": {"amount": "10000000", "currency": "USD"},
+        ...     "collateral": {
+        ...         "collateral_type": "general",
+        ...         "instrument_id": "UST-10Y",
+        ...         "quantity": 10000.0,
+        ...         "market_value_id": "UST_10Y_PRICE",
+        ...     },
+        ...     "repo_rate": 0.0525,
+        ...     "start_date": "2024-01-02",
+        ...     "maturity": "2024-01-09",
+        ...     "haircut": 0.02,
+        ...     "day_count": "act_360",
+        ...     "business_day_convention": "following",
+        ...     "calendar_id": "usny",
+        ...     "discount_curve_id": "USD-OIS",
+        ... })
         >>> repo.maturity
         datetime.date(2024, 1, 9)
         """

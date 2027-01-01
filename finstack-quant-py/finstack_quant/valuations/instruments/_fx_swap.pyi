@@ -148,6 +148,8 @@ class FxSwap(_FactoryOnly):
         ...     "trade_date": "2025-01-15",
         ...     "far_tenor": {"count": 6, "unit": "months"},
         ...     "notional": {"amount": "1000000", "currency": "EUR"},
+        ...     "near_rate": 1.10,
+        ...     "far_rate": 1.11,
         ...     "domestic_discount_curve_id": "USD-OIS",
         ...     "foreign_discount_curve_id": "EUR-OIS",
         ...     "base_calendar_id": "target2",
@@ -484,13 +486,13 @@ class FxSwap(_FactoryOnly):
         ...
 
     @property
-    def near_rate(self) -> float | None:
+    def near_rate(self) -> float:
         """Read the contract's near rate.
 
         Returns
         -------
-        float | None
-            Optional near leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to near settlement.
+        float
+            Contractual near leg FX rate (quote per base).
 
         Notes
         -----
@@ -499,13 +501,13 @@ class FxSwap(_FactoryOnly):
         ...
 
     @property
-    def far_rate(self) -> float | None:
+    def far_rate(self) -> float:
         """Read the contract's far rate.
 
         Returns
         -------
-        float | None
-            Optional far leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to far settlement.
+        float
+            Contractual far leg FX rate (quote per base).
 
         Notes
         -----
@@ -732,13 +734,13 @@ class FxSwapBuilder(_FactoryOnly):
         """
         ...
 
-    def near_rate(self, value: float | None) -> FxSwapBuilder:
+    def near_rate(self, value: float) -> FxSwapBuilder:
         """Set the contract's near rate.
 
         Parameters
         ----------
-        value : float | None
-            Optional near leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to near settlement.
+        value : float
+            Contractual near leg FX rate (quote per base, strictly positive).
 
         Returns
         -------
@@ -752,13 +754,13 @@ class FxSwapBuilder(_FactoryOnly):
         """
         ...
 
-    def far_rate(self, value: float | None) -> FxSwapBuilder:
+    def far_rate(self, value: float) -> FxSwapBuilder:
         """Set the contract's far rate.
 
         Parameters
         ----------
-        value : float | None
-            Optional far leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to far settlement.
+        value : float
+            Contractual far leg FX rate (quote per base, strictly positive).
 
         Returns
         -------

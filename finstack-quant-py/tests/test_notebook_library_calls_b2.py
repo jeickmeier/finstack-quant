@@ -21,7 +21,8 @@ from finstack_quant.portfolio import (
     value_portfolio,
 )
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario, horizon_breakeven
-from finstack_quant.valuations.instruments import Bond, Equity
+from finstack_quant.valuations.instruments import Equity
+from tests._bond_factory import make_fixed_bond
 
 AS_OF = datetime.date(2025, 1, 15)
 
@@ -151,7 +152,7 @@ def test_trading_liquidity_reads_the_history() -> None:
 
 def test_horizon_breakeven_zeroes_the_pnl_on_a_rate_move() -> None:
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
-    bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.05, AS_OF, datetime.date(2030, 1, 15), "none", "USD-OIS")
+    bond = make_fixed_bond("NOTE", Money(1_000_000, "USD"), 0.05, AS_OF, datetime.date(2030, 1, 15), "none", "USD-OIS")
     hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
     breakeven = horizon_breakeven(
         bond, market, AS_OF, hold, shift=OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)

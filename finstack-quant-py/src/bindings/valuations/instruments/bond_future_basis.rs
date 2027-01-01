@@ -158,10 +158,45 @@ fn ust_conversion_factor(
         .map_err(core_to_py)
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_future_basis", "delivery_invoice")]
+#[pyfunction]
+#[pyo3(
+    text_signature = "(future, bond_id, invoice_mark, delivered_face, delivery_date, market, as_of)"
+)]
+fn delivery_invoice<'py>(
+    future: PyRef<'py, PyBondFuture>,
+    bond_id: &str,
+    invoice_mark: f64,
+    delivered_face: f64,
+    delivery_date: &Bound<'_, PyAny>,
+    market: PyRef<'_, PyMarketContext>,
+    as_of: &Bound<'_, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = future.py();
+    let delivery_date = py_to_date(delivery_date)?;
+    let as_of = py_to_date(as_of)?;
+    let (future_inner, market_inner) = (&future.inner, &market.inner);
+    let invoice = py
+        .detach(|| {
+            bond_future::delivery_invoice(
+                future_inner,
+                bond_id,
+                invoice_mark,
+                delivered_face,
+                delivery_date,
+                market_inner,
+                as_of,
+            )
+        })
+        .map_err(core_to_py)?;
+    crate::bindings::json_bridge::serde_to_py(py, &invoice)
+}
+
 pub(crate) const EXPORTS: &[&str] = &[
     "BondFutureBasis",
     "BondFutureBasisRow",
     "bond_future_basis",
+    "delivery_invoice",
     "ust_conversion_factor",
 ];
 
@@ -170,6 +205,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBondFutureBasisRow>()?;
     m.add_class::<PyBondFutureBasis>()?;
     m.add_function(pyo3::wrap_pyfunction!(bond_future_basis, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(delivery_invoice, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(ust_conversion_factor, m)?)?;
     Ok(())
 }

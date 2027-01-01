@@ -119,15 +119,19 @@ def call_with_a_misspelt_fx_swap_key() -> None:
 
 
 def call_with_a_repo_collateral_that_lacks_its_type() -> None:
-    Repo.term(
-        "REPO-GC-7D",
-        Money(10_000_000, "USD"),
-        {"instrument_id": "UST-10Y", "quantity": 10000.0, "market_value_id": "UST_10Y_PRICE"},
-        0.0525,
-        "2024-01-02",
-        "2024-01-09",
-        "USD-OIS",
-    )
+    Repo.term({
+        "id": "REPO-GC-7D",
+        "cash_amount": Money(10_000_000, "USD"),
+        "collateral": {"instrument_id": "UST-10Y", "quantity": 10000.0, "market_value_id": "UST_10Y_PRICE"},
+        "repo_rate": 0.0525,
+        "start_date": "2024-01-02",
+        "maturity": "2024-01-09",
+        "haircut": 0.02,
+        "day_count": "act_360",
+        "business_day_convention": "following",
+        "calendar_id": "usny",
+        "discount_curve_id": "USD-OIS",
+    })
 
 
 def call_with_a_misspelt_commodity_underlying_key() -> None:

@@ -6,10 +6,17 @@ import datetime
 from datetime import date
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    AgencyMbsPassthrough,
+    GenericPoolAssumptions,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+    TbaDeliveryState,
+)
 from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
 class DollarRoll(_FactoryOnly):
@@ -506,13 +513,88 @@ class DollarRoll(_FactoryOnly):
         ...
 
     @property
-    def prepayment_spec(self) -> dict[str, object] | str | None:
-        """Read the contract's prepayment spec.
+    def front_assumed_pool(self) -> dict[str, Any] | None:
+        """Read the optional explicit assumed pool for the front TBA leg.
 
         Returns
         -------
-        dict[str, object] | str | None
-            Prepayment model of the generic pool both legs deliver. None uses the embedded generic PSA assumption of the TBA legs.
+        dict[str, Any] | None
+            Serialized ``AgencyMbsPassthrough`` dictionary, or ``None``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def back_assumed_pool(self) -> dict[str, Any] | None:
+        """Read the optional explicit assumed pool for the back TBA leg.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``AgencyMbsPassthrough`` dictionary, or ``None``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def front_generic_assumptions(self) -> dict[str, Any] | None:
+        """Read expressly authored generic collateral assumptions for the front TBA leg.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``GenericPoolAssumptions`` dictionary, or ``None``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def back_generic_assumptions(self) -> dict[str, Any] | None:
+        """Read expressly authored generic collateral assumptions for the back TBA leg.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``GenericPoolAssumptions`` dictionary, or ``None``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def front_delivery_state(self) -> dict[str, Any]:
+        """Read the delivery lifecycle state of the front TBA leg.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``TbaDeliveryState`` dictionary.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def back_delivery_state(self) -> dict[str, Any]:
+        """Read the delivery lifecycle state of the back TBA leg.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``TbaDeliveryState`` dictionary.
 
         Notes
         -----
@@ -536,17 +618,76 @@ class DollarRoll(_FactoryOnly):
         ...
 
     @property
+    def carry_curve_id(self) -> str | None:
+        """Read the optional explicit carry curve identifier for surviving-face financing.
+
+        Returns
+        -------
+        str | None
+            Carry curve identifier, or ``None`` to share ``repo_curve_id`` when present.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def repo_curve_id(self) -> str | None:
         """Read the contract's repo curve id.
 
         Returns
         -------
         str | None
-            Optional repo/financing curve identifier (carry-only). Discount curve used by roll specialness to calculate the simple financing rate (DF(front)/DF(back) − 1)/τ over the front/back settlement interval, with τ on ACT/360. The implied financing rate itself is determined by prices and carry. See the carry calculations (see crate::dollar_roll::carry module). Does **not** affect the mark-to-market PV, which always discounts both legs at discount_curve_id. When None, the discount curve rate is used as the reference financing rate for carry analytics.
+            Optional repo/financing curve identifier for roll specialness and shared carry.
 
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    def physical_exchange(self) -> dict[str, Any]:
+        """Report the typed physical exchange of both legs (front sale, back purchase).
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DollarRollPhysicalExchange`` report combining front and back legs.
+
+        Raises
+        ------
+        ValueError
+            If either leg fails validation or cannot construct its physical exchange report.
+        """
+        ...
+
+    def surviving_face_financing_rate(
+        self,
+        market: MarketContext,
+        carry_curve_id: str,
+    ) -> dict[str, Any]:
+        """Compute surviving-face dollar-roll carry using an explicit qualified carry curve.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying ``carry_curve_id``.
+        carry_curve_id : str
+            Explicit discount curve identifier used to transport off-date foregone P&I
+            cashflows to the back settlement date.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``CarryResult`` dictionary with implied financing rate and drop components.
+
+        Raises
+        ------
+        ValueError
+            If roll dates or collateral assumptions are invalid.
+        KeyError
+            If ``carry_curve_id`` is missing from ``market``.
         """
         ...
 
@@ -879,13 +1020,13 @@ class DollarRollBuilder(_FactoryOnly):
         """
         ...
 
-    def prepayment_spec(self, value: PrepaymentModelSpec | None) -> DollarRollBuilder:
-        """Set the contract's prepayment spec.
+    def front_assumed_pool(self, value: AgencyMbsPassthrough | None) -> DollarRollBuilder:
+        """Set the optional explicit assumed pool for the front TBA leg.
 
         Parameters
         ----------
-        value : PrepaymentModelSpec | None
-            Prepayment model of the generic pool both legs deliver. None uses the embedded generic PSA assumption of the TBA legs.
+        value : dict[str, Any] | None
+            Serialized ``AgencyMbsPassthrough`` dictionary, or ``None`` to clear.
 
         Returns
         -------
@@ -895,7 +1036,107 @@ class DollarRollBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the value cannot be converted or the builder has been consumed.
+            If the value is malformed or the builder has been consumed.
+        """
+        ...
+
+    def back_assumed_pool(self, value: AgencyMbsPassthrough | None) -> DollarRollBuilder:
+        """Set the optional explicit assumed pool for the back TBA leg.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``AgencyMbsPassthrough`` dictionary, or ``None`` to clear.
+
+        Returns
+        -------
+        DollarRollBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value is malformed or the builder has been consumed.
+        """
+        ...
+
+    def front_generic_assumptions(self, value: GenericPoolAssumptions | None) -> DollarRollBuilder:
+        """Set generic collateral assumptions for the front TBA leg.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``GenericPoolAssumptions`` dictionary, or ``None`` to clear.
+
+        Returns
+        -------
+        DollarRollBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value is malformed or the builder has been consumed.
+        """
+        ...
+
+    def back_generic_assumptions(self, value: GenericPoolAssumptions | None) -> DollarRollBuilder:
+        """Set generic collateral assumptions for the back TBA leg.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``GenericPoolAssumptions`` dictionary, or ``None`` to clear.
+
+        Returns
+        -------
+        DollarRollBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value is malformed or the builder has been consumed.
+        """
+        ...
+
+    def front_delivery_state(self, value: TbaDeliveryState) -> DollarRollBuilder:
+        """Set the delivery lifecycle state for the front TBA leg.
+
+        Parameters
+        ----------
+        value : dict[str, Any]
+            Serialized ``TbaDeliveryState`` dictionary.
+
+        Returns
+        -------
+        DollarRollBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value is malformed or the builder has been consumed.
+        """
+        ...
+
+    def back_delivery_state(self, value: TbaDeliveryState) -> DollarRollBuilder:
+        """Set the delivery lifecycle state for the back TBA leg.
+
+        Parameters
+        ----------
+        value : dict[str, Any]
+            Serialized ``TbaDeliveryState`` dictionary.
+
+        Returns
+        -------
+        DollarRollBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value is malformed or the builder has been consumed.
         """
         ...
 
@@ -916,6 +1157,26 @@ class DollarRollBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def carry_curve_id(self, value: str | None) -> DollarRollBuilder:
+        """Set the optional explicit carry curve identifier for surviving-face financing.
+
+        Parameters
+        ----------
+        value : str | None
+            Carry curve identifier, or ``None`` to clear.
+
+        Returns
+        -------
+        DollarRollBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
         """
         ...
 

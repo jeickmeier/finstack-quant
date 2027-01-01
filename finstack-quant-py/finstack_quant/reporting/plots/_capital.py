@@ -202,7 +202,17 @@ class RecoveryWaterfallReportPlots(_ObjectPlots):
     >>> from finstack_quant.statements import Evaluator, ModelBuilder
     >>> from finstack_quant.valuations.instruments import Bond
     >>> builder = ModelBuilder("issuer").periods("2025..2025", None).value("ebitda", [("2025", 100)])
-    >>> bond = Bond.fixed("A", Money(400, "USD"), 0.06, date(2024, 1, 1), date(2029, 1, 1), "short_front", "USD-OIS")
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("A")
+    ...     .notional(Money(400, "USD"))
+    ...     .issue_date(date(2024, 1, 1))
+    ...     .maturity(date(2029, 1, 1))
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
+    ... )
     >>> model = builder.add_debt("A", bond).build()
     >>> spec = {
     ...     "summary_config": {"period": "2025", "ebitda_node": "ebitda"},

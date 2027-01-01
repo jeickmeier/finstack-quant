@@ -375,58 +375,13 @@ class AgencyCmo(_FactoryOnly):
         ...
 
     @property
-    def collateral(self) -> dict[str, object] | str | None:
+    def collateral(self) -> dict[str, object] | str:
         """Read the contract's collateral.
 
         Returns
         -------
-        dict[str, object] | str | None
-            Collateral pool (optional - for detailed cashflow projection)
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def collateral_wac(self) -> float | None:
-        """Read the contract's collateral wac.
-
-        Returns
-        -------
-        float | None
-            Collateral WAC (if no explicit collateral)
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def collateral_wam_months(self) -> int | None:
-        """Read the contract's collateral wam months.
-
-        Returns
-        -------
-        int | None
-            Remaining collateral WAM in months (if no explicit collateral).
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def collateral_issue_loan_age_months(self) -> int | None:
-        """Read the contract's collateral issue loan age months.
-
-        Returns
-        -------
-        int | None
-            Weighted average age of the collateral loans, in whole months, at the start of the deal's issue month. It places the generated pool on the PSA ramp. 0 means loans that begin amortizing in the issue month. Required when collateral is omitted; ignored when it is supplied.
+        dict[str, object] | str
+            Authoritative underlying agency MBS collateral pool.
 
         Notes
         -----
@@ -598,73 +553,13 @@ class AgencyCmoBuilder(_FactoryOnly):
         """
         ...
 
-    def collateral(self, value: AgencyMbsPassthrough | None) -> AgencyCmoBuilder:
+    def collateral(self, value: AgencyMbsPassthrough | dict[str, Any]) -> AgencyCmoBuilder:
         """Set the contract's collateral.
 
         Parameters
         ----------
-        value : AgencyMbsPassthrough | None
-            Collateral pool (optional - for detailed cashflow projection)
-
-        Returns
-        -------
-        AgencyCmoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def collateral_wac(self, value: float | None) -> AgencyCmoBuilder:
-        """Set the contract's collateral wac.
-
-        Parameters
-        ----------
-        value : float | None
-            Collateral WAC (if no explicit collateral)
-
-        Returns
-        -------
-        AgencyCmoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def collateral_wam_months(self, value: int | None) -> AgencyCmoBuilder:
-        """Set the contract's collateral wam months.
-
-        Parameters
-        ----------
-        value : int | None
-            Remaining collateral WAM in months (if no explicit collateral).
-
-        Returns
-        -------
-        AgencyCmoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def collateral_issue_loan_age_months(self, value: int | None) -> AgencyCmoBuilder:
-        """Set the contract's collateral issue loan age months.
-
-        Parameters
-        ----------
-        value : int | None
-            Weighted average age of the collateral loans, in whole months, at the start of the deal's issue month. It places the generated pool on the PSA ramp. 0 means loans that begin amortizing in the issue month. Required when collateral is omitted; ignored when it is supplied.
+        value : AgencyMbsPassthrough | dict[str, Any]
+            Authoritative underlying agency MBS collateral pool.
 
         Returns
         -------

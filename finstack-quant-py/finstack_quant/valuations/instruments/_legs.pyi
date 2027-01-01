@@ -28,6 +28,7 @@ class FixedLegSpec:
     ...     rate="0.04",
     ...     frequency=Tenor.semi_annual(),
     ...     day_count=DayCount.THIRTY_360,
+    ...     business_day_convention="modified_following",
     ...     start="2024-01-15",
     ...     end="2029-01-15",
     ... )
@@ -104,6 +105,7 @@ class FixedLegSpec:
         ...     rate="0.04",
         ...     frequency=Tenor.semi_annual(),
         ...     day_count=DayCount.THIRTY_360,
+        ...     business_day_convention="modified_following",
         ...     start="2024-01-15",
         ...     end="2029-01-15",
         ... )
@@ -142,6 +144,7 @@ class FixedLegSpec:
         ...     rate="0.04",
         ...     frequency=Tenor.semi_annual(),
         ...     day_count=DayCount.THIRTY_360,
+        ...     business_day_convention="modified_following",
         ...     start="2024-01-15",
         ...     end="2029-01-15",
         ... )
@@ -384,6 +387,7 @@ class FloatLegSpec:
     ...     spread_bp="0",
     ...     frequency=Tenor.quarterly(),
     ...     day_count=DayCount.ACT_360,
+    ...     business_day_convention="modified_following",
     ...     start="2024-01-15",
     ...     end="2029-01-15",
     ... )
@@ -488,6 +492,7 @@ class FloatLegSpec:
         ...     spread_bp="0",
         ...     frequency=Tenor.annual(),
         ...     day_count=DayCount.ACT_360,
+        ...     business_day_convention="modified_following",
         ...     start="2024-01-15",
         ...     end="2029-01-15",
         ...     compounding={"compounded_in_arrears": {"lookback_days": 0}},
@@ -529,6 +534,7 @@ class FloatLegSpec:
         ...     spread_bp="0",
         ...     frequency=Tenor.quarterly(),
         ...     day_count=DayCount.ACT_360,
+        ...     business_day_convention="modified_following",
         ...     start="2024-01-15",
         ...     end="2029-01-15",
         ... )
@@ -836,6 +842,7 @@ class PremiumLegSpec:
     ...     end="2029-06-20",
     ...     frequency=Tenor.quarterly(),
     ...     day_count=DayCount.ACT_360,
+    ...     business_day_convention="following",
     ...     coupon_bp="100",
     ...     discount_curve_id="USD-OIS",
     ...     date_regime="standard",
@@ -913,6 +920,7 @@ class PremiumLegSpec:
         ...     end="2029-06-20",
         ...     frequency=Tenor.quarterly(),
         ...     day_count=DayCount.ACT_360,
+        ...     business_day_convention="following",
         ...     coupon_bp="100",
         ...     discount_curve_id="USD-OIS",
         ...     date_regime="standard",
@@ -952,6 +960,7 @@ class PremiumLegSpec:
         ...     end="2029-06-20",
         ...     frequency=Tenor.quarterly(),
         ...     day_count=DayCount.ACT_360,
+        ...     business_day_convention="following",
         ...     coupon_bp="100",
         ...     discount_curve_id="USD-OIS",
         ...     date_regime="standard",

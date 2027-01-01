@@ -42,6 +42,8 @@ py_getters!(PyAsianOption("AsianOption", module = "finstack_quant.valuations.ins
     averaging_method -> PyResult<String> = crate::bindings::extract::label(&s.inner.averaging_method);
 
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+    mc_estimator -> PyResult<Option<String>> = s.inner.mc_estimator.as_ref().map(crate::bindings::extract::label).transpose();
 
 });
 
@@ -56,6 +58,9 @@ py_builder_setters!(PyAsianOptionBuilder("AsianOptionBuilder", module = "finstac
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     averaging_method(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "averaging_method")?;
     } => |b| b.averaging_method(value);
@@ -87,6 +92,9 @@ py_builder_setters!(PyAsianOptionBuilder("AsianOptionBuilder", module = "finstac
     past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
+    mc_estimator(value: Option<&str>) {
+        let value = value.map(|s| crate::bindings::extract::parse_label(s, "mc_estimator")).transpose()?;
+    } => |b| b.mc_estimator_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

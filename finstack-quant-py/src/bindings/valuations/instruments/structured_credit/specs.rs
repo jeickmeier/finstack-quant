@@ -152,21 +152,24 @@ impl PyPrepaymentPenalty {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "PrepaymentPenalty.yield_maintenance")]
     #[staticmethod]
-    #[pyo3(signature = (*, reinvestment_rate=None, discount_curve_id=None, floor_pct=None, through=None))]
+    #[pyo3(signature = (*, day_count, reinvestment_rate=None, discount_curve_id=None, floor_pct=None, through=None))]
     #[pyo3(
-        text_signature = "(*, reinvestment_rate=None, discount_curve_id=None, floor_pct=None, through=None)"
+        text_signature = "(*, day_count, reinvestment_rate=None, discount_curve_id=None, floor_pct=None, through=None)"
     )]
     fn yield_maintenance(
+        day_count: &Bound<'_, PyAny>,
         reinvestment_rate: Option<f64>,
         discount_curve_id: Option<&str>,
         floor_pct: Option<f64>,
         through: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
+        let day_count = crate::bindings::core::dates::daycount::extract_day_count(day_count)?;
         Self::build(PrepaymentPenalty::YieldMaintenance {
             discount_curve_id: discount_curve_id.map(Into::into),
             reinvestment_rate,
             floor_pct,
             through: opt_py_to_date(through)?,
+            day_count,
         })
     }
 
@@ -241,6 +244,13 @@ crate::bindings::macros::py_getters!(PyPrepaymentPenalty("PrepaymentPenalty", mo
         PrepaymentPenalty::YieldMaintenance { floor_pct, .. } => floor_pct,
         _ => None,
     };
+
+    day_count -> Option<crate::bindings::core::dates::daycount::PyDayCount> = match s.inner {
+        PrepaymentPenalty::YieldMaintenance { day_count, .. } => {
+            Some(crate::bindings::core::dates::daycount::PyDayCount::from_inner(day_count))
+        }
+        _ => None,
+    };
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "SpecialServicingSpec")]
@@ -310,19 +320,28 @@ crate::bindings::macros::wire_methods!(
 impl PyLiquidationSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.__init__")]
     #[new]
-    #[pyo3(signature = (months_to_resolution, proceeds_pct, *, carry_cost_pct=0.0, reperformance_prob=0.0, modified_rate=None))]
+    #[pyo3(signature = (months_to_resolution, proceeds_pct, *, resolution_date=None, anchor=None, carry_cost_pct=0.0, reperformance_prob=0.0, modified_rate=None))]
     #[pyo3(
-        text_signature = "(months_to_resolution, proceeds_pct, *, carry_cost_pct=0.0, reperformance_prob=0.0, modified_rate=None)"
+        text_signature = "(months_to_resolution, proceeds_pct, *, resolution_date=None, anchor=None, carry_cost_pct=0.0, reperformance_prob=0.0, modified_rate=None)"
     )]
     fn new(
         months_to_resolution: u32,
         proceeds_pct: f64,
+        resolution_date: Option<&Bound<'_, PyAny>>,
+        anchor: Option<&str>,
         carry_cost_pct: f64,
         reperformance_prob: f64,
         modified_rate: Option<f64>,
     ) -> PyResult<Self> {
+        let resolution_date = opt_py_to_date(resolution_date)?;
+        let anchor = anchor
+            .map(|name| crate::bindings::extract::parse_label(name, "anchor"))
+            .transpose()?
+            .unwrap_or_default();
         let inner = LiquidationSpec {
             months_to_resolution,
+            resolution_date,
+            anchor,
             proceeds_pct,
             carry_cost_pct,
             reperformance_prob,
@@ -330,6 +349,12 @@ impl PyLiquidationSpec {
         };
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.resolution_date")]
+    #[getter]
+    fn resolution_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        opt_date_to_py(py, self.inner.resolution_date)
     }
 
     fn __repr__(&self) -> String {
@@ -342,6 +367,8 @@ impl PyLiquidationSpec {
 
 crate::bindings::macros::py_getters!(PyLiquidationSpec("LiquidationSpec", module = "finstack_quant.valuations.instruments._structured_credit.specs") |s| {
     months_to_resolution -> u32 = s.inner.months_to_resolution;
+
+    anchor -> PyResult<String> = crate::bindings::extract::label(&s.inner.anchor);
 
     proceeds_pct -> f64 = s.inner.proceeds_pct;
 

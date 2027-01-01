@@ -20,7 +20,8 @@ from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSur
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Rate
 from finstack_quant.valuations import ValuationResult
-from finstack_quant.valuations.instruments import Bond, price_instrument
+from finstack_quant.valuations.instruments import price_instrument
+from tests._bond_factory import make_fixed_bond
 
 
 @pytest.fixture
@@ -220,7 +221,7 @@ def test_normal_volatility_tenor_matrix_is_in_basis_points(ax: Axes) -> None:
 
 def test_signed_dv01_sorting_and_curve_selection(ax: Axes) -> None:
     start = date(2025, 1, 15)
-    bond = Bond.fixed(
+    bond = make_fixed_bond(
         "B", Money(1_000_000, Currency("USD")), Rate(0.05), start, date(2030, 1, 15), StubKind.NONE, "USD-OIS"
     )
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", start, 0.04, "act_365f"))

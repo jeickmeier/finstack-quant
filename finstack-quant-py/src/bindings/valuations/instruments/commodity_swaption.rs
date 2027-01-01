@@ -44,6 +44,8 @@ py_getters!(PyCommoditySwaption("CommoditySwaption", module = "finstack_quant.va
 
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+    settlement -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement);
 
 });
 
@@ -57,6 +59,9 @@ py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", modul
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
@@ -89,6 +94,9 @@ py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", modul
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
+    settlement(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "settlement")?;
+    } => |b| b.settlement(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

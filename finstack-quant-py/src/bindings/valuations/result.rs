@@ -181,6 +181,16 @@ py_py_getters!(PyValuationResult("ValuationResult", module = "finstack_quant.val
         }
         Ok(dict)
     };
+    metric_conventions -> PyResult<Bound<'py, PyDict>> = {
+        let dict = PyDict::new(py);
+        for (key, convention) in s.inner.get_metric_conventions() {
+            dict.set_item(
+                key.as_str(),
+                crate::bindings::json_bridge::serde_to_py(py, convention)?,
+            )?;
+        }
+        Ok(dict)
+    };
 });
 
 serde_getters!(

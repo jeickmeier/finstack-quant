@@ -121,6 +121,7 @@ FX_FORWARD_DOCUMENTED: FxForwardTradeDateParams = {
     "trade_date": "2025-01-15",
     "tenor": Tenor.parse("3M"),
     "notional": Money(1_000_000.0, "EUR"),
+    "contract_rate": 1.10,
     "domestic_discount_curve_id": "USD-OIS",
     "foreign_discount_curve_id": "EUR-OIS",
     "base_calendar_id": "target2",

@@ -668,8 +668,8 @@ class ModelBuilder:
         Attach a canonical debt or hedge instrument to the capital structure.
 
         This is the one way an instrument enters a model. Build the
-        instrument through its own Valuations API (``Bond.fixed``,
-        ``Bond.with_convention``, ``InterestRateSwap.from_conventions``,
+        instrument through its own Valuations API (``Bond.builder``,
+        ``Bond.floating_with_convention``, ``InterestRateSwap.from_conventions``,
         ``TermLoan`` ...) with fully authored terms or a deliberately selected
         convention; the model keeps its resolved terms and schedule unchanged.
         Supported instrument types are bonds, convertible bonds, revolving
@@ -704,14 +704,15 @@ class ModelBuilder:
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.statements import ModelBuilder
         >>> from finstack_quant.valuations.instruments import Bond
-        >>> bond = Bond.with_convention(
-        ...     "UST-5Y",
-        ...     Money(1_000_000.0, Currency("USD")),
-        ...     0.03,
-        ...     date(2025, 1, 15),
-        ...     date(2030, 1, 15),
-        ...     "us_treasury",
-        ...     "USD-OIS",
+        >>> bond = (
+        ...     Bond
+        ...     .example()
+        ...     .to_builder()
+        ...     .id("UST-5Y")
+        ...     .issue_date(date(2025, 1, 15))
+        ...     .maturity(date(2030, 1, 15))
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
         ... )
         >>> builder = ModelBuilder("deal")
         >>> _ = builder.add_debt("UST-5Y", bond)

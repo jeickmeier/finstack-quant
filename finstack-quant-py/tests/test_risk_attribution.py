@@ -117,6 +117,7 @@ def _swap(quote: str) -> InflationSwap:
         .inflation_series(_USD_SERIES)
         .discount_curve_id("USD-OIS")
         .day_count("act_365f")
+        .business_day_convention("unadjusted")
         .side("pay")
         .lag("none")
         .interpolation("step")

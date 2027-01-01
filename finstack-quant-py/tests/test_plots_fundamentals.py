@@ -37,7 +37,7 @@ from finstack_quant.statements_analytics import (
     evaluate_credit_context,
     run_variance,
 )
-from finstack_quant.valuations.instruments import Bond
+from tests._bond_factory import make_fixed_bond
 
 
 def test_statement_amounts_margins_and_forecast_boundary() -> None:
@@ -101,7 +101,9 @@ def test_cash_coverage_and_maturities_keep_borrowing_and_currency() -> None:
     builder = ModelBuilder("issuer").periods("2025..2026").currency("USD").source_snapshot("plan")
     builder.value_money("cfads", [("2025", Money(55, "USD")), ("2026", Money(75, "USD"))])
     for name, amount, year in (("Senior", 500, 2029), ("Junior", 400, 2031)):
-        bond = Bond.fixed(name, Money(amount, "USD"), 0.05, date(2024, 1, 1), date(year, 1, 1), "short_front", "OIS")
+        bond = make_fixed_bond(
+            name, Money(amount, "USD"), 0.05, date(2024, 1, 1), date(year, 1, 1), "short_front", "OIS"
+        )
         builder.add_debt(name, bond)
     model = builder.build()
     results = Evaluator().evaluate_with_market(model, MarketContext(), "2024-12-31", "2024-12-31")

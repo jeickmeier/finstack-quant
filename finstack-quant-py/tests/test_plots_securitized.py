@@ -37,13 +37,15 @@ def market() -> MarketContext:
 
 @pytest.fixture
 def projection(market: MarketContext) -> FacilityProjection:
-    facility = (
-        AssetBackedFacility
-        .example()
-        .to_builder()
-        .draws([{"date": "2024-06-01", "amount": {"amount": "4000000", "currency": "USD"}}])
-        .build()
-    )
+    doc = json.loads(AssetBackedFacility.example().to_json())
+    doc["instrument"]["spec"]["reinvestment"] = {
+        "end": "2026-01-15",
+        "is_active": True,
+        "criteria": {"max_price_pct": 100.0, "min_yield": 0.0},
+        "assumptions": {"price_pct": 100.0, "spread_bp": 700.0, "maturity_months": 60},
+    }
+    doc["instrument"]["spec"]["draws"] = [{"date": "2024-06-01", "amount": {"amount": "4000000", "currency": "USD"}}]
+    facility = AssetBackedFacility.from_json(json.dumps(doc))
     return facility.project(market, AS_OF)
 
 
@@ -177,6 +179,13 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
                 "mc_config": {"credit_spread_process": {"constant": 0.025}},
             }
         })
+        .instrument_pricing_overrides({
+            "model_config": {
+                "mc_paths": 10_000,
+                "mc_antithetic": False,
+                "mc_seed_scenario": "base",
+            }
+        })
         .build()
     )
     result = price_instrument(
@@ -198,8 +207,11 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
     paths.plot.revolver_utilization(path_ids=[9433, 5666], ax=ax)
     assert ax.get_legend_handles_labels()[1] == ["Path 9433", "Path 5666"]
     # Independent Philox4x32-10 and 48-digit OU replay, seed 15116833557685656328.
-    # Step 162 is the holiday maturity. The final 3/365 step carries the
-    # simulated factors through payment without creating a new draw.
+    # Weekly civil-date refinement retains all 164 simulation steps (Record 11 §3);
+    # indices below pick the contractual quarterly dates plus maturity (162) and
+    # holiday-adjusted final payment (163), where closing holds utilization fixed
+    # on/after maturity (Record 11 §2).
+    quarterly_indices = [0, 13, 26, 40, 54, 67, 80, 94, 108, 121, 134, 148, 162, 163]
     expected_dates = np.asarray(
         [
             "2024-01-01",
@@ -222,36 +234,37 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
     expected_u_9433 = [
         0.2,
         0.16368152455037785,
-        0.35553247215095574,
-        0.44267188731795687,
-        0.33972232186136914,
-        0.5337942490008766,
-        0.5315828637451421,
-        0.5817756202044426,
-        0.5238152019567203,
-        0.7102951432900637,
-        0.7536360243225779,
-        0.9243362520267554,
-        0.886333717303154,
-        0.909242337857783,
+        0.3555324721509558,
+        0.43830804045727656,
+        0.3408588255039043,
+        0.5380780178681958,
+        0.5349213521464826,
+        0.5796159457534992,
+        0.5260698820845492,
+        0.7133411357620604,
+        0.7560098710106914,
+        0.9268644170579797,
+        0.8542661914667746,
+        0.8542661914667746,
     ]
     expected_u_5666 = [
         0.2,
         0.5641035379404651,
         0.7830619413047241,
-        0.7444787224033149,
-        0.7674773384284815,
-        0.6474996216137373,
-        0.808691526713306,
-        0.75924390302064,
-        0.5130879515527157,
-        0.3282197248960745,
-        0.5170890794686432,
-        0.4925733015691709,
-        0.6083178244022198,
-        0.625444101330789,
+        0.743570855173456,
+        0.7621227579818023,
+        0.6421941530245352,
+        0.8045567925814402,
+        0.7547767766558258,
+        0.5111127539565173,
+        0.32828519726963423,
+        0.5171401043410178,
+        0.49670559502728456,
+        0.7035014490543464,
+        0.7035014490543464,
     ]
-    np.testing.assert_array_equal(ax.lines[0].get_xdata(), expected_dates)
-    np.testing.assert_allclose(ax.lines[0].get_ydata(), expected_u_9433, rtol=0, atol=1e-12)
-    np.testing.assert_array_equal(ax.lines[1].get_xdata(), expected_dates)
-    np.testing.assert_allclose(ax.lines[1].get_ydata(), expected_u_5666, rtol=0, atol=1e-12)
+    assert len(ax.lines[0].get_xdata()) == 164
+    np.testing.assert_array_equal(ax.lines[0].get_xdata(), ax.lines[1].get_xdata())
+    np.testing.assert_array_equal(ax.lines[0].get_xdata()[quarterly_indices], expected_dates)
+    np.testing.assert_allclose(ax.lines[0].get_ydata()[quarterly_indices], expected_u_9433, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(ax.lines[1].get_ydata()[quarterly_indices], expected_u_5666, rtol=0, atol=1e-12)

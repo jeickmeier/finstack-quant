@@ -162,16 +162,16 @@ def test_quantity_and_withheld_risk_match_the_wasm_twin() -> None:
     priced = value_portfolio(book, market, metrics=["delta"])
     row = priced.position_values["holding"]
     assert row.fx_rate == pytest.approx(0.92)
-    assert row.metric_bases["delta::AAPL"] == {"aggregation": "factor_quantity", "shock": "none"}
+    assert row.metric_bases["delta::AAPL-SPOT"] == {"aggregation": "factor_quantity", "shock": "none"}
     totals = aggregate_metrics(priced)
-    assert totals.require_total("delta::AAPL") == 1.0
-    assert totals.aggregated["delta::AAPL"]["currency"] is None
+    assert totals.require_total("delta::AAPL-SPOT") == 1.0
+    assert totals.aggregated["delta::AAPL-SPOT"]["currency"] is None
     assert not totals.subtotals
 
-    # Forward time must be unitless. The existing spot still admits the same PV.
-    market.insert_price("AAPL-FWD_T", 1.0, "USD")
+    # Registered equity_forward_price requires an explicit delivery_date (AAPL-FWD_T is retired).
+    # The existing spot still admits the same PV.
     menu = ["delta", "equity_forward_price"]
-    with pytest.raises(ValueError, match="unitless"):
+    with pytest.raises(ValueError, match="delivery_date"):
         value_portfolio(book, market, metrics=menu)
     degraded = value_portfolio(book, market, strict_risk=False, metrics=menu)
     assert degraded.total_value == priced.total_value

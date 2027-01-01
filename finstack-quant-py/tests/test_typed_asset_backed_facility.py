@@ -40,7 +40,7 @@ def _metric(facility: AssetBackedFacility, metric_id: str) -> float:
 
 
 def _facility(drawn: float = 60_000_000.0) -> AssetBackedFacility:
-    return (
+    built = (
         AssetBackedFacility
         .builder()
         .id("WH-1")
@@ -61,10 +61,19 @@ def _facility(drawn: float = 60_000_000.0) -> AssetBackedFacility:
         .day_count("act_360")
         .calendar_id("nyse")
         .term_out(24)
+        .liquidation_price_pct(100.0)
         .discount_curve_id("USD-OIS")
         .credit_model(AssetBackedFacility.example().credit_model)
         .build()
     )
+    doc = json.loads(built.to_json())
+    doc["instrument"]["spec"]["reinvestment"] = {
+        "end": "2026-01-15",
+        "is_active": True,
+        "criteria": {"max_price_pct": 100.0, "min_yield": 0.0},
+        "assumptions": {"price_pct": 100.0, "spread_bp": 700.0, "maturity_months": 60},
+    }
+    return AssetBackedFacility.from_json(json.dumps(doc))
 
 
 def test_example_round_trips_through_json_dict_and_pickle() -> None:
@@ -99,7 +108,7 @@ def test_builder_exposes_every_field_and_rejects_an_overdrawn_line() -> None:
     assert facility.amortization_events == []
     assert facility.term_out is not None
     assert facility.term_out.months == 24
-    assert facility.liquidation_price_pct is None
+    assert facility.liquidation_price_pct == 100.0
     assert facility.discount_curve_id == "USD-OIS"
     assert facility.borrowing_base_rules.advance_rates[0].rate == 0.8
     assert facility.credit_model["prepayment_spec"] == json.loads(facility.prepayment_spec.to_json())
@@ -178,10 +187,16 @@ def test_projection_reconciles_with_the_lender_cashflows_and_the_price() -> None
         "lender_total",
         "residual",
     ]
-    # Check every exported payment against the native cashflow records.
-    assert dict(zip(frame["date"], frame["lender_total"], strict=True)) == pytest.approx({
-        when.isoformat(): money.amount for when, money in projection.lender_cashflows
-    })
+    # Check every exported lender payment against the native cashflow records.
+    # Post-liquidation recovery-release dates flow to residual with zero lender total.
+    lender_by_date = {when.isoformat(): money.amount for when, money in projection.lender_cashflows}
+    frame_by_date = dict(zip(frame["date"], frame["lender_total"], strict=True))
+    assert set(lender_by_date) <= set(frame_by_date)
+    for when, amount in lender_by_date.items():
+        assert frame_by_date[when] == pytest.approx(amount)
+    for when, amount in frame_by_date.items():
+        if when not in lender_by_date:
+            assert amount == 0.0
     # ACT/360, USD 20m available at 50bp. Commitment expires in January 2026.
     fees = [
         25_277.777777777777,
@@ -194,15 +209,18 @@ def test_projection_reconciles_with_the_lender_cashflows_and_the_price() -> None
         25_555.555555555555,
     ]
     assert [amount.amount for _, amount in projection.commitment_fees] == pytest.approx(fees)
-    assert list(frame["commitment_fee"]) == pytest.approx([*fees, *([0.0] * 8)])
+    assert list(frame["commitment_fee"]) == pytest.approx([*fees, *([0.0] * (len(frame) - len(fees)))])
     assert list(frame["principal"][:8]) == [0.0] * 8
     assert projection.facility.total_principal.amount == pytest.approx(60_000_000.0, rel=1e-9)
-    # The last row includes scheduled principal and the maturity balloon.
-    assert list(frame["principal"][8:-1]) == pytest.approx([
+    # The liquidation row (index 15) includes scheduled principal and the maturity balloon;
+    # subsequent rows carry post-liquidation recovery releases to residual only.
+    assert list(frame["principal"][8:15]) == pytest.approx([
         money.amount for _, money in projection.facility.principal_flows[:-2]
     ])
-    assert frame["date"].iloc[-1] == "2028-01-18"
-    assert frame["principal"].iloc[-1] > 0
+    assert frame["date"].iloc[15] == "2028-01-18"
+    assert frame["principal"].iloc[15] > 0
+    assert list(frame["principal"][16:]) == [0.0] * (len(frame) - 16)
+    assert (frame["residual"].iloc[16:] > 0).all()
     assert projection.facility.tranche_id == "FACILITY"
     assert projection.residual.tranche_id == "RESIDUAL"
     assert projection.diagnostics.periods
@@ -231,7 +249,12 @@ def test_projection_frame_lender_total_comes_from_rust_lender_cashflows() -> Non
     rust = {date.isoformat(): money.amount for date, money in tampered.lender_cashflows}
     row = frame.loc[frame["date"] == first_date, "lender_total"]
     assert float(row.iloc[0]) == pytest.approx(rust[first_date])
-    assert dict(zip(frame["date"], frame["lender_total"], strict=True)) == pytest.approx(rust)
+    frame_by_date = dict(zip(frame["date"], frame["lender_total"], strict=True))
+    for when, amount in rust.items():
+        assert frame_by_date[when] == pytest.approx(amount)
+    for when, amount in frame_by_date.items():
+        if when not in rust:
+            assert amount == 0.0
 
 
 def test_projection_frame_keeps_the_rust_currency_check() -> None:
@@ -294,6 +317,7 @@ def test_every_amortization_event_kind_projects_with_documented_units() -> None:
             .quote_compounding("quarterly")
             .calendar_id("nyse")
             .term_out(24)
+            .liquidation_price_pct(100.0)
             .amortization_events(events)
             .discount_curve_id("USD-OIS")
             .credit_model(base.credit_model)
@@ -325,6 +349,7 @@ def test_draws_fees_and_readvance_round_trip_and_project() -> None:
         .quote_compounding("quarterly")
         .calendar_id("nyse")
         .term_out(24)
+        .liquidation_price_pct(100.0)
         .draws([{"date": "2025-01-15", "amount": {"amount": "5000000", "currency": "USD"}}])
         .readvance_to_borrowing_base(False)
         .discount_curve_id("USD-OIS")

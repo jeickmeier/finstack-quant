@@ -55,7 +55,7 @@ def _flat_carry_equity() -> dict:
     return fixture
 
 
-def test_american_put_iv_recovers_a_small_premium_without_an_underflowed_trial() -> None:
+def test_american_put_iv_rejects_non_european_exercise() -> None:
     path = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_equity.json"
     f = json.loads(path.read_text())
     spec = f["instrument"]["instrument"]["spec"]
@@ -74,6 +74,15 @@ def test_american_put_iv_recovers_a_small_premium_without_an_underflowed_trial()
     f["market"]["surfaces"][0]["vols_row_major"] = [0.31] * 9
     market = MarketContext.from_json(json.dumps(f["market"]))
     spec["instrument_pricing_overrides"]["market_quotes"] = {"quoted_premium": premium}
+    spec["metric_pricing_overrides"] = {
+        "iv_controls": {
+            "max_vol": 5.0,
+            "vol_tol": 1e-12,
+            "price_abs_tol": 1e-8,
+            "price_rel_tol": 1e-10,
+            "max_iterations": 100,
+        }
+    }
     with pytest.raises(ValueError, match="equity implied_vol requires a live European Black-Scholes option"):
         price_instrument(f["instrument"], market, f["as_of"], "tree", ["implied_vol"])
 

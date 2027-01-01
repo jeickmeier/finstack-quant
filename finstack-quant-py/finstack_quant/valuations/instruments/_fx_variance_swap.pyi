@@ -742,6 +742,22 @@ class FxVarianceSwap(_FactoryOnly):
         """
         ...
 
+    @property
+    def wing_policy(self) -> dict[str, Any] | str | None:
+        """Read the smile wing-extrapolation policy for replication pricing.
+
+        Returns
+        -------
+        dict[str, Any] | str | None
+            Serialized ``VarianceWingPolicy`` election, or ``None`` for default.
+
+        Raises
+        ------
+        ValueError
+            If the stored wing policy cannot be serialized.
+        """
+        ...
+
 class FxVarianceSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1355,6 +1371,26 @@ class FxVarianceSwapBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def wing_policy(self, value: dict[str, Any] | str | None) -> FxVarianceSwapBuilder:
+        """Set the smile wing-extrapolation policy for replication pricing.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | str | None
+            Serialized ``VarianceWingPolicy`` election, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxVarianceSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
         """
         ...
 

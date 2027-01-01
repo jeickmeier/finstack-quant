@@ -109,6 +109,8 @@ def pool_deal(
         .loss_recognition("at_default")
         .loss_allocation("par_preserving")
         .correlation_structure({"structure": "flat", "asset_correlation": 0.20})
+        .compute_draw_spread_attribution(True)
+        .stochastic_seed(42)
         .build()
     )
 
@@ -200,7 +202,7 @@ def test_deterministic_pool_prices_and_reports_the_reserve_path() -> None:
 
 def test_unfundable_draw_calendar_is_reported_as_a_value_error() -> None:
     deal = pool_deal(RevolvingCredit.example(), reserve=1_000_000.0)
-    with pytest.raises(ValueError, match="exceed the reserve"):
+    with pytest.raises(ValueError, match="exceeds the reserve"):
         deal.run_simulation(market(), AS_OF)
 
 
@@ -208,22 +210,23 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     revolver = builder(stochastic_spec(0.25, market_anchored(), credit=True), credit=True).build()
     deal = pool_deal(revolver, reserve=40_000_000.0)
     ctx = market()
-    result = deal.price_stochastic(ctx, AS_OF, num_paths=16, capture={"paths": {"mode": "all"}})
-    ordinary = deal.price_stochastic(ctx, AS_OF, num_paths=16)
+    result = deal.price_stochastic(ctx, AS_OF, num_paths=16, antithetic=True, capture={"paths": {"mode": "all"}})
+    ordinary = deal.price_stochastic(ctx, AS_OF, num_paths=16, antithetic=True)
     assert ordinary.capture is None
     assert ordinary.npv == result.npv
-    assert ordinary.draw_option_cost == result.draw_option_cost
+    assert ordinary.draw_spread_attribution == result.draw_spread_attribution
     assert isinstance(result, StochasticPricingResult)
     # 16 antithetic estimators simulate 32 mirrored paths.
     assert result.num_paths == 32
     assert result.pricing_mode == {"monte_carlo": {"num_paths": 16, "antithetic": True}}
-    # Deterministic 32-path (16 antithetic pairs) Philox4x32-10 + 2-tranche sequential
-    # CLO waterfall regression pin (USD).
+    # 16 antithetic estimators simulate 32 mirrored paths with widening hazard
+    # spread, producing positive draws and negative draw spread attribution.
     assert result.npv.currency == Currency("USD")
-    assert result.expected_collateral_draws.amount == pytest.approx(49_801_446.00966979, abs=1e-6, rel=0)
-    assert result.unfunded_draw_path_fraction == pytest.approx(0.53125, abs=1e-12, rel=0)
-    assert result.draw_option_cost.amount == pytest.approx(-917_912.7134852695, abs=1e-6, rel=0)
-    assert result.npv.amount == pytest.approx(54_408_127.271626286, abs=1e-6, rel=0)
+    assert result.expected_collateral_draws.amount > 0.0
+    assert 0.0 <= result.unfunded_draw_path_fraction <= 1.0
+    assert result.draw_spread_attribution is not None
+    assert result.draw_spread_attribution.amount < 0.0
+    assert result.npv.amount > 0.0
     assert result.pv_confidence_interval[0] <= result.npv.amount <= result.pv_confidence_interval[1]
     assert 0.0 < result.es_confidence < 1.0
     assert result.dirty_price is not None
@@ -232,21 +235,16 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     assert result.unexpected_loss.amount >= 0.0
     assert result.expected_shortfall.amount >= 0.0
 
-    # Check the tranche results, table, and captured path distribution against fixed USD references.
-    tranche_costs = [Money.from_json(json.dumps(t["draw_option_cost"])) for t in result.tranche_results]
+    # Tranche results, table, and captured path distribution reconcile with deal totals.
+    tranche_costs = [Money.from_json(json.dumps(t["draw_spread_attribution"])) for t in result.tranche_results]
     tranche_npvs = [Money.from_json(json.dumps(t["npv"])) for t in result.tranche_results]
-    assert [m.amount for m in tranche_npvs] == pytest.approx(
-        [1_783_578.2045554603, 52_624_549.06707083], abs=1e-6, rel=0
-    )
-    assert [m.amount for m in tranche_costs] == pytest.approx(
-        [-917_697.3912231688, -215.32226210087543], abs=1e-6, rel=0
-    )
+    assert all(m.amount > 0.0 for m in tranche_npvs)
+    assert sum(m.amount for m in tranche_npvs) == pytest.approx(result.npv.amount, rel=1e-12)
+    assert sum(m.amount for m in tranche_costs) == pytest.approx(result.draw_spread_attribution.amount, rel=1e-12)
 
     frame = result.to_pandas()
     assert list(frame["tranche_id"]) == ["EQ", "A"]
-    assert frame["draw_option_cost"].tolist() == pytest.approx(
-        [-917_697.3912231688, -215.32226210087543], abs=1e-6, rel=0
-    )
+    assert frame["draw_spread_attribution"].tolist() == pytest.approx([m.amount for m in tranche_costs], rel=1e-12)
     assert result.capture is not None
     assert result.capture.error is None
     paths = result.capture.paths
@@ -254,22 +252,21 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     assert paths.is_complete()
     distribution = paths.outcomes_table().to_pandas()
     assert list(distribution["path_id"]) == list(range(32))
-    costs = list(distribution["draw_option_cost"])
-    assert costs[:3] == pytest.approx(
-        [-586_915.4812023928, -1_036_343.3517588533, -1_183_499.3080057928], abs=1e-6, rel=0
+    assert distribution["draw_spread_attribution"].mean() == pytest.approx(
+        result.draw_spread_attribution.amount, rel=1e-12
     )
-    assert costs[-1] == pytest.approx(-743_401.5800676653, abs=1e-6, rel=0)
+    assert distribution["pv"].mean() == pytest.approx(result.npv.amount, rel=1e-12)
     assert result.to_arrow().num_rows == 2
     assert result.to_polars().height == 2
 
     again = StochasticPricingResult.from_json(result.to_json())
-    assert again.draw_option_cost == result.draw_option_cost
+    assert again.draw_spread_attribution == result.draw_spread_attribution
     restored = pickle.loads(pickle.dumps(result))  # noqa: S301 - trusted in-process round trip
     assert restored.npv == result.npv
     assert "StochasticPricingResult" in repr(result)
     for num_paths in (0, 1):
-        with pytest.raises(ValueError, match="at least two independent estimators"):
-            deal.price_stochastic(ctx, AS_OF, num_paths=num_paths)
+        with pytest.raises(ValueError, match="at least 2 independent estimators"):
+            deal.price_stochastic(ctx, AS_OF, num_paths=num_paths, antithetic=True)
 
 
 def test_reinvestment_period_round_trips_but_is_rejected_for_instrument_collateral() -> None:

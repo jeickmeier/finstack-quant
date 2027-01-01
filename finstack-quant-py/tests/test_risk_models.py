@@ -163,6 +163,7 @@ def _pool(hazard: float, loading: float) -> tuple[StructuredCredit, MarketContex
             "log_loading": loading,
             "mean_reversion": 0,
         },
+        stochastic_seed=16584765242662799853,
     )
     spec["pool"]["assets"][0].update(maturity=maturity, rate=0)
     spec["tranches"]["tranches"][0].update(maturity=maturity, coupon={"fixed": {"rate": "0"}})

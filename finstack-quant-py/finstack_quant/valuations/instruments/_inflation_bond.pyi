@@ -8,10 +8,16 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.core import InflationSeries
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
+from finstack_quant.valuations.instruments._bond import Bond
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    RealYieldSolverControls,
+    ScenarioPricingOverrides,
+)
 
 class InflationLinkedBond(_FactoryOnly):
     """Bond whose nominal cashflows reflect the contractual CPI indexation rules.
@@ -492,6 +498,21 @@ class InflationLinkedBond(_FactoryOnly):
         ...
 
     @property
+    def real_yield_convention(self) -> str:
+        """Read the elected real-yield quoting convention (``street``, ``tips_auction``, ``uk_dmo_3_month``, or ``french_cno_annual``).
+
+        Returns
+        -------
+        str
+            Canonical serde label of ``RealYieldConvention``.
+
+        Notes
+        -----
+        This method does not raise.
+        """
+        ...
+
+    @property
     def stub(self) -> StubKind:
         """Read the bond's stub.
 
@@ -564,6 +585,150 @@ class InflationLinkedBond(_FactoryOnly):
         Notes
         -----
         This method does not raise.
+        """
+        ...
+
+    def real_yield_with_convention(
+        self,
+        clean_price: float,
+        as_of: datetime.date | str,
+        convention: str,
+        controls: RealYieldSolverControls,
+    ) -> float:
+        """Solve real yield under an explicit quoting convention and solver controls.
+
+        Parameters
+        ----------
+        clean_price : float
+            Unindexed real clean price as percentage of par (positive, finite).
+        as_of : datetime.date | str
+            Settlement date for real accrued interest and yield timing.
+        convention : str
+            Real-yield convention label (``"street"``, ``"tips_auction"``,
+            ``"uk_dmo_3_month"``, or ``"french_cno_annual"``).
+        controls : dict[str, Any]
+            Serialized ``RealYieldSolverControls`` with explicit bracket,
+            yield tolerance, residual tolerance, and iteration budget.
+
+        Returns
+        -------
+        float
+            Real yield as a decimal.
+
+        Raises
+        ------
+        ValueError
+            If ``clean_price``, ``convention``, or ``controls`` is invalid or solving fails.
+        """
+        ...
+
+    def real_duration_with_convention(
+        self,
+        as_of: datetime.date | str,
+        convention: str,
+        controls: RealYieldSolverControls | None = None,
+    ) -> float:
+        """Compute exact modified real duration under an explicit quoting convention.
+
+        Parameters
+        ----------
+        as_of : datetime.date | str
+            Settlement date for real yield inversion and duration timing.
+        convention : str
+            Real-yield convention label.
+        controls : dict[str, Any] | None, optional
+            Explicit ``RealYieldSolverControls`` required for non-Street conventions
+            or when same-day entitled cash is present.
+
+        Returns
+        -------
+        float
+            Modified real duration in years.
+
+        Raises
+        ------
+        ValueError
+            If ``quoted_clean_price_pct`` is missing, ``convention`` or ``controls`` is
+            invalid, or duration cannot be computed.
+        """
+        ...
+
+    def breakeven_inflation_vs_bond(
+        self,
+        nominal_bond: Bond,
+        nominal_clean_price_pct: float,
+        market: MarketContext,
+        as_of: datetime.date | str,
+    ) -> float:
+        """Compute effective annual breakeven inflation against a comparable nominal bond.
+
+        Parameters
+        ----------
+        nominal_bond : Bond
+            Comparable nominal coupon bond in the same currency.
+        nominal_clean_price_pct : float
+            Clean quote of ``nominal_bond`` as percentage of par.
+        market : MarketContext
+            Market context supplying curves and any pre-fixing inflation state.
+        as_of : datetime.date | str
+            Common valuation/quote date.
+
+        Returns
+        -------
+        float
+            Effective annual breakeven inflation rate as a decimal.
+
+        Raises
+        ------
+        ValueError
+            If currencies differ, maturity has passed, or either yield fails to solve.
+        KeyError
+            If required market curves are missing from ``market``.
+        """
+        ...
+
+    @property
+    def real_yield_solver_controls(self) -> dict[str, object] | None:
+        """Read the optional real-yield solver controls stored on this bond.
+
+        Returns
+        -------
+        dict[str, object] | None
+            Serialized ``RealYieldSolverControls`` dict, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def nominal_benchmark_bond(self) -> Bond | None:
+        """Read the optional nominal benchmark bond used for registered breakeven inflation.
+
+        Returns
+        -------
+        Bond | None
+            Matched-currency nominal coupon bond, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def index_ratio_reference_date(self) -> datetime.date | None:
+        """Read the optional contractual reference date for the registered index-ratio metric.
+
+        Returns
+        -------
+        datetime.date | None
+            Explicit reference date decoupled from the valuation date, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
         """
         ...
 
@@ -902,6 +1067,27 @@ class InflationLinkedBondBuilder(_FactoryOnly):
         """
         ...
 
+    def real_yield_convention(self, value: str) -> InflationLinkedBondBuilder:
+        """Set the real-yield quoting convention.
+
+        Parameters
+        ----------
+        value : str
+            Canonical label: ``"street"``, ``"tips_auction"``, ``"uk_dmo_3_month"``,
+            or ``"french_cno_annual"``.
+
+        Returns
+        -------
+        InflationLinkedBondBuilder
+            The same builder for additional contract edits.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized convention or the builder has been consumed.
+        """
+        ...
+
     def stub(self, value: StubKind | str) -> InflationLinkedBondBuilder:
         """Set the bond's stub.
 
@@ -1096,5 +1282,65 @@ class InflationLinkedBondBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def real_yield_solver_controls(self, value: RealYieldSolverControls | None) -> InflationLinkedBondBuilder:
+        """Set optional solver controls for real-yield inversion.
+
+        Parameters
+        ----------
+        value : RealYieldSolverControls | None
+            Serialized ``RealYieldSolverControls`` dict, or ``None`` to clear.
+
+        Returns
+        -------
+        InflationLinkedBondBuilder
+            The same builder for additional contract edits.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded or the builder has been consumed.
+        """
+        ...
+
+    def nominal_benchmark_bond(self, value: Bond | None) -> InflationLinkedBondBuilder:
+        """Set the comparable nominal benchmark bond for registered breakeven inflation.
+
+        Parameters
+        ----------
+        value : Bond | None
+            Matched-currency nominal coupon bond carrying a quoted clean price, or ``None`` to clear.
+
+        Returns
+        -------
+        InflationLinkedBondBuilder
+            The same builder for additional contract edits.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def index_ratio_reference_date(self, value: datetime.date | str | None) -> InflationLinkedBondBuilder:
+        """Set the explicit contractual reference date for the registered index-ratio metric.
+
+        Parameters
+        ----------
+        value : datetime.date | str | None
+            Reference date (``datetime.date`` or ISO-8601 string), or ``None`` to clear.
+
+        Returns
+        -------
+        InflationLinkedBondBuilder
+            The same builder for additional contract edits.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be parsed or the builder has been consumed.
         """
         ...

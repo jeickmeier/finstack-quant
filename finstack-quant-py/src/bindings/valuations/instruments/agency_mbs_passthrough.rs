@@ -35,15 +35,13 @@ py_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack_qu
 
     coupon -> f64 = s.inner.coupon;
 
-    servicing_fee_bp -> f64 = s.inner.servicing_fee_bp;
+    servicing_fee_bp -> Option<f64> = s.inner.servicing_fee_bp;
 
-    guarantee_fee_bp -> f64 = s.inner.guarantee_fee_bp;
+    guarantee_fee_bp -> Option<f64> = s.inner.guarantee_fee_bp;
 
     wam_months -> u32 = s.inner.wam_months;
 
     issue_loan_age_months -> u32 = s.inner.issue_loan_age_months;
-
-    stated_delay_days -> Option<u32> = s.inner.stated_delay_days;
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
@@ -72,8 +70,8 @@ py_builder_setters!(PyAgencyMbsPassthroughBuilder("AgencyMbsPassthroughBuilder",
     } => |b| b.current_face(value);
     wac(value: f64) => |b| b.wac(value);
     coupon(value: f64) => |b| b.coupon(value);
-    servicing_fee_bp(value: f64) => |b| b.servicing_fee_bp(value);
-    guarantee_fee_bp(value: f64) => |b| b.guarantee_fee_bp(value);
+    servicing_fee_bp(value: Option<f64>) => |b| b.servicing_fee_bp_opt(value);
+    guarantee_fee_bp(value: Option<f64>) => |b| b.guarantee_fee_bp_opt(value);
     wam_months(value: u32) => |b| b.wam_months(value);
     issue_loan_age_months(value: u32) => |b| b.issue_loan_age_months(value);
     issue_date(value: &Bound<'_, PyAny>) {
@@ -85,10 +83,33 @@ py_builder_setters!(PyAgencyMbsPassthroughBuilder("AgencyMbsPassthroughBuilder",
     maturity(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
-    stated_delay_days(value: Option<u32>) => |b| b.stated_delay_days_opt(value);
+    payment_rule(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "payment_rule")?;
+    } => |b| b.payment_rule(value);
+    factor_vintage(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "factor_vintage")?,
+            None => None,
+        };
+    } => |b| b.factor_vintage_opt(value);
+    pending_distributions(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "pending_distributions")?;
+    } => |b| b.pending_distributions(value);
+    terminal_principal_rule(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "terminal_principal_rule")?,
+            None => None,
+        };
+    } => |b| b.terminal_principal_rule_opt(value);
     prepayment_spec(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "prepayment_spec")?;
     } => |b| b.prepayment_spec(value);
+    prepayment_response(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "prepayment_response")?,
+            None => None,
+        };
+    } => |b| b.prepayment_response_opt(value);
     discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.discount_curve_id(value);
@@ -109,5 +130,116 @@ py_py_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack
             .last_paid_accrual_end)
     };
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
+    payment_rule -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payment_rule);
+    factor_vintage -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.factor_vintage.as_ref());
+    pending_distributions -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.pending_distributions);
+    terminal_principal_rule -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.terminal_principal_rule.as_ref());
     prepayment_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.prepayment_spec);
+    prepayment_response -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.prepayment_response.as_ref());
 });
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct McOasSolverControlsWire {
+    bracket: (f64, f64),
+    spread_tolerance: f64,
+    max_iterations: usize,
+    price_residual_tolerance: f64,
+}
+
+#[derive(serde::Serialize)]
+struct FrozenStripZSpreadResultWire {
+    z_spread: f64,
+    dirty_target: f64,
+    model_price: f64,
+    price_residual: f64,
+    bracket: (f64, f64),
+}
+
+fn parse_mc_oas_solver_controls(
+    py: Python<'_>,
+    controls: &Bound<'_, PyAny>,
+) -> PyResult<
+    finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls,
+> {
+    let wire: McOasSolverControlsWire = py_to_serde(py, controls, "controls")?;
+    finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls::new(
+        wire.bracket.0,
+        wire.bracket.1,
+        wire.spread_tolerance,
+        wire.max_iterations,
+        wire.price_residual_tolerance,
+    )
+    .map_err(crate::errors::core_to_py)
+}
+
+#[pymethods]
+impl PyAgencyMbsPassthrough {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._agency_mbs_passthrough", "AgencyMbsPassthrough.frozen_strip_z_spread")]
+    #[pyo3(text_signature = "($self, dirty_target, market, settlement, controls)")]
+    fn frozen_strip_z_spread<'py>(
+        &self,
+        py: Python<'py>,
+        dirty_target: f64,
+        market: PyRef<'_, crate::bindings::core::market_data::context::PyMarketContext>,
+        settlement: &Bound<'_, PyAny>,
+        controls: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let settlement = crate::bindings::date_utils::py_to_date(settlement)?;
+        let controls = parse_mc_oas_solver_controls(py, controls)?;
+        let market = &market.inner;
+        let result = py
+            .detach(|| {
+                finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::frozen_strip_z_spread(
+                    &self.inner,
+                    dirty_target,
+                    market,
+                    settlement,
+                    &controls,
+                )
+            })
+            .map_err(crate::errors::core_to_py)?;
+        let wire = FrozenStripZSpreadResultWire {
+            z_spread: result.z_spread,
+            dirty_target: result.dirty_target,
+            model_price: result.model_price,
+            price_residual: result.price_residual,
+            bracket: result.bracket,
+        };
+        crate::bindings::json_bridge::serde_to_py(py, &wire)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._agency_mbs_passthrough", "AgencyMbsPassthrough.frozen_strip_z_spread_from_clean")]
+    #[pyo3(text_signature = "($self, clean_price_pct, market, settlement, controls)")]
+    fn frozen_strip_z_spread_from_clean<'py>(
+        &self,
+        py: Python<'py>,
+        clean_price_pct: f64,
+        market: PyRef<'_, crate::bindings::core::market_data::context::PyMarketContext>,
+        settlement: &Bound<'_, PyAny>,
+        controls: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let settlement = crate::bindings::date_utils::py_to_date(settlement)?;
+        let controls = parse_mc_oas_solver_controls(py, controls)?;
+        let market = &market.inner;
+        let result = py
+            .detach(|| {
+                finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::frozen_strip_z_spread_from_clean(
+                    &self.inner,
+                    clean_price_pct,
+                    market,
+                    settlement,
+                    &controls,
+                )
+            })
+            .map_err(crate::errors::core_to_py)?;
+        let wire = FrozenStripZSpreadResultWire {
+            z_spread: result.z_spread,
+            dirty_target: result.dirty_target,
+            model_price: result.model_price,
+            price_residual: result.price_residual,
+            bracket: result.bracket,
+        };
+        crate::bindings::json_bridge::serde_to_py(py, &wire)
+    }
+}

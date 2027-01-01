@@ -31,9 +31,9 @@ py_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.i
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
-    quantity -> Option<f64> = s.inner.quantity;
+    quantity -> f64 = s.inner.quantity;
 
-    payoff_fx_rate -> Option<f64> = s.inner.payoff_fx_rate;
+    payoff_fx_rate -> f64 = s.inner.payoff_fx_rate;
 
     base_currency -> String = s.inner.base_currency.to_string();
 
@@ -60,6 +60,8 @@ py_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.i
         .map(ToString::to_string);
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
 
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
 });
 
 py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finstack_quant.valuations.instruments._quanto_option") |slf| {
@@ -73,12 +75,21 @@ py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finst
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
+    spot_basis(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "spot_basis")?;
+    } => |b| b.spot_basis(value);
+    payment_date(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::date_utils::py_to_date(value)?;
+    } => |b| b.payment_date(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
     notional(value: &PyMoney) => |b| b.notional(value.inner);
-    quantity(value: Option<f64>) => |b| b.quantity_opt(value);
-    payoff_fx_rate(value: Option<f64>) => |b| b.payoff_fx_rate_opt(value);
+    quantity(value: f64) => |b| b.quantity(value);
+    payoff_fx_rate(value: f64) => |b| b.payoff_fx_rate(value);
     base_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.base_currency(value);
@@ -119,5 +130,7 @@ py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finst
 
 py_py_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.instruments._quanto_option") |s, py, 'py| {
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
+    payment_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.payment_date);
     correlation -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.correlation);
 });

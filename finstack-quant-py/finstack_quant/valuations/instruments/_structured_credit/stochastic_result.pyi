@@ -20,7 +20,7 @@ class StochasticPricingResult(_FactoryOnly):
     to one ``TranchePricingResult`` per tranche (as dicts). Pools of real
     instruments add the reserve-funding diagnostics
     (:attr:`unfunded_draw_path_fraction`, :attr:`expected_collateral_draws`)
-    and the draw option cost with its per-path distribution.
+    and the draw spread attribution with its per-path distribution.
 
     Examples
     --------
@@ -75,9 +75,10 @@ class StochasticPricingResult(_FactoryOnly):
     ... )
     >>> envelope = json.loads(deal.to_json())
     >>> envelope["instrument"]["spec"]["calendar_id"] = "nyse"
+    >>> envelope["instrument"]["spec"]["stochastic_seed"] = 42
     >>> deal = StructuredCredit.from_json(json.dumps(envelope))
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-SOFR-DISC", as_of, 0.03, "act_365f"))
-    >>> result = deal.price_stochastic(market, as_of, num_paths=4)
+    >>> result = deal.price_stochastic(market, as_of, num_paths=4, antithetic=True)
     >>> (result.num_paths, [t["tranche_id"] for t in result.tranche_results])
     (8, ['A'])
     >>> result.unfunded_draw_path_fraction
@@ -154,8 +155,8 @@ class StochasticPricingResult(_FactoryOnly):
         (currency units), ``attach_pct``, ``detach_pct`` (percent of the
         capital structure), ``wal`` (years, over the paths that returned
         principal, null if no path did), ``paths_with_principal``,
-        ``principal_path_fraction`` (share of all paths), ``credit_duration`` and
-        ``draw_option_cost`` (currency units).
+        ``paths_with_principal``, ``principal_path_fraction`` (share of all paths),
+        and ``draw_spread_attribution`` (currency units).
 
         Returns
         -------
@@ -178,8 +179,8 @@ class StochasticPricingResult(_FactoryOnly):
         (currency units), ``attach_pct``, ``detach_pct`` (percent of the
         capital structure), ``wal`` (years, over the paths that returned
         principal, null if no path did), ``paths_with_principal``,
-        ``principal_path_fraction`` (share of all paths), ``credit_duration`` and
-        ``draw_option_cost`` (currency units).
+        ``paths_with_principal``, ``principal_path_fraction`` (share of all paths),
+        and ``draw_spread_attribution`` (currency units).
 
         Returns
         -------
@@ -238,7 +239,7 @@ class StochasticPricingResult(_FactoryOnly):
         Returns
         -------
         PricingCapture | None
-            Requested observations, or None when disabled. The ``draw_option_cost``
+            Requested observations, or None when disabled. The ``draw_spread_attribution``
             column of ``paths.outcomes_table()`` uses the deal currency. Use all
             physical paths for a complete distribution.
 
@@ -278,6 +279,54 @@ class StochasticPricingResult(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def clean_price(self) -> float | None:
+        """
+        Clean price as a percent of the sum of current tranche balances, or
+        ``None`` when the current note balance is not positive.
+
+        Returns
+        -------
+        float | None
+            The clean price when available.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def discounting_basis(self) -> str:
+        """
+        Discounting basis used to discount simulated waterfall cashflows.
+
+        Returns
+        -------
+        str
+            Serialized ``DiscountingBasis`` provenance label.
+
+        Raises
+        ------
+        ValueError
+            If the provenance label cannot be serialized.
+        """
+        ...
+    @property
+    def projection_measure(self) -> str:
+        """
+        Probability measure under which collateral scenarios were projected.
+
+        Returns
+        -------
+        str
+            Serialized ``ProjectionMeasure`` provenance label.
+
+        Raises
+        ------
+        ValueError
+            If the provenance label cannot be serialized.
         """
         ...
     @property
@@ -441,14 +490,17 @@ class StochasticPricingResult(_FactoryOnly):
         """
         ...
     @property
-    def draw_option_cost(self) -> Money:
+    def draw_spread_attribution(self) -> Money | None:
         """
-        Mean draw option cost across paths: the value to the deal of its revolvers' draws having been made at the contractual margin instead of each path's fair spread (negative when spreads widen).
+        Mean draw spread attribution across paths: the value to the deal of its
+        revolvers' draws having been made at the contractual margin instead of
+        each path's fair spread (negative when spreads widen), or ``None`` when
+        not applicable.
 
         Returns
         -------
-        Money
-            Currency-tagged mean draw option cost.
+        Money | None
+            Currency-tagged mean draw spread attribution, or ``None``.
 
         Notes
         -----
@@ -456,18 +508,18 @@ class StochasticPricingResult(_FactoryOnly):
         """
         ...
     @property
-    def draw_option_cost_std_error(self) -> float:
+    def draw_spread_attribution_std_error(self) -> float | None:
         """
-        Standard error of :attr:`draw_option_cost` in the NPV currency.
+        Standard error of :attr:`draw_spread_attribution` in the NPV currency,
+        or ``None`` when draw spread attribution is not applicable.
 
         Computed from the same independent estimators as ``pv_std_error``
-        (antithetic pairs averaged into one observation). Zero for pools
-        without stochastic revolvers or when every path is identical.
+        (antithetic pairs averaged into one observation).
 
         Returns
         -------
-        float
-            Sampling standard error of the mean draw option cost.
+        float | None
+            Sampling standard error of the mean draw spread attribution, or ``None``.
 
         Notes
         -----

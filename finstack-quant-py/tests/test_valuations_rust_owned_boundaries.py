@@ -38,18 +38,21 @@ from finstack_quant.valuations.instruments import (
 
 
 def _frn(spread_bp: Decimal | str | int | float | Bps) -> Bond:
-    return Bond.floating({
-        "id": "FRN",
-        "notional": Money(1_000_000.0, "USD"),
-        "forward_curve_id": "USD-SOFR-3M",
-        "spread_bp": spread_bp,
-        "issue_date": "2024-01-01",
-        "maturity": "2029-01-01",
-        "frequency": Tenor.quarterly(),
-        "day_count": DayCount.ACT_360,
-        "quote_compounding": {"periodic": 4},
-        "discount_curve_id": "USD-OIS",
-    })
+    return Bond.floating_with_convention(
+        {
+            "id": "FRN",
+            "notional": Money(1_000_000.0, "USD"),
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": spread_bp,
+            "issue_date": "2024-01-01",
+            "maturity": "2029-01-01",
+            "frequency": Tenor.quarterly(),
+            "day_count": DayCount.ACT_360,
+            "quote_compounding": {"periodic": 4},
+            "discount_curve_id": "USD-OIS",
+        },
+        "us_corporate",
+    )
 
 
 def test_bond_floating_preserves_fractional_spread_in_its_exact_wire_form() -> None:

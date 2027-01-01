@@ -304,7 +304,7 @@ class Snowball(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str
-            Snowball or inverse floater variant.
+            Snowball or inverse floater variant (carrying initial coupon or gearing).
 
         Notes
         -----
@@ -313,17 +313,18 @@ class Snowball(_FactoryOnly):
         ...
 
     @property
-    def initial_coupon(self) -> float:
-        """Read the contract's initial coupon.
+    def position(self) -> str:
+        """Read the contract's position side.
 
         Returns
         -------
-        float
-            Initial coupon for snowball (c_0); ignored for inverse floater.
+        str
+            ``"long"`` or ``"short"`` position label.
 
-        Notes
-        -----
-        This property does not raise.
+        Raises
+        ------
+        ValueError
+            If the stored position label cannot be serialized.
         """
         ...
 
@@ -343,28 +344,13 @@ class Snowball(_FactoryOnly):
         ...
 
     @property
-    def gearing(self) -> float:
-        """Read the contract's gearing.
-
-        Returns
-        -------
-        float
-            Multiplier on the floating fixing (1.0 for snowball, variable for inverse floater).
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def coupon_floor(self) -> float:
+    def coupon_floor(self) -> Decimal:
         """Read the contract's coupon floor.
 
         Returns
         -------
-        float
-            Floor on each period coupon (typically 0.0).
+        Decimal
+            Floor on each period coupon (typically ``Decimal("0")``).
 
         Notes
         -----
@@ -373,12 +359,12 @@ class Snowball(_FactoryOnly):
         ...
 
     @property
-    def coupon_cap(self) -> float | None:
+    def coupon_cap(self) -> Decimal | None:
         """Read the contract's coupon cap.
 
         Returns
         -------
-        float | None
+        Decimal | None
             Optional cap on each period coupon.
 
         Notes
@@ -547,7 +533,7 @@ class SnowballBuilder(_FactoryOnly):
         Parameters
         ----------
         value : dict[str, object] | str
-            Snowball or inverse floater variant.
+            Snowball or inverse floater variant (carrying initial coupon or gearing).
 
         Returns
         -------
@@ -561,13 +547,13 @@ class SnowballBuilder(_FactoryOnly):
         """
         ...
 
-    def initial_coupon(self, value: float) -> SnowballBuilder:
-        """Set the contract's initial coupon.
+    def position(self, value: str) -> SnowballBuilder:
+        """Set the contract's position side.
 
         Parameters
         ----------
-        value : float
-            Initial coupon for snowball (c_0); ignored for inverse floater.
+        value : str
+            ``"long"`` or ``"short"`` position label.
 
         Returns
         -------
@@ -577,7 +563,7 @@ class SnowballBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the value cannot be converted or the builder has been consumed.
+            If ``value`` is not a recognized position label or the builder has been consumed.
         """
         ...
 
@@ -601,33 +587,13 @@ class SnowballBuilder(_FactoryOnly):
         """
         ...
 
-    def gearing(self, value: float) -> SnowballBuilder:
-        """Set the contract's gearing.
-
-        Parameters
-        ----------
-        value : float
-            Multiplier on the floating fixing (1.0 for snowball, variable for inverse floater).
-
-        Returns
-        -------
-        SnowballBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def coupon_floor(self, value: float) -> SnowballBuilder:
+    def coupon_floor(self, value: Decimal | float | str | int) -> SnowballBuilder:
         """Set the contract's coupon floor.
 
         Parameters
         ----------
-        value : float
-            Floor on each period coupon (typically 0.0).
+        value : Decimal | float | str | int
+            Floor on each period coupon (typically ``Decimal("0")``).
 
         Returns
         -------
@@ -641,12 +607,12 @@ class SnowballBuilder(_FactoryOnly):
         """
         ...
 
-    def coupon_cap(self, value: float | None) -> SnowballBuilder:
+    def coupon_cap(self, value: Decimal | float | str | int | None) -> SnowballBuilder:
         """Set the contract's coupon cap.
 
         Parameters
         ----------
-        value : float | None
+        value : Decimal | float | str | int | None
             Optional cap on each period coupon.
 
         Returns

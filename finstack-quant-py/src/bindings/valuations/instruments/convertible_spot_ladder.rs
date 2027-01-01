@@ -148,13 +148,13 @@ crate::bindings::macros::py_getters!(PyConvertibleSpotLadder("ConvertibleSpotLad
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible_spot_ladder", "convertible_spot_ladder")]
 #[pyfunction]
-#[pyo3(signature = (bond, market, as_of, spots=None, model=None), text_signature = "(bond, market, as_of, spots=None, model=None)")]
+#[pyo3(signature = (bond, market, as_of, spots, model=None), text_signature = "(bond, market, as_of, spots, model=None)")]
 fn convertible_spot_ladder(
     py: Python<'_>,
     bond: PyRef<'_, PyConvertibleBond>,
     market: PyRef<'_, PyMarketContext>,
     as_of: &Bound<'_, PyAny>,
-    spots: Option<Vec<f64>>,
+    spots: Vec<f64>,
     model: Option<&str>,
 ) -> PyResult<PyConvertibleSpotLadder> {
     let model = model
@@ -165,9 +165,7 @@ fn convertible_spot_ladder(
     let as_of = py_to_date(as_of)?;
     let bond = &bond.inner;
     let inner = py
-        .detach(|| {
-            convertible::convertible_spot_ladder(bond, market, as_of, spots.as_deref(), model)
-        })
+        .detach(|| convertible::convertible_spot_ladder(bond, market, as_of, Some(&spots), model))
         .map_err(core_to_py)?;
     Ok(PyConvertibleSpotLadder { inner })
 }

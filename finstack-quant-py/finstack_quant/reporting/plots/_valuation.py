@@ -93,15 +93,18 @@ class ValuationResultPlots(_ObjectPlots):
         --------
         >>> from datetime import date
         >>> from matplotlib.figure import Figure
-        >>> from finstack_quant.core.currency import Currency
-        >>> from finstack_quant.core.dates import StubKind
         >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-        >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.core.types import Rate
         >>> from finstack_quant.valuations.instruments import Bond, price_instrument
         >>> start = date(2025, 1, 15)
-        >>> bond = Bond.fixed(
-        ...     "B", Money(1_000_000, Currency("USD")), Rate(0.05), start, date(2030, 1, 15), StubKind.NONE, "USD-OIS"
+        >>> bond = (
+        ...     Bond
+        ...     .example()
+        ...     .to_builder()
+        ...     .id("B")
+        ...     .issue_date(start)
+        ...     .maturity(date(2030, 1, 15))
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
         ... )
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", start, 0.04, "act_365f"))
         >>> result = price_instrument(bond, market, start, metrics=["bucketed_dv01"])
@@ -257,12 +260,6 @@ class ValuationResultPlots(_ObjectPlots):
         residual = result.get_metric("bucketed_vega_residual")
         units = f"{result.currency} per vol point"
         note = f"Instrument residual {residual:+.5g} {units}" if residual else ""
-        if not buckets and note and surface_id is None:
-            ax = _axes(ax, title="Vega", xlabel="", ylabel="")
-            ax.set_xticks([])
-            ax.set_yticks([])
-            ax.text(0.5, 0.5, f"No surface nodes\n{note}", transform=ax.transAxes, ha="center", va="center", color=_INK)
-            return ax
         if not buckets or any(len(coords) != 3 for coords, _ in buckets):
             raise ValueError("Request bucketed_vega with surface, expiry and strike coordinates.")
         surfaces = {coords[0] for coords, _ in buckets}

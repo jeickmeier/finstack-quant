@@ -852,6 +852,7 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
     ...     .frequency("3M")
     ...     .calendar_id("nyse")
     ...     .term_out(24)
+    ...     .liquidation_price_pct(100.0)
     ...     .discount_curve_id("USD-OIS")
     ...     .quote_compounding("quarterly")
     ...     .credit_model(AssetBackedFacility.example().credit_model)

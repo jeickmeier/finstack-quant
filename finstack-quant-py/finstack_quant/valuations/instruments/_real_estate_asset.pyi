@@ -471,21 +471,6 @@ class RealEstateAsset(_FactoryOnly):
         ...
 
     @property
-    def terminal_growth_rate(self) -> float | None:
-        """Read the contract's terminal growth rate.
-
-        Returns
-        -------
-        float | None
-            Optional terminal growth rate used to project NOI_{N+1} for exit valuation. Market convention for exit-cap terminal value is annual next-period NOI divided by the exit cap rate. When not provided, defaults to 0 (uses last NOI as-is, i.e. a trailing-NOI terminal value). Exactly **one** period of growth is applied to the last NOI on/before the exit date — it is not compounded over any gap between the last scheduled NOI and a later sale_date. Validation range is [-100%, 20%] to guard against configuration errors.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def sale_date(self) -> date | None:
         """Read the contract's sale date.
 
@@ -842,26 +827,6 @@ class RealEstateAssetBuilder(_FactoryOnly):
         ----------
         value : float | None
             Optional terminal cap rate for DCF (uses last NOI).
-
-        Returns
-        -------
-        RealEstateAssetBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def terminal_growth_rate(self, value: float | None) -> RealEstateAssetBuilder:
-        """Set the contract's terminal growth rate.
-
-        Parameters
-        ----------
-        value : float | None
-            Optional terminal growth rate used to project NOI_{N+1} for exit valuation. Market convention for exit-cap terminal value is annual next-period NOI divided by the exit cap rate. When not provided, defaults to 0 (uses last NOI as-is, i.e. a trailing-NOI terminal value). Exactly **one** period of growth is applied to the last NOI on/before the exit date — it is not compounded over any gap between the last scheduled NOI and a later sale_date. Validation range is [-100%, 20%] to guard against configuration errors.
 
         Returns
         -------

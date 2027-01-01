@@ -148,6 +148,9 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
     vol_surface_id(value: &str) {
         let value = value.into();
     } => |b| b.vol_surface_id(value);
+    wing_policy(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "wing_policy")?;
+    } => |b| b.wing_policy(value);
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
@@ -163,6 +166,7 @@ py_py_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valua
     publication -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.publication);
     payment -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payment);
     realized_var_method -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.realized_var_method);
+    wing_policy -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.wing_policy);
     previous_close_date -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::date_utils::opt_date_to_py(py, s.inner
             .previous_close_date)

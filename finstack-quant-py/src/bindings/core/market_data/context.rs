@@ -287,6 +287,37 @@ impl PyMarketContext {
         slf
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_stochastic_vol_model")]
+    #[pyo3(text_signature = "($self, model)")]
+    fn insert_stochastic_vol_model<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        model: &Bound<'py, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let model: finstack_quant_core::market_data::context::StochasticVolModel =
+            crate::bindings::json_bridge::py_to_serde(slf.py(), model, "model")?;
+        slf.inner
+            .insert_stochastic_vol_model_mut(model)
+            .map_err(core_to_py)?;
+        Ok(slf)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.get_stochastic_vol_model")]
+    #[pyo3(text_signature = "($self, model, underlying)")]
+    fn get_stochastic_vol_model<'py>(
+        &self,
+        py: Python<'py>,
+        model: &str,
+        underlying: &str,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let kind: finstack_quant_core::market_data::context::StochasticVolModelKind =
+            crate::bindings::extract::parse_label(model, "model")?;
+        let block = self
+            .inner
+            .get_stochastic_vol_model(kind, underlying)
+            .map_err(core_to_py)?;
+        crate::bindings::json_bridge::serde_to_py(py, block)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.hierarchy")]
     #[getter]
     fn hierarchy<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {

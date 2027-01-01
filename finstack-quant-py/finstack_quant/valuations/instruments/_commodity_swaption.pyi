@@ -493,6 +493,36 @@ class CommoditySwaption(_FactoryOnly):
         """
         ...
 
+    @property
+    def settlement(self) -> str:
+        """Read the swaption settlement convention (physical swap entry versus cash).
+
+        Returns
+        -------
+        str
+            Canonical serde label of ``CommoditySwaptionSettlement``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class CommoditySwaptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -824,6 +854,26 @@ class CommoditySwaptionBuilder(_FactoryOnly):
         """
         ...
 
+    def settlement(self, value: str) -> CommoditySwaptionBuilder:
+        """Set the swaption settlement convention.
+
+        Parameters
+        ----------
+        value : str
+            Canonical serde label of ``CommoditySwaptionSettlement``.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized settlement label or the builder has been consumed.
+        """
+        ...
+
     def attributes(self, value: Attributes | dict[str, Any]) -> CommoditySwaptionBuilder:
         """Set the commodity swaption grouping and filter attributes.
 
@@ -910,5 +960,24 @@ class CommoditySwaptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> CommoditySwaptionBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
         """
         ...

@@ -233,7 +233,34 @@ from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import Bond, price_instrument
 
 as_of = "2024-01-01"
-bond = Bond.fixed("B", Money(1000, "USD"), 0.05, as_of, "2026-01-01", "none", "USD-OIS")
+bond = (
+    Bond
+    .builder()
+    .id("B")
+    .notional(Money(1000, "USD"))
+    .issue_date(as_of)
+    .maturity("2026-01-01")
+    .cashflow_spec({
+        "fixed": {
+            "coupon_type": "cash",
+            "rate": "0.05",
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "modified_following",
+                "calendar_id": "usny",
+                "stub": "none",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": False,
+            },
+        }
+    })
+    .quote_compounding("semi_annual")
+    .settlement_convention({"settlement_days": 1})
+    .discount_curve_id("USD-OIS")
+    .build()
+)
 market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
 
 result = price_instrument(bond, market, as_of, metrics=["dv01"])

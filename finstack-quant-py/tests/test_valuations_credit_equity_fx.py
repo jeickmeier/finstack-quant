@@ -122,7 +122,7 @@ def _fx_market(*, vol: float = 0.1) -> MarketContext:
     market.insert(
         VolSurface(
             "EURUSD-VOL",
-            [0.5, 1.0, 2.0],
+            [0.25, 1.0, 2.0],
             [1.0, 1.12, 1.3],
             [[vol, vol, vol]] * 3,
             secondary_axis="strike",
@@ -139,6 +139,7 @@ def _cds_legs() -> tuple[PremiumLegSpec, ProtectionLegSpec]:
         end=datetime.date(2029, 6, 20),
         frequency=Tenor.quarterly(),
         day_count=DayCount.ACT_360,
+        business_day_convention="following",
         coupon_bp="100",
         discount_curve_id="USD-OIS",
         calendar_id="usny",
@@ -811,6 +812,7 @@ class TestEquityOption:
             .exercise_style(style)
             .expiry("2024-06-21")
             .day_count("act_360")
+            .settlement("cash")
             .quantity(100.0)
             .currency("USD")
             .discount_curve_id("USD-OIS")
@@ -920,6 +922,7 @@ class TestEquityOption:
             .option_type("call")
             .expiry("2025-06-20")
             .day_count("act_360")
+            .settlement("cash")
             .quantity(100.0)
             .currency("USD")
             .discount_curve_id("USD-OIS")
@@ -957,6 +960,7 @@ class TestFxForward:
             "trade_date": "2025-01-15",
             "tenor": Tenor.parse("3M"),
             "notional": Money(1_000_000.0, "EUR"),
+            "contract_rate": 1.10,
             "domestic_discount_curve_id": "USD-OIS",
             "foreign_discount_curve_id": "EUR-OIS",
             "base_calendar_id": "weekends_only",
@@ -966,7 +970,7 @@ class TestFxForward:
             "preserve_business_eom": False,
         }
         fwd = FxForward.from_trade_date(params)
-        assert fwd.contract_rate is None
+        assert fwd.contract_rate == pytest.approx(1.10)
         assert fwd.maturity == datetime.date(2025, 4, 17)
         for key in ("settlement_days", "base_calendar_id", "business_day_convention", "preserve_business_eom"):
             missing = {name: value for name, value in params.items() if name != key}
@@ -1030,7 +1034,12 @@ class TestFxOption:
         assert result.price == pytest.approx(23_106.07324729081, abs=1e-8)
         greeks = standard_option_greeks(opt, market, "2025-01-15")
         assert greeks["delta"] == pytest.approx(448_773.4593981499, abs=1e-7)
-        implied = opt.implied_vol(_fx_market(vol=0.18), "2025-01-15", 23_106.07324729081)
+        implied = opt.implied_vol(
+            _fx_market(vol=0.18),
+            "2025-01-15",
+            23_106.07324729081,
+            {"max_vol": 5.0, "vol_tol": 1e-12, "price_abs_tol": 1e-8, "price_rel_tol": 1e-10, "max_iterations": 100},
+        )
         assert implied == pytest.approx(0.1, abs=1e-8)
 
     def test_builder_day_count_and_attributes(self) -> None:
@@ -1074,6 +1083,7 @@ class TestFxOption:
                 .option_type("call")
                 .delta_convention({"premium_currency": "USD"})
                 .expiry("2025-06-15")
+                .day_count("act_365f")
                 .notional(Money(1_000_000.0, EUR))
                 .domestic_discount_curve_id("USD-OIS")
                 .foreign_discount_curve_id("EUR-OIS")

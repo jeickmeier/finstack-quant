@@ -40,6 +40,8 @@ def _put_tree(steps: int = 3, start: int = 0, levels: int = 4) -> TreeDataset:
         .option_type("put")
         .exercise_style("american")
         .expiry(date(2024, 12, 31))
+        .day_count("act_365f")
+        .settlement("cash")
         .quantity(25.0)
         .currency("USD")
         .discount_curve_id("USD-OIS")
@@ -251,7 +253,7 @@ def test_payoff_distribution_draws_another_outcome_column_with_the_run_estimate(
     assert ax.get_xlabel().startswith("Settlement (USD")
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [7.5, 7.5])
     assert ax.get_legend_handles_labels()[1] == ["Run estimate"]
-    with pytest.raises(ValueError, match="draw_option_cost"):
-        paths.plot.payoff_distribution(outcome="draw_option_cost", ax=ax)
+    with pytest.raises(ValueError, match="draw_spread_attribution"):
+        paths.plot.payoff_distribution(outcome="draw_spread_attribution", ax=ax)
     with pytest.raises(ValueError, match="outcome column"):
         paths.plot.payoff_distribution(outcome="carry", ax=ax)

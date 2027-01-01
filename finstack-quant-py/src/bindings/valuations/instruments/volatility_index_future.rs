@@ -27,6 +27,8 @@ py_getters!(PyVolatilityIndexFuture("VolatilityIndexFuture", module = "finstack_
     };
 
     vol_index_curve_id -> String = s.inner.vol_index_curve_id.to_string();
+
+    discount_curve_id -> Option<String> = s.inner.discount_curve_id.as_ref().map(ToString::to_string);
 });
 
 py_builder_setters!(PyVolatilityIndexFutureBuilder("VolatilityIndexFutureBuilder", module = "finstack_quant.valuations.instruments._volatility_index_future") |slf| {
@@ -40,6 +42,9 @@ py_builder_setters!(PyVolatilityIndexFutureBuilder("VolatilityIndexFutureBuilder
     payment_date(value: Option<&Bound<'_, PyAny>>) {
         let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.payment_date_opt(value);
+    discount_curve_id(value: Option<&str>) {
+        let value = value.map(Into::into);
+    } => |b| b.discount_curve_id_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

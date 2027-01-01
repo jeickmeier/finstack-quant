@@ -200,6 +200,7 @@ def _revolving_credit_json(*, gearing: str | None = None, credit_curve: bool = F
                 }
             ),
             "day_count": "act_360",
+            "business_day_convention": "modified_following",
             "yield_basis": "act_360",
             "frequency": {"count": 3, "unit": "months"},
             "quote_compounding": {"periodic": 4},
@@ -268,14 +269,23 @@ def test_revolving_credit_custom_metrics_use_as_of_balance() -> None:
 
 def test_revolving_credit_rejects_events_on_or_before_the_valuation_date() -> None:
     market = _revolving_credit_market()
-    with pytest.raises(ValueError, match="simulation anchor"):
-        price_instrument(
-            _revolving_credit_json(),
-            market,
-            "2024-07-01",
-            "discounting",
-            ["utilization_rate"],
-        )
+    # Deterministic events in (issue_date, as_of] replay from issue_date (Wave 7C):
+    # the 2024-06-01 5M draw brings drawn to 15M of 50M by 2024-07-01.
+    replayed = price_instrument(
+        _revolving_credit_json(),
+        market,
+        "2024-07-01",
+        "discounting",
+        ["utilization_rate", "available_capacity"],
+    )
+    assert replayed.get_metric("utilization_rate") == pytest.approx(0.30)
+    assert replayed.get_metric("available_capacity") == pytest.approx(35_000_000.0)
+
+    # An event dated on or before commitment (issue_date) is still rejected.
+    bad = _revolving_credit_json()
+    bad["instrument"]["spec"]["draw_repay_spec"]["deterministic"][0]["date"] = "2024-01-01"
+    with pytest.raises(ValueError, match="must be after"):
+        price_instrument(bad, market, "2024-07-01", "discounting", ["utilization_rate"])
 
 
 def test_revolving_credit_credit_cashflows_fail_closed() -> None:
@@ -393,6 +403,7 @@ def test_agency_wal_includes_pending_june_principal() -> None:
         .maturity("2025-05-31")
         .wam_months(1)
         .last_paid_accrual_end("2025-04-30")
+        .factor_vintage(None)
         .build()
     )
     market = MarketContext().insert(

@@ -12,7 +12,7 @@ import pytest
 from finstack_quant import statements_analytics as sa
 from finstack_quant.core.money import Money
 from finstack_quant.statements import Evaluator, FinancialModelSpec, ModelBuilder, PaymentClassSpec, WaterfallSpec
-from finstack_quant.valuations.instruments import Bond
+from tests._bond_factory import make_fixed_bond
 
 
 def test_ecl_profiles_keep_bucket_edges_and_scenario_weights_separate() -> None:
@@ -58,7 +58,9 @@ def test_recovery_preserves_rank_and_marks_every_pari_passu_fulcrum() -> None:
     builder = ModelBuilder("issuer").periods("2025..2025", None).value("ebitda", [("2025", 100)])
     builder.value("cash", [("2025", 0)])
     for name in ("Junior B", "Senior", "Junior A"):
-        bond = Bond.fixed(name, Money(100, "USD"), 0.06, date(2024, 1, 1), date(2029, 1, 1), "short_front", "USD-OIS")
+        bond = make_fixed_bond(
+            name, Money(100, "USD"), 0.06, date(2024, 1, 1), date(2029, 1, 1), "short_front", "USD-OIS"
+        )
         builder.add_debt(name, bond)
     classes = [PaymentClassSpec("1L", 0, ["Senior"]), PaymentClassSpec("2L", 1, ["Junior A", "Junior B"])]
     model = builder.waterfall(WaterfallSpec(payment_classes=classes)).build()

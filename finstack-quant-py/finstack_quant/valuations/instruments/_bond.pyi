@@ -32,97 +32,22 @@ class Bond(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``Bond`` instrument.
 
-    Construct via :meth:`Bond.fixed` (US corporate), :meth:`Bond.with_convention`
-    (a named preset; override its stub with :meth:`Bond.with_stub`), :meth:`Bond.floating` /
-    :meth:`Bond.floating_with_convention`, :meth:`Bond.zero_coupon`, the
-    :meth:`Bond.builder` fluent builder (callable schedules, credit curve,
-    custom cashflow specs and settlement conventions), the ``Bond.example*``
-    presets or :meth:`Bond.from_json`. Every public Rust field is readable
-    as a property. Instances are accepted directly by
+    Construct via :meth:`Bond.builder` (explicit fixed/floating/amortizing
+    cashflow specs, callable schedules, credit curve, and settlement
+    conventions), :meth:`Bond.floating_with_convention`, :meth:`Bond.zero_coupon`,
+    the ``Bond.example*`` presets, or :meth:`Bond.from_json`. Every public Rust
+    field is readable as a property. Instances are accepted directly by
     :func:`price_instrument` and :func:`instrument_cashflows`.
 
     Examples
     --------
-    >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.valuations.instruments import Bond
-    >>> bond = Bond.fixed(
-    ...     "BOND-1",
-    ...     Money(1_000_000.0, "USD"),
-    ...     0.05,
-    ...     "2024-01-01",
-    ...     "2034-01-01",
-    ...     "none",
-    ...     "USD-OIS",
-    ... )
+    >>> bond = Bond.example()
     >>> bond.id
-    'BOND-1'
+    'US912828XG33'
     >>> bond.notional.amount
     1000000.0
     """
-
-    @staticmethod
-    def from_cashflows(
-        id: str,
-        schedule: _CashFlowSchedule,
-        quote_day_count: DayCount | str,
-        quote_compounding: Compounding | str,
-        discount_curve_id: str,
-        quoted_clean_price_pct: float | None = None,
-    ) -> Bond:
-        """Construct a bond from an explicit cashflow schedule.
-
-        Parameters
-        ----------
-        id : str
-            Stable bond identifier used for pricing and metric keys.
-        schedule : CashFlowSchedule
-            Validated principal and coupon schedule, copied into the bond.
-        quote_day_count : DayCount | str
-            Day-count convention for yield quotes, such as ``DayCount.ACT_365F``
-            or ``"30_360"``. Each coupon retains its original accrual convention.
-        quote_compounding : Compounding | str
-            Compounding of spread quotes as a :class:`Compounding` instance or
-            label (``"continuous"``, ``"simple"``, ``"semi_annual"``,
-            ``"quarterly"``, ``"monthly"``, or ``"periodic(n)"``). Supply it
-            independently of coupon frequency.
-        discount_curve_id : str
-            Market discount curve used to value the scheduled cashflows.
-        quoted_clean_price_pct : float or None
-            Observed clean price in percent of par (99.5 means 99.5%).
-            Omit to calculate prices without an observed clean-price override.
-
-        Returns
-        -------
-        Bond
-            Typed bond ready to price against the discount curve.
-
-        Raises
-        ------
-        ValueError
-            If the schedule lacks tracked principal or valid dates, a quote
-            convention is unknown, or the supplied bond terms are invalid.
-        TypeError
-            If the day count or compounding is neither a typed convention nor a string.
-
-        Examples
-        --------
-        >>> import finstack_quant.cashflows.builder as cfb
-        >>> from datetime import date
-        >>> from finstack_quant.cashflows.builder import CashFlowSchedule
-        >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.valuations.instruments import Bond
-        >>> schedule = (
-        ...     CashFlowSchedule
-        ...     .builder()
-        ...     .principal(Money(100, "USD"), date(2025, 1, 1), date(2025, 1, 1), date(2026, 1, 1))
-        ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
-        ...     .amortization(cfb.AmortizationSpec.NONE)
-        ...     .build()
-        ... )
-        >>> Bond.from_cashflows("custom", schedule, "act_365f", "semi_annual", "USD-OIS").id
-        'custom'
-        """
-        ...
 
     @staticmethod
     def builder() -> BondBuilder:
@@ -144,64 +69,6 @@ class Bond(_FactoryOnly):
         >>> builder = Bond.builder()
         >>> builder.id("EXAMPLE") is builder
         True
-        """
-        ...
-    @staticmethod
-    def fixed(
-        id: str,
-        notional: Money,
-        coupon_rate: float | Rate,
-        issue_date: datetime.date | datetime.datetime | pd.Timestamp | str,
-        maturity: datetime.date | datetime.datetime | pd.Timestamp | str,
-        stub: StubKind | Literal["none", "short_front", "long_front", "short_back", "long_back"],
-        discount_curve_id: str,
-    ) -> Bond:
-        """
-        Create a US corporate fixed-rate bond (semi-annual, 30/360, T+1).
-
-        Mirrors Rust ``Bond::fixed``. For another market's conventions use
-        :meth:`Bond.with_convention` and, to override the preset's stub rule,
-        chain :meth:`Bond.with_stub`.
-
-        Parameters
-        ----------
-        id : str
-            Unique instrument identifier.
-        notional : Money
-            Principal amount; its currency is the coupon and redemption currency.
-        coupon_rate : float | Rate
-            Annual coupon as a decimal (``0.05`` = 5%) or a ``Rate``.
-        issue_date : datetime.date | datetime.datetime | pd.Timestamp | str
-            Issue date (ISO 8601 strings accepted).
-        maturity : datetime.date | datetime.datetime | pd.Timestamp | str
-            Maturity date.
-        stub : StubKind | str
-            Placement and length policy for an irregular coupon period, as a
-            ``StubKind`` or its serde name (``"none"``, ``"short_front"``, ...).
-        discount_curve_id : str
-            Discount curve identifier used for pricing.
-
-        Returns
-        -------
-        Bond
-            A validated fixed-rate bond.
-
-        Raises
-        ------
-        ValueError
-            If ``stub`` is not a recognized name or validation fails (e.g.
-            maturity not after issue_date).
-        TypeError
-            If ``notional`` is not a ``Money``, ``coupon_rate`` has an
-            unsupported type or a date cannot be interpreted.
-
-        Examples
-        --------
-        >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.valuations.instruments import Bond
-        >>> bond = Bond.fixed("BOND-1", Money(1_000_000.0, "USD"), 0.05, "2024-01-01", "2034-01-01", "none", "USD-OIS")
-        >>> bond.settlement_days
-        1
         """
         ...
     def with_stub(
@@ -230,157 +97,10 @@ class Bond(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import Bond
-        >>> bund = Bond.with_convention(
-        ...     "BUND", Money(1_000_000.0, "EUR"), 0.025, "2024-01-15", "2034-01-15", "german_bund", "EUR-OIS"
-        ... ).with_stub("long_back")
-        >>> bund.to_dict()["cashflow_spec"]["fixed"]["schedule"]["stub"]
+        >>> bond = Bond.example().with_stub("long_back")
+        >>> bond.to_dict()["cashflow_spec"]["fixed"]["schedule"]["stub"]
         'long_back'
-        """
-        ...
-    @staticmethod
-    def with_convention(
-        id: str,
-        notional: Money,
-        coupon_rate: float | Rate,
-        issue_date: datetime.date | datetime.datetime | pd.Timestamp | str,
-        maturity: datetime.date | datetime.datetime | pd.Timestamp | str,
-        convention: Literal[
-            "us_treasury", "us_agency", "german_bund", "uk_gilt", "french_oat", "jgb", "us_corporate", "eur_corporate"
-        ],
-        discount_curve_id: str,
-    ) -> Bond:
-        """
-        Create a fixed-rate bond from a named market convention.
-
-        Mirrors Rust ``Bond::with_convention``; the stub rule is the preset's own
-        (chain :meth:`Bond.with_stub` to override it).
-
-        Parameters
-        ----------
-        id : str
-            Unique instrument identifier.
-        notional : Money
-            Principal amount; its currency is the coupon and redemption currency.
-        coupon_rate : float | Rate
-            Annual coupon as a decimal (``0.05`` = 5%) or a ``Rate``.
-        issue_date : datetime.date | datetime.datetime | pd.Timestamp | str
-            Issue date.
-        maturity : datetime.date | datetime.datetime | pd.Timestamp | str
-            Maturity date.
-        convention : str
-            Bond convention preset (``"us_treasury"``, ``"us_agency"``,
-            ``"german_bund"``, ``"uk_gilt"``, ``"french_oat"``, ``"jgb"``,
-            ``"us_corporate"``, ``"eur_corporate"``). Treasury and USD Fed book-entry
-            agency bonds use ``usny`` for payments and ``ficc_gsd`` for regular-way settlement.
-        discount_curve_id : str
-            Discount curve identifier used for pricing.
-
-        Returns
-        -------
-        Bond
-            A validated fixed-rate bond.
-
-        Raises
-        ------
-        ValueError
-            If ``convention`` is unknown or validation fails.
-        TypeError
-            If ``notional`` is not a ``Money``, ``coupon_rate`` has an
-            unsupported type or a date cannot be interpreted.
-
-        Examples
-        --------
-        >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.valuations.instruments import Bond
-        >>> gilt = Bond.with_convention(
-        ...     "GILT",
-        ...     Money(1_000_000.0, "GBP"),
-        ...     0.04,
-        ...     "2024-01-01",
-        ...     "2034-01-01",
-        ...     "uk_gilt",
-        ...     "GBP-OIS",
-        ... )
-        >>> gilt.settlement_days
-        1
-        """
-        ...
-    @staticmethod
-    def floating(params: FloatingBondParams) -> Bond:
-        """
-        Create a floating-rate bond (FRN) linked to a forward index.
-
-        Mirrors Rust ``Bond::floating``. Settlement, calendar, and business-day
-        convention come from the notional currency: USD ``us_corporate`` (T+1,
-        ``usny``), EUR ``eur_corporate`` (T+2, ``target2``), GBP ``uk_gilt``
-        (T+1), JPY ``jgb`` (T+2). Other currencies raise ``ValueError``; use
-        :meth:`Bond.floating_with_convention` to name the preset explicitly.
-
-        Parameters
-        ----------
-        params : FloatingBondParams
-            ``FloatingBondParams`` as a dict. Every key is
-            required:
-
-            - ``id`` (str): unique instrument identifier.
-            - ``notional`` (Money | dict): principal amount, a ``Money`` or its
-              wire dict ``{"amount": "1000000", "currency": "USD"}``; its
-              currency is the coupon and redemption currency.
-            - ``forward_curve_id`` (str): forward curve and rate index of the
-              coupon: a term index (e.g. ``"USD-SOFR-3M"``) or an overnight
-              index (e.g. ``"USD-SOFR"``). A registered overnight index is
-              compounded in arrears with no lookback, on the registry's day
-              count and fixing calendar. For other terms, such as a lookback,
-              build the bond from its JSON form.
-            - ``spread_bp`` (Decimal | str): spread over the index in basis points
-              as an exact decimal, e.g. ``"125.125"`` = 1.25125%.
-            - ``issue_date`` / ``maturity`` (datetime.date | str): start of the
-              first coupon period and redemption date (ISO 8601 strings).
-            - ``frequency`` (Tenor | dict): coupon frequency, a ``Tenor``
-              (``Tenor.quarterly()``) or its wire dict
-              ``{"count": 3, "unit": "months"}``.
-            - ``day_count`` (DayCount | str): coupon accrual day count
-              (``DayCount.ACT_360`` or its label ``"act_360"``).
-            - ``quote_compounding`` (str | dict): z-spread and OAS quote compounding
-              such as ``"continuous"`` or ``{"periodic": 4}``.
-            - ``discount_curve_id`` (str): discount curve used for pricing.
-
-        Returns
-        -------
-        Bond
-            A validated floating-rate note.
-
-        Raises
-        ------
-        TypeError
-            If a field contains a Python object without a JSON representation.
-        ValueError
-            If ``params`` has a missing, unknown or malformed key, the notional
-            currency has no mapped settlement convention, ``notional`` is not
-            finite and positive, or ``issue_date`` is not strictly before
-            ``maturity``.
-
-        Examples
-        --------
-        >>> from finstack_quant.core.dates import DayCount, Tenor
-        >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.valuations.instruments import Bond
-        >>> frn = Bond.floating({
-        ...     "id": "FRN",
-        ...     "notional": Money(1000.0, "USD"),
-        ...     "forward_curve_id": "USD-SOFR-3M",
-        ...     "spread_bp": "125",
-        ...     "issue_date": "2024-01-01",
-        ...     "maturity": "2029-01-01",
-        ...     "frequency": Tenor.quarterly(),
-        ...     "day_count": DayCount.ACT_360,
-        ...     "quote_compounding": {"periodic": 4},
-        ...     "discount_curve_id": "USD-OIS",
-        ... })
-        >>> frn.has_floating_coupons
-        True
         """
         ...
     @staticmethod
@@ -425,7 +145,8 @@ class Bond(_FactoryOnly):
               such as ``"continuous"`` or ``{"periodic": 4}``.
             - ``discount_curve_id`` (str): discount curve used for pricing.
         convention : str
-            Bond convention preset (see :meth:`Bond.with_convention`).
+            Regional bond convention preset (for example ``"us_corporate"``,
+            ``"us_treasury"``, ``"uk_gilt"``, or ``"german_bund"``).
 
         Returns
         -------
@@ -1016,12 +737,11 @@ class Bond(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import Bond
-        >>> bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.0425, "2024-03-15", "2028-03-15", "none", "USD-OIS")
+        >>> bond = Bond.example()
         >>> coupon = bond.fixed_coupon
         >>> float(coupon.rate), str(coupon.schedule.frequency), str(coupon.schedule.day_count)
-        (0.0425, '6M', '30_360')
+        (0.0425, '6M', 'act_act_isma')
         """
         ...
     @property
@@ -1202,16 +922,16 @@ class Bond(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
-        >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
-        >>> bond = Bond.fixed(
-        ...     "BOND-MC",
-        ...     Money(1_000_000.0, "USD"),
-        ...     0.08,
-        ...     "2024-01-01",
-        ...     "2029-01-01",
-        ...     "none",
-        ...     "USD-OIS",
+        >>> bond = (
+        ...     Bond
+        ...     .example()
+        ...     .to_builder()
+        ...     .id("BOND-MC")
+        ...     .issue_date("2024-01-01")
+        ...     .maturity("2029-01-01")
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
         ... )
         >>> merton = MertonModel(
         ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()

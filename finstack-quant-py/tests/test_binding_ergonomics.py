@@ -223,13 +223,12 @@ class TestDateArguments:
     def _bond() -> Any:
         from finstack_quant.core.currency import Currency
         from finstack_quant.core.money import Money
-        from finstack_quant.core.types import Rate
-        from finstack_quant.valuations.instruments import Bond
+        from tests._bond_factory import make_fixed_bond
 
-        return Bond.fixed(
+        return make_fixed_bond(
             "BOND-1",
             Money(1_000_000.0, Currency("USD")),
-            Rate(0.05),
+            0.05,
             datetime.date(2024, 1, 1),
             datetime.date(2034, 1, 1),
             StubKind.SHORT_FRONT,

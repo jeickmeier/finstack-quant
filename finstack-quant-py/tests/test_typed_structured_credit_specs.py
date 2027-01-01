@@ -53,7 +53,9 @@ def usd(amount: float) -> Money:
         PrepaymentPenalty.lockout(datetime.date(2025, 12, 31)),
         PrepaymentPenalty.fixed(3.0, through=datetime.date(2026, 1, 1)),
         PrepaymentPenalty.step_down([(datetime.date(2025, 12, 31), 5.0), (datetime.date(2026, 12, 31), 3.0)]),
-        PrepaymentPenalty.yield_maintenance(reinvestment_rate=0.05, discount_curve_id="USD-OIS", floor_pct=1.0),
+        PrepaymentPenalty.yield_maintenance(
+            day_count=DayCount.ACT_360, reinvestment_rate=0.05, discount_curve_id="USD-OIS", floor_pct=1.0
+        ),
         SpecialServicingSpec(40.0),
         LiquidationSpec(18, 65.0, carry_cost_pct=5.0, reperformance_prob=0.2, modified_rate=0.04),
         EligibilityRule(max_days_past_due=60, max_maturity=datetime.date(2030, 1, 1)),
@@ -80,7 +82,7 @@ def test_typed_specs_validate_their_inputs() -> None:
     with pytest.raises(ValueError, match="extension_prob"):
         BalloonSpec(1.5, 24)
     with pytest.raises(ValueError, match="reinvestment_rate"):
-        PrepaymentPenalty.yield_maintenance()
+        PrepaymentPenalty.yield_maintenance(day_count=DayCount.ACT_360)
     with pytest.raises(ValueError, match="at least one step"):
         PrepaymentPenalty.step_down([])
     with pytest.raises(ValueError, match="appraisal_reduction_pct"):
@@ -146,9 +148,10 @@ def test_penalty_and_event_accessors_follow_the_kind() -> None:
     assert steps.schedule == [(datetime.date(2025, 12, 31), 5.0)]
     assert steps.through is None
     assert steps.pct is None
-    ym = PrepaymentPenalty.yield_maintenance(discount_curve_id="USD-OIS", floor_pct=1.0)
+    ym = PrepaymentPenalty.yield_maintenance(day_count=DayCount.ACT_360, discount_curve_id="USD-OIS", floor_pct=1.0)
     assert ym.reinvestment_rate is None
     assert ym.discount_curve_id == "USD-OIS"
+    assert ym.day_count == DayCount.ACT_360
     assert json.loads(ym.to_json())["kind"] == "yield_maintenance"
     event = AmortizationEvent.excess_spread(0.01)
     assert event.kind == "excess_spread"
@@ -258,6 +261,7 @@ def test_typed_facility_terms_are_accepted_by_the_facility_builder() -> None:
         .quote_compounding("quarterly")
         .calendar_id("nyse")
         .term_out(TermOutSpec(24).months)
+        .liquidation_price_pct(100.0)
         .amortization_events([AmortizationEvent.cumulative_loss(0.04), AmortizationEvent.excess_spread(0.01)])
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))

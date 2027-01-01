@@ -268,6 +268,40 @@ class TermLoan(_FactoryOnly):
             starts after ``exercise``.
         """
         ...
+    def evaluate_ytw(
+        self,
+        schedule: CashFlowSchedule,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        target_price: Money,
+    ) -> dict[str, Any]:
+        """Evaluate every exercisable call and maturity workout branch for Yield-to-Worst.
+
+        Parameters
+        ----------
+        schedule : CashFlowSchedule
+            Full internal cashflow schedule with historical fixings applied.
+        market : MarketContext
+            Market context holding reference curves for make-whole calls.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Trade/valuation date used to resolve settlement.
+        target_price : Money
+            Dirty purchase price at settlement in the loan currency.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``TermLoanYtwResult`` dictionary containing the worst
+            yield, workout kind/date, and all evaluated workout candidates.
+
+        Raises
+        ------
+        ValueError
+            If any workout branch fails validation or no finite workout exists.
+        KeyError
+            If required market curves are missing from ``market``.
+        """
+        ...
     @staticmethod
     def from_json(json: str) -> TermLoan:
         """
@@ -895,6 +929,7 @@ class TermLoanBuilder(_FactoryOnly):
     ...     .rate(0.06)
     ...     .frequency(Tenor.quarterly())
     ...     .day_count(DayCount.ACT_360)
+    ...     .business_day_convention("modified_following")
     ...     .yield_basis("act_360")
     ...     .discount_curve_id("USD-OIS")
     ...     .amortization({"percent_of_remaining_per_period": {"fraction": "0.025"}})

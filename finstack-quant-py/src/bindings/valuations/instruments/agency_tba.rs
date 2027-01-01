@@ -59,9 +59,21 @@ py_builder_setters!(PyAgencyTbaBuilder("AgencyTbaBuilder", module = "finstack_qu
     assumed_pool(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "assumed_pool")?;
     } => |b| b.assumed_pool_opt(value);
-    prepayment_spec(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "prepayment_spec")?;
-    } => |b| b.prepayment_spec_opt(value);
+    generic_assumptions(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "generic_assumptions")?,
+            None => None,
+        };
+    } => |b| b.generic_assumptions_opt(value);
+    delivery_allocation(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "delivery_allocation")?,
+            None => None,
+        };
+    } => |b| b.delivery_allocation_opt(value);
+    delivery_state(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "delivery_state")?;
+    } => |b| b.delivery_state(value);
     discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.discount_curve_id(value);
@@ -83,5 +95,22 @@ py_py_getters!(PyAgencyTba("AgencyTba", module = "finstack_quant.valuations.inst
             .trade_date)
     };
     assumed_pool -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.assumed_pool);
-    prepayment_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.prepayment_spec);
+    generic_assumptions -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.generic_assumptions.as_ref());
+    delivery_allocation -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.delivery_allocation.as_ref());
+    delivery_state -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.delivery_state);
 });
+
+#[pymethods]
+impl PyAgencyTba {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._agency_tba", "AgencyTba.physical_exchange")]
+    #[pyo3(text_signature = "($self, side)")]
+    fn physical_exchange<'py>(&self, py: Python<'py>, side: &str) -> PyResult<Bound<'py, PyAny>> {
+        let side: finstack_quant_valuations::instruments::fixed_income::tba::PhysicalExchangeSide =
+            crate::bindings::extract::parse_label(side, "side")?;
+        let report = self
+            .inner
+            .physical_exchange(side)
+            .map_err(crate::errors::core_to_py)?;
+        crate::bindings::json_bridge::serde_to_py(py, &report)
+    }
+}

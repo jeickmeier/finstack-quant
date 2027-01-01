@@ -37,6 +37,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "VarResult",
             "calculate_schedule_im",
             "calculate_simm",
+            "calculate_simm_with_model",
             "calculate_var",
             "composite",
             "instruments",

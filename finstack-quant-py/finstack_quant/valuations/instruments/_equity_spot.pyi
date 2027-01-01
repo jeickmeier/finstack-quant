@@ -7,6 +7,8 @@ from datetime import date
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
+from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
@@ -411,6 +413,38 @@ class Equity(_FactoryOnly):
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    def forward_price_per_share(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | str,
+        delivery_date: datetime.date | str,
+    ) -> Money:
+        """Calculate the dated forward price per share to ``delivery_date``.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying spot, discount curve, and optional dividend yield.
+        as_of : datetime.date | str
+            Valuation date.
+        delivery_date : datetime.date | str
+            Contractual forward delivery date (``delivery_date >= as_of``).
+
+        Returns
+        -------
+        Money
+            Forward share price in the equity's quote currency.
+
+        Raises
+        ------
+        ValueError
+            If ``delivery_date < as_of``, dates are malformed, or prepaid spot
+            after discrete dividends is negative or non-finite.
+        KeyError
+            If required market data is missing from ``market``.
         """
         ...
 

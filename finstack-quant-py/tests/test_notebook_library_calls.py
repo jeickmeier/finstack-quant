@@ -19,6 +19,7 @@ from finstack_quant.valuations.instruments import (
     InstrumentCashflowEnvelope,
     InterestRateFutureOption,
 )
+from tests._bond_factory import make_fixed_bond
 
 
 def test_discount_rate_change_table_reads_moved_less_base_in_bp() -> None:
@@ -71,7 +72,7 @@ def test_cashflow_totals_by_kind_follow_first_appearance() -> None:
 
 
 def test_bond_fixed_coupon_is_typed() -> None:
-    bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.0425, "2024-03-15", "2028-03-15", "none", "USD-OIS")
+    bond = make_fixed_bond("NOTE", Money(1_000_000, "USD"), 0.0425, "2024-03-15", "2028-03-15", "none", "USD-OIS")
     coupon = bond.fixed_coupon
     assert coupon is not None
     assert float(coupon.rate) == 0.0425

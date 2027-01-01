@@ -10,7 +10,11 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    FxSpotBasis,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class FxSpot(_FactoryOnly):
     """Spot transaction in a currency pair quoted as quote currency per unit of base currency.
@@ -326,13 +330,13 @@ class FxSpot(_FactoryOnly):
         ...
 
     @property
-    def settlement_date(self) -> date | None:
+    def settlement_date(self) -> date:
         """Read the contract's settlement date.
 
         Returns
         -------
-        date | None
-            Actual settlement (value) date, used as given; when set, settlement_days is ignored.
+        date
+            Booked value / settlement date of the two-leg FX spot exchange.
 
         Notes
         -----
@@ -341,17 +345,97 @@ class FxSpot(_FactoryOnly):
         ...
 
     @property
-    def settlement_days(self) -> int | None:
-        """Read the contract's settlement days.
+    def position(self) -> str:
+        """Read the trade side on the base currency.
 
         Returns
         -------
-        int | None
-            Contractual spot lag in business days on the joint calendar, required when settlement_date is not provided.
+        str
+            ``"long"`` (buy base, sell quote) or ``"short"`` (sell base, buy quote).
+
+        Raises
+        ------
+        ValueError
+            If the stored position label cannot be serialized.
+        """
+        ...
+
+    @property
+    def contract_rate(self) -> float:
+        """Read the contractual exchange rate (quote per base).
+
+        Returns
+        -------
+        float
+            Agreed spot execution rate in quote currency per unit of base currency.
 
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    @property
+    def quote_amount(self) -> Money | None:
+        """Read the explicit quote-currency settlement amount, if overridden.
+
+        Returns
+        -------
+        Money | None
+            Explicit quote-currency leg amount, or ``None`` to derive it from
+            ``notional`` and ``contract_rate``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spot_basis(self) -> dict[str, Any]:
+        """Read the FX spot basis election.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``FxSpotBasis`` (``{"type": "cash"}`` or
+            ``{"type": "value_date", "date": "YYYY-MM-DD"}``).
+
+        Raises
+        ------
+        ValueError
+            If the stored spot basis cannot be serialized.
+        """
+        ...
+
+    @property
+    def foreign_discount_curve_id(self) -> str | None:
+        """Read the contract's foreign (base-currency) discount curve id.
+
+        Returns
+        -------
+        str | None
+            Base-currency discount curve identifier, or ``None`` when omitted.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> dict[str, Any] | None:
+        """Read the settlement payment disposition of the spot trade.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``SpotPaymentStatus`` mapping, or ``None`` when unsettled.
+
+        Raises
+        ------
+        ValueError
+            If the stored payment status cannot be serialized.
         """
         ...
 
@@ -519,13 +603,13 @@ class FxSpotBuilder(_FactoryOnly):
         """
         ...
 
-    def settlement_date(self, value: date | str | None) -> FxSpotBuilder:
+    def settlement_date(self, value: date | str) -> FxSpotBuilder:
         """Set the contract's settlement date.
 
         Parameters
         ----------
-        value : date | str | None
-            Actual settlement (value) date, used as given; when set, settlement_days is ignored.
+        value : date | str
+            Booked value / settlement date of the two-leg FX spot exchange.
 
         Returns
         -------
@@ -539,13 +623,33 @@ class FxSpotBuilder(_FactoryOnly):
         """
         ...
 
-    def settlement_days(self, value: int | None) -> FxSpotBuilder:
-        """Set the contract's settlement days.
+    def position(self, value: str) -> FxSpotBuilder:
+        """Set the trade side on the base currency.
 
         Parameters
         ----------
-        value : int | None
-            Contractual spot lag in business days on the joint calendar, required when settlement_date is not provided.
+        value : str
+            ``"long"`` (buy base, sell quote) or ``"short"`` (sell base, buy quote).
+
+        Returns
+        -------
+        FxSpotBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized position label or the builder has been consumed.
+        """
+        ...
+
+    def contract_rate(self, value: float) -> FxSpotBuilder:
+        """Set the contractual exchange rate (quote per base).
+
+        Parameters
+        ----------
+        value : float
+            Agreed spot execution rate in quote currency per unit of base currency.
 
         Returns
         -------
@@ -556,6 +660,88 @@ class FxSpotBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def quote_amount(self, value: Money | None) -> FxSpotBuilder:
+        """Set the explicit quote-currency settlement amount.
+
+        Parameters
+        ----------
+        value : Money | None
+            Explicit quote-currency leg amount, or ``None`` to derive it from
+            ``notional`` and ``contract_rate``.
+
+        Returns
+        -------
+        FxSpotBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def spot_basis(self, value: FxSpotBasis) -> FxSpotBuilder:
+        """Set the FX spot basis election.
+
+        Parameters
+        ----------
+        value : dict[str, Any]
+            Serialized ``FxSpotBasis`` (``{"type": "cash"}`` or
+            ``{"type": "value_date", "date": "YYYY-MM-DD"}``).
+
+        Returns
+        -------
+        FxSpotBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
+        """
+        ...
+
+    def foreign_discount_curve_id(self, value: str | None) -> FxSpotBuilder:
+        """Set the contract's foreign (base-currency) discount curve id.
+
+        Parameters
+        ----------
+        value : str | None
+            Base-currency discount curve identifier, or ``None`` when omitted.
+
+        Returns
+        -------
+        FxSpotBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> FxSpotBuilder:
+        """Set the settlement payment disposition of the spot trade.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``SpotPaymentStatus`` mapping, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxSpotBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
         """
         ...
 

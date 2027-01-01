@@ -227,6 +227,7 @@ def test_fx_forward_trade_date_convention_defaults_in_rust() -> None:
         "trade_date": dt.date(2024, 1, 15),
         "tenor": Tenor.parse("3M"),
         "notional": Money(1_000_000.0, "EUR"),
+        "contract_rate": 1.10,
         "domestic_discount_curve_id": "USD-OIS",
         "foreign_discount_curve_id": "EUR-OIS",
         "base_calendar_id": "weekends_only",

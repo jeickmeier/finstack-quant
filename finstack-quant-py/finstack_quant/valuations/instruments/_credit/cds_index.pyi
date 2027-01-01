@@ -674,6 +674,7 @@ class CdsIndexBuilder(_FactoryOnly):
     ...     end=datetime.date(2029, 6, 20),
     ...     frequency=Tenor.quarterly(),
     ...     day_count=DayCount.ACT_360,
+    ...     business_day_convention="following",
     ...     coupon_bp="100",
     ...     discount_curve_id="USD-OIS",
     ...     date_regime="standard",

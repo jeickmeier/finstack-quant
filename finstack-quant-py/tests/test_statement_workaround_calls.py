@@ -110,14 +110,14 @@ def _issuer(currency: str | None) -> tuple[object, object]:
     from datetime import date
 
     from finstack_quant.core.money import Money
-    from finstack_quant.valuations.instruments import Bond
+    from tests._bond_factory import make_fixed_bond
 
     lines = pd.DataFrame({"2024": [120.0, 30.0], "2025": [130.0, 30.0]}, index=["cfads", "interest_expense"])
     builder = ModelBuilder("issuer").periods("2024..2025", "2024").source_snapshot("fixture")
     builder.from_dataframe(lines, currency=currency, scale=1_000_000)
     for node in lines.index:
         builder.availability_dates(node, [("2024", "2024-12-31")])
-    bond = Bond.fixed(
+    bond = make_fixed_bond(
         "Bond A", Money(500_000_000, "USD"), 0.06, date(2022, 1, 1), date(2029, 6, 1), "short_front", "USD-OIS"
     )
     builder.add_debt("Bond A", bond)

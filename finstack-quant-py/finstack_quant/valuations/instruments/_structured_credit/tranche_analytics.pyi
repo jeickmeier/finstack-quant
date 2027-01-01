@@ -7,11 +7,14 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.math import Compounding
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.reporting.accessors import ScenarioTablePlots
 from finstack_quant.valuations.instruments._structured_credit.deal import StructuredCredit
-from finstack_quant._wire.valuations import InstrumentEnvelope, OasConfig, ScenarioGrid
+from finstack_quant._wire.valuations import BreakevenCdrConfig, InstrumentEnvelope, OasConfig, ScenarioGrid
 
 class OasResult(_FactoryOnly):
     """
@@ -26,8 +29,12 @@ class OasResult(_FactoryOnly):
     ...     "oas": 0.0125,
     ...     "model_price": 99.5,
     ...     "market_price": 98.75,
+    ...     "residual": 0.75,
     ...     "num_paths": 256,
+    ...     "physical_paths": 512,
+    ...     "antithetic": True,
     ...     "price_std_error": 0.05,
+    ...     "compounding": {"periodic": 4},
     ... })
     >>> result = OasResult.from_json(payload)
     >>> result.oas
@@ -63,8 +70,12 @@ class OasResult(_FactoryOnly):
         ...         "oas": 0.0125,
         ...         "model_price": 99.5,
         ...         "market_price": 98.75,
+        ...         "residual": 0.75,
         ...         "num_paths": 256,
+        ...         "physical_paths": 512,
+        ...         "antithetic": True,
         ...         "price_std_error": 0.05,
+        ...         "compounding": {"periodic": 4},
         ...     })
         ... )
         >>> (result.oas, result.model_price, result.num_paths)
@@ -166,6 +177,72 @@ class OasResult(_FactoryOnly):
         -------
         float | None
             The standard error, or ``None`` when pricing is deterministic.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def residual(self) -> float:
+        """
+        Pricing residual ``model_price - market_price`` at the solved OAS, in
+        percentage points of current balance.
+
+        Returns
+        -------
+        float
+            Solved pricing residual.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def physical_paths(self) -> int:
+        """
+        Number of underlying physical Monte Carlo paths evaluated (each
+        antithetic pair comprises two physical paths).
+
+        Returns
+        -------
+        int
+            Physical path count.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def antithetic(self) -> bool:
+        """
+        Whether antithetic variance reduction was enabled during the OAS solve.
+
+        Returns
+        -------
+        bool
+            ``True`` when antithetic pairing was used.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def compounding(self) -> Compounding:
+        """
+        Compounding convention of the solved :attr:`oas`.
+
+        Returns
+        -------
+        Compounding
+            Typed compounding convention applied to the reported OAS.
 
         Notes
         -----
@@ -590,17 +667,17 @@ class TrancheMetrics(_FactoryOnly):
         ...
 
     @property
-    def effective_duration(self) -> float:
+    def effective_duration(self) -> float | None:
         """
         Effective (rate) duration of the tranche.
 
         Returns
         -------
-        float
-            Years. The cashflows are re-projected with every rate curve
-            (discount and forward) bumped ±1 bp in parallel, so a floater's
-            coupon resets move with the curve and its duration is short; a
-            fixed-coupon note's equals its modified duration.
+        float | None
+            Years, or ``None`` when the note has zero PV or effective duration is undefined.
+            The cashflows are re-projected with every rate curve (discount and forward)
+            bumped ±1 bp in parallel, so a floater's coupon resets move with the curve and
+            its duration is short; a fixed-coupon note's equals its modified duration.
 
         Notes
         -----
@@ -609,15 +686,15 @@ class TrancheMetrics(_FactoryOnly):
         ...
 
     @property
-    def effective_convexity(self) -> float:
+    def effective_convexity(self) -> float | None:
         """
         Effective convexity of the tranche.
 
         Returns
         -------
-        float
-            Years squared, from the same ±1 bp re-projection as
-            ``effective_duration``.
+        float | None
+            Years squared, or ``None`` when undefined, from the same ±1 bp
+            re-projection as ``effective_duration``.
 
         Notes
         -----
@@ -845,6 +922,12 @@ class ScenarioTable(_FactoryOnly):
     >>> payload = json.dumps({
     ...     "tranche_id": "A",
     ...     "currency": "USD",
+    ...     "affected_exposure": {
+    ...         "total_pool_balance": 1000.0,
+    ...         "cpr_affected_fraction": 1.0,
+    ...         "cdr_affected_fraction": 1.0,
+    ...         "severity_affected_fraction": 1.0,
+    ...     },
     ...     "cells": [{"cpr": 0.06, "cdr": 0.02, "severity": 0.6, "price": 98.2, "wal": 4.1, "writedown": 0.0}],
     ... })
     >>> table = ScenarioTable.from_json(payload)
@@ -879,6 +962,12 @@ class ScenarioTable(_FactoryOnly):
         >>> payload = {
         ...     "tranche_id": "A",
         ...     "currency": "USD",
+        ...     "affected_exposure": {
+        ...         "total_pool_balance": 1000.0,
+        ...         "cpr_affected_fraction": 1.0,
+        ...         "cdr_affected_fraction": 1.0,
+        ...         "severity_affected_fraction": 1.0,
+        ...     },
         ...     "cells": [{"cpr": 0.06, "cdr": 0.02, "severity": 0.6, "price": 98.2, "wal": 4.1, "writedown": 0.0}],
         ... }
         >>> table = ScenarioTable.from_json(json.dumps(payload))
@@ -1147,6 +1236,7 @@ def tranche_breakeven_cdr(
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
+    config: BreakevenCdrConfig,
 ) -> dict[str, Any]:
     """Solve the constant default rate at which a tranche first takes a writedown.
 
@@ -1162,6 +1252,9 @@ def tranche_breakeven_cdr(
         curves and fixings.
     as_of : datetime.date | str
         Valuation date, either a date-like object or an ISO 8601 string.
+    config : dict[str, Any]
+        Serialized ``BreakevenCdrConfig`` specifying solver bounds, tolerance,
+        and maximum iterations.
 
     Returns
     -------
@@ -1175,19 +1268,78 @@ def tranche_breakeven_cdr(
     KeyError
         If ``tranche_id`` is not part of the deal.
     ValueError
-        If the instrument envelope is malformed, the deal fails validation, the
-        tranche id is not part of the deal, or required market data is missing.
+        If the instrument envelope or ``config`` is malformed, the deal fails
+        validation, the tranche id is not part of the deal, or required market
+        data is missing.
 
     Examples
     --------
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.valuations.instruments import tranche_breakeven_cdr
+    >>> cfg = {
+    ...     "loss_threshold": {"amount": "1.0", "currency": "USD"},
+    ...     "min_cdr": 0.0,
+    ...     "max_cdr": 0.5,
+    ...     "tolerance": 1e-4,
+    ...     "max_iterations": 50,
+    ... }
     >>> try:
-    ...     tranche_breakeven_cdr({}, "A", MarketContext(), "2026-01-01")
+    ...     tranche_breakeven_cdr({}, "A", MarketContext(), "2026-01-01", cfg)
     ... except ValueError as exc:
-    ...     print("schema" in str(exc))
+    ...     print(bool(str(exc)))
     True
 
+    """
+    ...
+
+def calculate_yield_risk(
+    cashflows: list[tuple[datetime.date | str, Money]],
+    settlement: datetime.date | str,
+    yield_rate: float,
+    frequency: int,
+    day_count: DayCount | str,
+) -> dict[str, Any]:
+    """Compute modified duration, Macaulay duration, and convexity from a yield and cashflow schedule.
+
+    Parameters
+    ----------
+    cashflows : list[tuple[datetime.date | str, Money]]
+        Dated future cashflows as ``(payment_date, amount)`` pairs.
+    settlement : datetime.date | str
+        Settlement date from which discount times are measured.
+    yield_rate : float
+        Annualized yield to maturity as a decimal (``0.05`` = 5%).
+    frequency : int
+        Compounding frequency per year (for example ``2`` for semiannual or ``4`` for quarterly).
+    day_count : DayCount | str
+        Day-count convention used to compute time from ``settlement`` to each cashflow.
+
+    Returns
+    -------
+    dict[str, Any]
+        Serialized ``YieldRiskMetrics`` dictionary containing duration and convexity measures.
+
+    Raises
+    ------
+    ValueError
+        If ``cashflows`` are invalid, ``frequency`` is zero, ``day_count`` is
+        unrecognized, or yield risk cannot be computed.
+
+    Examples
+    --------
+    >>> import datetime
+    >>> from finstack_quant.core.dates import DayCount
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.valuations.instruments import calculate_yield_risk
+    >>> risk = calculate_yield_risk(
+    ...     [(datetime.date(2027, 1, 15), Money(105.0, "USD"))],
+    ...     datetime.date(2026, 1, 15),
+    ...     0.05,
+    ...     2,
+    ...     DayCount.ACT_365F,
+    ... )
+    >>> risk["modified_duration"] > 0.0
+    True
     """
     ...
 

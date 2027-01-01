@@ -42,7 +42,7 @@ from finstack_quant.portfolio import (
     value_portfolio,
 )
 from finstack_quant.scenarios import ScenarioSpec
-from finstack_quant.valuations.instruments import Bond
+from tests._bond_factory import make_fixed_bond
 
 FIXTURE = Path(__file__).parents[2] / "finstack-quant/portfolio/tests/fixtures/host_parity.json"
 AS_OF_T0 = "2025-01-15"
@@ -144,7 +144,9 @@ def test_python_matches_the_shared_host_parity_fixture() -> None:
 def test_scenario_preserves_direct_risk_and_fixed_coupon_eligibility() -> None:
     inputs = json.loads(FIXTURE.read_text())["inputs"]
     market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
-    bond = Bond.fixed("BOND-1", Money(1_000_000, "USD"), 0.05, date(2024, 1, 15), date(2034, 1, 15), "none", "USD-OIS")
+    bond = make_fixed_bond(
+        "BOND-1", Money(1_000_000, "USD"), 0.05, date(2024, 1, 15), date(2034, 1, 15), "none", "USD-OIS"
+    )
     book = Portfolio.builder("book", "USD", AS_OF_T0).position(Position("holding", bond, 1.0)).build()
     menu = ["dv01", "discount_margin"]
     base = value_portfolio(book, market, strict_risk=True, metrics=menu)

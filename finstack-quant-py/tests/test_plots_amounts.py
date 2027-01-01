@@ -25,6 +25,7 @@ from finstack_quant.reporting import plots
 from finstack_quant.statements import Evaluator, ModelBuilder, NormalizationResult, StatementResult, WaterfallSpec
 from finstack_quant.statements_analytics import CorporateValuationResult
 from finstack_quant.valuations.instruments import Bond, StructuredCredit, price_instrument
+from tests._bond_factory import make_fixed_bond
 
 _ROOT = Path(__file__).resolve().parent
 
@@ -242,7 +243,7 @@ def test_a_declared_fraction_under_a_callers_unit_keeps_decimal_ticks() -> None:
 
 
 def test_capital_structure_cashflows_stack_the_engine_totals() -> None:
-    bond = Bond.fixed("A", Money(100.0, "USD"), 0.06, date(2025, 1, 1), date(2025, 12, 31), "short_front", "OIS")
+    bond = make_fixed_bond("A", Money(100.0, "USD"), 0.06, date(2025, 1, 1), date(2025, 12, 31), "short_front", "OIS")
     builder = ModelBuilder("issuer").periods("2025Q1..Q4", None)
     builder.value("cash", [(q, 30.0) for q in ("2025Q1", "2025Q2", "2025Q3", "2025Q4")])
     spec = WaterfallSpec(

@@ -6,6 +6,7 @@
 use super::super::PyValuationResult;
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{extract_instrument, label, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
@@ -35,17 +36,18 @@ pub(crate) struct PyMetricPricingOverrides {
 impl PyMetricPricingOverrides {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.__init__")]
     #[new]
-    #[pyo3(signature = (*, bump_config=None, theta_period=None, breakeven_config=None, theta_day_basis=None, var_config=None))]
+    #[pyo3(signature = (*, bump_config=None, theta_period=None, breakeven_config=None, theta_day_basis=None, var_config=None, carry_funding_amount=None, iv_controls=None))]
     #[pyo3(
-        text_signature = "(*, bump_config=None, theta_period=None, breakeven_config=None, theta_day_basis=None, var_config=None)"
+        text_signature = "(*, bump_config=None, theta_period=None, breakeven_config=None, theta_day_basis=None, var_config=None, carry_funding_amount=None, iv_controls=None)"
     )]
     fn new(
-        py: Python<'_>,
         bump_config: Option<&Bound<'_, PyAny>>,
         theta_period: Option<&Bound<'_, PyAny>>,
         breakeven_config: Option<&Bound<'_, PyAny>>,
         theta_day_basis: Option<&str>,
         var_config: Option<&Bound<'_, PyAny>>,
+        carry_funding_amount: Option<&PyMoney>,
+        iv_controls: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let theta_period = match theta_period {
             Some(value) if !value.is_none() => {
@@ -53,15 +55,34 @@ impl PyMetricPricingOverrides {
             }
             _ => None,
         };
+        let bump_config = match bump_config {
+            Some(value) => {
+                opt_py_to_serde(value.py(), Some(value), "bump_config")?.unwrap_or_default()
+            }
+            None => Default::default(),
+        };
+        let breakeven_config = match breakeven_config {
+            Some(value) => opt_py_to_serde(value.py(), Some(value), "breakeven_config")?,
+            None => None,
+        };
+        let var_config = match var_config {
+            Some(value) => opt_py_to_serde(value.py(), Some(value), "var_config")?,
+            None => None,
+        };
+        let iv_controls = match iv_controls {
+            Some(value) => opt_py_to_serde(value.py(), Some(value), "iv_controls")?,
+            None => None,
+        };
         let inner = MetricPricingOverrides {
-            bump_config: opt_py_to_serde(py, bump_config, "bump_config")?.unwrap_or_default(),
+            bump_config,
             theta_period,
-            breakeven_config: opt_py_to_serde(py, breakeven_config, "breakeven_config")?,
+            breakeven_config,
             theta_day_basis: theta_day_basis
                 .map(|name| parse_label(name, "theta_day_basis"))
                 .transpose()?,
-            var_config: opt_py_to_serde(py, var_config, "var_config")?,
-            carry_funding_amount: None,
+            var_config,
+            carry_funding_amount: carry_funding_amount.map(|money| money.inner),
+            iv_controls,
         };
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
@@ -79,6 +100,7 @@ crate::bindings::macros::serde_getters!(
             bump_config = &s.inner.bump_config;
             breakeven_config = &s.inner.breakeven_config;
             var_config = &s.inner.var_config;
+            iv_controls = &s.inner.iv_controls;
         }
 );
 
@@ -86,6 +108,7 @@ crate::bindings::macros::py_getters!(PyMetricPricingOverrides("MetricPricingOver
     theta_period -> Option<crate::bindings::core::dates::tenor::PyTenor> =
         s.inner.theta_period.map(crate::bindings::core::dates::tenor::PyTenor::from_inner);
     theta_day_basis -> PyResult<Option<String>> = s.inner.theta_day_basis.as_ref().map(label).transpose();
+    carry_funding_amount -> Option<PyMoney> = s.inner.carry_funding_amount.map(PyMoney::from_inner);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MarketHistory")]

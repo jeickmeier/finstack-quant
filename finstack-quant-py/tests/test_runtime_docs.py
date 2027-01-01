@@ -179,7 +179,7 @@ def test_no_runtime_docstring_without_a_stub_source(module: str) -> None:
         (
             "MertonMcCalibrationSpec",
             ("target", "parameter", "low_paths", "max_iterations", "tolerance_pv", "bracket", "seed"),
-            ("2,000", "40", "1e-4", "auto-brackets", "ValueError"),
+            ("low-path bisection", "bracket", "auto-brackets", "ValueError"),
         ),
         (
             "MetricPricingOverrides",

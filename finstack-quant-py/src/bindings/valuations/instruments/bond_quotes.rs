@@ -104,11 +104,29 @@ fn compute_quotes(
     Ok(PyBondQuoteSet { inner })
 }
 
-pub(crate) const EXPORTS: &[&str] = &["BondQuoteSet", "compute_quotes"];
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "price_from_asw_par")]
+#[pyfunction]
+#[pyo3(text_signature = "(bond, market, as_of, asw_par)")]
+fn price_from_asw_par(
+    py: Python<'_>,
+    bond: PyRef<'_, PyBond>,
+    market: PyRef<'_, PyMarketContext>,
+    as_of: &Bound<'_, PyAny>,
+    asw_par: f64,
+) -> PyResult<f64> {
+    let market = &market.inner;
+    let as_of = py_to_date(as_of)?;
+    let bond = &bond.inner;
+    py.detach(|| quote_conversions::price_from_asw_par(bond, market, as_of, asw_par))
+        .map_err(core_to_py)
+}
+
+pub(crate) const EXPORTS: &[&str] = &["BondQuoteSet", "compute_quotes", "price_from_asw_par"];
 
 /// Register the quote set on the instruments submodule.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBondQuoteSet>()?;
     m.add_function(pyo3::wrap_pyfunction!(compute_quotes, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(price_from_asw_par, m)?)?;
     Ok(())
 }

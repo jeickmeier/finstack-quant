@@ -163,7 +163,8 @@ class TestCashflowsNamespace:
         from finstack_quant import cashflows
         from finstack_quant.valuations.instruments import Bond
 
-        assert callable(Bond.from_cashflows)
+        assert callable(Bond.builder)
+        assert not hasattr(Bond, "from_cashflows")
 
         assert not hasattr(cashflows, "bond_from_cashflows")
         assert "bond_from_cashflows" not in cashflows.__all__

@@ -32,6 +32,8 @@ py_getters!(PyForwardRateAgreement("ForwardRateAgreement", module = "finstack_qu
     reset_lag_days -> i32 = s.inner.reset_lag_days;
     observed_fixing -> Option<f64> = s.inner.observed_fixing;
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
+    index_id -> Option<String> = s.inner.index_id.as_ref().map(ToString::to_string);
+    use_quote_replay -> bool = s.inner.use_quote_replay;
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
     fixing_business_day_convention -> PyResult<Option<String>> =
         s.inner.fixing_business_day_convention.as_ref().map(label).transpose();
@@ -74,6 +76,10 @@ py_builder_setters!(PyForwardRateAgreementBuilder("ForwardRateAgreementBuilder",
     forward_curve_id(value: &str) {
         let value = CurveId::new(value);
     } => |b| b.forward_curve_id(value);
+    index_id(value: Option<&str>) {
+        let value = value.map(finstack_quant_core::types::IndexId::new);
+    } => |b| b.index_id_opt(value);
+    use_quote_replay(value: bool) => |b| b.use_quote_replay(value);
     side(value: &str) {
         let value = parse_label(value, "side")?;
     } => |b| b.side(value);

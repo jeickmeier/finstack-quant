@@ -8,9 +8,18 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    FactorVintage,
+    InstrumentPricingOverrides,
+    MbsPaymentRule,
+    McOasSolverControls,
+    PrepaymentResponseSpec,
+    ScenarioPricingOverrides,
+    TerminalPrincipalRule,
+)
 from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
 class AgencyMbsPassthrough(_FactoryOnly):
@@ -402,13 +411,13 @@ class AgencyMbsPassthrough(_FactoryOnly):
         ...
 
     @property
-    def servicing_fee_bp(self) -> float:
-        """Read the contract's servicing fee bp.
+    def servicing_fee_bp(self) -> float | None:
+        """Read the contract's disclosed annual servicing fee in basis points.
 
         Returns
         -------
-        float
-            Annual servicing fee in basis points (25.0 = 0.25%). Defaults to 0.0 when omitted.
+        float | None
+            Annual servicing fee in basis points (25.0 = 0.25%), or ``None`` when undisclosed.
 
         Notes
         -----
@@ -417,13 +426,13 @@ class AgencyMbsPassthrough(_FactoryOnly):
         ...
 
     @property
-    def guarantee_fee_bp(self) -> float:
-        """Read the contract's guarantee fee bp.
+    def guarantee_fee_bp(self) -> float | None:
+        """Read the contract's disclosed annual agency guarantee fee in basis points.
 
         Returns
         -------
-        float
-            Annual agency guarantee fee (g-fee) in basis points (25.0 = 0.25%). Defaults to 0.0 when omitted.
+        float | None
+            Annual agency guarantee fee (g-fee) in basis points (25.0 = 0.25%), or ``None`` when undisclosed.
 
         Notes
         -----
@@ -507,13 +516,58 @@ class AgencyMbsPassthrough(_FactoryOnly):
         ...
 
     @property
-    def stated_delay_days(self) -> int | None:
-        """Read the contract's stated delay days.
+    def payment_rule(self) -> dict[str, Any]:
+        """Read the explicit monthly distribution rule (offset, day rule, BDC, calendar).
 
         Returns
         -------
-        int | None
-            Optional custom stated payment delay in days (overrides the agency rule). A delay D pays on day D − 30k of the month k = (D − 1)/30 months after the accrual month, rolled Following on the usny calendar (55 → 25th of the next month, 75 → 15th two months later). Must be at least 1.
+        dict[str, Any]
+            Serialized ``MbsPaymentRule`` dictionary.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def factor_vintage(self) -> dict[str, Any] | None:
+        """Read the optional factor-vintage publication metadata.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``FactorVintage`` dictionary, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def pending_distributions(self) -> list[dict[str, Any]]:
+        """Read determined prior-month P&I distributions carried separately.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            List of serialized ``PendingDistribution`` dictionaries.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def terminal_principal_rule(self) -> dict[str, Any] | None:
+        """Read the optional terminal principal discharge rule.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``TerminalPrincipalRule``, or ``None`` when unset.
 
         Notes
         -----
@@ -533,6 +587,90 @@ class AgencyMbsPassthrough(_FactoryOnly):
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    @property
+    def prepayment_response(self) -> dict[str, Any] | None:
+        """Read the optional refinancing-rate prepayment response policy.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``PrepaymentResponseSpec`` dictionary, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    def frozen_strip_z_spread(
+        self,
+        dirty_target: float,
+        market: MarketContext,
+        settlement: datetime.date | str,
+        controls: McOasSolverControls,
+    ) -> dict[str, Any]:
+        """Solve the frozen-strip Z-spread matching ``dirty_target`` at ``settlement``.
+
+        Parameters
+        ----------
+        dirty_target : float
+            Authorized settlement dirty price target in native currency (strictly positive).
+        market : MarketContext
+            Market context supplying the pool's discount curve.
+        settlement : datetime.date | str
+            Buyer settlement date.
+        controls : dict[str, Any]
+            Serialized ``McOasSolverControls`` with explicit bracket, tolerance,
+            iteration limit, and currency residual gate.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``FrozenStripZSpreadResult`` dictionary.
+
+        Raises
+        ------
+        ValueError
+            If ``dirty_target`` or ``controls`` is invalid or root-finding fails.
+        KeyError
+            If the discount curve is missing from ``market``.
+        """
+        ...
+
+    def frozen_strip_z_spread_from_clean(
+        self,
+        clean_price_pct: float,
+        market: MarketContext,
+        settlement: datetime.date | str,
+        controls: McOasSolverControls,
+    ) -> dict[str, Any]:
+        """Solve the frozen-strip Z-spread matching a clean quote per 100 current face.
+
+        Parameters
+        ----------
+        clean_price_pct : float
+            Clean quote as a percentage of current face (for example ``98.5``).
+        market : MarketContext
+            Market context supplying the pool's discount curve.
+        settlement : datetime.date | str
+            Buyer settlement date.
+        controls : dict[str, Any]
+            Serialized ``McOasSolverControls`` dictionary.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``FrozenStripZSpreadResult`` dictionary.
+
+        Raises
+        ------
+        ValueError
+            If ``clean_price_pct`` or ``controls`` is invalid or root-finding fails.
+        KeyError
+            If the discount curve is missing from ``market``.
         """
         ...
 
@@ -755,13 +893,13 @@ class AgencyMbsPassthroughBuilder(_FactoryOnly):
         """
         ...
 
-    def servicing_fee_bp(self, value: float) -> AgencyMbsPassthroughBuilder:
-        """Set the contract's servicing fee bp.
+    def servicing_fee_bp(self, value: float | None) -> AgencyMbsPassthroughBuilder:
+        """Set the contract's optional annual servicing fee in basis points.
 
         Parameters
         ----------
-        value : float
-            Annual servicing fee in basis points (25.0 = 0.25%). Defaults to 0.0 when omitted.
+        value : float | None
+            Annual servicing fee in basis points (25.0 = 0.25%), or ``None`` if undisclosed.
 
         Returns
         -------
@@ -775,13 +913,13 @@ class AgencyMbsPassthroughBuilder(_FactoryOnly):
         """
         ...
 
-    def guarantee_fee_bp(self, value: float) -> AgencyMbsPassthroughBuilder:
-        """Set the contract's guarantee fee bp.
+    def guarantee_fee_bp(self, value: float | None) -> AgencyMbsPassthroughBuilder:
+        """Set the contract's optional annual agency guarantee fee in basis points.
 
         Parameters
         ----------
-        value : float
-            Annual agency guarantee fee (g-fee) in basis points (25.0 = 0.25%). Defaults to 0.0 when omitted.
+        value : float | None
+            Annual agency guarantee fee (g-fee) in basis points (25.0 = 0.25%), or ``None`` if undisclosed.
 
         Returns
         -------
@@ -895,13 +1033,14 @@ class AgencyMbsPassthroughBuilder(_FactoryOnly):
         """
         ...
 
-    def stated_delay_days(self, value: int | None) -> AgencyMbsPassthroughBuilder:
-        """Set the contract's stated delay days.
+    def payment_rule(self, value: MbsPaymentRule) -> AgencyMbsPassthroughBuilder:
+        """Set the explicit monthly distribution rule.
 
         Parameters
         ----------
-        value : int | None
-            Optional custom stated payment delay in days (overrides the agency rule). A delay D pays on day D − 30k of the month k = (D − 1)/30 months after the accrual month, rolled Following on the usny calendar (55 → 25th of the next month, 75 → 15th two months later). Must be at least 1.
+        value : dict[str, Any]
+            ``MbsPaymentRule`` dict with ``month_offset``, ``payment_day``,
+            ``business_day_convention``, and ``calendar_id``.
 
         Returns
         -------
@@ -911,7 +1050,67 @@ class AgencyMbsPassthroughBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the value cannot be converted or the builder has been consumed.
+            If the rule is malformed or the builder has been consumed.
+        """
+        ...
+
+    def factor_vintage(self, value: FactorVintage | None) -> AgencyMbsPassthroughBuilder:
+        """Set optional factor-vintage publication metadata.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``FactorVintage`` dictionary, or ``None`` to clear.
+
+        Returns
+        -------
+        AgencyMbsPassthroughBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the metadata is malformed or the builder has been consumed.
+        """
+        ...
+
+    def pending_distributions(self, value: list[dict[str, Any]]) -> AgencyMbsPassthroughBuilder:
+        """Set determined prior-month P&I distributions carried separately.
+
+        Parameters
+        ----------
+        value : list[dict[str, Any]]
+            List of serialized ``PendingDistribution`` dictionaries.
+
+        Returns
+        -------
+        AgencyMbsPassthroughBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If any entry is malformed or the builder has been consumed.
+        """
+        ...
+
+    def terminal_principal_rule(self, value: TerminalPrincipalRule | None) -> AgencyMbsPassthroughBuilder:
+        """Set optional terminal principal discharge rule.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``TerminalPrincipalRule``, or ``None`` to clear.
+
+        Returns
+        -------
+        AgencyMbsPassthroughBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the rule is malformed or the builder has been consumed.
         """
         ...
 
@@ -932,6 +1131,26 @@ class AgencyMbsPassthroughBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def prepayment_response(self, value: PrepaymentResponseSpec | None) -> AgencyMbsPassthroughBuilder:
+        """Set optional refinancing-rate prepayment response policy.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``PrepaymentResponseSpec`` dictionary, or ``None`` to clear.
+
+        Returns
+        -------
+        AgencyMbsPassthroughBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the spec is malformed or the builder has been consumed.
         """
         ...
 

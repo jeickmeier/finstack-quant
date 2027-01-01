@@ -116,8 +116,8 @@ def test_composite_retains_signed_share_deltas_and_their_bases() -> None:
     assert priced.price == pytest.approx(150.0)
     share_basis = {"aggregation": "factor_quantity", "shock": "none"}
     for result in (priced, ValuationResult.from_json(priced.to_json())):
-        assert result.metrics == {"delta::A": 2.0, "delta::B": -1.0}
-        assert result.details["data"]["metric_bases"] == {"delta::A": share_basis, "delta::B": share_basis}
+        assert result.metrics == {"delta::A-SPOT": 2.0, "delta::B-SPOT": -1.0}
+        assert result.details["data"]["metric_bases"] == {"delta::A-SPOT": share_basis, "delta::B-SPOT": share_basis}
 
     incomplete = json.loads(priced.to_json())
     del incomplete["details"]["data"]["metric_bases"]

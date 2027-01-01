@@ -670,7 +670,7 @@ def convertible_spot_ladder(
     bond: ConvertibleBond,
     market: MarketContext,
     as_of: datetime.date | str,
-    spots: list[float] | None = None,
+    spots: list[float],
     model: Literal["tree", "tsiveriotis_fernandes"] | None = None,
 ) -> ConvertibleSpotLadder:
     """
@@ -693,10 +693,9 @@ def convertible_spot_ladder(
     as_of : datetime.date | str
         Valuation date and origin of the tree's ACT/365F clock, either a date-like
         object or an ISO 8601 string.
-    spots : list[float] or None, optional
-        Share prices in the bond's currency, each finite and positive, sorted ascending
-        with duplicates dropped. ``None`` uses 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3
-        times the market's share price.
+    spots : list[float]
+        Non-empty list of finite positive share prices in the bond's currency,
+        sorted ascending with duplicates dropped.
     model : {"tree", "tsiveriotis_fernandes"} or None, optional
         Lattice for every price, delta and bond floor. ``"tree"`` (the ``None``
         default) models a jump to zero with principal recovery.

@@ -45,6 +45,8 @@ py_getters!(PyLookbackOption("LookbackOption", module = "finstack_quant.valuatio
 
     observed_max -> Option<f64> = s.inner.observed_max;
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+    flat_carry_policy -> PyResult<String> = crate::bindings::extract::label(&s.inner.flat_carry_policy);
 
 });
 
@@ -61,6 +63,9 @@ py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "f
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     lookback_type(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "lookback_type")?;
     } => |b| b.lookback_type(value);
@@ -95,6 +100,9 @@ py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "f
     } => |b| b.monitoring(value);
     observed_min(value: Option<f64>) => |b| b.observed_min_opt(value);
     observed_max(value: Option<f64>) => |b| b.observed_max_opt(value);
+    flat_carry_policy(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "flat_carry_policy")?;
+    } => |b| b.flat_carry_policy(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

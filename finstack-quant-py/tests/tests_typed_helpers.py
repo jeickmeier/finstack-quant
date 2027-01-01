@@ -109,6 +109,7 @@ def irs_legs() -> tuple[FixedLegSpec, FloatLegSpec]:
         rate="0.04",
         frequency=Tenor.semi_annual(),
         day_count=DayCount.THIRTY_360,
+        business_day_convention="modified_following",
         start=start,
         end=end,
     )
@@ -119,6 +120,7 @@ def irs_legs() -> tuple[FixedLegSpec, FloatLegSpec]:
         spread_bp="0",
         frequency=Tenor.quarterly(),
         day_count=DayCount.ACT_360,
+        business_day_convention="modified_following",
         start=start,
         end=end,
     )
@@ -148,6 +150,7 @@ def swaption_legs() -> tuple[FixedLegSpec, FloatLegSpec]:
             rate="0.04",
             frequency=Tenor.semi_annual(),
             day_count=DayCount.THIRTY_360,
+            business_day_convention="modified_following",
             start=start,
             end=end,
         ),
@@ -158,6 +161,7 @@ def swaption_legs() -> tuple[FixedLegSpec, FloatLegSpec]:
             spread_bp="0",
             frequency=Tenor.quarterly(),
             day_count=DayCount.ACT_360,
+            business_day_convention="modified_following",
             start=start,
             end=end,
         ),
@@ -205,6 +209,7 @@ def build_capfloor(
         .maturity(datetime.date(2027, 1, 15))
         .frequency(Tenor.quarterly())
         .day_count(DayCount.ACT_360)
+        .business_day_convention("modified_following")
         .discount_curve_id("USD-OIS")
         .forward_curve_id("USD-SOFR-3M")
         .vol_surface_id("USD-CAP-VOL")
@@ -220,6 +225,7 @@ def cds_legs() -> tuple[PremiumLegSpec, ProtectionLegSpec]:
             end=datetime.date(2029, 6, 20),
             frequency=Tenor.quarterly(),
             day_count=DayCount.ACT_360,
+            business_day_convention="following",
             coupon_bp="100",
             discount_curve_id="USD-OIS",
             calendar_id="usny",
@@ -298,6 +304,7 @@ def build_fx_option() -> FxOption:
         .option_type("call")
         .delta_convention({"premium_currency": "USD"})
         .expiry(datetime.date(2025, 12, 15))
+        .day_count("act_365f")
         .notional(Money(1_000_000.0, Currency("EUR")))
         .domestic_discount_curve_id("USD-OIS")
         .foreign_discount_curve_id("EUR-OIS")
@@ -317,6 +324,8 @@ def build_equity_option() -> EquityOption:
         .expiry(datetime.date(2025, 6, 20))
         .quantity(100.0)
         .currency("USD")
+        .day_count("act_365f")
+        .settlement("cash")
         .discount_curve_id("USD-OIS")
         .spot_id("AAPL")
         .vol_surface_id("AAPL-VOL")

@@ -121,6 +121,13 @@ def _structured_credit_json() -> dict:
         "recovery_spec": {"curve": "constant", "rate": 0.4, "lag_months": 0},
         "stochastic_prepay_spec": {"model": "deterministic", "cpr": 0.0, "curve": "constant"},
         "stochastic_default_spec": {"model": "deterministic", "cdr": 0.0, "curve": "constant"},
+        "stochastic_seed": 42,
+        "instrument_pricing_overrides": {
+            "model_config": {
+                "mc_paths": 2,
+                "mc_antithetic": True,
+            },
+        },
         "market_conditions": {
             "refi_rate": 0.04,
         },
@@ -259,9 +266,10 @@ def _tarn_json() -> dict:
         "type": "tarn",
         "spec": {
             "id": "TARN-PY-E2E",
+            "position": "long",
             "fixed_rate": "0.06",
-            "coupon_floor": 0.0,
-            "target_coupon": 1.0,
+            "coupon_floor": "0",
+            "target_coupon": "1",
             "notional": {"amount": "1000000", "currency": "USD"},
             "start_date": "2025-01-01",
             "payment_dates": [
@@ -277,6 +285,9 @@ def _tarn_json() -> dict:
                 "model_config": {
                     "hw1f_mean_reversion": 0.05,
                     "hw1f_sigma": 0.01,
+                    "mc_paths": 10_000,
+                    "mc_antithetic": True,
+                    "mc_seed_scenario": "base",
                 },
             },
             "attributes": {},
@@ -289,11 +300,10 @@ def _snowball_json() -> dict:
         "type": "snowball",
         "spec": {
             "id": "SNOWBALL-PY-E2E",
-            "variant": "snowball",
-            "initial_coupon": 0.03,
+            "position": "long",
+            "variant": {"kind": "snowball", "initial_coupon": "0.03"},
             "fixed_rate": "0.05",
-            "gearing": 1.0,
-            "coupon_floor": 0.0,
+            "coupon_floor": "0",
             "coupon_cap": None,
             "notional": {"amount": "1000000", "currency": "USD"},
             "start_date": "2025-01-01",
@@ -310,6 +320,9 @@ def _snowball_json() -> dict:
                 "model_config": {
                     "hw1f_mean_reversion": 0.05,
                     "hw1f_sigma": 0.01,
+                    "mc_paths": 10_000,
+                    "mc_antithetic": True,
+                    "mc_seed_scenario": "base",
                 },
             },
             "attributes": {},
@@ -322,12 +335,11 @@ def _inverse_floater_json() -> dict:
         "type": "snowball",
         "spec": {
             "id": "INV-FLOATER-PY-E2E",
-            "variant": "inverse_floater",
-            "initial_coupon": 0.0,
+            "position": "long",
+            "variant": {"kind": "inverse_floater", "gearing": "1.5"},
             "fixed_rate": "0.08",
-            "gearing": 1.5,
-            "coupon_floor": 0.0,
-            "coupon_cap": 0.10,
+            "coupon_floor": "0",
+            "coupon_cap": "0.10",
             "notional": {"amount": "500000", "currency": "USD"},
             "start_date": "2025-01-01",
             "payment_dates": [
@@ -349,6 +361,7 @@ def _callable_range_accrual_json() -> dict:
         "type": "callable_range_accrual",
         "spec": {
             "id": "CALLABLE-RA-PY-E2E",
+            "position": "long",
             "range_accrual": {
                 "underlying_ticker": "SOFR",
                 "observation_dates": [
@@ -383,6 +396,10 @@ def _callable_range_accrual_json() -> dict:
                 "model_config": {
                     "hw1f_mean_reversion": 0.05,
                     "hw1f_sigma": 0.01,
+                    "mc_paths": 10_000,
+                    "mc_antithetic": True,
+                    "mc_seed_scenario": "base",
+                    "hw1f_training_groups": 10_000,
                 },
             },
             "attributes": {},
@@ -554,7 +571,7 @@ def test_callable_range_accrual_json_prices_with_hull_white_mc() -> None:
     assert result.get_metric("mc_num_simulated_paths") == 20_000
 
 
-def test_cms_spread_option_json_prices_with_static_replication() -> None:
+def test_cms_spread_option_json_prices_with_cms_spread_lognormal() -> None:
     result = price_instrument(
         _cms_spread_option_json(),
         _cms_spread_market(),
@@ -589,7 +606,7 @@ def test_structured_credit_stochastic_rejects_one_independent_estimator(antithet
         "model_config": {"mc_paths": 1, "mc_antithetic": antithetic}
     }
     market = _market()
-    with pytest.raises(ValueError, match="at least two independent estimators"):
+    with pytest.raises(ValueError, match="at least 2 independent estimators"):
         price_instrument(
             instrument,
             market,
@@ -628,7 +645,7 @@ def test_python_pricing_routes_validate_instrument_before_other_inputs() -> None
         ),
         lambda: instrument_cashflows(invalid, market, "not-a-date", "not-a-model").to_json(),
         lambda: tranche_discount_margin(invalid, "missing", market, "not-a-date", float("nan")),
-        lambda: tranche_breakeven_cdr(invalid, "missing", market, "not-a-date"),
+        lambda: tranche_breakeven_cdr(invalid, "missing", market, "not-a-date", {}),
         lambda: tranche_oas(invalid, "missing", market, "not-a-date", float("nan"), "not-json"),
         lambda: tranche_metrics(invalid, "missing", market, "not-a-date", float("nan")),
         lambda: tranche_scenario_table(invalid, "missing", market, "not-a-date", "not-json"),

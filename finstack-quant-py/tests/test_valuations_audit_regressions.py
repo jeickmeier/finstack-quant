@@ -124,7 +124,8 @@ def test_cms_replication_zero_volatility_matches_discounted_intrinsic(
     instrument["instrument"]["spec"]["replication_support"] = {"lower": 0.000001, "upper": 0.20}
     market = copy.deepcopy(_FIXTURES["market"])
     surface = market["surfaces"][0]
-    surface["vols_row_major"] = [0.0] * len(surface["vols_row_major"])
+    surface["secondary_values"] = [0.000005, *surface["secondary_values"]]
+    surface["vols_row_major"] = [0.0] * (len(surface["expiries"]) * len(surface["secondary_values"]))
     loaded = MarketContext.from_json(json.dumps(market))
     result = price_instrument(instrument, loaded, "2025-01-02", model)
     assert result.price == pytest.approx(expected_usd, abs=1e-7)

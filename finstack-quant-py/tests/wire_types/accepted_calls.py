@@ -384,6 +384,8 @@ def call_fx_swap_from_trade_date_with_wire_and_host_values() -> None:
         "trade_date": "2025-01-15",
         "far_tenor": {"count": 6, "unit": "months"},
         "notional": {"amount": "1000000", "currency": "EUR"},
+        "near_rate": 1.10,
+        "far_rate": 1.105,
         "domestic_discount_curve_id": "USD-OIS",
         "foreign_discount_curve_id": "EUR-OIS",
         "base_calendar_id": "target2",
@@ -399,6 +401,8 @@ def call_fx_swap_from_trade_date_with_wire_and_host_values() -> None:
         "trade_date": datetime.date(2025, 1, 15),
         "far_tenor": Tenor.parse("6M"),
         "notional": Money(1_000_000, "EUR"),
+        "near_rate": 1.10,
+        "far_rate": 1.105,
         "domestic_discount_curve_id": "USD-OIS",
         "foreign_discount_curve_id": "EUR-OIS",
         "base_calendar_id": "target2",
@@ -408,7 +412,7 @@ def call_fx_swap_from_trade_date_with_wire_and_host_values() -> None:
         "preserve_business_eom": False,
     })
     assert (wire.near_date, wire.far_date) == (datetime.date(2025, 1, 17), datetime.date(2025, 7, 17))
-    assert (wire.near_rate, wire.far_rate) == (None, None)
+    assert (wire.near_rate, wire.far_rate) == (1.10, 1.105)
     assert host.to_json() == wire.to_json()
 
 
@@ -455,34 +459,41 @@ def call_cms_swap_from_schedule() -> None:
 
 
 def call_repo_convention_constructors() -> None:
-    overnight = Repo.overnight(
-        "REPO-ON",
-        Money(10_000_000, "USD"),
-        {
+    overnight = Repo.overnight({
+        "id": "REPO-ON",
+        "cash_amount": Money(10_000_000, "USD"),
+        "collateral": {
             "collateral_type": "general",
             "instrument_id": "UST-10Y",
             "quantity": 10000.0,
             "market_value_id": "UST_10Y_PRICE",
         },
-        0.0525,
-        "2024-01-06",
-        "usny",
-        "USD-OIS",
-    )
-    term = Repo.term(
-        "REPO-GC-7D",
-        Money(10_000_000, "USD"),
-        {
+        "repo_rate": 0.0525,
+        "start_date": "2024-01-06",
+        "haircut": 0.02,
+        "day_count": "act_360",
+        "business_day_convention": "following",
+        "calendar_id": "usny",
+        "discount_curve_id": "USD-OIS",
+    })
+    term = Repo.term({
+        "id": "REPO-GC-7D",
+        "cash_amount": Money(10_000_000, "USD"),
+        "collateral": {
             "collateral_type": "general",
             "instrument_id": "UST-10Y",
             "quantity": 10000.0,
             "market_value_id": "UST_10Y_PRICE",
         },
-        0.0525,
-        datetime.date(2024, 1, 2),
-        "2024-01-09",
-        "USD-OIS",
-    )
+        "repo_rate": 0.0525,
+        "start_date": datetime.date(2024, 1, 2),
+        "maturity": "2024-01-09",
+        "haircut": 0.02,
+        "day_count": "act_360",
+        "business_day_convention": "following",
+        "calendar_id": "usny",
+        "discount_curve_id": "USD-OIS",
+    })
     # A Saturday start rolls to Monday; the overnight maturity is the next business day.
     assert (overnight.start_date, overnight.maturity) == (datetime.date(2024, 1, 8), datetime.date(2024, 1, 9))
     assert term.to_json() == Repo.example().to_json()

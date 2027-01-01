@@ -27,6 +27,7 @@ py_getters!(PyFiIndexTotalReturnSwap("FiIndexTotalReturnSwap", module = "finstac
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     initial_level -> Option<f64> = s.inner.initial_level;
     fixing_series_id -> Option<String> = s.inner.fixing_series_id.as_ref().map(ToString::to_string);
+    vm_mark_id -> Option<String> = s.inner.vm_mark_id.clone();
     side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
 
 });
@@ -52,6 +53,7 @@ py_builder_setters!(PyFiIndexTotalReturnSwapBuilder("FiIndexTotalReturnSwapBuild
     fixing_series_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.fixing_series_id_opt(value);
+    vm_mark_id(value: Option<String>) => |b| b.vm_mark_id_opt(value);
     margin_spec(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::margin::types::extract_opt_otc_margin_spec(value)?;
     } => |b| b.margin_spec_opt(value);

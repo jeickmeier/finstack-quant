@@ -1792,7 +1792,7 @@
           ],
           "control": null,
           "dates": [],
-          "draw_option_cost": null,
+          "draw_spread_attribution": null,
           "events": [
             {
               "continuation": null,
@@ -1853,7 +1853,7 @@
           ],
           "control": null,
           "dates": [],
-          "draw_option_cost": null,
+          "draw_spread_attribution": null,
           "events": [
             {
               "continuation": null,
@@ -1914,7 +1914,7 @@
           ],
           "control": null,
           "dates": [],
-          "draw_option_cost": null,
+          "draw_spread_attribution": null,
           "events": [
             {
               "continuation": null,

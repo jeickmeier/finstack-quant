@@ -241,6 +241,107 @@ class RevolvingCredit(_FactoryOnly):
             If the upfront fee amount is not representable as ``Money``.
         """
         ...
+    def weighted_average_cost_over_horizon(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        horizon_end: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> float:
+        """
+        Compute the annualized weighted-average facility cost over ``(as_of, horizon_end]``.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying forward curves and fixings for floating rates.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            State cut date strictly before ``horizon_end`` and facility maturity.
+        horizon_end : datetime.date | datetime.datetime | pd.Timestamp | str
+            Reporting horizon end date satisfying ``as_of < horizon_end <= maturity``.
+
+        Returns
+        -------
+        float
+            Annualized weighted-average cost as a decimal rate.
+
+        Raises
+        ------
+        ValueError
+            If commitment is non-positive, ``horizon_end`` is outside ``(as_of, maturity]``,
+            or fee/rate evaluation fails.
+        KeyError
+            If required market curves or fixings are missing.
+        """
+        ...
+    def facility_fee_bp_at(
+        self,
+        date: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> float:
+        """
+        Evaluate the contractual facility fee rate in basis points on ``date``.
+
+        Parameters
+        ----------
+        date : datetime.date | datetime.datetime | pd.Timestamp | str
+            Observation date.
+
+        Returns
+        -------
+        float
+            Annualized facility fee in basis points.
+
+        Raises
+        ------
+        ValueError
+            If ``date`` is malformed or the fee schedule fails validation.
+        """
+        ...
+    def lc_fee_bp_at(
+        self,
+        date: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> float:
+        """
+        Evaluate the letter-of-credit fee rate in basis points on ``date``.
+
+        Parameters
+        ----------
+        date : datetime.date | datetime.datetime | pd.Timestamp | str
+            Observation date.
+
+        Returns
+        -------
+        float
+            Annualized LC fee in basis points (``0.0`` when no LC sub-facility is configured).
+
+        Raises
+        ------
+        ValueError
+            If ``date`` is malformed or the LC fee schedule fails validation.
+        """
+        ...
+    def lc_outstanding_at(
+        self,
+        date: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> Money:
+        """
+        Evaluate the outstanding letter-of-credit balance on ``date``.
+
+        Parameters
+        ----------
+        date : datetime.date | datetime.datetime | pd.Timestamp | str
+            Observation date.
+
+        Returns
+        -------
+        Money
+            Outstanding LC balance in the commitment currency (zero when no LC sub-facility is configured).
+
+        Raises
+        ------
+        ValueError
+            If ``date`` is malformed or LC balance evaluation fails.
+        """
+        ...
     def market_dependencies(self) -> dict[str, Any]:
         """
         Market-data dependencies (curves, fixings) as a dict.
@@ -499,12 +600,12 @@ class RevolvingCredit(_FactoryOnly):
     @property
     def oid_eir(self) -> dict[str, Any] | None:
         """
-        Effective-interest-rate reporting switch (``{"include_fees": bool}``), or ``None`` for the default (fees included).
+        Effective-interest-rate fee-eligibility spec (``{"integral_fees": [...]}``), or ``None`` when no integral fees are elected.
 
         Returns
         -------
         dict[str, Any] | None
-            The switch, or ``None``.
+            Serialized ``OidEirSpec`` dictionary, or ``None``.
 
         Raises
         ------
@@ -868,6 +969,7 @@ class RevolvingCreditBuilder(_FactoryOnly):
     ...     .maturity(datetime.date(2027, 1, 15))
     ...     .rate(0.06)
     ...     .day_count("act_360")
+    ...     .business_day_convention("modified_following")
     ...     .yield_basis("act_360")
     ...     .frequency("3M")
     ...     .fees({
@@ -1206,13 +1308,13 @@ class RevolvingCreditBuilder(_FactoryOnly):
         ...
     def oid_eir(self, value: OidEirSpec | None) -> RevolvingCreditBuilder:
         """
-        Set the effective-interest-rate reporting switch.
+        Set the effective-interest-rate fee-eligibility specification.
 
         Parameters
         ----------
         value : OidEirSpec | None
-            ``{"include_fees": bool}`` as a ``dict``; ``None``
-            (the default) includes fees in the effective yield.
+            ``{"integral_fees": [...]}`` listing fee categories integral to the
+            effective interest rate, or ``None`` to omit.
 
         Returns
         -------

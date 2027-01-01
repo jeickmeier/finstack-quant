@@ -122,14 +122,13 @@ class MertonMcCalibrationSpec:
         yields are decimals (``0.02`` = 200bp).
     parameter : {"debt_barrier", "asset_vol"}
         Structural parameter solved for.
-    low_paths : int, optional
-        Independent MC estimators per calibration iteration; ``None`` uses
-        the Rust default (2,000).
-    max_iterations : int, optional
-        Maximum bisection iterations; ``None`` uses the Rust default (40).
-    tolerance_pv : float, optional
+    low_paths : int
+        Independent MC estimators per calibration iteration.
+    max_iterations : int
+        Maximum bisection iterations.
+    tolerance_pv : float
         Absolute tolerance on the PV residual in currency units at the
-        valuation date; ``None`` uses the Rust default (``1e-4``).
+        valuation date.
     bracket : tuple[float, float], optional
         ``(low, high)`` search bracket for ``parameter``; ``None``
         auto-brackets from the parameter type.
@@ -146,7 +145,7 @@ class MertonMcCalibrationSpec:
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import MertonMcCalibrationSpec
-    >>> spec = MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500)
+    >>> spec = MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", 500, 40, 1e-4)
     >>> spec.parameter, spec.low_paths, spec.max_iterations, spec.target
     ('asset_vol', 500, 40, {'z_spread': 0.03})
     """
@@ -155,14 +154,14 @@ class MertonMcCalibrationSpec:
         self,
         target: dict[str, float],
         parameter: Literal["debt_barrier", "asset_vol"],
-        low_paths: int | None = None,
-        max_iterations: int | None = None,
-        tolerance_pv: float | None = None,
+        low_paths: int,
+        max_iterations: int,
+        tolerance_pv: float,
         bracket: tuple[float, float] | None = None,
         seed: int | None = None,
     ) -> None:
         """
-        Create a calibration specification; omitted settings take the Rust defaults.
+        Create a calibration specification with explicit solver controls.
 
         Parameters
         ----------
@@ -170,18 +169,17 @@ class MertonMcCalibrationSpec:
             Market quote to match, as a ``BondQuoteInput`` dict
             with one key: ``clean_price_pct`` (percent of par),
             ``dirty_price_currency``, ``ytm``, ``ytw``, ``z_spread``,
-            ``discount_margin``, ``oas``, ``asw_market`` ... Spreads and
+            ``discount_margin``, ``oas``, ``asw_par``, ``asw_market`` ... Spreads and
             yields are decimals (``0.02`` = 200bp).
         parameter : {"debt_barrier", "asset_vol"}
             Structural parameter solved for.
-        low_paths : int, optional
-            Independent MC estimators per calibration iteration; ``None`` uses
-            the Rust default (2,000).
-        max_iterations : int, optional
-            Maximum bisection iterations; ``None`` uses the Rust default (40).
-        tolerance_pv : float, optional
+        low_paths : int
+            Independent MC estimators per calibration iteration.
+        max_iterations : int
+            Maximum bisection iterations.
+        tolerance_pv : float
             Absolute tolerance on the PV residual in currency units at the
-            valuation date; ``None`` uses the Rust default (``1e-4``).
+            valuation date.
         bracket : tuple[float, float], optional
             ``(low, high)`` search bracket for ``parameter``; ``None``
             auto-brackets from the parameter type.
@@ -745,14 +743,16 @@ class MertonMcResult(_FactoryOnly):
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
     ...     .barrier_crossing(BarrierCrossing.DISCRETE)
     ... )
-    >>> bond = Bond.fixed(
-    ...     "PIK-1",
-    ...     Money(100.0, Currency("USD")),
-    ...     Rate(0.08),
-    ...     datetime.date(2024, 1, 15),
-    ...     datetime.date(2029, 1, 15),
-    ...     StubKind.NONE,
-    ...     "USD-OIS",
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("PIK-1")
+    ...     .notional(Money(100.0, Currency("USD")))
+    ...     .issue_date(datetime.date(2024, 1, 15))
+    ...     .maturity(datetime.date(2029, 1, 15))
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
     ... )
     >>> bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15)).clean_price_pct > 0.0
     True
@@ -1146,14 +1146,16 @@ class PathStatistics(_FactoryOnly):
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
     ...     .barrier_crossing(BarrierCrossing.DISCRETE)
     ... )
-    >>> bond = Bond.fixed(
-    ...     "PIK-1",
-    ...     Money(100.0, Currency("USD")),
-    ...     Rate(0.08),
-    ...     datetime.date(2024, 1, 15),
-    ...     datetime.date(2029, 1, 15),
-    ...     StubKind.NONE,
-    ...     "USD-OIS",
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("PIK-1")
+    ...     .notional(Money(100.0, Currency("USD")))
+    ...     .issue_date(datetime.date(2024, 1, 15))
+    ...     .maturity(datetime.date(2029, 1, 15))
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
     ... )
     >>> 0.0 <= bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15)).path_statistics.default_rate <= 1.0
     True
@@ -1238,16 +1240,15 @@ class PathStatistics(_FactoryOnly):
         ...
 
     @property
-    def avg_default_time(self) -> float:
+    def avg_default_time(self) -> float | None:
         """
-        Average default time in years among defaulted paths.
+        Average default time in years among defaulted paths, or ``None`` if no path defaulted.
 
         Returns
         -------
-        float
+        float or None
             Mean time from the valuation date to the barrier crossing,
-            averaged over defaulted paths only. Exactly ``0.0`` when no path
-            defaulted, so check :attr:`default_rate` before reading it.
+            averaged over defaulted paths only, or ``None`` when no path defaulted.
 
         Notes
         -----
@@ -1256,16 +1257,15 @@ class PathStatistics(_FactoryOnly):
         ...
 
     @property
-    def avg_terminal_notional(self) -> float:
+    def avg_terminal_notional(self) -> float | None:
         """
-        Average terminal notional reflecting PIK accretion.
+        Average terminal notional reflecting PIK accretion among surviving paths, or ``None`` if all defaulted.
 
         Returns
         -------
-        float
+        float or None
             Currency-unit notional at maturity averaged over surviving paths,
-            so it exceeds the issued notional whenever coupons were PIKed.
-            Falls back to the issued notional when every path defaulted.
+            or ``None`` when every path defaulted.
 
         Notes
         -----
@@ -1274,17 +1274,15 @@ class PathStatistics(_FactoryOnly):
         ...
 
     @property
-    def avg_recovery_rate(self) -> float:
+    def avg_recovery_rate(self) -> float | None:
         """
-        Average recovery rate among defaulted paths.
+        Average recovery rate among defaulted paths, or ``None`` if no path defaulted.
 
         Returns
         -------
-        float
-            Decimal fraction: ``0.40`` means 40%
-            recovery on the notional accreted up to the default time,
-            averaged over defaulted paths. Exactly ``0.0`` when no path
-            defaulted.
+        float or None
+            Decimal fraction (``0.40`` = 40% recovery on accreted notional at
+            default), averaged over defaulted paths, or ``None`` when no path defaulted.
 
         Notes
         -----
@@ -1369,34 +1367,35 @@ class PikMode(_FactoryOnly):
         ...
 
     @staticmethod
-    def split(cash_fraction: float, pik_fraction: float) -> PikMode:
+    def split(cash_fraction: Any) -> PikMode:
         """
-        Coupon split between cash and PIK.
+        Coupon split between cash and PIK using an exact decimal cash fraction.
+
+        The capitalized PIK share is the exact complement ``1 - cash_fraction``.
 
         Parameters
         ----------
-        cash_fraction : float
-            Fraction paid in cash as a decimal.
-        pik_fraction : float
-            Fraction accreted to notional as a decimal.
+        cash_fraction : Decimal | float | int | str
+            Exact fraction paid in cash as a decimal in ``[0, 1]``.
 
         Returns
         -------
         PikMode
-            Split PIK mode with the stated fractions.
+            Split PIK mode with the stated cash fraction.
 
         Raises
         ------
         ValueError
-            If either fraction is outside [0, 1] or the sum differs from one by more than 1e-10.
+            If ``cash_fraction`` is outside ``[0, 1]`` or cannot be parsed as a decimal.
         TypeError
-            If a fraction is Boolean or not a real number.
+            If ``cash_fraction`` is Boolean or an unsupported type.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.valuations.instruments import PikMode
-        >>> PikMode.split(0.5, 0.5).to_json()
-        '{"split":{"cash_fraction":0.5,"pik_fraction":0.5}}'
+        >>> PikMode.split(Decimal("0.5")).to_json()
+        '{"split":{"cash_fraction":"0.5"}}'
         """
         ...
 

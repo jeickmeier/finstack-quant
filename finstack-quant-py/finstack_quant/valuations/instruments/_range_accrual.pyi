@@ -8,7 +8,12 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, RangeAccrualTerms, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    RangeAccrualTerms,
+    ScenarioPricingOverrides,
+    SeriesAuthority,
+)
 
 class RangeAccrual(_FactoryOnly):
     """Coupon accrual based on how often the observed reference falls inside a specified range.
@@ -294,6 +299,22 @@ class RangeAccrual(_FactoryOnly):
         ...
 
     @property
+    def position(self) -> str:
+        """Read the holder position direction.
+
+        Returns
+        -------
+        str
+            ``"long"`` (receives the conditional coupon) or ``"short"`` (pays it).
+
+        Raises
+        ------
+        ValueError
+            If the position label cannot be serialized.
+        """
+        ...
+
+    @property
     def terms(self) -> dict[str, object] | str:
         """Read the contract's terms.
 
@@ -305,6 +326,37 @@ class RangeAccrual(_FactoryOnly):
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    @property
+    def static_replication_bandwidth(self) -> float | None:
+        """Read the relative outer call-spread bandwidth for static replication.
+
+        Returns
+        -------
+        float | None
+            Explicit bandwidth ``0 < b < 1`` for static replication, or ``None``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def observation_authority(self) -> dict[str, Any] | None:
+        """Read the publication authority for certified historical observation tallies.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``SeriesAuthority`` mapping, or ``None`` when unset.
+
+        Raises
+        ------
+        ValueError
+            If the authority cannot be serialized.
         """
         ...
 
@@ -373,6 +425,26 @@ class RangeAccrualBuilder(_FactoryOnly):
         """
         ...
 
+    def position(self, value: str) -> RangeAccrualBuilder:
+        """Set the holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            ``"long"`` (receives the conditional coupon) or ``"short"`` (pays it).
+
+        Returns
+        -------
+        RangeAccrualBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized position label or the builder has been consumed.
+        """
+        ...
+
     def terms(self, value: RangeAccrualTerms) -> RangeAccrualBuilder:
         """Set the contract's terms.
 
@@ -390,6 +462,46 @@ class RangeAccrualBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def static_replication_bandwidth(self, value: float | None) -> RangeAccrualBuilder:
+        """Set the relative outer call-spread bandwidth for static replication.
+
+        Parameters
+        ----------
+        value : float | None
+            Relative bandwidth ``0 < b < 1``, or ``None`` to clear it.
+
+        Returns
+        -------
+        RangeAccrualBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def observation_authority(self, value: SeriesAuthority | None) -> RangeAccrualBuilder:
+        """Set the publication authority for certified historical observation tallies.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``SeriesAuthority`` mapping, or ``None`` to clear it.
+
+        Returns
+        -------
+        RangeAccrualBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
         """
         ...
 

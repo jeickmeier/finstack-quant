@@ -69,10 +69,13 @@ def test_each_row_is_the_metrics_at_that_share_price(
     assert row.hedge_ratio == pytest.approx(hedge, abs=1e-11, rel=0)
 
 
-def test_default_grid_runs_through_every_regime_and_marks_the_market() -> None:
-    ladder = convertible_spot_ladder(_bond(), _market(100.0), AS_OF)
+def test_explicit_grid_runs_through_every_regime_and_marks_the_market() -> None:
+    with pytest.raises(TypeError):
+        convertible_spot_ladder(_bond(), _market(100.0), AS_OF)  # type: ignore[call-arg]
+    spots = [25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0]
+    ladder = convertible_spot_ladder(_bond(), _market(100.0), AS_OF, spots)
     assert ladder.market_spot == 100.0
-    assert [row.spot for row in ladder.rows] == [25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0]
+    assert [row.spot for row in ladder.rows] == spots
     assert [row.spot for row in ladder.rows if row.is_market_spot] == [100.0]
     assert {row.regime for row in ladder.rows} == {"busted", "balanced", "equity_sensitive"}
     frame = ladder.to_pandas()

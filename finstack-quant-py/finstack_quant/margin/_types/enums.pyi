@@ -565,6 +565,109 @@ class ClearingStatus(_FactoryOnly):
         """
         ...
 
+    @staticmethod
+    def cleared_partitioned(
+        ccp: str,
+        *,
+        clearing_member_id: str | None = None,
+        account_id: str | None = None,
+        service_id: str | None = None,
+    ) -> ClearingStatus:
+        """
+        Trade cleared through a CCP with optional member, account, and service partitions.
+
+        Parameters
+        ----------
+        ccp : str
+            Central counterparty identifier (for example ``"LCH"`` or ``"CME"``).
+        clearing_member_id : str | None, optional
+            Clearing member identifier scoping the cleared account.
+        account_id : str | None, optional
+            Clearing account identifier (for example house versus segregated client).
+        service_id : str | None, optional
+            CCP clearing service identifier (for example ``"SwapClear"``).
+
+        Returns
+        -------
+        ClearingStatus
+            Cleared status carrying the supplied partition metadata.
+
+        Notes
+        -----
+        This factory does not raise; it returns a new instance.
+
+        Examples
+        --------
+        >>> cs = ClearingStatus.cleared_partitioned("LCH", account_id="HOUSE", service_id="SwapClear")
+        >>> (cs.ccp, cs.account_id, cs.service_id)
+        ('LCH', 'HOUSE', 'SwapClear')
+        """
+        ...
+
+    @property
+    def ccp(self) -> str | None:
+        """
+        CCP identifier when cleared, or ``None`` when bilateral.
+
+        Returns
+        -------
+        str | None
+            Central counterparty identifier, or ``None`` for bilateral trades.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def clearing_member_id(self) -> str | None:
+        """
+        Clearing member identifier when cleared and set, otherwise ``None``.
+
+        Returns
+        -------
+        str | None
+            Clearing member identifier, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def account_id(self) -> str | None:
+        """
+        Clearing account identifier when cleared and set, otherwise ``None``.
+
+        Returns
+        -------
+        str | None
+            Clearing account identifier, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def service_id(self) -> str | None:
+        """
+        CCP clearing service identifier when cleared and set, otherwise ``None``.
+
+        Returns
+        -------
+        str | None
+            Clearing service identifier, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     @property
     def is_bilateral(self) -> bool:
         """
@@ -797,6 +900,93 @@ class NettingSetId(_FactoryOnly):
         --------
         >>> NettingSetId.cleared("LCH").is_cleared
         True
+        """
+        ...
+
+    @staticmethod
+    def cleared_partitioned(
+        ccp_id: str,
+        *,
+        clearing_member_id: str | None = None,
+        account_id: str | None = None,
+        service_id: str | None = None,
+    ) -> NettingSetId:
+        """
+        Create a cleared netting set with explicit member, account, and service partitions.
+
+        Parameters
+        ----------
+        ccp_id : str
+            Central counterparty identifier (for example ``"LCH"`` or ``"ICE"``).
+        clearing_member_id : str | None, optional
+            Clearing member identifier.
+        account_id : str | None, optional
+            Account identifier (for example house versus client).
+        service_id : str | None, optional
+            Clearing service identifier (for example ``"SwapClear"``).
+
+        Returns
+        -------
+        NettingSetId
+            Partitioned cleared netting set id.
+
+        Notes
+        -----
+        This factory does not raise; it returns a new instance.
+
+        Examples
+        --------
+        >>> ns = NettingSetId.cleared_partitioned("LCH", clearing_member_id="CM1", account_id="HOUSE")
+        >>> (ns.ccp_id, ns.clearing_member_id, ns.account_id)
+        ('LCH', 'CM1', 'HOUSE')
+        """
+        ...
+
+    @property
+    def clearing_member_id(self) -> str | None:
+        """
+        Clearing member identifier when cleared and set, otherwise ``None``.
+
+        Returns
+        -------
+        str | None
+            Clearing member identifier, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def account_id(self) -> str | None:
+        """
+        Account identifier when cleared and set, otherwise ``None``.
+
+        Returns
+        -------
+        str | None
+            Account identifier, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def service_id(self) -> str | None:
+        """
+        Clearing service identifier when cleared and set, otherwise ``None``.
+
+        Returns
+        -------
+        str | None
+            Clearing service identifier, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 

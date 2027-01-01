@@ -112,18 +112,22 @@ impl PyStructuredCredit {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.equity_metrics")]
-    #[pyo3(signature = (market, as_of, purchase_price_pct=None))]
+    #[pyo3(text_signature = "($self, tranche_id, market, as_of, purchase_price_pct)")]
     fn equity_metrics(
         &self,
         py: Python<'_>,
+        tranche_id: &str,
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
-        purchase_price_pct: Option<f64>,
+        purchase_price_pct: f64,
     ) -> PyResult<PyEquityMetrics> {
         let market = &market.inner;
         let as_of = py_to_date(as_of)?;
         let inner = py
-            .detach(|| self.inner.equity_metrics(market, as_of, purchase_price_pct))
+            .detach(|| {
+                self.inner
+                    .equity_metrics(tranche_id, market, as_of, purchase_price_pct)
+            })
             .map_err(core_to_py)?;
         Ok(PyEquityMetrics { inner })
     }
@@ -198,6 +202,16 @@ py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valu
     loss_allocation -> PyResult<Option<String>> = s.inner.loss_allocation.as_ref().map(label).transpose();
 
     loss_recognition -> PyResult<Option<String>> = s.inner.loss_recognition.as_ref().map(label).transpose();
+
+    factor_mean_reversion -> Option<f64> = s.inner.credit_model.factor_mean_reversion;
+
+    include_same_day_cashflows -> bool = s.inner.include_same_day_cashflows;
+
+    stochastic_seed -> Option<u64> = s.inner.stochastic_seed;
+
+    compute_draw_spread_attribution -> bool = s.inner.compute_draw_spread_attribution;
+
+    zero_z_spread_cs01 -> bool = s.inner.zero_z_spread_cs01;
 });
 
 py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module = "finstack_quant.valuations.instruments._structured_credit.deal") |slf| {
@@ -327,6 +341,14 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
         let timing: LossRecognition = parse_label(value, "loss_recognition")?;
     } => |b| b.loss_recognition(timing);
     principal_covers_senior_interest(value: bool) => |b| b.principal_covers_senior_interest(value);
+    starter_profile(py: Python<'_>, value: &Bound<'_, PyAny>) {
+        let profile: finstack_quant_valuations::instruments::fixed_income::structured_credit::StarterProfileProvenance =
+            crate::bindings::json_bridge::py_to_serde(py, value, "starter_profile")?;
+    } => |b| b.starter_profile(profile);
+    include_same_day_cashflows(value: bool) => |b| b.include_same_day_cashflows(value);
+    stochastic_seed(value: u64) => |b| b.stochastic_seed(value);
+    compute_draw_spread_attribution(value: bool) => |b| b.compute_draw_spread_attribution(value);
+    zero_z_spread_cs01(value: bool) => |b| b.zero_z_spread_cs01(value);
     deal_metadata(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let metadata: Metadata =
             crate::bindings::json_bridge::py_to_serde(py, value, "deal_metadata")?;
@@ -400,6 +422,11 @@ py_py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.v
     waterfall_rules -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .waterfall_rules
+            .as_ref())
+    };
+    starter_profile -> PyResult<Option<Bound<'py, PyAny>>> = {
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
+            .starter_profile
             .as_ref())
     };
 });

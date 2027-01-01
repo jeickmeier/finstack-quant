@@ -154,6 +154,61 @@ impl PyTermLoan {
         })
         .map_err(core_to_py)
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "TermLoan.evaluate_ytw")]
+    #[pyo3(text_signature = "($self, schedule, market, as_of, target_price)")]
+    fn evaluate_ytw<'py>(
+        &self,
+        py: Python<'py>,
+        schedule: PyRef<'_, crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule>,
+        market: PyRef<'_, crate::bindings::core::market_data::context::PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        target_price: &PyMoney,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let as_of = py_to_date(as_of)?;
+        let schedule = &schedule.inner;
+        let market = &market.inner;
+        let target_price = target_price.inner;
+        let result = py
+            .detach(|| {
+                finstack_quant_valuations::instruments::fixed_income::term_loan::evaluate_ytw(
+                    &self.inner,
+                    schedule,
+                    market,
+                    as_of,
+                    target_price,
+                )
+            })
+            .map_err(core_to_py)?;
+        #[derive(serde::Serialize)]
+        struct CandidateWire {
+            kind: &'static str,
+            date: String,
+            yield_rate: f64,
+        }
+        #[derive(serde::Serialize)]
+        struct YtwResultWire {
+            yield_to_worst: f64,
+            co_minimizers: Vec<CandidateWire>,
+            candidates: Vec<CandidateWire>,
+        }
+        let map_candidate = |c: &finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoanWorkoutCandidate| {
+            CandidateWire {
+                kind: match c.kind {
+                    finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoanWorkoutKind::Call => "call",
+                    finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoanWorkoutKind::Maturity => "maturity",
+                },
+                date: c.date.to_string(),
+                yield_rate: c.yield_rate,
+            }
+        };
+        let wire = YtwResultWire {
+            yield_to_worst: result.yield_to_worst,
+            co_minimizers: result.co_minimizers.iter().map(map_candidate).collect(),
+            candidates: result.candidates.iter().map(map_candidate).collect(),
+        };
+        serde_to_py(py, &wire)
+    }
 }
 
 py_getters!(PyTermLoan("TermLoan", module = "finstack_quant.valuations.instruments._term_loan") |s| {

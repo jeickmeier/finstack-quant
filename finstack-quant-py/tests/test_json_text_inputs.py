@@ -200,7 +200,9 @@ def _market() -> MarketContext:
 
 
 def _bond(bond_id: str = "B1") -> Bond:
-    return Bond.fixed(
+    from tests._bond_factory import make_fixed_bond
+
+    return make_fixed_bond(
         bond_id, Money(1_000_000.0, "USD"), 0.05, dt.date(2024, 1, 15), dt.date(2034, 1, 15), "none", "USD-OIS"
     )
 
@@ -733,6 +735,7 @@ def _index_with_constituents(constituents: Any) -> CdsIndex:
         day_count=DayCount.ACT_360,
         coupon_bp="100",
         discount_curve_id="USD-OIS",
+        business_day_convention="following",
         date_regime="standard",
     )
     return (

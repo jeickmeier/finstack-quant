@@ -10,7 +10,9 @@ use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_valuations::instruments::rates::repo::{Repo, RepoBuilder};
+use finstack_quant_valuations::instruments::rates::repo::{
+    OvernightRepoParams, Repo, RepoBuilder, TermRepoParams,
+};
 use pyo3::prelude::*;
 
 use super::super::convert::attributes_from_py;
@@ -31,61 +33,22 @@ py_typed_instrument!(
 impl PyRepo {
     #[doc = pydoc!("finstack_quant.valuations.instruments._repo", "Repo.overnight")]
     #[staticmethod]
-    #[pyo3(
-        text_signature = "(id, cash_amount, collateral, repo_rate, start_date, calendar_id, discount_curve_id)"
-    )]
-    fn overnight(
-        id: &str,
-        cash_amount: &PyMoney,
-        collateral: &Bound<'_, PyAny>,
-        repo_rate: f64,
-        start_date: &Bound<'_, PyAny>,
-        calendar_id: &str,
-        discount_curve_id: &str,
-    ) -> PyResult<Self> {
-        let collateral = py_to_serde(collateral.py(), collateral, "collateral")?;
-        let start_date = crate::bindings::date_utils::py_to_date(start_date)?;
-        Repo::overnight(
-            id,
-            cash_amount.inner,
-            collateral,
-            repo_rate,
-            start_date,
-            calendar_id,
-            discount_curve_id,
-        )
-        .map(|inner| Self { inner })
-        .map_err(core_to_py)
+    #[pyo3(text_signature = "(params)")]
+    fn overnight(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let params: OvernightRepoParams = py_to_serde(params.py(), params, "OvernightRepoParams")?;
+        Repo::overnight(params)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._repo", "Repo.term")]
     #[staticmethod]
-    #[pyo3(
-        text_signature = "(id, cash_amount, collateral, repo_rate, start_date, maturity, discount_curve_id)"
-    )]
-    fn term(
-        id: &str,
-        cash_amount: &PyMoney,
-        collateral: &Bound<'_, PyAny>,
-        repo_rate: f64,
-        start_date: &Bound<'_, PyAny>,
-        maturity: &Bound<'_, PyAny>,
-        discount_curve_id: &str,
-    ) -> PyResult<Self> {
-        let collateral = py_to_serde(collateral.py(), collateral, "collateral")?;
-        let start_date = crate::bindings::date_utils::py_to_date(start_date)?;
-        let maturity = crate::bindings::date_utils::py_to_date(maturity)?;
-        Repo::term(
-            id,
-            cash_amount.inner,
-            collateral,
-            repo_rate,
-            start_date,
-            maturity,
-            discount_curve_id,
-        )
-        .map(|inner| Self { inner })
-        .map_err(core_to_py)
+    #[pyo3(text_signature = "(params)")]
+    fn term(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let params: TermRepoParams = py_to_serde(params.py(), params, "TermRepoParams")?;
+        Repo::term(params)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 }
 

@@ -222,6 +222,196 @@ impl PyConvertibleBond {
             .map_err(core_to_py)?;
         serde_to_py(py, &greeks)
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.parity_as_of")]
+    #[pyo3(text_signature = "($self, market, as_of)")]
+    fn parity_as_of(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+    ) -> PyResult<f64> {
+        self.inner
+            .parity_as_of(&market.inner, py_to_date(as_of)?)
+            .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.conversion_premium_as_of")]
+    #[pyo3(text_signature = "($self, market, bond_price, as_of)")]
+    fn conversion_premium_as_of(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        bond_price: f64,
+        as_of: &Bound<'_, PyAny>,
+    ) -> PyResult<f64> {
+        let py = market.py();
+        let market = &market.inner;
+        let as_of = py_to_date(as_of)?;
+        py.detach(|| {
+            self.inner
+                .conversion_premium_as_of(market, bond_price, as_of)
+        })
+        .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.crr_domain_lower_bound")]
+    #[pyo3(text_signature = "($self, market, as_of, model='tree')")]
+    #[pyo3(signature = (market, as_of, model="tree"))]
+    fn crr_domain_lower_bound(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        model: &str,
+    ) -> PyResult<f64> {
+        use finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleModel;
+        let model = match model {
+            "tree" | "defaultable_equity" => ConvertibleModel::DefaultableEquity,
+            "tsiveriotis_fernandes" => ConvertibleModel::TsiveriotisFernandes,
+            other => {
+                return Err(crate::errors::value_error(format!(
+                    "invalid convertible model '{other}': expected 'tree' or 'tsiveriotis_fernandes'"
+                )));
+            }
+        };
+        let as_of = py_to_date(as_of)?;
+        finstack_quant_valuations::instruments::fixed_income::convertible::crr_domain_lower_bound(
+            &self.inner,
+            &market.inner,
+            as_of,
+            model,
+        )
+        .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.implied_vol_with_controls")]
+    #[pyo3(signature = (market, as_of, controls, model="tree"))]
+    #[pyo3(text_signature = "($self, market, as_of, controls, model='tree')")]
+    fn implied_vol_with_controls(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        controls: &Bound<'_, PyAny>,
+        model: &str,
+    ) -> PyResult<f64> {
+        use finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleModel;
+        let py = market.py();
+        let model = match model {
+            "tree" | "defaultable_equity" => ConvertibleModel::DefaultableEquity,
+            "tsiveriotis_fernandes" => ConvertibleModel::TsiveriotisFernandes,
+            other => {
+                return Err(crate::errors::value_error(format!(
+                    "invalid convertible model '{other}': expected 'tree' or 'tsiveriotis_fernandes'"
+                )));
+            }
+        };
+        let as_of = py_to_date(as_of)?;
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct IvControlsWire {
+            lower: f64,
+            upper: f64,
+            solver_tol: f64,
+            max_iters: usize,
+            residual_tol: f64,
+        }
+        let wire: IvControlsWire = py_to_serde(py, controls, "controls")?;
+        let controls =
+            finstack_quant_valuations::instruments::fixed_income::convertible::IvControls::new(
+                wire.lower,
+                wire.upper,
+                wire.solver_tol,
+                wire.max_iters,
+                wire.residual_tol,
+            )
+            .map_err(core_to_py)?;
+        let market = &market.inner;
+        py.detach(|| {
+            finstack_quant_valuations::instruments::fixed_income::convertible::implied_vol_with_controls(
+                &self.inner,
+                market,
+                as_of,
+                model,
+                controls,
+            )
+        })
+        .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.implied_hazard_spread")]
+    #[pyo3(signature = (market, as_of, controls, model="tree"))]
+    #[pyo3(text_signature = "($self, market, as_of, controls, model='tree')")]
+    fn implied_hazard_spread(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        controls: &Bound<'_, PyAny>,
+        model: &str,
+    ) -> PyResult<f64> {
+        use finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleModel;
+        let py = market.py();
+        let model = match model {
+            "tree" | "defaultable_equity" => ConvertibleModel::DefaultableEquity,
+            "tsiveriotis_fernandes" => ConvertibleModel::TsiveriotisFernandes,
+            other => {
+                return Err(crate::errors::value_error(format!(
+                    "invalid convertible model '{other}': expected 'tree' or 'tsiveriotis_fernandes'"
+                )));
+            }
+        };
+        let as_of = py_to_date(as_of)?;
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct HazardSpreadControlsWire {
+            lower_shift: f64,
+            upper_shift: f64,
+            solver_tol: f64,
+            max_iters: usize,
+            residual_tol: f64,
+        }
+        let wire: HazardSpreadControlsWire = py_to_serde(py, controls, "controls")?;
+        let controls = finstack_quant_valuations::instruments::fixed_income::convertible::HazardSpreadControls::new(
+            wire.lower_shift,
+            wire.upper_shift,
+            wire.solver_tol,
+            wire.max_iters,
+            wire.residual_tol,
+        )
+        .map_err(core_to_py)?;
+        let market = &market.inner;
+        py.detach(|| {
+            finstack_quant_valuations::instruments::fixed_income::convertible::implied_hazard_spread(
+                &self.inner,
+                market,
+                as_of,
+                model,
+                controls,
+            )
+        })
+        .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.calculate_accrued_interest_with_ex_dates")]
+    #[pyo3(signature = (market, as_of, first_ex_dates=None))]
+    #[pyo3(text_signature = "($self, market, as_of, first_ex_dates=None)")]
+    fn calculate_accrued_interest_with_ex_dates(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        first_ex_dates: Option<Vec<Option<Bound<'_, PyAny>>>>,
+    ) -> PyResult<f64> {
+        let as_of = py_to_date(as_of)?;
+        let ex_dates = first_ex_dates
+            .unwrap_or_default()
+            .into_iter()
+            .map(|opt| opt.as_ref().map(py_to_date).transpose())
+            .collect::<PyResult<Vec<_>>>()?;
+        finstack_quant_valuations::instruments::fixed_income::convertible::calculate_accrued_interest_with_ex_dates(
+            &self.inner,
+            &market.inner,
+            as_of,
+            &ex_dates,
+        )
+        .map_err(core_to_py)
+    }
 }
 
 py_getters!(PyConvertibleBond("ConvertibleBond", module = "finstack_quant.valuations.instruments._convertible") |s| {

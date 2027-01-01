@@ -11,6 +11,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    FxSpotBasis,
     DigitalPayoutType,
     InstrumentPricingOverrides,
     OptionType,
@@ -406,21 +407,6 @@ class FxDigitalOption(_FactoryOnly):
         ...
 
     @property
-    def notional(self) -> Money:
-        """Read the contract's notional.
-
-        Returns
-        -------
-        Money
-            Notional amount in base currency
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def domestic_discount_curve_id(self) -> str:
         """Read the contract's domestic discount curve id.
 
@@ -458,6 +444,66 @@ class FxDigitalOption(_FactoryOnly):
         -------
         str
             FX volatility surface ID
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spot_basis(self) -> dict[str, object]:
+        """Read the contract's FX spot quoting basis.
+
+        Returns
+        -------
+        dict[str, object]
+            Serialized ``FxSpotBasis`` describing the spot quote convention.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def benchmark_value_date(self) -> date:
+        """Read the contract's benchmark FX value date.
+
+        Returns
+        -------
+        date
+            Value date used for the expiry benchmark FX rate.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_date(self) -> date:
+        """Read the contract's cash settlement payment date.
+
+        Returns
+        -------
+        date
+            Contractual settlement date for option payout or premium cashflows.
 
         Notes
         -----
@@ -674,26 +720,6 @@ class FxDigitalOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def notional(self, value: Money) -> FxDigitalOptionBuilder:
-        """Set the contract's notional.
-
-        Parameters
-        ----------
-        value : Money
-            Notional amount in base currency
-
-        Returns
-        -------
-        FxDigitalOptionBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
     def domestic_discount_curve_id(self, value: str) -> FxDigitalOptionBuilder:
         """Set the contract's domestic discount curve id.
 
@@ -840,5 +866,84 @@ class FxDigitalOptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> FxDigitalOptionBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        FxDigitalOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def spot_basis(self, value: FxSpotBasis) -> FxDigitalOptionBuilder:
+        """Set the contract's FX spot quoting basis.
+
+        Parameters
+        ----------
+        value : FxSpotBasis
+            Serialized ``FxSpotBasis`` specifying the spot quote convention.
+
+        Returns
+        -------
+        FxDigitalOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
+        """
+        ...
+
+    def benchmark_value_date(self, value: date | str) -> FxDigitalOptionBuilder:
+        """Set the contract's benchmark FX value date.
+
+        Parameters
+        ----------
+        value : date | str
+            Benchmark FX value date (``datetime.date`` or ISO-8601 string).
+
+        Returns
+        -------
+        FxDigitalOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str) -> FxDigitalOptionBuilder:
+        """Set the contract's cash settlement payment date.
+
+        Parameters
+        ----------
+        value : date | str
+            Contractual settlement date (``datetime.date`` or ISO-8601 string).
+
+        Returns
+        -------
+        FxDigitalOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be parsed or the builder has been consumed.
         """
         ...

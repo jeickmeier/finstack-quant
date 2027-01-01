@@ -203,7 +203,7 @@ def _loan_measures(face: str, coupon: str, fee: str) -> dict[str, float]:
         "notional_limit": {"amount": face, "currency": "USD"},
         "rate": {"fixed": {"rate": coupon}},
         "upfront_fee": {"amount": {"amount": fee, "currency": "USD"}},
-        "oid_eir": {"include_fees": True},
+        "oid_eir": {"integral_fees": ["upfront_and_origination"]},
     })
     result = price_instrument(
         loan,
@@ -258,6 +258,12 @@ def test_mortgage_first_scheduled_principal(wac: float, principal: float) -> Non
         "maturity": "2054-01-01",
         "wam_months": 360,
         "prepayment_spec": {"curve": "constant", "cpr": 0.0},
+        "payment_rule": {
+            "month_offset": 1,
+            "payment_day": {"exact_day": 25},
+            "business_day_convention": "following",
+            "calendar_id": "usny",
+        },
         "servicing_fee_bp": 0.0,
         "guarantee_fee_bp": 0.0,
         "coupon": wac,

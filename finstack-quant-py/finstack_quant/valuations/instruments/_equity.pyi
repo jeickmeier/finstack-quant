@@ -406,10 +406,12 @@ class EquityOption(_FactoryOnly):
         controls: IvControls,
     ) -> float:
         """
-        Recover decimal volatility with the configured exercise engine,
-        dividend schedule and model day count. Trial volatility replaces the
-        active market surface or override. American and Bermudan exercise use
-        the configured lattice and remaining exercise dates.
+        Recover annualized Black-Scholes implied volatility for a live European equity option.
+
+        Supports live European Black-Scholes options only; trial volatility
+        replaces the active market surface or override under the option's
+        dividend schedule and model day count. Non-European exercise styles
+        (American and Bermudan) are rejected with ``ValueError``.
 
         Parameters
         ----------
@@ -433,8 +435,10 @@ class EquityOption(_FactoryOnly):
         Raises
         ------
         ValueError
-            If PV or ``quantity`` is invalid, the option has expired or exercised,
-            or the target is indistinguishable from the deterministic price.
+            If ``exercise_style`` is not European (American and Bermudan
+            options are rejected), PV or ``quantity`` is invalid, the option
+            has expired or exercised, or the target is indistinguishable from
+            the deterministic price.
         KeyError
             If required market data is missing from ``market``.
         RuntimeError
@@ -757,6 +761,8 @@ class EquityOptionBuilder(_FactoryOnly):
     ...     .expiry("2025-06-20")
     ...     .quantity(100.0)
     ...     .currency("USD")
+    ...     .day_count("act_365f")
+    ...     .settlement("cash")
     ...     .discount_curve_id("USD-OIS")
     ...     .spot_id("AAPL")
     ...     .vol_surface_id("AAPL-VOL")
@@ -1111,7 +1117,7 @@ class EquityOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : list[dict[str, Any]]
-            Canonical ``DividendEvent`` dicts in strictly increasing ex-date order. Cash is paid on the ex-date. European Black uses escrowed spot. Tree pricing reserves all supplied future cash through the last ex-date, including cash after expiry, and retains the continuous yield net of that schedule.
+            Canonical ``DividendEvent`` dicts in strictly increasing ex-date order. Cash is paid on the ex-date. European Black uses escrowed spot; American and Bermudan tree pricing evolves the escrowed stock component while restoring remaining dividend value at each exercise node.
 
         Returns
         -------

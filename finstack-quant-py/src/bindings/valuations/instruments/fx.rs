@@ -91,7 +91,7 @@ py_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.instrum
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
-    contract_rate -> Option<f64> = s.inner.contract_rate;
+    contract_rate -> f64 = s.inner.contract_rate;
 
     domestic_discount_curve_id -> String = s.inner.domestic_discount_curve_id.to_string();
 
@@ -130,18 +130,24 @@ impl PyFxOption {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._fx", "FxOption.implied_vol")]
-    #[pyo3(text_signature = "($self, market, as_of, target_price)")]
+    #[pyo3(text_signature = "($self, market, as_of, target_price, controls)")]
     fn implied_vol(
         &self,
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
         target_price: f64,
+        controls: &Bound<'_, PyAny>,
     ) -> PyResult<f64> {
         let py = market.py();
         let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        py.detach(|| self.inner.implied_vol(market, as_of, target_price))
-            .map_err(core_to_py)
+        let controls: finstack_quant_models::closed_form::IvControls =
+            crate::bindings::json_bridge::py_to_serde(py, controls, "controls")?;
+        py.detach(|| {
+            self.inner
+                .implied_vol(market, as_of, target_price, &controls)
+        })
+        .map_err(core_to_py)
     }
 }
 
@@ -198,6 +204,12 @@ py_builder_setters!(PyFxOptionBuilder("FxOptionBuilder", module = "finstack_quan
         let spec: finstack_quant_valuations::instruments::fx::fx_option::FxOptionDelivery =
             crate::bindings::json_bridge::py_to_serde(value.py(), value, "FxOptionDelivery")?;
     } => |b| b.delivery(spec);
+    booked_premium(value: Option<&Bound<'_, PyAny>>) {
+        let spec: Option<finstack_quant_valuations::instruments::fx::fx_option::FxOptionPremium> = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "booked_premium")?,
+            None => None,
+        };
+    } => |b| b.booked_premium_opt(spec);
     spot_basis(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fx::FxSpotBasis =
             crate::bindings::json_bridge::py_to_serde(value.py(), value, "FxSpotBasis")?;
@@ -239,6 +251,7 @@ py_py_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.inst
 
 py_py_getters!(PyFxOption("FxOption", module = "finstack_quant.valuations.instruments._fx") |s, py, 'py| {
     delivery -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.delivery);
+    booked_premium -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.booked_premium.as_ref());
     spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
     delta_convention -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.delta_convention);
     expiry -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.expiry);

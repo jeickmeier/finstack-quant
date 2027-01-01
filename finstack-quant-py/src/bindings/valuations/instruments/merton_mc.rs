@@ -53,11 +53,9 @@ impl PyPikMode {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikMode.split")]
     #[staticmethod]
-    fn split(
-        #[pyo3(from_py_with = real)] cash_fraction: f64,
-        #[pyo3(from_py_with = real)] pik_fraction: f64,
-    ) -> PyResult<Self> {
-        PikMode::split(cash_fraction, pik_fraction)
+    fn split(cash_fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let cash_fraction = crate::bindings::core::money::decimal_from_py(cash_fraction)?;
+        PikMode::split(cash_fraction)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -81,11 +79,8 @@ impl PyPikMode {
                 cash_rate,
                 pik_rate,
             } => format!("PikMode.toggle({cash_rate}, {pik_rate})"),
-            PikMode::Split {
-                cash_fraction,
-                pik_fraction,
-            } => {
-                format!("PikMode.split(cash_fraction={cash_fraction}, pik_fraction={pik_fraction})")
+            PikMode::Split { cash_fraction } => {
+                format!("PikMode.split(cash_fraction={cash_fraction})")
             }
         }
     }
@@ -224,11 +219,11 @@ crate::bindings::macros::wire_methods!(
 crate::bindings::macros::py_getters!(PyPathStatistics("PathStatistics", module = "finstack_quant.valuations.instruments._merton_mc") |s| {
     default_rate -> f64 = s.inner.default_rate;
 
-    avg_default_time -> f64 = s.inner.avg_default_time;
+    avg_default_time -> Option<f64> = s.inner.avg_default_time;
 
-    avg_terminal_notional -> f64 = s.inner.avg_terminal_notional;
+    avg_terminal_notional -> Option<f64> = s.inner.avg_terminal_notional;
 
-    avg_recovery_rate -> f64 = s.inner.avg_recovery_rate;
+    avg_recovery_rate -> Option<f64> = s.inner.avg_recovery_rate;
 
     pik_exercise_rate -> f64 = s.inner.pik_exercise_rate;
 });
@@ -318,31 +313,30 @@ pub(crate) struct PyMertonMcCalibrationSpec {
 impl PyMertonMcCalibrationSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcCalibrationSpec.__init__")]
     #[new]
-    #[pyo3(signature = (target, parameter, low_paths=None, max_iterations=None, tolerance_pv=None, bracket=None, seed=None))]
+    #[pyo3(signature = (target, parameter, low_paths, max_iterations, tolerance_pv, bracket=None, seed=None))]
     #[pyo3(
-        text_signature = "(target, parameter, low_paths=None, max_iterations=None, tolerance_pv=None, bracket=None, seed=None)"
+        text_signature = "(target, parameter, low_paths, max_iterations, tolerance_pv, bracket=None, seed=None)"
     )]
     fn new(
         target: &Bound<'_, PyAny>,
         parameter: &str,
-        low_paths: Option<usize>,
-        max_iterations: Option<usize>,
-        tolerance_pv: Option<f64>,
+        low_paths: usize,
+        max_iterations: usize,
+        tolerance_pv: f64,
         bracket: Option<(f64, f64)>,
         seed: Option<u64>,
     ) -> PyResult<Self> {
         let py = target.py();
         let target = crate::bindings::json_bridge::py_to_serde(py, target, "BondQuoteInput")?;
-        let defaults = MertonMcCalibrationSpec::default();
         Ok(Self {
             inner: MertonMcCalibrationSpec {
                 target,
                 parameter: parse_label(parameter, "calibration parameter")?,
-                low_paths: low_paths.unwrap_or(defaults.low_paths),
-                max_iterations: max_iterations.unwrap_or(defaults.max_iterations),
-                tolerance_pv: tolerance_pv.unwrap_or(defaults.tolerance_pv),
-                bracket: bracket.or(defaults.bracket),
-                seed: seed.or(defaults.seed),
+                low_paths,
+                max_iterations,
+                tolerance_pv,
+                bracket,
+                seed,
             },
         })
     }

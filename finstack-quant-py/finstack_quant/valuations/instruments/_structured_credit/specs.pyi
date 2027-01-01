@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.dates import DayCount
 
 class BalloonSpec:
     """
@@ -349,6 +350,7 @@ class PrepaymentPenalty(_FactoryOnly):
     @staticmethod
     def yield_maintenance(
         *,
+        day_count: DayCount | str,
         reinvestment_rate: float | None = None,
         discount_curve_id: str | None = None,
         floor_pct: float | None = None,
@@ -359,6 +361,8 @@ class PrepaymentPenalty(_FactoryOnly):
 
         Parameters
         ----------
+        day_count : DayCount | str
+            Day-count convention used to measure the remaining yield-maintenance term.
         reinvestment_rate : float, optional
             Annual reinvestment rate as a decimal; ``None`` uses the curve's
             zero rate to maturity (then ``discount_curve_id`` is required).
@@ -379,13 +383,18 @@ class PrepaymentPenalty(_FactoryOnly):
         Raises
         ------
         ValueError
-            If neither a rate nor a curve is given, a rate or floor is
-            negative, or ``through`` is not a valid date.
+            If neither a rate nor a curve is given, ``day_count`` is invalid, a
+            rate or floor is negative, or ``through`` is not a valid date.
 
         Examples
         --------
+        >>> from finstack_quant.core.dates import DayCount
         >>> from finstack_quant.valuations.instruments import PrepaymentPenalty
-        >>> ym = PrepaymentPenalty.yield_maintenance(discount_curve_id="USD-OIS", floor_pct=1.0)
+        >>> ym = PrepaymentPenalty.yield_maintenance(
+        ...     day_count=DayCount.ACT_360,
+        ...     discount_curve_id="USD-OIS",
+        ...     floor_pct=1.0,
+        ... )
         >>> ym.kind, ym.floor_pct
         ('yield_maintenance', 1.0)
         """
@@ -580,6 +589,22 @@ class PrepaymentPenalty(_FactoryOnly):
         """
         ...
 
+    @property
+    def day_count(self) -> DayCount | None:
+        """
+        Yield-maintenance day-count convention.
+
+        Returns
+        -------
+        DayCount | None
+            Day count for yield maintenance, or ``None`` for other penalty kinds.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
 class SpecialServicingSpec:
     """
     Special-servicing state of a commercial mortgage at closing.
@@ -727,6 +752,8 @@ class LiquidationSpec:
         months_to_resolution: int,
         proceeds_pct: float,
         *,
+        resolution_date: datetime.date | str | None = None,
+        anchor: str | None = None,
         carry_cost_pct: float = 0.0,
         reperformance_prob: float = 0.0,
         modified_rate: float | None = None,
@@ -737,9 +764,14 @@ class LiquidationSpec:
         Parameters
         ----------
         months_to_resolution : int
-            Months from origination until the loan resolves.
+            Months from the chosen anchor until the loan resolves.
         proceeds_pct : float
             Gross liquidation proceeds in percent of the balance.
+        resolution_date : datetime.date | str | None, optional
+            Explicit calendar resolution date overriding ``months_to_resolution``.
+        anchor : str | None, optional
+            Date anchor label from which ``months_to_resolution`` is counted
+            (defaults to deal closing/origination anchor when ``None``).
         carry_cost_pct : float, optional
             Carry and disposition costs in percent of the balance, netted from
             the proceeds; ``0.0`` by default.
@@ -754,7 +786,8 @@ class LiquidationSpec:
         ------
         ValueError
             If a percent is outside ``[0, 100]``, the share is outside
-            ``[0, 1]`` or the rate is not finite.
+            ``[0, 1]``, ``anchor`` or ``resolution_date`` is invalid, or the
+            rate is not finite.
         """
         ...
 
@@ -847,6 +880,40 @@ class LiquidationSpec:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def resolution_date(self) -> datetime.date | None:
+        """
+        Explicit calendar resolution date, if specified.
+
+        Returns
+        -------
+        datetime.date | None
+            Explicit resolution date overriding ``months_to_resolution``, or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be converted.
+        """
+        ...
+
+    @property
+    def anchor(self) -> str:
+        """
+        Date anchor from which ``months_to_resolution`` is measured.
+
+        Returns
+        -------
+        str
+            Serialized ``LiquidationAnchor`` label.
+
+        Raises
+        ------
+        ValueError
+            If the anchor label cannot be serialized.
         """
         ...
 

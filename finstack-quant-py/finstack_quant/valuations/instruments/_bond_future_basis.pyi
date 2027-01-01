@@ -641,16 +641,90 @@ def ust_conversion_factor(
     >>> import datetime
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.valuations.instruments import Bond, ust_conversion_factor
-    >>> note = Bond.with_convention(
-    ...     "912828JR2",
-    ...     Money(100_000, "USD"),
-    ...     0.0375,
-    ...     datetime.date(2008, 11, 15),
-    ...     datetime.date(2018, 11, 15),
-    ...     "us_treasury",
-    ...     "USD-TREASURY",
+    >>> note = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("912828JR2")
+    ...     .notional(Money(100_000, "USD"))
+    ...     .issue_date(datetime.date(2008, 11, 15))
+    ...     .maturity(datetime.date(2018, 11, 15))
+    ...     .cashflow_spec({
+    ...         "fixed": {
+    ...             "coupon_type": "cash",
+    ...             "rate": "0.0375",
+    ...             "schedule": {
+    ...                 "frequency": {"count": 6, "unit": "months"},
+    ...                 "day_count": "act_act_isma",
+    ...                 "business_day_convention": "following",
+    ...                 "calendar_id": "usny",
+    ...                 "stub": "short_front",
+    ...                 "grid": "natural",
+    ...                 "payment_lag_days": 0,
+    ...                 "adjust_accrual_dates": False,
+    ...             },
+    ...         }
+    ...     })
+    ...     .build()
     ... )
     >>> ust_conversion_factor("ZN", note, datetime.date(2008, 12, 1))
     0.8357
+    """
+    ...
+
+def delivery_invoice(
+    future: BondFuture,
+    bond_id: str,
+    invoice_mark: float,
+    delivered_face: float,
+    delivery_date: datetime.date | str,
+    market: MarketContext,
+    as_of: datetime.date | str,
+) -> dict[str, Any]:
+    """
+    Compute the contractual delivery invoice for an assigned deliverable bond.
+
+    Parameters
+    ----------
+    future : BondFuture
+        Bond future contract governing the delivery window and deliverable basket.
+    bond_id : str
+        Identifier of the assigned eligible bond in ``future.deliverable_basket``.
+    invoice_mark : float
+        Official futures settlement price in points per 100 face (strictly positive).
+    delivered_face : float
+        Face amount delivered in the bond's currency (strictly positive).
+    delivery_date : datetime.date | str
+        Actual delivery date within ``[delivery_start, terms.settlement_date]``.
+    market : MarketContext
+        Market context used to resolve the bond's cashflow schedule and accrued interest.
+    as_of : datetime.date | str
+        Valuation/information date for schedule resolution.
+
+    Returns
+    -------
+    dict[str, Any]
+        Serialized ``BondFutureDeliveryInvoice`` dictionary containing clean
+        invoice, delivery accrued, dirty invoice, conversion factor, and metadata.
+
+    Raises
+    ------
+    ValueError
+        If ``bond_id`` is not in the basket, ``delivery_date`` lies outside the
+        delivery window, numeric inputs are non-finite or non-positive, or
+        accrual resolution fails.
+
+    Examples
+    --------
+    >>> import datetime
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.valuations.instruments import BondFuture, delivery_invoice
+    >>> fut = BondFuture.example()
+    >>> as_of = datetime.date(2025, 1, 15)
+    >>> mkt = MarketContext().insert(DiscountCurve.flat(fut.discount_curve_id, as_of, 0.04, "act_365f"))
+    >>> bond_id = fut.deliverable_basket[0]["bond"].id
+    >>> inv = delivery_invoice(fut, bond_id, 110.0, 100_000.0, fut.delivery_start, mkt, as_of)
+    >>> inv["total_invoice"] > 0.0
+    True
     """
     ...

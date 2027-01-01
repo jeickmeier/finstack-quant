@@ -40,6 +40,7 @@ from finstack_quant.scenarios import (
 )
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.valuations.instruments import Bond, price_instrument
+from tests._bond_factory import make_fixed_bond
 from tests.tests_typed_helpers import projection_curve
 
 AS_OF = "2025-01-15"
@@ -406,7 +407,7 @@ HORIZON_METHODS = [
 @pytest.mark.parametrize("instrument_kind", ["deposit", "bond"])
 def test_horizon_methods_support_standard_fixed_income_instruments(method: str, instrument_kind: str) -> None:
     instrument = (
-        Bond.fixed("HORIZON-BOND", Money(100.0, "USD"), 0.05, "2024-01-01", "2034-01-01", "none", "USD-OIS")
+        make_fixed_bond("HORIZON-BOND", Money(100.0, "USD"), 0.05, "2024-01-01", "2034-01-01", "none", "USD-OIS")
         if instrument_kind == "bond"
         else _deposit_json()
     )

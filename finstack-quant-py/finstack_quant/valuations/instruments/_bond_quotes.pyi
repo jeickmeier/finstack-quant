@@ -323,7 +323,7 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def asw_market(self) -> float | None:
         """
-        Par-par asset swap spread at the quoted price as a decimal, as on a Bloomberg ASW screen; ``None`` under the same rule as ``asw_par``, including on a plain floating-rate note.
+        Market (proceeds) asset swap spread at the quoted price as a decimal; ``None`` under the same rule as ``asw_par``, including on a plain floating-rate note.
 
         Returns
         -------
@@ -424,7 +424,7 @@ def compute_quotes(
         One ``BondQuoteInput``, a dict with exactly one key:
         ``clean_price_pct`` (percent of the principal owed at the quote date),
         ``dirty_price_currency`` (currency, for that same principal), ``ytm``, ``ytw``, ``z_spread``, ``discount_margin``, ``oas``,
-        ``asw_market``, ``i_spread`` or ``japanese_simple_yield`` (decimals, ``0.01`` =
+        ``asw_par``, ``asw_market``, ``i_spread`` or ``japanese_simple_yield`` (decimals, ``0.01`` =
         100bp).
 
     Returns
@@ -464,6 +464,56 @@ def compute_quotes(
     >>> from math import isclose
     >>> # Solver tolerance in price points per 100 of face.
     >>> isclose(back.clean_price_pct, 98.5, rel_tol=0, abs_tol=5e-7)
+    True
+    """
+    ...
+
+def price_from_asw_par(
+    bond: Bond,
+    market: MarketContext,
+    as_of: datetime.date | str,
+    asw_par: float,
+) -> float:
+    """
+    Convert a par-par asset swap spread into a bond dirty settlement price in currency units.
+
+    Supports deterministic fixed-coupon bullet or amortizing bonds without
+    custom cashflows or embedded exercise rights.
+
+    Parameters
+    ----------
+    bond : Bond
+        Fixed-coupon bullet or amortizing bond without custom cashflows or
+        embedded call/put options.
+    market : MarketContext
+        Market context supplying the bond's discount curve and swap curve.
+    as_of : datetime.date | str
+        Valuation date used to resolve settlement and entitled cashflows.
+    asw_par : float
+        Par asset swap spread as a decimal (``0.01`` = 100 bp).
+
+    Returns
+    -------
+    float
+        Dirty settlement price in the bond's currency.
+
+    Raises
+    ------
+    ValueError
+        If ``bond`` is floating, PIK, option-bearing, or uses custom cashflows,
+        or if ``asw_par`` is non-finite or ``as_of`` is invalid.
+    KeyError
+        If a required discount curve is missing from ``market``.
+
+    Examples
+    --------
+    >>> import datetime
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.valuations.instruments import Bond, price_from_asw_par
+    >>> bond = Bond.example()
+    >>> as_of = datetime.date(2025, 1, 15)
+    >>> market = MarketContext().insert(DiscountCurve.flat("USD-TREASURY", as_of, 0.04, "act_365f"))
+    >>> price_from_asw_par(bond, market, as_of, 0.0) > 0.0
     True
     """
     ...

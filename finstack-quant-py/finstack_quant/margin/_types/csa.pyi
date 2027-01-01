@@ -1654,6 +1654,22 @@ class OtcMarginSpec(_FactoryOnly):
         ...
 
     @property
+    def counterparty_id(self) -> str | None:
+        """Explicit counterparty identifier assigned to this bilateral trade, if any.
+
+        Returns
+        -------
+        str | None
+            Counterparty identifier set via :meth:`with_counterparty_id`, or
+            ``None`` when not explicitly assigned.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def base_currency(self) -> str:
         """ISO-4217 base currency of the underlying CSA specification.
 

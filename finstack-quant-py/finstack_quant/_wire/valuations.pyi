@@ -4558,7 +4558,129 @@ VarResult: TypeAlias = _host_VarResult | VarResultDict
 
 XccyConventions: TypeAlias = _host_XccyConventions | XccyConventionsDict
 
+class BarrierPdeConfig(TypedDict, total=False):
+    space_nodes: int
+    time_steps: int
+    rannacher_steps: int
+
+class BreakevenCdrConfig(TypedDict, total=False):
+    upper_bound: float
+    tolerance: float
+    max_iterations: int
+
+class CommodityMcParams(TypedDict, total=False):
+    initial_short_deviation: float
+    num_paths: int
+    seed: int
+    antithetic: bool
+
+class ConvertibleIvControls(TypedDict, total=False):
+    lower: float
+    upper: float
+    solver_tol: float
+    max_iters: int
+    residual_tol: float
+
+class FactorVintage(TypedDict, total=False):
+    factor_date: str
+    publication_date: str
+
+class FxBarrierObservation(TypedDict, total=False):
+    status: str
+    breach_date: str | None
+
+class FxOptionPremium(TypedDict, total=False):
+    amount: Any
+    payment_date: str
+    status: str
+
+class GenericPoolAssumptions(TypedDict, total=False):
+    wac: float
+    wam_months: int
+    wala_months: int
+    prepayment_spec: Any
+
+class HazardSpreadControls(TypedDict, total=False):
+    lower_shift: float
+    upper_shift: float
+    solver_tol: float
+    max_iters: int
+    residual_tol: float
+
+class IssuerCallState(TypedDict, total=False):
+    status: str
+    call_date: str | None
+
+class MbsPaymentRule(TypedDict, total=False):
+    delay_days: int
+    calendar_id: str | None
+
+class McOasSolverControls(TypedDict, total=False):
+    bracket: tuple[float, float]
+    spread_tolerance: float
+    max_iterations: int
+    price_residual_tolerance: float
+
+class OvernightRepoParams(TypedDict, total=False):
+    id: str
+    cash_amount: Any
+    collateral: Any
+    repo_rate: float
+    start_date: Any
+    calendar_id: str
+    discount_curve_id: str
+    day_count: Any
+    haircut: float | None
+
+class PrepaymentResponseSpec(TypedDict, total=False):
+    kind: str
+
+class RealYieldSolverControls(TypedDict, total=False):
+    tolerance: float
+    max_iterations: int
+
+class StarterProfileProvenance(TypedDict, total=False):
+    deal_type: str
+    profile_version: str
+    source: str
+
+class TbaDeliveryState(TypedDict, total=False):
+    status: str
+
+class TermRepoParams(TypedDict, total=False):
+    id: str
+    cash_amount: Any
+    collateral: Any
+    repo_rate: float
+    start_date: Any
+    maturity: Any
+    discount_curve_id: str
+    day_count: Any
+    haircut: float | None
+
+class TerminalPrincipalRule(TypedDict, total=False):
+    kind: str
+
 __all__ = [
+    "BarrierPdeConfig",
+    "BreakevenCdrConfig",
+    "CommodityMcParams",
+    "ConvertibleIvControls",
+    "FactorVintage",
+    "FxBarrierObservation",
+    "FxOptionPremium",
+    "GenericPoolAssumptions",
+    "HazardSpreadControls",
+    "IssuerCallState",
+    "MbsPaymentRule",
+    "McOasSolverControls",
+    "OvernightRepoParams",
+    "PrepaymentResponseSpec",
+    "RealYieldSolverControls",
+    "StarterProfileProvenance",
+    "TbaDeliveryState",
+    "TermRepoParams",
+    "TerminalPrincipalRule",
     "AblBalanceUpdate",
     "AblCollateralCategory",
     "AblReserve",

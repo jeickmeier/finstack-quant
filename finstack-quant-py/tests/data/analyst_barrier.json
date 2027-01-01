@@ -95,6 +95,7 @@
           "type": "continuous"
         },
         "option_type": "call",
+        "position": "long",
         "quantity": 1.0,
         "rebate": null,
         "rebate_timing": null,

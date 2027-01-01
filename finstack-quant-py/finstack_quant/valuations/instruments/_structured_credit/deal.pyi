@@ -35,6 +35,7 @@ from finstack_quant._wire.valuations import (
     Metadata,
     RecoverySpec,
     ScenarioPricingOverrides,
+    StarterProfileProvenance,
     StochasticDefaultSpec,
     StochasticPrepaySpec,
     TrancheReadvance,
@@ -398,19 +399,25 @@ class StructuredCredit(_FactoryOnly):
         ...
 
     def equity_metrics(
-        self, market: MarketContext, as_of: datetime.date, purchase_price_pct: float | None = None
+        self,
+        tranche_id: str,
+        market: MarketContext,
+        as_of: datetime.date,
+        purchase_price_pct: float,
     ) -> EquityMetrics:
         """
         Residual-class return analytics of the deterministic projection.
 
         Parameters
         ----------
+        tranche_id : str
+            Identifier of the target residual / equity tranche within the deal.
         market : MarketContext
             Curves and fixings for the projection and the NAV discounting.
         as_of : datetime.date
             Valuation date; the invested amount is dated here.
-        purchase_price_pct : float, optional
-            Entry price as a percent of the equity balance; par when omitted.
+        purchase_price_pct : float
+            Entry price as a percent of the equity balance (``100.0`` = par).
 
         Returns
         -------
@@ -419,9 +426,11 @@ class StructuredCredit(_FactoryOnly):
 
         Raises
         ------
+        KeyError
+            If ``tranche_id`` does not exist in the deal.
         ValueError
-            If the deal has no residual class, fails pricing validation, ``as_of``
-            is invalid, or ``purchase_price_pct`` is negative or not finite.
+            If the deal fails pricing validation, ``as_of`` is invalid, or
+            ``purchase_price_pct`` is negative or not finite.
         """
         ...
 
@@ -758,6 +767,103 @@ class StructuredCredit(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized.
+        """
+        ...
+
+    @property
+    def starter_profile(self) -> dict[str, Any] | None:
+        """
+        Provenance metadata recorded when the deal was initialized from a standard starter profile.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``StarterProfileProvenance`` mapping, or ``None`` for manually built deals.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    @property
+    def factor_mean_reversion(self) -> float | None:
+        """
+        Annual mean-reversion speed of the systematic factor under the product clock.
+
+        Returns
+        -------
+        float | None
+            Annual mean-reversion speed, or ``None`` when unset.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def include_same_day_cashflows(self) -> bool:
+        """
+        Whether cashflows payable on the valuation date are included in PV and repayment life.
+
+        Returns
+        -------
+        bool
+            ``True`` to include valuation-date cashflows; ``False`` for strictly future cashflows.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def stochastic_seed(self) -> int | None:
+        """
+        Explicit unsigned 64-bit Philox RNG seed for stochastic Monte Carlo pricing.
+
+        Returns
+        -------
+        int | None
+            Explicit seed, or ``None`` when provided via ``model_config.mc_seed_scenario``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def compute_draw_spread_attribution(self) -> bool:
+        """
+        Whether matched reference-path draw spread attribution is enabled for pools with stochastic revolvers.
+
+        Returns
+        -------
+        bool
+            ``True`` when draw spread attribution is requested.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def zero_z_spread_cs01(self) -> bool:
+        """
+        Whether tranche CS01 bumps are anchored around zero Z-spread rather than the solved Z-spread.
+
+        Returns
+        -------
+        bool
+            ``True`` when zero-Z-spread CS01 convention is enabled.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -2171,6 +2277,111 @@ class StructuredCreditBuilder(_FactoryOnly):
         ValueError
             If ``value`` does not match the expected shape or this builder
             was already consumed by :meth:`StructuredCreditBuilder.build`.
+        """
+        ...
+
+    def starter_profile(self, value: StarterProfileProvenance) -> StructuredCreditBuilder:
+        """
+        Set the starter-profile provenance metadata on the deal.
+
+        Parameters
+        ----------
+        value : StarterProfileProvenance
+            Serialized ``StarterProfileProvenance`` dict.
+
+        Returns
+        -------
+        StructuredCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is malformed or this builder was already consumed.
+        """
+        ...
+
+    def include_same_day_cashflows(self, value: bool) -> StructuredCreditBuilder:
+        """
+        Set the valuation-date cashflow entitlement cut.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` to include valuation-date cashflows; ``False`` for strictly future cashflows.
+
+        Returns
+        -------
+        StructuredCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If this builder was already consumed by :meth:`StructuredCreditBuilder.build`.
+        """
+        ...
+
+    def stochastic_seed(self, value: int) -> StructuredCreditBuilder:
+        """
+        Set the explicit unsigned 64-bit Philox RNG seed for stochastic pricing.
+
+        Parameters
+        ----------
+        value : int
+            Non-negative 64-bit integer seed.
+
+        Returns
+        -------
+        StructuredCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If this builder was already consumed by :meth:`StructuredCreditBuilder.build`.
+        """
+        ...
+
+    def compute_draw_spread_attribution(self, value: bool) -> StructuredCreditBuilder:
+        """
+        Set whether matched reference-path draw spread attribution is computed.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` to run counterfactual waterfall replay for draw spread attribution.
+
+        Returns
+        -------
+        StructuredCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If this builder was already consumed by :meth:`StructuredCreditBuilder.build`.
+        """
+        ...
+
+    def zero_z_spread_cs01(self, value: bool) -> StructuredCreditBuilder:
+        """
+        Set whether tranche CS01 bumps are anchored around zero Z-spread.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` to bump around zero Z-spread; ``False`` to bump around solved Z-spread.
+
+        Returns
+        -------
+        StructuredCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If this builder was already consumed by :meth:`StructuredCreditBuilder.build`.
         """
         ...
 

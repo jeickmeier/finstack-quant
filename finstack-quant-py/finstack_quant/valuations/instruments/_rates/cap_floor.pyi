@@ -661,6 +661,7 @@ class CapFloorBuilder(_FactoryOnly):
     ...     .maturity("2027-01-15")
     ...     .frequency(Tenor.quarterly())
     ...     .day_count(DayCount.ACT_360)
+    ...     .business_day_convention("modified_following")
     ...     .discount_curve_id("USD-OIS")
     ...     .forward_curve_id("USD-SOFR-3M")
     ...     .vol_surface_id("USD-CAP-VOL")

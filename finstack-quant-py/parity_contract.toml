@@ -743,6 +743,7 @@ public = [
     "VarResult",
     "calculate_schedule_im",
     "calculate_simm",
+    "calculate_simm_with_model",
     "calculate_var",
 ]
 # Instrument helpers live under the dedicated `instruments` submodule.
@@ -1167,6 +1168,7 @@ public = [
     "pool_report",
     "pool_report_field_units",
     "price_driver_fields",
+    "price_from_asw_par",
     "price_instrument",
     "risk_ladder",
     "scenario_table_field_units",
@@ -1179,6 +1181,8 @@ public = [
     "tranche_metrics",
     "tranche_oas",
     "tranche_scenario_table",
+    "calculate_yield_risk",
+    "delivery_invoice",
     "tranche_solve_field_units",
     "ust_conversion_factor",
     "validate_instrument_json",
@@ -2633,6 +2637,16 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 # Python paths; values say what the host reads in Rust. An entry that becomes a
 # Rust name must be removed.
 [parity.rust_names]
+"finstack_quant.valuations.instruments.AgencyMbsPassthrough.frozen_strip_z_spread" = "Method on AgencyMbsPassthrough delegating to Rust module-level free function mbs_passthrough::frozen_strip_z_spread."
+"finstack_quant.valuations.instruments.AgencyMbsPassthrough.frozen_strip_z_spread_from_clean" = "Method on AgencyMbsPassthrough delegating to Rust module-level free function mbs_passthrough::frozen_strip_z_spread_from_clean."
+"finstack_quant.valuations.instruments.ConvertibleBond.calculate_accrued_interest_with_ex_dates" = "Method on ConvertibleBond delegating to Rust module-level free function convertible::calculate_accrued_interest_with_ex_dates."
+"finstack_quant.valuations.instruments.ConvertibleBond.crr_domain_lower_bound" = "Method on ConvertibleBond delegating to Rust module-level free function convertible::crr_domain_lower_bound."
+"finstack_quant.valuations.instruments.ConvertibleBond.implied_hazard_spread" = "Method on ConvertibleBond delegating to Rust module-level free function convertible::implied_hazard_spread."
+"finstack_quant.valuations.instruments.ConvertibleBond.implied_vol_with_controls" = "Method on ConvertibleBond delegating to Rust module-level free function convertible::implied_vol_with_controls."
+"finstack_quant.valuations.instruments.DollarRoll.surviving_face_financing_rate" = "Method on DollarRoll delegating to Rust module-level free function dollar_roll::surviving_face_financing_rate."
+"finstack_quant.valuations.instruments.RevolvingCredit.facility_fee_bp_at" = "Method on RevolvingCredit delegating to Rust RevolvingCreditFees::facility_fee_bp_at."
+"finstack_quant.valuations.instruments.RevolvingCredit.weighted_average_cost_over_horizon" = "Method on RevolvingCredit delegating to Rust module-level free function revolving_credit::weighted_average_cost_over_horizon."
+"finstack_quant.valuations.instruments.TermLoan.evaluate_ytw" = "Method on TermLoan delegating to Rust module-level free function term_loan::evaluate_ytw."
 "finstack_quant.econ.nowcast_table" = "Python econ results are plain dicts; the free function converts the dict to Rust NowcastFit and calls NowcastFit::to_table."
 "finstack_quant.econ.conditional_var_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ConditionalVarFit and calls ConditionalVarFit::to_table."
 "finstack_quant.econ.event_reviews_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EventEvaluation and calls EventEvaluation::to_table."
@@ -3405,7 +3419,7 @@ renames = { coverage_tests = { js = "valuations.instruments.waterfallCoverageTes
 renames = { clo_standard = { js = "valuations.instruments.coverageRulesCloStandard", reason = "WASM `CoverageRules` values are plain objects; the Rust constructor or method is a free function" }, validate = { js = "valuations.instruments.coverageRulesValidate", reason = "WASM `CoverageRules` values are plain objects; the Rust constructor or method is a free function" } }
 
 [parity.members."finstack_quant.valuations.instruments.PrepaymentPenalty"]
-excluded = { discount_curve_id = "literal", floor_pct = "literal", pct = "literal", reinvestment_rate = "literal", schedule = "literal", through = "literal" }
+excluded = { day_count = "literal", discount_curve_id = "literal", floor_pct = "literal", pct = "literal", reinvestment_rate = "literal", schedule = "literal", through = "literal" }
 renames = { lockout = { js = "valuations.instruments.prepaymentPenaltyLockout", reason = "WASM `PrepaymentPenalty` values are plain objects; the Rust constructor or method is a free function" }, fixed = { js = "valuations.instruments.prepaymentPenaltyFixed", reason = "WASM `PrepaymentPenalty` values are plain objects; the Rust constructor or method is a free function" }, step_down = { js = "valuations.instruments.prepaymentPenaltyStepDown", reason = "WASM `PrepaymentPenalty` values are plain objects; the Rust constructor or method is a free function" }, yield_maintenance = { js = "valuations.instruments.prepaymentPenaltyYieldMaintenance", reason = "WASM `PrepaymentPenalty` values are plain objects; the Rust constructor or method is a free function" } }
 
 [parity.members."finstack_quant.valuations.instruments.PoolAsset"]
@@ -4064,7 +4078,7 @@ excluded = { all_positions = "literal", allow_shorting_candidates = "literal", f
 renames = { net_margin = { js = "margin.vmResultNetMargin", reason = "Rust calculates signed post minus collect margin" }, requires_call = { js = "margin.vmResultRequiresCall", reason = "Rust decides whether either direction requires a margin call" } }
 
 [parity.members."finstack_quant.margin.ClearingStatus"]
-excluded = { bilateral = "literal", cleared = "literal", is_bilateral = "literal", is_cleared = "literal" }
+excluded = { account_id = "literal", bilateral = "literal", ccp = "literal", cleared = "literal", cleared_partitioned = "literal", clearing_member_id = "literal", is_bilateral = "literal", is_cleared = "literal", service_id = "literal" }
 
 [parity.members."finstack_quant.margin.CollateralAssetClass"]
 excluded = { from_name = "literal" }
@@ -4134,7 +4148,7 @@ renames = { is_adequate = { js = "margin.marginUtilizationIsAdequate", reason = 
 
 [parity.members."finstack_quant.margin.NettingSetId"]
 renames = { counterparty_id = { js = "margin.nettingSetIdCounterpartyId", reason = "Rust resolves the legal counterparty across cleared and bilateral netting" } }
-excluded = { bilateral = "literal", cleared = "literal", ccp_id = "literal", csa_id = "literal", is_cleared = "literal" }
+excluded = { account_id = "literal", bilateral = "literal", ccp_id = "literal", cleared = "literal", cleared_partitioned = "literal", clearing_member_id = "literal", csa_id = "literal", is_cleared = "literal", service_id = "literal" }
 
 [parity.members."finstack_quant.margin.SaCcrNettingSetConfig"]
 renames = { margined = { js = "margin.saCcrNettingSetConfigMargined", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::margined constructor is a free function returning the object" }, unmargined = { js = "margin.saCcrNettingSetConfigUnmargined", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::unmargined constructor is a free function returning the object" }, validate = { js = "margin.saCcrNettingSetConfigValidate", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::validate method is a free function taking the object" } }

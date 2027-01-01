@@ -144,9 +144,12 @@ def test_mbs_issue_loan_age_has_no_default() -> None:
 
 def test_cmo_without_a_pool_needs_the_loan_age_at_issue() -> None:
     deal = AgencyCmo.example()
-    assert deal.collateral is None
-    aged = deal.to_builder().collateral_issue_loan_age_months(10).build()
-    assert aged.collateral_issue_loan_age_months == 10
-    assert AgencyCmo.from_json(aged.to_json()).collateral_issue_loan_age_months == 10
-    with pytest.raises(ValueError, match="collateral_issue_loan_age_months"):
-        deal.to_builder().collateral_issue_loan_age_months(None).build()
+    assert deal.collateral is not None
+    updated_pool = {**deal.collateral, "issue_loan_age_months": 10}
+    aged = deal.to_builder().collateral(updated_pool).build()
+    assert aged.collateral["issue_loan_age_months"] == 10
+    assert AgencyCmo.from_json(aged.to_json()).collateral["issue_loan_age_months"] == 10
+    wire = json.loads(aged.to_json())
+    del wire["instrument"]["spec"]["collateral"]
+    with pytest.raises(ValueError, match="collateral"):
+        AgencyCmo.from_json(json.dumps(wire))

@@ -471,6 +471,108 @@ impl PyConventionRegistry {
         Ok(PyXccyConventions { inner })
     }
 
+    #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.require_rate_index_on")]
+    #[pyo3(text_signature = "($self, id, governing_date)")]
+    fn require_rate_index_on<'py>(
+        &self,
+        py: Python<'py>,
+        id: &str,
+        governing_date: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let registry = global_registry()?;
+        let date = crate::bindings::date_utils::py_to_date(governing_date)?;
+        let dated = registry
+            .require_rate_index_on(&finstack_quant_core::types::IndexId::new(id), date)
+            .map_err(core_to_py)?;
+        serde_to_py(py, dated)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.resolve_cds_on")]
+    #[pyo3(text_signature = "($self, currency, doc_clause, governing_date)")]
+    fn resolve_cds_on<'py>(
+        &self,
+        py: Python<'py>,
+        currency: &Bound<'_, PyAny>,
+        doc_clause: &str,
+        governing_date: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let registry = global_registry()?;
+        let currency = crate::bindings::core::currency::extract_currency(currency)?;
+        let doc_clause: CdsDocClause =
+            crate::bindings::extract::parse_label(doc_clause, "CDS doc clause")?;
+        let date = crate::bindings::date_utils::py_to_date(governing_date)?;
+        let key = CdsConventionKey {
+            currency,
+            doc_clause,
+        };
+        let dated = registry.resolve_cds_on(&key, date).map_err(core_to_py)?;
+        serde_to_py(py, dated)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.require_swaption_on")]
+    #[pyo3(text_signature = "($self, id, governing_date)")]
+    fn require_swaption_on<'py>(
+        &self,
+        py: Python<'py>,
+        id: &str,
+        governing_date: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let registry = global_registry()?;
+        let date = crate::bindings::date_utils::py_to_date(governing_date)?;
+        let dated = registry
+            .require_swaption_on(&SwaptionConventionId::new(id), date)
+            .map_err(core_to_py)?;
+        serde_to_py(py, dated)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.require_inflation_swap_on")]
+    #[pyo3(text_signature = "($self, id, governing_date)")]
+    fn require_inflation_swap_on<'py>(
+        &self,
+        py: Python<'py>,
+        id: &str,
+        governing_date: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let registry = global_registry()?;
+        let date = crate::bindings::date_utils::py_to_date(governing_date)?;
+        let dated = registry
+            .require_inflation_swap_on(&InflationSwapConventionId::new(id), date)
+            .map_err(core_to_py)?;
+        serde_to_py(py, dated)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.require_ir_future_on")]
+    #[pyo3(text_signature = "($self, id, governing_date)")]
+    fn require_ir_future_on<'py>(
+        &self,
+        py: Python<'py>,
+        id: &str,
+        governing_date: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let registry = global_registry()?;
+        let date = crate::bindings::date_utils::py_to_date(governing_date)?;
+        let dated = registry
+            .require_ir_future_on(&IrFutureContractId::new(id), date)
+            .map_err(core_to_py)?;
+        serde_to_py(py, dated)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.require_xccy_on")]
+    #[pyo3(text_signature = "($self, id, governing_date)")]
+    fn require_xccy_on<'py>(
+        &self,
+        py: Python<'py>,
+        id: &str,
+        governing_date: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let registry = global_registry()?;
+        let date = crate::bindings::date_utils::py_to_date(governing_date)?;
+        let dated = registry
+            .require_xccy_on(&XccyConventionId::new(id), date)
+            .map_err(core_to_py)?;
+        serde_to_py(py, dated)
+    }
+
     fn __repr__(&self) -> String {
         "ConventionRegistry(global)".to_string()
     }

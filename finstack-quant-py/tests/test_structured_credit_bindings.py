@@ -31,6 +31,14 @@ SC_ENTRY_POINTS = (
     "tranche_solve_field_units",
 )
 
+_BREAKEVEN_CDR_CONFIG = {
+    "loss_threshold": {"amount": "1", "currency": "USD"},
+    "min_cdr": 0.0,
+    "max_cdr": 1.0,
+    "tolerance": 1e-6,
+    "max_iterations": 60,
+}
+
 # Both stochastic dimensions off collapses the OAS to a single deterministic
 # scenario (see `OasConfig::num_paths`), which keeps this fast. Every field is
 # required when a config is supplied; values track `OasConfig::default`.
@@ -202,7 +210,9 @@ def test_unknown_tranche_raises_key_error_not_panic() -> None:
     Missing identifiers map to ``KeyError`` per the binding error contract.
     """
     with pytest.raises(KeyError, match="NO_SUCH_TRANCHE"):
-        instruments.tranche_breakeven_cdr(_valid_deal_json(), "NO_SUCH_TRANCHE", _market(), "2024-01-01")
+        instruments.tranche_breakeven_cdr(
+            _valid_deal_json(), "NO_SUCH_TRANCHE", _market(), "2024-01-01", _BREAKEVEN_CDR_CONFIG
+        )
 
 
 def test_invalid_deal_reports_an_actionable_error() -> None:
@@ -217,7 +227,9 @@ def test_invalid_deal_reports_an_actionable_error() -> None:
     this test on the deal-validation behaviour it is actually about.
     """
     with pytest.raises(KeyError, match=r"(?i)calendar") as excinfo:
-        instruments.tranche_breakeven_cdr(_deal_json(), "CLONOTES-A", MarketContext(), "2024-01-01")
+        instruments.tranche_breakeven_cdr(
+            _deal_json(), "CLONOTES-A", MarketContext(), "2024-01-01", _BREAKEVEN_CDR_CONFIG
+        )
     message = str(excinfo.value)
     assert message.strip(), "the error message must not be empty"
 
@@ -225,6 +237,10 @@ def test_invalid_deal_reports_an_actionable_error() -> None:
 def test_malformed_json_raises_rather_than_panics() -> None:
     """Garbage input must be rejected cleanly at the boundary."""
     with pytest.raises(TypeError, match="typed instrument instance or a canonical instrument envelope dict"):
-        instruments.tranche_breakeven_cdr("{not valid json", "CLONOTES-A", MarketContext(), "2024-01-01")
+        instruments.tranche_breakeven_cdr(
+            "{not valid json", "CLONOTES-A", MarketContext(), "2024-01-01", _BREAKEVEN_CDR_CONFIG
+        )
     with pytest.raises(ValueError, match=r"(?i)json|parse|expected"):
-        instruments.tranche_breakeven_cdr({"not": "an envelope"}, "CLONOTES-A", MarketContext(), "2024-01-01")
+        instruments.tranche_breakeven_cdr(
+            {"not": "an envelope"}, "CLONOTES-A", MarketContext(), "2024-01-01", _BREAKEVEN_CDR_CONFIG
+        )

@@ -48,12 +48,13 @@ from finstack_quant.portfolio import (
 )
 from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec
 from finstack_quant.valuations.instruments import Bond
+from tests._bond_factory import make_fixed_bond
 
 AS_OF = dt.date(2025, 1, 15)
 
 
 def _bond(bond_id: str = "B1") -> Bond:
-    return Bond.fixed(
+    return make_fixed_bond(
         bond_id, Money(1_000_000.0, "USD"), 0.05, dt.date(2024, 1, 15), dt.date(2034, 1, 15), "none", "USD-OIS"
     )
 

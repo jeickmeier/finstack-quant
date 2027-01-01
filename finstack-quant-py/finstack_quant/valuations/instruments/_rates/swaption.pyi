@@ -569,6 +569,7 @@ class SwaptionBuilder(_FactoryOnly):
     ...     rate="0.04",
     ...     frequency=Tenor.semi_annual(),
     ...     day_count=DayCount.THIRTY_360,
+    ...     business_day_convention="modified_following",
     ...     start="2025-01-15",
     ...     end="2030-01-15",
     ... )
@@ -579,6 +580,7 @@ class SwaptionBuilder(_FactoryOnly):
     ...     spread_bp="0",
     ...     frequency=Tenor.quarterly(),
     ...     day_count=DayCount.ACT_360,
+    ...     business_day_convention="modified_following",
     ...     start="2025-01-15",
     ...     end="2030-01-15",
     ... )

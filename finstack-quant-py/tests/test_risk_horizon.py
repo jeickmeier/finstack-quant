@@ -19,7 +19,7 @@ from finstack_quant.scenarios import (
     horizon_breakeven,
 )
 from finstack_quant.statements import ModelBuilder
-from finstack_quant.valuations.instruments import Bond
+from tests._bond_factory import make_fixed_bond
 
 _HORIZON = Path(__file__).parents[2] / "finstack-quant/scenarios/schemas/scenarios/1/horizon_result.schema.json"
 
@@ -166,7 +166,7 @@ def test_missing_index_tenor_leaves_the_forecast_unchanged() -> None:
 def test_horizon_breakeven_tabular_exports() -> None:
     as_of = datetime.date(2025, 1, 15)
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
-    bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS")
+    bond = make_fixed_bond("NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS")
     hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
     rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
     breakeven = horizon_breakeven(bond, market, as_of, hold, rise)

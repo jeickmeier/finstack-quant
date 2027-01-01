@@ -20,6 +20,7 @@ True
 
 from __future__ import annotations
 
+import datetime
 from typing import Any, Literal
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
@@ -1614,6 +1615,239 @@ class ConventionRegistry:
         >>> from finstack_quant.valuations.market import ConventionRegistry
         >>> try:
         ...     ConventionRegistry().require_xccy("NOPE")
+        ... except KeyError:
+        ...     print("missing")
+        missing
+        """
+        ...
+
+    def require_rate_index_on(
+        self,
+        id: str,
+        governing_date: datetime.date | str,
+    ) -> dict[str, Any]:
+        """
+        Look up a dated rate-index convention effective on ``governing_date``.
+
+        Parameters
+        ----------
+        id : str
+            Exact case-sensitive rate-index identifier (for example ``"USD-SOFR"``).
+        governing_date : datetime.date | str
+            Governing trade, issue, contract, or rule-application date.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DatedConvention[RateIndexConventions]`` containing
+            ``edition``, ``effective_from``, ``effective_to``, ``provenance``,
+            and ``record``.
+
+        Raises
+        ------
+        KeyError
+            If ``id`` is not registered.
+        ValueError
+            If ``governing_date`` is invalid or no single dated entry covers it.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.market import ConventionRegistry
+        >>> entry = ConventionRegistry().require_rate_index_on("USD-SOFR", "2025-01-15")
+        >>> entry["record"]["currency"]
+        'USD'
+        """
+        ...
+
+    def resolve_cds_on(
+        self,
+        currency: Currency | str,
+        doc_clause: CdsDocClause,
+        governing_date: datetime.date | str,
+    ) -> dict[str, Any]:
+        """
+        Resolve a dated CDS convention effective on ``governing_date``.
+
+        Parameters
+        ----------
+        currency : Currency | str
+            Contract currency or ISO-4217 code (``"USD"``, ``"EUR"``).
+        doc_clause : CdsDocClause
+            Exact ISDA documentation clause registered for ``currency``.
+        governing_date : datetime.date | str
+            Governing trade, issue, contract, or rule-application date.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DatedConvention[CdsConventionSpec]`` with ``edition``,
+            effective interval bounds, ``provenance``, and ``record``.
+
+        Raises
+        ------
+        KeyError
+            If no convention exists for ``(currency, doc_clause)``.
+        ValueError
+            If ``currency``, ``doc_clause``, or ``governing_date`` is invalid or
+            no single dated entry covers ``governing_date``.
+        TypeError
+            If ``currency`` is neither a ``Currency`` nor a ``str``.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.market import ConventionRegistry
+        >>> entry = ConventionRegistry().resolve_cds_on("USD", "cr14", "2025-01-15")
+        >>> entry["record"]["frequency"]
+        {'count': 3, 'unit': 'months'}
+        """
+        ...
+
+    def require_swaption_on(
+        self,
+        id: str,
+        governing_date: datetime.date | str,
+    ) -> dict[str, Any]:
+        """
+        Look up a dated swaption convention effective on ``governing_date``.
+
+        Parameters
+        ----------
+        id : str
+            Exact case-sensitive swaption convention identifier.
+        governing_date : datetime.date | str
+            Governing convention date.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DatedConvention[SwaptionConventions]`` dictionary.
+
+        Raises
+        ------
+        KeyError
+            If ``id`` is not registered.
+        ValueError
+            If ``governing_date`` is invalid or no single dated entry covers it.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.market import ConventionRegistry
+        >>> try:
+        ...     ConventionRegistry().require_swaption_on("NOPE", "2025-01-15")
+        ... except KeyError:
+        ...     print("missing")
+        missing
+        """
+        ...
+
+    def require_inflation_swap_on(
+        self,
+        id: str,
+        governing_date: datetime.date | str,
+    ) -> dict[str, Any]:
+        """
+        Look up a dated zero-coupon inflation-swap convention effective on ``governing_date``.
+
+        Parameters
+        ----------
+        id : str
+            Exact case-sensitive inflation-swap convention identifier.
+        governing_date : datetime.date | str
+            Governing convention date.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DatedConvention[InflationSwapConventions]`` dictionary.
+
+        Raises
+        ------
+        KeyError
+            If ``id`` is not registered.
+        ValueError
+            If ``governing_date`` is invalid or no single dated entry covers it.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.market import ConventionRegistry
+        >>> try:
+        ...     ConventionRegistry().require_inflation_swap_on("NOPE", "2025-01-15")
+        ... except KeyError:
+        ...     print("missing")
+        missing
+        """
+        ...
+
+    def require_ir_future_on(
+        self,
+        id: str,
+        governing_date: datetime.date | str,
+    ) -> dict[str, Any]:
+        """
+        Look up a dated interest-rate-future convention effective on ``governing_date``.
+
+        Parameters
+        ----------
+        id : str
+            Exact case-sensitive IR future contract identifier (e.g. ``"CME:SR3"``).
+        governing_date : datetime.date | str
+            Governing convention date.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DatedConvention[IrFutureConventions]`` dictionary.
+
+        Raises
+        ------
+        KeyError
+            If ``id`` is not registered.
+        ValueError
+            If ``governing_date`` is invalid or no single dated entry covers it.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.market import ConventionRegistry
+        >>> try:
+        ...     ConventionRegistry().require_ir_future_on("NOPE", "2025-01-15")
+        ... except KeyError:
+        ...     print("missing")
+        missing
+        """
+        ...
+
+    def require_xccy_on(
+        self,
+        id: str,
+        governing_date: datetime.date | str,
+    ) -> dict[str, Any]:
+        """
+        Look up a dated cross-currency basis-swap convention effective on ``governing_date``.
+
+        Parameters
+        ----------
+        id : str
+            Exact case-sensitive cross-currency convention identifier.
+        governing_date : datetime.date | str
+            Governing convention date.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DatedConvention[XccyConventions]`` dictionary.
+
+        Raises
+        ------
+        KeyError
+            If ``id`` is not registered.
+        ValueError
+            If ``governing_date`` is invalid or no single dated entry covers it.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.market import ConventionRegistry
+        >>> try:
+        ...     ConventionRegistry().require_xccy_on("NOPE", "2025-01-15")
         ... except KeyError:
         ...     print("missing")
         missing

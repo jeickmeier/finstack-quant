@@ -67,3 +67,22 @@ py_builder_setters!(PyEquityBuilder("EquityBuilder", module = "finstack_quant.va
 py_py_getters!(PyEquity("Equity", module = "finstack_quant.valuations.instruments._equity_spot") |s, py, 'py| {
     discrete_dividends -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.discrete_dividends);
 });
+
+#[pymethods]
+impl PyEquity {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._equity_spot", "Equity.forward_price_per_share")]
+    #[pyo3(text_signature = "($self, market, as_of, delivery_date)")]
+    fn forward_price_per_share(
+        &self,
+        market: PyRef<'_, crate::bindings::core::market_data::context::PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        delivery_date: &Bound<'_, PyAny>,
+    ) -> PyResult<crate::bindings::core::money::PyMoney> {
+        let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
+        let delivery_date = crate::bindings::date_utils::py_to_date(delivery_date)?;
+        self.inner
+            .forward_price_per_share(&market.inner, as_of, delivery_date)
+            .map(crate::bindings::core::money::PyMoney::from_inner)
+            .map_err(crate::errors::core_to_py)
+    }
+}

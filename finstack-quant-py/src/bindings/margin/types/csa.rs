@@ -434,6 +434,7 @@ py_getters!(PyOtcMarginSpec("OtcMarginSpec", module = "finstack_quant.margin._ty
     is_cleared -> bool = s.inner.is_cleared();
     is_bilateral -> bool = s.inner.is_bilateral();
     ccp -> Option<&str> = s.inner.ccp();
+    counterparty_id -> Option<&str> = s.inner.counterparty_id.as_deref();
     base_currency -> String = s.inner.base_currency().to_string();
 });
 

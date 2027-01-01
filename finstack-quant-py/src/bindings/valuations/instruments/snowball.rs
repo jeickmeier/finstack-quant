@@ -24,13 +24,7 @@ py_typed_instrument!(
 );
 
 py_getters!(PySnowball("Snowball", module = "finstack_quant.valuations.instruments._snowball") |s| {
-    initial_coupon -> f64 = s.inner.initial_coupon;
-
-    gearing -> f64 = s.inner.gearing;
-
-    coupon_floor -> f64 = s.inner.coupon_floor;
-
-    coupon_cap -> Option<f64> = s.inner.coupon_cap;
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
@@ -47,16 +41,21 @@ py_builder_setters!(PySnowballBuilder("SnowballBuilder", module = "finstack_quan
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     variant(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "variant")?;
     } => |b| b.variant(value);
-    initial_coupon(value: f64) => |b| b.initial_coupon(value);
     fixed_rate(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::money::decimal_from_py(value)?;
     } => |b| b.fixed_rate(value);
-    gearing(value: f64) => |b| b.gearing(value);
-    coupon_floor(value: f64) => |b| b.coupon_floor(value);
-    coupon_cap(value: Option<f64>) => |b| b.coupon_cap_opt(value);
+    coupon_floor(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::core::money::decimal_from_py(value)?;
+    } => |b| b.coupon_floor(value);
+    coupon_cap(value: Option<&Bound<'_, PyAny>>) {
+        let value = value.map(crate::bindings::core::money::decimal_from_py).transpose()?;
+    } => |b| b.coupon_cap_opt(value);
     notional(value: &PyMoney) => |b| b.notional(value.inner);
     start_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -84,6 +83,8 @@ py_builder_setters!(PySnowballBuilder("SnowballBuilder", module = "finstack_quan
 py_py_getters!(PySnowball("Snowball", module = "finstack_quant.valuations.instruments._snowball") |s, py, 'py| {
     variant -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.variant);
     fixed_rate -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.fixed_rate);
+    coupon_floor -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.coupon_floor);
+    coupon_cap -> PyResult<Option<Bound<'py, PyAny>>> = s.inner.coupon_cap.map(|d| crate::bindings::core::money::decimal_to_py(py, d)).transpose();
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.payment_dates);
 });

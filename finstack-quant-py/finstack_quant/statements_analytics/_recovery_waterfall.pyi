@@ -360,8 +360,16 @@ def recovery_waterfall(
     >>> _ = builder.periods("2025..2025", None)
     >>> _ = builder.value("ebitda", [("2025", 100.0)])
     >>> _ = builder.value("cash", [("2025", 20.0)])
-    >>> bond = Bond.fixed(
-    ...     "1L", Money(400.0, Currency("USD")), 0.06, date(2024, 1, 1), date(2029, 12, 31), "short_front", "USD-OIS"
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("1L")
+    ...     .notional(Money(400.0, Currency("USD")))
+    ...     .issue_date(date(2024, 1, 1))
+    ...     .maturity(date(2029, 12, 31))
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
     ... )
     >>> _ = builder.add_debt("1L", bond)
     >>> model = builder.build()

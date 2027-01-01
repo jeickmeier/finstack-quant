@@ -28,7 +28,7 @@ from finstack_quant.core.market_data import (
     MarketContext,
 )
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import InflationLinkedBond, InflationSwap, price_instrument
+from finstack_quant.valuations.instruments import Bond, InflationLinkedBond, InflationSwap, price_instrument
 
 _EUR_SERIES = {
     "series_id": "EU-HICP",
@@ -148,6 +148,7 @@ def _stub(base: float) -> InflationSwap:
                     "inflation_series": _USD_SERIES,
                     "discount_curve_id": "USD-OIS",
                     "day_count": "act_365f",
+                    "business_day_convention": "unadjusted",
                     "side": "pay",
                     "lag": {"months": 3},
                     "interpolation": "step",
@@ -202,8 +203,14 @@ def test_stub_rejects_zero_cpi() -> None:
         _stub(0.0)
 
 
-def _linker(maturity: str, frequency: str, knots: list[tuple[float, float]]) -> float:
-    bond = (
+def _linker(
+    maturity: str,
+    frequency: str,
+    knots: list[tuple[float, float]],
+    *,
+    nominal_clean_price_pct: float | None = None,
+) -> float:
+    builder = (
         InflationLinkedBond
         .builder()
         .id("CPI-BOND")
@@ -225,8 +232,45 @@ def _linker(maturity: str, frequency: str, knots: list[tuple[float, float]]) -> 
         .inflation_series(_USD_SERIES)
         .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": 100.0}})
         .attributes({})
-        .build()
     )
+    if nominal_clean_price_pct is not None:
+        benchmark = (
+            Bond
+            .builder()
+            .id("NOM-BENCH")
+            .notional(Money(1_000_000.0, Currency("USD")))
+            .issue_date("2025-01-01")
+            .maturity(maturity)
+            .cashflow_spec({
+                "fixed": {
+                    "coupon_type": "cash",
+                    "rate": "0",
+                    "schedule": {
+                        "frequency": {"count": 1, "unit": "years"},
+                        "day_count": "30_360",
+                        "business_day_convention": "unadjusted",
+                        "calendar_id": "usny",
+                        "stub": "none",
+                        "grid": "natural",
+                        "payment_lag_days": 0,
+                        "adjust_accrual_dates": False,
+                    },
+                }
+            })
+            .quote_compounding("periodic(1)")
+            .discount_curve_id("USD-OIS")
+            .settlement_convention({
+                "settlement_days": 0,
+                "settlement_calendar_id": "usny",
+                "ex_coupon_days": 0,
+                "ex_coupon_after_record": False,
+                "ex_coupon_calendar_id": "usny",
+            })
+            .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": nominal_clean_price_pct}})
+            .build()
+        )
+        builder = builder.nominal_benchmark_bond(benchmark)
+    bond = builder.build()
     market = MarketContext().insert(
         DiscountCurve("USD-OIS", "2025-01-01", knots, day_count="act_365f", interp="log_linear", extrapolation="extend")
     )
@@ -266,16 +310,23 @@ def _linker(maturity: str, frequency: str, knots: list[tuple[float, float]]) -> 
 )
 def test_linker_fisher_breakeven(df: float, expected: float) -> None:
     # Offline 120-digit Decimal, exact input DF. The par real coupon yields
-    # 4.04% effective. Fisher uses reciprocal maturity DF divided by 1.0404
-    # less one. Allow 1e-12 for the real-yield solve.
-    actual = _linker("2026-01-01", "6M", [(0.0, 1.0), (0.5, 0.9950371902099892), (1.0, df)])
+    # 4.04% effective; the 1y zero-coupon nominal benchmark priced at 100*df
+    # has annual yield 1/df - 1. Fisher uses (1/df) / 1.0404 - 1.
+    # Allow 1e-12 for the real-yield solve.
+    actual = _linker(
+        "2026-01-01",
+        "6M",
+        [(0.0, 1.0), (0.5, 0.9950371902099892), (1.0, df)],
+        nominal_clean_price_pct=100.0 * df,
+    )
     assert abs(actual - expected) < 1e-12
 
 
-def test_linker_rejects_unrepresentable_nominal_yield() -> None:
-    # A one-month DF of 1e-27 gives a nominal annual factor beyond binary64.
-    with pytest.raises(RuntimeError, match=r"breakeven_inflation.*rate_from_df overflowed"):
-        _linker("2025-02-01", "1M", [(0.0, 1.0), (0.08493150684931507, 1e-27)])
+def test_linker_requires_nominal_benchmark_bond() -> None:
+    # Breakeven inflation rejects implicit curve-zero fallback and requires an
+    # explicit comparable nominal benchmark bond (Rec 05 §4).
+    with pytest.raises(ValueError, match=r"breakeven_inflation.*nominal_benchmark_bond"):
+        _linker("2026-01-01", "6M", [(0.0, 1.0), (0.5, 0.9950371902099892), (1.0, 0.970873786407767)])
 
 
 def _cpi_market(one_year: float, two_year: float, unrelated: float) -> MarketContext:
@@ -336,6 +387,7 @@ def test_cpi_metric_attribution(one_year: float, two_year: float, shift_bp: floa
         .inflation_series(_USD_SERIES)
         .discount_curve_id("USD-OIS")
         .day_count("act_365f")
+        .business_day_convention("unadjusted")
         .side("pay")
         .lag("none")
         .interpolation("step")

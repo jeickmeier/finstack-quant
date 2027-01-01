@@ -30,6 +30,7 @@ from finstack_quant.valuations.instruments import (
     convertible_spot_ladder,
     price_instrument,
 )
+from tests._bond_factory import make_fixed_bond
 
 DAY = date(2025, 3, 17)
 MARKET = (
@@ -244,7 +245,7 @@ def test_convertible_ladder_keeps_position_values_separate_from_ratios() -> None
 
 
 def test_pik_toggle_plots_engine_shares_in_ascending_sweep_order() -> None:
-    bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+    bond = make_fixed_bond("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
     runs = {
         assets: bond.price_merton_mc(
             MertonMcConfig(

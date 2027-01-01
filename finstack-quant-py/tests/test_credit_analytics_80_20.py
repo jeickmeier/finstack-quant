@@ -49,7 +49,8 @@ from finstack_quant.statements_analytics import (
     run_sensitivity,
     score_statement,
 )
-from finstack_quant.valuations.instruments import Bond, RevolvingCredit, TermLoan
+from finstack_quant.valuations.instruments import RevolvingCredit, TermLoan
+from tests._bond_factory import make_fixed_bond
 from tests.tests_typed_helpers import projection_curve
 
 if TYPE_CHECKING:
@@ -279,13 +280,15 @@ def test_slice4_capital_structure_upgrades_and_recovery_waterfall() -> None:
     b.value_money("leases", [(q, Money(50_000.0, "USD")) for q in QUARTERS])
     b.add_debt(
         "SENIOR",
-        Bond.fixed(
+        make_fixed_bond(
             "SENIOR", Money(300_000.0, usd), 0.06, date(2024, 1, 1), date(2028, 12, 31), "short_front", "USD-OIS"
         ),
     )
     b.add_debt(
         "SUB",
-        Bond.fixed("SUB", Money(200_000.0, usd), 0.10, date(2024, 1, 1), date(2030, 12, 31), "short_front", "USD-OIS"),
+        make_fixed_bond(
+            "SUB", Money(200_000.0, usd), 0.10, date(2024, 1, 1), date(2030, 12, 31), "short_front", "USD-OIS"
+        ),
     )
     doc = json.loads(b.build().to_json())
     doc["capital_structure"]["waterfall"] = {

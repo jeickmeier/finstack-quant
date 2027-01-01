@@ -38,6 +38,8 @@ py_getters!(PyCommodityAsianOption("CommodityAsianOption", module = "finstack_qu
 
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
 
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
 });
 
 py_builder_setters!(PyCommodityAsianOptionBuilder("CommodityAsianOptionBuilder", module = "finstack_quant.valuations.instruments._commodity_asian_option") |slf| {
@@ -51,6 +53,9 @@ py_builder_setters!(PyCommodityAsianOptionBuilder("CommodityAsianOptionBuilder",
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     averaging_method(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "averaging_method")?;
     } => |b| b.averaging_method(value);

@@ -12,11 +12,13 @@ from finstack_quant.core.market_data import FxPairConvention, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.models import IvControls
 from finstack_quant._wire.valuations import (
     FxDeltaConvention,
     FxForwardTradeDateParams,
     FxOptionDelivery,
     FxOptionParams,
+    FxOptionPremium,
     FxSpotBasis,
     InstrumentPricingOverrides,
     ScenarioPricingOverrides,
@@ -358,6 +360,7 @@ class FxForward(_FactoryOnly):
         ...     "trade_date": "2025-01-15",
         ...     "tenor": Tenor.parse("3M"),
         ...     "notional": Money(1_000_000.0, "EUR"),
+        ...     "contract_rate": 1.12,
         ...     "domestic_discount_curve_id": "USD-OIS",
         ...     "foreign_discount_curve_id": "EUR-OIS",
         ...     "base_calendar_id": "target2",
@@ -366,8 +369,8 @@ class FxForward(_FactoryOnly):
         ...     "business_day_convention": "modified_following",
         ...     "preserve_business_eom": False,
         ... })
-        >>> fwd.contract_rate is None
-        True
+        >>> fwd.contract_rate
+        1.12
         """
         ...
     def with_forward_points(self, spot_rate: float, forward_points: float) -> FxForward:
@@ -513,14 +516,14 @@ class FxForward(_FactoryOnly):
         """
         ...
     @property
-    def contract_rate(self) -> float | None:
+    def contract_rate(self) -> float:
         """
         Contract forward rate (quote per base).
 
         Returns
         -------
-        float | None
-            The rate, or ``None`` when at-market.
+        float
+            The fixed contractual forward exchange rate.
 
         Notes
         -----
@@ -1388,6 +1391,7 @@ class FxOption(_FactoryOnly):
         market: MarketContext,
         as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
         target_price: float,
+        controls: IvControls,
     ) -> float:
         """
         Implied volatility that reproduces ``target_price`` (mirrors Rust
@@ -1402,6 +1406,9 @@ class FxOption(_FactoryOnly):
         target_price : float
             Observed option PV in quote currency (same scaling as the value
             :func:`price_instrument` returns).
+        controls : dict[str, Any]
+            Serialized ``IvControls`` solver controls (initial guess, tolerance,
+            bounds, and iteration limit).
 
         Returns
         -------
@@ -1412,8 +1419,27 @@ class FxOption(_FactoryOnly):
         ------
         KeyError
             If a curve or the spot is missing from ``market``.
+        ValueError
+            If ``as_of`` or ``controls`` is invalid.
         RuntimeError
             If the root search does not converge (price outside no-arbitrage bounds).
+        """
+        ...
+
+    @property
+    def booked_premium(self) -> dict[str, Any] | None:
+        """
+        Booked option premium specification, when recorded on the contract.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``BookedOptionPremium`` mapping, or ``None`` when unset.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
         """
         ...
 
@@ -1638,6 +1664,7 @@ class FxOptionBuilder(_FactoryOnly):
     ...     .option_type("call")
     ...     .delta_convention({"premium_currency": "USD"})
     ...     .expiry("2025-06-15")
+    ...     .day_count("act_365f")
     ...     .notional(Money(1_000_000.0, Currency("EUR")))
     ...     .domestic_discount_curve_id("USD-OIS")
     ...     .foreign_discount_curve_id("EUR-OIS")
@@ -1929,6 +1956,27 @@ class FxOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the builder was already consumed by ``build()``.
+        """
+        ...
+    def booked_premium(self, value: FxOptionPremium | None) -> FxOptionBuilder:
+        """
+        Set the booked option premium specification.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``BookedOptionPremium`` dict, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxOptionBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by ``build()`` or ``value`` does
+            not deserialize as ``BookedOptionPremium``.
         """
         ...
     def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> FxOptionBuilder:

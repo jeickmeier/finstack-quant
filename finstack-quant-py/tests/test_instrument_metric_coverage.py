@@ -11,7 +11,8 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.valuations import ValuationResult, calculate_var
-from finstack_quant.valuations.instruments import AssetBackedFacility, AssetPool, Bond, MarketHistory, price_instrument
+from finstack_quant.valuations.instruments import AssetBackedFacility, AssetPool, MarketHistory, price_instrument
+from tests._bond_factory import make_fixed_bond
 from tests.tests_typed_helpers import CASES, pricing_inputs, pricing_source
 
 
@@ -100,7 +101,7 @@ def test_facility_hazard_risk_uses_collateral_curve(metric: str) -> None:
     day = facility.closing_date
     usd = Currency("USD")
     # Replace the assumed-default pool with one borrower whose bond uses the hazard curve.
-    bond = Bond.fixed("Borrower", Money(100_000_000, usd), 0.07, day, "2029-01-15", "none", "USD-OIS")
+    bond = make_fixed_bond("Borrower", Money(100_000_000, usd), 0.07, day, "2029-01-15", "none", "USD-OIS")
     borrower = bond.to_builder().credit_curve_id("BORROWER-HZ").build()
     pool = AssetPool("Pool", "clo", usd).with_instruments(bonds=[borrower])
     facility = facility.to_builder().collateral(pool).build()

@@ -11,6 +11,7 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 from finstack_quant._wire.valuations import (
     BermudanCallProvision,
     InstrumentPricingOverrides,
+    IssuerCallState,
     RangeAccrualTerms,
     ScenarioPricingOverrides,
 )
@@ -328,6 +329,36 @@ class CallableRangeAccrual(_FactoryOnly):
         """
         ...
 
+    @property
+    def call_state(self) -> dict[str, Any] | None:
+        """Read the recorded issuer call exercise state, if any.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``IssuerCallState`` dictionary, or ``None`` when uncalled.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class CallableRangeAccrualBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -414,6 +445,26 @@ class CallableRangeAccrualBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def call_state(self, value: IssuerCallState | None) -> CallableRangeAccrualBuilder:
+        """Set the recorded issuer call exercise state.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``IssuerCallState`` dictionary, or ``None`` to clear.
+
+        Returns
+        -------
+        CallableRangeAccrualBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is malformed or the builder has been consumed.
         """
         ...
 
@@ -505,5 +556,24 @@ class CallableRangeAccrualBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> CallableRangeAccrualBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        CallableRangeAccrualBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
         """
         ...

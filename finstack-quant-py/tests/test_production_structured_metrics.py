@@ -53,6 +53,7 @@ def test_cox_pool_prices_annual_intensities_above_one() -> None:
             "log_loading": 0,
             "mean_reversion": 0,
         }
+        spec["stochastic_seed"] = 42
         deal = StructuredCredit.from_json(json.dumps(f["instrument"]))
         result = deal.price_stochastic(market, f["as_of"], num_paths=8, antithetic=True)
         assert result.expected_loss.amount == pytest.approx(expected_loss, abs=1e-4, rel=0)
@@ -152,7 +153,7 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
         "prepay_beta": 7.0,
         "credit_loading": 0.3,
         "seed": "42",
-        "tolerance": 1e-10,
+        "tolerance": 1e-12,
     }
     oas = tranche_oas(deal, tranche_id, market, as_of, clean, config)
     assert abs(oas.oas) < 1e-8

@@ -11,8 +11,10 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    FxSpotBasis,
     AtHitPayment,
     BarrierType,
+    FxBarrierObservation,
     InstrumentPricingOverrides,
     Monitoring,
     OptionType,
@@ -424,17 +426,19 @@ class FxBarrierOption(_FactoryOnly):
         ...
 
     @property
-    def observed_barrier_breached(self) -> bool | None:
-        """Read the contract's observed barrier breached.
+    def barrier_observation(self) -> dict[str, Any] | None:
+        """Read the contract's processed barrier observation state.
 
         Returns
         -------
-        bool | None
-            Processed breach history, independent of the settlement of earned cash.
+        dict[str, Any] | None
+            Serialized ``FxBarrierObservation`` state recording observed breach
+            history independent of earned-cash settlement, or ``None`` when unset.
 
-        Notes
-        -----
-        This property does not raise.
+        Raises
+        ------
+        ValueError
+            If the stored observation state cannot be serialized.
         """
         ...
 
@@ -566,6 +570,51 @@ class FxBarrierOption(_FactoryOnly):
         -------
         str
             FX volatility surface ID
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spot_basis(self) -> dict[str, object]:
+        """Read the contract's FX spot quoting basis.
+
+        Returns
+        -------
+        dict[str, object]
+            Serialized ``FxSpotBasis`` describing the spot quote convention.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_date(self) -> date:
+        """Read the contract's cash settlement payment date.
+
+        Returns
+        -------
+        date
+            Contractual settlement date for option payout or premium cashflows.
 
         Notes
         -----
@@ -802,13 +851,14 @@ class FxBarrierOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def observed_barrier_breached(self, value: bool | None) -> FxBarrierOptionBuilder:
-        """Set the contract's observed barrier breached.
+    def barrier_observation(self, value: FxBarrierObservation | None) -> FxBarrierOptionBuilder:
+        """Set the contract's processed barrier observation state.
 
         Parameters
         ----------
-        value : bool | None
-            Processed breach history, independent of the settlement of earned cash.
+        value : dict[str, Any] | None
+            Serialized ``FxBarrierObservation`` state, or ``None`` when no
+            observation history is supplied.
 
         Returns
         -------
@@ -1088,5 +1138,64 @@ class FxBarrierOptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> FxBarrierOptionBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        FxBarrierOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def spot_basis(self, value: FxSpotBasis) -> FxBarrierOptionBuilder:
+        """Set the contract's FX spot quoting basis.
+
+        Parameters
+        ----------
+        value : FxSpotBasis
+            Serialized ``FxSpotBasis`` specifying the spot quote convention.
+
+        Returns
+        -------
+        FxBarrierOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str) -> FxBarrierOptionBuilder:
+        """Set the contract's cash settlement payment date.
+
+        Parameters
+        ----------
+        value : date | str
+            Contractual settlement date (``datetime.date`` or ISO-8601 string).
+
+        Returns
+        -------
+        FxBarrierOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be parsed or the builder has been consumed.
         """
         ...

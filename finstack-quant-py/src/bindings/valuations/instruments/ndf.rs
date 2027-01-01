@@ -43,7 +43,7 @@ py_getters!(PyNdf("Ndf", module = "finstack_quant.valuations.instruments._ndf") 
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
-    contract_rate -> Option<f64> = s.inner.contract_rate;
+    contract_rate -> f64 = s.inner.contract_rate;
 
     domestic_discount_curve_id -> String = s.inner.domestic_discount_curve_id.to_string();
 
@@ -89,7 +89,7 @@ py_builder_setters!(PyNdfBuilder("NdfBuilder", module = "finstack_quant.valuatio
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
     notional(value: &PyMoney) => |b| b.notional(value.inner);
-    contract_rate(value: Option<f64>) => |b| b.contract_rate_opt(value);
+    contract_rate(value: f64) => |b| b.contract_rate(value);
     domestic_discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.domestic_discount_curve_id(value);

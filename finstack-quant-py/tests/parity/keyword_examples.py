@@ -139,7 +139,7 @@ def _instruments(calls: _Calls) -> None:
             "usage_fee_bp": "10",
         },
         "covenants": {"cash_sweeps": [], "draw_stop_dates": [], "margin_steps": [], "pik_toggles": []},
-        "oid_eir": {"include_fees": False},
+        "oid_eir": {"integral_fees": []},
         "call_schedule": {"calls": []},
         "custom_cashflows": cf.bond(),
         "sabr_params": SabrParameters(0.2, 1.0, 0.3, -0.2),
@@ -180,6 +180,7 @@ def _instruments(calls: _Calls) -> None:
         "rating": "BBB",
         "oc_trigger": trigger,
         "ic_trigger": trigger,
+        "stochastic_seed": 42,
     }
     # Start each setter with a fresh receiver. Reuse the typed getter where
     # available and supply actual optional terms for non-nullable setters.
@@ -213,7 +214,7 @@ def _instruments(calls: _Calls) -> None:
     run = deal.run_simulation(_market(), CLOSE)
     calls.restore(run.diagnostics)
     calls.restore(run.tranches["A"])
-    calls(deal.equity_metrics, _market(), CLOSE)
+    calls(deal.equity_metrics, "E", _market(), CLOSE, 100.0)
     calls(deal.pool.weighted_avg_maturity, CLOSE)
     calls(deal.pool.assets_by_obligor, "O1")
     calls(deal.pool.assets_by_industry, "healthcare")
@@ -224,7 +225,17 @@ def _instruments(calls: _Calls) -> None:
     args = (sc._valid_deal_json(), "CLONOTES-A", sc._market(), "2024-01-01")
     metrics = calls(ins.tranche_metrics, *args)
     calls(ins.tranche_oas, *args, metrics.clean_price_pct, sc._DETERMINISTIC_OAS_CONFIG)
-    calls(ins.tranche_breakeven_cdr, *args)
+    calls(
+        ins.tranche_breakeven_cdr,
+        *args,
+        {
+            "loss_threshold": {"amount": "1.0", "currency": "USD"},
+            "min_cdr": 0.0,
+            "max_cdr": 0.5,
+            "tolerance": 1e-4,
+            "max_iterations": 50,
+        },
+    )
     calls(ins.tranche_scenario_table, *args, {"cprs": [0.10], "cdrs": [0.02], "severities": [0.40]})
     calls(ins.Swaption.example().forward_swap_rate, rates._market(), rates.AS_OF)
     calls(ins.FxForward.example().with_forward_points, 1.1, 0.0025)
@@ -268,8 +279,15 @@ def _instruments(calls: _Calls) -> None:
         ins.price_instrument(equity_opt, equity_market, equity_day).price,
         {"max_vol": 5.0, "vol_tol": 1e-12, "price_abs_tol": 1e-8, "price_rel_tol": 1e-10, "max_iterations": 100},
     )
-    fx_opt, fx_market, fx_day = ins.FxOption.example(), fx._fx_market(), "2025-01-15"
-    calls(fx_opt.implied_vol, fx_market, fx_day, ins.price_instrument(fx_opt, fx_market, fx_day).price)
+    fx_opt = ins.FxOption.example().to_builder().expiry("2026-01-15").build()
+    fx_market, fx_day = fx._fx_market(), "2025-01-15"
+    calls(
+        fx_opt.implied_vol,
+        fx_market,
+        fx_day,
+        ins.price_instrument(fx_opt, fx_market, fx_day).price,
+        {"max_vol": 5.0, "vol_tol": 1e-12, "price_abs_tol": 1e-8, "price_rel_tol": 1e-10, "max_iterations": 100},
+    )
     calls(ins.EquityOption.example().option_market_params, fx._equity_market(), "2024-01-15")
 
     def config() -> Any:
@@ -291,7 +309,12 @@ def _instruments(calls: _Calls) -> None:
     calls(config().endogenous_hazard, credit.EndogenousHazardSpec.tabular([2.0], [0.01]))
     calls(config().dynamic_recovery, credit.DynamicRecoverySpec.constant(0.4))
     calls(config().toggle_model, credit.ToggleExerciseModel.threshold("leverage", 0.8, "above"))
-    calls(config().calibration, ins.MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500))
+    calls(
+        config().calibration,
+        ins.MertonMcCalibrationSpec(
+            {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=40, tolerance_pv=0.05
+        ),
+    )
     calls(config().cashflow_dfs, [(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
     calls(calls.samples["InstrumentCashflowEnvelope"].native_pv_by_period, build_periods("2025Q1..Q2"))
     calls.restore(calls.samples["BondBreakevenLadder"].rows[0])
@@ -346,8 +369,91 @@ def _instruments(calls: _Calls) -> None:
     empty_schedule = CashFlowSchedule.from_flows([], None, CashFlowMeta.from_json('{"representation": "projected"}'))
     calls(loan.oid_schedule, empty_schedule)
     calls(loan.prepayment_price, empty_schedule, rates_market, "2025-01-15", "ordinary")
-    rc_oid = ins.RevolvingCredit.example().oid_schedule()
+    calls(loan.evaluate_ytw, cf.bond(), rates_market, "2025-01-15", Money(1_000_000.0, "USD"))
+    rc = ins.RevolvingCredit.example()
+    rc_oid = rc.oid_schedule()
     calls(rc_oid.roll, Money(100_000.0, "USD"), "2025-01-01", "2025-04-01")
+    calls(rc.weighted_average_cost_over_horizon, rev.market(), rev.AS_OF, "2026-01-15")
+    calls(rc.facility_fee_bp_at, rev.AS_OF)
+    calls(rc.lc_fee_bp_at, rev.AS_OF)
+    calls(rc.lc_outstanding_at, rev.AS_OF)
+
+    mbs = ins.AgencyMbsPassthrough.example()
+    mbs_day = "2024-01-15"
+    mbs_mkt = MarketContext().insert(DiscountCurve.flat(mbs.discount_curve_id, mbs_day, 0.04, "act_365f"))
+    mbs_price = ins.price_instrument(mbs, mbs_mkt, mbs_day).price
+    mbs_ctrl = {
+        "bracket": (-0.05, 0.20),
+        "spread_tolerance": 1e-8,
+        "max_iterations": 100,
+        "price_residual_tolerance": 1e-2,
+    }
+    calls(mbs.frozen_strip_z_spread, mbs_price, mbs_mkt, mbs_day, mbs_ctrl)
+    calls(mbs.frozen_strip_z_spread_from_clean, 100.0, mbs_mkt, mbs_day, mbs_ctrl)
+    calls(ins.AgencyTba.example().physical_exchange, "buy")
+    roll = ins.DollarRoll.example()
+    roll_mkt = MarketContext().insert(DiscountCurve.flat(roll.discount_curve_id, day, 0.04, "act_365f"))
+    calls(roll.surviving_face_financing_rate, roll_mkt, roll.discount_curve_id)
+
+    cb, cb_mkt = cv._bond(), cv._market(100.0)
+    calls(cb.parity_as_of, cb_mkt, cv.AS_OF)
+    calls(cb.conversion_premium_as_of, cb_mkt, 1100.0, cv.AS_OF)
+    calls(cb.crr_domain_lower_bound, cb_mkt, cv.AS_OF, "tree")
+    calls(cb.calculate_accrued_interest_with_ex_dates, cb_mkt, cv.AS_OF, None)
+    cb_px = ins.price_instrument(cb, cb_mkt, cv.AS_OF).price
+    cb_quoted = (
+        cb
+        .to_builder()
+        .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": cb_px / cb.notional.amount * 100.0}})
+        .build()
+    )
+    calls(
+        cb_quoted.implied_vol_with_controls,
+        cb_mkt,
+        cv.AS_OF,
+        {"lower": 0.05, "upper": 1.5, "solver_tol": 1e-6, "max_iters": 100, "residual_tol": 1e-1},
+        "tree",
+    )
+    calls(
+        cb_quoted.implied_hazard_spread,
+        cb_mkt,
+        cv.AS_OF,
+        {"lower_shift": -0.02, "upper_shift": 0.5, "solver_tol": 1e-6, "max_iters": 100, "residual_tol": 1e-1},
+        "tree",
+    )
+
+    eq = ins.Equity.example()
+    eq_mkt = (
+        MarketContext()
+        .insert(DiscountCurve.flat(eq.discount_curve_id, day, 0.04, "act_365f"))
+        .insert_price(eq.spot_id or eq.ticker, 100.0, "USD")
+        .insert_price(eq.div_yield_id or "AAPL-DIV", 0.01)
+    )
+    calls(eq.forward_price_per_share, eq_mkt, day, "2026-01-15")
+
+    ilb = (
+        ins.InflationLinkedBond
+        .example()
+        .to_builder()
+        .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": 100.0}})
+        .build()
+    )
+    ilb_ctrl = {
+        "lower_bound": -0.2,
+        "upper_bound": 0.5,
+        "yield_tolerance": 1e-10,
+        "price_residual_tolerance": 1e-4,
+        "max_iterations": 100,
+    }
+    calls(ilb.real_yield_with_convention, 100.0, day, "street", ilb_ctrl)
+    calls(ilb.real_duration_with_convention, day, "street", ilb_ctrl)
+    nom_bond = ins.Bond.example()
+    ilb_mkt = (
+        MarketContext()
+        .insert(DiscountCurve.flat(ilb.discount_curve_id, day, 0.04, "act_365f"))
+        .insert(DiscountCurve.flat(nom_bond.discount_curve_id, day, 0.04, "act_365f"))
+    )
+    calls(ilb.breakeven_inflation_vs_bond, nom_bond, 100.0, ilb_mkt, day)
 
 
 _TABLES = ("to_arrow", "to_pandas", "to_polars", "to_pyarrow")
@@ -1071,7 +1177,12 @@ def _valuations(calls: _Calls) -> None:
     from tests.test_valuations_composite_sc_market import _fixed_spec
 
     from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
-    from finstack_quant.valuations import ValuationResult, calculate_schedule_im, calculate_simm
+    from finstack_quant.valuations import (
+        ValuationResult,
+        calculate_schedule_im,
+        calculate_simm,
+        calculate_simm_with_model,
+    )
     from finstack_quant.valuations.instruments import InterestRateSwap
     from finstack_quant.valuations.market import ConventionRegistry
 
@@ -1080,6 +1191,10 @@ def _valuations(calls: _Calls) -> None:
         calls(registry.require_inflation_swap, "USD-CPI")
         calls(registry.require_ir_future, "CME:SR3")
         calls(registry.require_xccy, "EUR/USD-XCCY")
+        calls(registry.require_swaption_on, "USD", "2025-01-15")
+        calls(registry.require_inflation_swap_on, "USD-CPI", "2025-01-15")
+        calls(registry.require_ir_future_on, "CME:SR3", "2025-01-15")
+        calls(registry.require_xccy_on, "EUR/USD-XCCY", "2025-01-15")
     elif calls.module.endswith(".composite"):
         market = MarketContext()
         basket = _fixed_spec().initialize(market, "2025-01-01").instrument
@@ -1094,6 +1209,16 @@ def _valuations(calls: _Calls) -> None:
         market = MarketContext().insert(DiscountCurve.flat("USD-OIS", date, 0.04, "act_365f"))
         market.insert(ForwardCurve.flat("USD-SOFR-3M", date, 0.045, "act_360"))
         calls(calculate_simm, [InterestRateSwap.example()], market, date)
+        calls(
+            calculate_simm_with_model,
+            [InterestRateSwap.example()],
+            market,
+            date,
+            version="v2_6",
+            mpor_days=10,
+            currency="USD",
+            model="discounting",
+        )
         calls(calculate_schedule_im, [InterestRateSwap.example()], market, date, currency="USD")
 
 

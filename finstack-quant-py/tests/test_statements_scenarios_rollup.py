@@ -24,7 +24,7 @@ from finstack_quant.statements_analytics import (
     ScenarioSet,
     evaluate_scenario_set,
 )
-from finstack_quant.valuations.instruments import Bond
+from tests._bond_factory import make_fixed_bond
 
 QUARTERS = [f"2025Q{q}" for q in range(1, 5)]
 
@@ -42,7 +42,7 @@ def _bond_model() -> object:
     builder = ModelBuilder("bond-scenarios")
     builder.add_debt(
         "BOND",
-        Bond.fixed(
+        make_fixed_bond(
             "BOND", Money(10_000.0, Currency("USD")), 0.05, date(2025, 1, 1), date(2030, 1, 1), "short_front", "USD-OIS"
         ),
     )

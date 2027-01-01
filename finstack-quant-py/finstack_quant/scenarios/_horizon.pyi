@@ -460,7 +460,16 @@ class HorizonBreakeven(_FactoryOnly):
     >>> from finstack_quant.valuations.instruments import Bond
     >>> as_of = datetime.date(2025, 1, 15)
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
-    >>> bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS")
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("NOTE")
+    ...     .issue_date(as_of)
+    ...     .maturity(datetime.date(2030, 1, 15))
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
+    ... )
     >>> hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
     >>> rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
     >>> breakeven = horizon_breakeven(bond, market, as_of, hold, rise)
@@ -619,8 +628,15 @@ class HorizonBreakeven(_FactoryOnly):
         >>> from finstack_quant.valuations.instruments import Bond
         >>> as_of = datetime.date(2025, 1, 15)
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
-        >>> bond = Bond.fixed(
-        ...     "NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS"
+        >>> bond = (
+        ...     Bond
+        ...     .example()
+        ...     .to_builder()
+        ...     .id("NOTE")
+        ...     .issue_date(as_of)
+        ...     .maturity(datetime.date(2030, 1, 15))
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
         ... )
         >>> hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
         >>> rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)

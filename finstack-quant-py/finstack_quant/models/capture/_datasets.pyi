@@ -739,7 +739,7 @@ class PathDataset(_FactoryOnly):
         """Summarize each per-path outcome over the retained paths.
 
         One row per outcome in the order of :meth:`outcomes_table`: ``pv``,
-        ``settlement``, ``draw_option_cost``, ``control``,
+        ``settlement``, ``draw_spread_attribution``, ``control``,
         ``termination_step``, then the named product outcomes. A path counts
         for an outcome when it records one, so the ``termination_step`` count
         is the number of paths that stopped before the horizon (such as early

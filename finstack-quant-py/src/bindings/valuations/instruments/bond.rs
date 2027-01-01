@@ -2,7 +2,6 @@
 
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
-use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::extract::parse_label;
@@ -36,58 +35,6 @@ py_typed_instrument!(
 
 #[pymethods]
 impl PyBond {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.from_cashflows")]
-    #[staticmethod]
-    #[pyo3(signature = (id, schedule, quote_day_count, quote_compounding, discount_curve_id, quoted_clean_price_pct=None))]
-    fn from_cashflows(
-        id: &str,
-        schedule: &crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule,
-        quote_day_count: &Bound<'_, PyAny>,
-        quote_compounding: &Bound<'_, PyAny>,
-        discount_curve_id: &str,
-        quoted_clean_price_pct: Option<f64>,
-    ) -> PyResult<Self> {
-        let quote_day_count = extract_day_count(quote_day_count)?;
-        let quote_compounding = extract_compounding(quote_compounding)?;
-        finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
-            id,
-            schedule.inner.clone(),
-            quote_day_count,
-            quote_compounding,
-            discount_curve_id,
-            quoted_clean_price_pct,
-        )
-        .map(|inner| Self { inner })
-        .map_err(core_to_py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.fixed")]
-    #[staticmethod]
-    #[pyo3(
-        text_signature = "(id, notional, coupon_rate, issue_date, maturity, stub, discount_curve_id)"
-    )]
-    fn fixed(
-        id: &str,
-        notional: PyRef<'_, PyMoney>,
-        coupon_rate: &Bound<'_, PyAny>,
-        issue_date: &Bound<'_, PyAny>,
-        maturity: &Bound<'_, PyAny>,
-        stub: &Bound<'_, PyAny>,
-        discount_curve_id: &str,
-    ) -> PyResult<Self> {
-        let inner = finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
-            id,
-            notional.inner,
-            rate_from_py(coupon_rate, "coupon_rate")?,
-            py_to_date(issue_date)?,
-            py_to_date(maturity)?,
-            extract_stub_kind_or(stub, StubKind::ShortFront)?,
-            discount_curve_id,
-        )
-        .map_err(core_to_py)?;
-        Ok(Self { inner })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.with_stub")]
     #[pyo3(text_signature = "($self, stub)")]
     fn with_stub(&self, stub: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -97,47 +44,6 @@ impl PyBond {
                 .clone()
                 .with_stub(extract_stub_kind_or(stub, StubKind::ShortFront)?),
         })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.with_convention")]
-    #[staticmethod]
-    #[pyo3(
-        text_signature = "(id, notional, coupon_rate, issue_date, maturity, convention, discount_curve_id)"
-    )]
-    fn with_convention(
-        id: &str,
-        notional: PyRef<'_, PyMoney>,
-        coupon_rate: &Bound<'_, PyAny>,
-        issue_date: &Bound<'_, PyAny>,
-        maturity: &Bound<'_, PyAny>,
-        convention: &str,
-        discount_curve_id: &str,
-    ) -> PyResult<Self> {
-        let inner =
-            finstack_quant_valuations::instruments::fixed_income::bond::Bond::with_convention(
-                id,
-                notional.inner,
-                rate_from_py(coupon_rate, "coupon_rate")?,
-                py_to_date(issue_date)?,
-                py_to_date(maturity)?,
-                parse_label::<finstack_quant_valuations::instruments::fixed_income::BondConvention>(
-                    convention,
-                    "convention",
-                )?,
-                discount_curve_id,
-            )
-            .map_err(core_to_py)?;
-        Ok(Self { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.floating")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(params)")]
-    fn floating(params: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let params = py_to_serde(params.py(), params, "FloatingBondParams")?;
-        finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating(params)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.floating_with_convention")]

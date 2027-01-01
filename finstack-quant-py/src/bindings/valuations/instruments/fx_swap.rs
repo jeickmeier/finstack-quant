@@ -52,9 +52,9 @@ py_getters!(PyFxSwap("FxSwap", module = "finstack_quant.valuations.instruments._
 
     foreign_discount_curve_id -> String = s.inner.foreign_discount_curve_id.to_string();
 
-    near_rate -> Option<f64> = s.inner.near_rate;
+    near_rate -> f64 = s.inner.near_rate;
 
-    far_rate -> Option<f64> = s.inner.far_rate;
+    far_rate -> f64 = s.inner.far_rate;
 
     base_calendar_id -> Option<String> = s
         .inner
@@ -92,8 +92,8 @@ py_builder_setters!(PyFxSwapBuilder("FxSwapBuilder", module = "finstack_quant.va
     foreign_discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.foreign_discount_curve_id(value);
-    near_rate(value: Option<f64>) => |b| b.near_rate_opt(value);
-    far_rate(value: Option<f64>) => |b| b.far_rate_opt(value);
+    near_rate(value: f64) => |b| b.near_rate(value);
+    far_rate(value: f64) => |b| b.far_rate(value);
     base_calendar_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.base_calendar_id_opt(value);

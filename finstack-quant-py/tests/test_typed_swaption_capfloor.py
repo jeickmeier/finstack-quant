@@ -113,6 +113,7 @@ class TestCapFloorTyped:
             .maturity(datetime.date(2027, 1, 15))
             .frequency(Tenor.quarterly())
             .day_count(DayCount.ACT_360)
+            .business_day_convention("modified_following")
             .calendar_id("nyse")
             .discount_curve_id("USD-OIS")
             .forward_curve_id("USD-SOFR-3M")

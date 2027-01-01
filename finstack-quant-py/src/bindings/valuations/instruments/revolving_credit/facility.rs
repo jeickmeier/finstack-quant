@@ -68,6 +68,55 @@ impl PyRevolvingCredit {
             .map(super::super::term_loan::PyOidSchedule::from_inner)
             .map_err(core_to_py)
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.weighted_average_cost_over_horizon")]
+    #[pyo3(text_signature = "($self, market, as_of, horizon_end)")]
+    fn weighted_average_cost_over_horizon(
+        &self,
+        py: Python<'_>,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        horizon_end: &Bound<'_, PyAny>,
+    ) -> PyResult<f64> {
+        let market = &market.inner;
+        let as_of = py_to_date(as_of)?;
+        let horizon_end = py_to_date(horizon_end)?;
+        py.detach(|| {
+            finstack_quant_valuations::instruments::fixed_income::revolving_credit::weighted_average_cost_over_horizon(
+                &self.inner,
+                market,
+                as_of,
+                horizon_end,
+            )
+        })
+        .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.facility_fee_bp_at")]
+    #[pyo3(text_signature = "($self, date)")]
+    fn facility_fee_bp_at(&self, date: &Bound<'_, PyAny>) -> PyResult<f64> {
+        self.inner
+            .fees
+            .facility_fee_bp_at(py_to_date(date)?)
+            .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.lc_fee_bp_at")]
+    #[pyo3(text_signature = "($self, date)")]
+    fn lc_fee_bp_at(&self, date: &Bound<'_, PyAny>) -> PyResult<f64> {
+        self.inner
+            .lc_fee_bp_at(py_to_date(date)?)
+            .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.lc_outstanding_at")]
+    #[pyo3(text_signature = "($self, date)")]
+    fn lc_outstanding_at(&self, date: &Bound<'_, PyAny>) -> PyResult<PyMoney> {
+        self.inner
+            .lc_outstanding_at(py_to_date(date)?)
+            .map(PyMoney::from_inner)
+            .map_err(core_to_py)
+    }
 }
 
 py_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.valuations.instruments._revolving_credit.facility") |s| {

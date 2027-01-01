@@ -78,6 +78,8 @@ impl PyStochasticPricingResult {
 crate::bindings::macros::py_getters!(PyStochasticPricingResult("StochasticPricingResult", module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result") |s| {
     npv -> PyMoney = PyMoney::from_inner(s.inner.npv);
 
+    clean_price -> Option<f64> = s.inner.clean_price;
+
     dirty_price -> Option<f64> = s.inner.dirty_price;
 
     expected_loss -> PyMoney = PyMoney::from_inner(s.inner.expected_loss);
@@ -94,10 +96,14 @@ crate::bindings::macros::py_getters!(PyStochasticPricingResult("StochasticPricin
 
     num_paths -> usize = s.inner.num_paths;
 
+    discounting_basis -> PyResult<String> = crate::bindings::extract::label(&s.inner.discounting_basis);
+
+    projection_measure -> PyResult<String> = crate::bindings::extract::label(&s.inner.projection_measure);
+
     unfunded_draw_path_fraction -> f64 = s.inner.unfunded_draw_path_fraction;
 
     expected_collateral_draws -> PyMoney = PyMoney::from_inner(s.inner.expected_collateral_draws);
 
-    draw_option_cost -> PyMoney = PyMoney::from_inner(s.inner.draw_option_cost);
-    draw_option_cost_std_error -> f64 = s.inner.draw_option_cost_std_error;
+    draw_spread_attribution -> Option<PyMoney> = s.inner.draw_spread_attribution.map(PyMoney::from_inner);
+    draw_spread_attribution_std_error -> Option<f64> = s.inner.draw_spread_attribution_std_error;
 });

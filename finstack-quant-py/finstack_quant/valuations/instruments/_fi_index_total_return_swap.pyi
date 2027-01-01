@@ -414,6 +414,21 @@ class FiIndexTotalReturnSwap(_FactoryOnly):
         ...
 
     @property
+    def vm_mark_id(self) -> str | None:
+        """Read the optional variation-margin mark identifier for carry/collateral alignment.
+
+        Returns
+        -------
+        str | None
+            Market scalar identifier for the latest settled VM mark, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def margin_spec(self) -> dict[str, object] | str | None:
         """Read the contract's margin spec.
 
@@ -609,6 +624,26 @@ class FiIndexTotalReturnSwapBuilder(_FactoryOnly):
         ----------
         value : str | None
             Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final one. A reset on a non-business day of the schedule's calendar is read on the next business day. Historical endpoints require exact observations; no yield-based history is inferred.
+
+        Returns
+        -------
+        FiIndexTotalReturnSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def vm_mark_id(self, value: str | None) -> FiIndexTotalReturnSwapBuilder:
+        """Set the optional variation-margin mark identifier.
+
+        Parameters
+        ----------
+        value : str | None
+            Market scalar identifier supplying the latest settled VM mark, or ``None`` to clear.
 
         Returns
         -------

@@ -389,13 +389,13 @@ class CommodityForward(_FactoryOnly):
         ...
 
     @property
-    def contract_price(self) -> float | None:
+    def contract_price(self) -> float:
         """Read the contract's contract price.
 
         Returns
         -------
-        float | None
-            Contract price (entry/trade price K). If None, the forward is treated as **at-market** (K = F), meaning NPV ≈ 0 at inception (like a newly opened futures position). If Some(K), the forward is **off-market** and NPV reflects the mark-to-market difference: sign × (F - K) × Q × M × DF.
+        float
+            Contractual entry/trade price K in the commodity's quote units.
 
         Notes
         -----
@@ -724,13 +724,13 @@ class CommodityForwardBuilder(_FactoryOnly):
         """
         ...
 
-    def contract_price(self, value: float | None) -> CommodityForwardBuilder:
+    def contract_price(self, value: float) -> CommodityForwardBuilder:
         """Set the contract's contract price.
 
         Parameters
         ----------
-        value : float | None
-            Contract price (entry/trade price K). If None, the forward is treated as **at-market** (K = F), meaning NPV ≈ 0 at inception (like a newly opened futures position). If Some(K), the forward is **off-market** and NPV reflects the mark-to-market difference: sign × (F - K) × Q × M × DF.
+        value : float
+            Contractual entry/trade price K in the commodity's quote units.
 
         Returns
         -------

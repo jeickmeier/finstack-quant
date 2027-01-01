@@ -377,7 +377,17 @@ class CapitalStructureCashflowsPlots(_ObjectPlots):
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.statements import Evaluator, ModelBuilder, WaterfallSpec
     >>> from finstack_quant.valuations.instruments import Bond
-    >>> bond = Bond.fixed("A", Money(100.0, "USD"), 0.06, date(2025, 1, 1), date(2025, 12, 31), "short_front", "OIS")
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("A")
+    ...     .notional(Money(100.0, "USD"))
+    ...     .issue_date(date(2025, 1, 1))
+    ...     .maturity(date(2025, 12, 31))
+    ...     .discount_curve_id("OIS")
+    ...     .build()
+    ... )
     >>> builder = ModelBuilder("issuer").periods("2025Q1..Q4", None)
     >>> _ = builder.value("cash", [(q, 30.0) for q in ("2025Q1", "2025Q2", "2025Q3", "2025Q4")])
     >>> spec = WaterfallSpec(
@@ -551,7 +561,17 @@ class CreditContextReportPlots(_ObjectPlots):
     >>> from finstack_quant.valuations.instruments import Bond
     >>> b = ModelBuilder("issuer").periods("2025..2025").currency("USD").source_snapshot("plan")
     >>> _ = b.value_money("cfads", [("2025", Money(50, "USD"))])
-    >>> bond = Bond.fixed("A", Money(500, "USD"), 0.05, date(2024, 1, 1), date(2029, 1, 1), "short_front", "OIS")
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("A")
+    ...     .notional(Money(500, "USD"))
+    ...     .issue_date(date(2024, 1, 1))
+    ...     .maturity(date(2029, 1, 1))
+    ...     .discount_curve_id("OIS")
+    ...     .build()
+    ... )
     >>> _ = b.add_debt("A", bond)
     >>> result = Evaluator().evaluate_with_market(b.build(), MarketContext(), "2024-12-31", "2024-12-31")
     >>> spec = CreditContextSpec(
@@ -638,7 +658,17 @@ class CapitalStructureSummaryPlots(_ObjectPlots):
     >>> from finstack_quant.statements_analytics import capital_structure_summary
     >>> from finstack_quant.valuations.instruments import Bond
     >>> b = ModelBuilder("issuer").periods("2025..2025").value("ebitda", [("2025", 100)])
-    >>> bond = Bond.fixed("A", Money(500, "USD"), 0.05, date(2024, 1, 1), date(2029, 1, 1), "short_front", "OIS")
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("A")
+    ...     .notional(Money(500, "USD"))
+    ...     .issue_date(date(2024, 1, 1))
+    ...     .maturity(date(2029, 1, 1))
+    ...     .discount_curve_id("OIS")
+    ...     .build()
+    ... )
     >>> _ = b.add_debt("A", bond)
     >>> model = b.build()
     >>> summary = capital_structure_summary(

@@ -341,6 +341,22 @@ class VolatilityIndexFuture(_FactoryOnly):
         """
         ...
 
+    @property
+    def discount_curve_id(self) -> str | None:
+        """Optional discount curve identifier for unpaid SOQ settlement discounting.
+
+        Returns
+        -------
+        str | None
+            Discount curve identifier used between ``settlement_date`` and
+            ``payment_date``, or ``None`` when unset.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
 class VolatilityIndexFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
@@ -451,6 +467,27 @@ class VolatilityIndexFutureBuilder(_FactoryOnly):
         ------
         ValueError
             If a date is malformed or the builder has already been consumed.
+        """
+        ...
+
+    def discount_curve_id(self, value: str | None) -> VolatilityIndexFutureBuilder:
+        """Set the optional discount curve identifier for delayed settlement payment.
+
+        Parameters
+        ----------
+        value : str | None
+            Discount curve identifier used when ``settlement_date <= as_of < payment_date``,
+            or ``None`` to clear.
+
+        Returns
+        -------
+        VolatilityIndexFutureBuilder
+            Active builder with the requested input.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
         """
         ...
 

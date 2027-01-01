@@ -611,8 +611,33 @@ class CapitalStructureSummary(_FactoryOnly):
     >>> _ = builder.value("cash", [(quarter, 100_000.0) for quarter in quarters])
     >>> usd = Currency("USD")
     >>> from finstack_quant.valuations.instruments import Bond
-    >>> senior = Bond.fixed(
-    ...     "SENIOR", Money(1_000_000.0, usd), 0.05, date(2024, 1, 1), date(2029, 6, 1), "short_front", "USD-OIS"
+    >>> spec = {
+    ...     "fixed": {
+    ...         "coupon_type": "cash",
+    ...         "rate": "0.05",
+    ...         "schedule": {
+    ...             "frequency": {"count": 6, "unit": "months"},
+    ...             "day_count": "30_360",
+    ...             "business_day_convention": "following",
+    ...             "calendar_id": "weekends_only",
+    ...             "stub": "short_front",
+    ...             "grid": "natural",
+    ...             "payment_lag_days": 0,
+    ...             "adjust_accrual_dates": False,
+    ...         },
+    ...     }
+    ... }
+    >>> senior = (
+    ...     Bond
+    ...     .builder()
+    ...     .id("SENIOR")
+    ...     .notional(Money(1_000_000.0, usd))
+    ...     .issue_date(date(2024, 1, 1))
+    ...     .maturity(date(2029, 6, 1))
+    ...     .cashflow_spec(spec)
+    ...     .quote_compounding("semi_annual")
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
     ... )
     >>> _ = builder.add_debt("SENIOR", senior)
     >>> model = builder.build()
@@ -1260,8 +1285,33 @@ def capital_structure_summary(
     >>> _ = builder.value("cash", [(quarter, 100_000.0) for quarter in quarters])
     >>> usd = Currency("USD")
     >>> from finstack_quant.valuations.instruments import Bond
-    >>> senior = Bond.fixed(
-    ...     "SENIOR", Money(1_000_000.0, usd), 0.05, date(2024, 1, 1), date(2029, 6, 1), "short_front", "USD-OIS"
+    >>> spec = {
+    ...     "fixed": {
+    ...         "coupon_type": "cash",
+    ...         "rate": "0.05",
+    ...         "schedule": {
+    ...             "frequency": {"count": 6, "unit": "months"},
+    ...             "day_count": "30_360",
+    ...             "business_day_convention": "following",
+    ...             "calendar_id": "weekends_only",
+    ...             "stub": "short_front",
+    ...             "grid": "natural",
+    ...             "payment_lag_days": 0,
+    ...             "adjust_accrual_dates": False,
+    ...         },
+    ...     }
+    ... }
+    >>> senior = (
+    ...     Bond
+    ...     .builder()
+    ...     .id("SENIOR")
+    ...     .notional(Money(1_000_000.0, usd))
+    ...     .issue_date(date(2024, 1, 1))
+    ...     .maturity(date(2029, 6, 1))
+    ...     .cashflow_spec(spec)
+    ...     .quote_compounding("semi_annual")
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
     ... )
     >>> _ = builder.add_debt("SENIOR", senior)
     >>> model = builder.build()

@@ -43,6 +43,8 @@ py_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module = "finstack_
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
 
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
 });
 
 py_builder_setters!(PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder", module = "finstack_quant.valuations.instruments._commodity_spread_option") |slf| {
@@ -55,6 +57,9 @@ py_builder_setters!(PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);

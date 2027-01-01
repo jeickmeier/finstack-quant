@@ -7,7 +7,7 @@ from typing import Any, Optional, SupportsIndex, Union
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.core import MarketDataHierarchy, OvernightProjection
+from finstack_quant._wire.core import MarketDataHierarchy, StochasticVolModel, OvernightProjection
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -598,6 +598,85 @@ class MarketContext:
         -----
         This method does not raise; an existing series with the same id is
         replaced.
+        """
+        ...
+
+    def insert_stochastic_vol_model(self, model: StochasticVolModel) -> MarketContext:
+        """
+        Install a complete stochastic-volatility parameter block atomically (fluent).
+
+        Parameters
+        ----------
+        model : dict[str, Any]
+            Serialized ``StochasticVolModel`` dictionary with ``underlying``,
+            ``base_date``, ``day_count``, and tagged ``parameters``
+            (``"heston"``, ``"rough_heston"``, or ``"rough_bergomi"``).
+
+        Returns
+        -------
+        MarketContext
+            ``self``, so inserts can be chained fluently.
+
+        Raises
+        ------
+        ValueError
+            If ``model`` is malformed, ``underlying`` is blank, or model
+            parameters lie outside their admissible domain.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> block = {
+        ...     "underlying": "SPX",
+        ...     "base_date": "2025-01-15",
+        ...     "day_count": "act_365f",
+        ...     "parameters": {
+        ...         "type": "heston",
+        ...         "v0": 0.04,
+        ...         "kappa": 2.0,
+        ...         "theta": 0.04,
+        ...         "vol_of_vol": 0.3,
+        ...         "rho": -0.7,
+        ...     },
+        ... }
+        >>> ctx = MarketContext().insert_stochastic_vol_model(block)
+        >>> ctx.get_stochastic_vol_model("heston", "SPX")["underlying"]
+        'SPX'
+        """
+        ...
+
+    def get_stochastic_vol_model(self, model: str, underlying: str) -> dict[str, Any]:
+        """
+        Read a stored stochastic-volatility parameter block for ``(model, underlying)``.
+
+        Parameters
+        ----------
+        model : str
+            Stochastic-volatility model family: ``"heston"``, ``"rough_heston"``,
+            or ``"rough_bergomi"``.
+        underlying : str
+            Underlying identifier scoping the parameter block (for example ``"SPX"``).
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``StochasticVolModel`` dictionary.
+
+        Raises
+        ------
+        ValueError
+            If ``model`` is not a recognized model family.
+        KeyError
+            If no block is installed for ``(model, underlying)``.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> try:
+        ...     MarketContext().get_stochastic_vol_model("heston", "SPX")
+        ... except KeyError:
+        ...     print("missing")
+        missing
         """
         ...
 

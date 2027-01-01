@@ -173,22 +173,27 @@ def _clo() -> StructuredCredit:
 
 
 def _with_clo_stochastic(deal: StructuredCredit) -> StructuredCredit:
-    return (
-        deal
-        .to_builder()
-        .instrument_pricing_overrides({"model_config": {"structured_credit_pool_granularity": "per_name"}})
-        .stochastic_prepay_spec({
+    credit_model = {
+        **deal.credit_model,
+        "stochastic_prepay_spec": {
             "model": "factor_correlated",
             "base_spec": {"curve": "constant", "cpr": 0.2},
             "log_loading": 0.0375,
-        })
-        .stochastic_default_spec({
+        },
+        "stochastic_default_spec": {
             "model": "copula",
             "copula_spec": {"type": "gaussian"},
             "base_cdr": 0.02,
             "correlation": 0.2,
-        })
-        .correlation_structure({"structure": "flat", "asset_correlation": 0.2})
+        },
+        "factor_mean_reversion": 0.0,
+    }
+    return (
+        deal
+        .to_builder()
+        .instrument_pricing_overrides({"model_config": {"structured_credit_pool_granularity": "per_name"}})
+        .credit_model(credit_model)
+        .stochastic_seed(16461712379803975443)
         .build()
     )
 
@@ -452,7 +457,7 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
 
 def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key() -> None:
     stochastic = _with_clo_stochastic(StructuredCredit.example()).credit_model
-    assert {"prepayment_spec", "stochastic_prepay_spec", "correlation_structure"} <= stochastic.keys()
+    assert {"prepayment_spec", "stochastic_prepay_spec", "factor_mean_reversion"} <= stochastic.keys()
     builder = StructuredCredit.builder()
     assert builder.credit_model(stochastic) is builder
     with pytest.raises(ValueError, match="missing field `prepayment_spec`"):
@@ -521,7 +526,7 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     with pytest.raises(KeyError, match="Z"):
         tranches["Z"]
 
-    equity = deal.equity_metrics(market, CLOSE)
+    equity = deal.equity_metrics("E", market, CLOSE, 100.0)
     assert isinstance(equity, EquityMetrics)
     assert equity.tranche_id == "E"
     assert equity.currency == "USD"
@@ -531,7 +536,7 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     assert len(equity.to_pandas()) == len(equity.cash_on_cash)
     assert equity.to_arrow().num_rows == len(equity.cash_on_cash)
     assert equity.to_polars().height == len(equity.cash_on_cash)
-    cheaper = deal.equity_metrics(market, CLOSE, purchase_price_pct=80.0)
+    cheaper = deal.equity_metrics("E", market, CLOSE, 80.0)
     assert cheaper.invested == 8_000_000.0
     assert cheaper.irr > equity.irr
     assert EquityMetrics.from_json(equity.to_json()).moic == equity.moic
@@ -974,7 +979,8 @@ def test_absent_values_are_none_not_zero_or_infinity() -> None:
 
     metrics = EquityMetrics.from_json(
         '{"tranche_id": "E", "currency": "USD", "invested": 0.0, "irr": null,'
-        ' "moic": null, "nav_pct": 90.0, "cash_on_cash": [["2025-01-15", null]]}'
+        ' "moic": null, "nav": {"amount": "0", "currency": "USD"}, "nav_pct": 90.0,'
+        ' "cash_on_cash": [["2025-01-15", null]]}'
     )
     assert metrics.moic is None
     assert metrics.cash_on_cash[0][1] is None
@@ -1044,6 +1050,7 @@ def test_stochastic_capture_keeps_the_enabled_deal_order_and_every_path_pv() -> 
         _market(),
         CLOSE,
         num_paths=8,
+        antithetic=True,
         capture={"paths": {"mode": "all", "states": False, "events": False, "cashflows": False}},
     )
     expected = CLO_PATH_PINS
@@ -1121,26 +1128,40 @@ def test_recovery_only_configuration_is_reported_and_fully_disabled(recovery: di
 
 
 def test_period_detail_reconciles_with_tranche_flows_on_a_called_deal() -> None:
-    """The 2028 redemption is a separate principal entry outside the waterfall."""
+    """The 2028 redemption and post-call recovery releases sit outside the waterfall."""
     run = json.loads(_clo().run_simulation(_market(), CLOSE).to_json())
     periods = run["diagnostics"]["periods"]
     assert all(not period["non_waterfall_payments"] for period in periods[:-1])
-    redemptions = periods[-1]["non_waterfall_payments"]
+    outside = periods[-1]["non_waterfall_payments"]
+    redemptions = [p for p in outside if p["source"] == "redemption"]
+    releases = [p for p in outside if p["source"] == "recovery_release"]
     assert [p["tranche_id"] for p in redemptions] == ["A", "B", "E"]
-    assert {p["source"] for p in redemptions} == {"redemption"}
+    assert releases
+    assert {p["tranche_id"] for p in releases} == {"E"}
+    assert {p["source"] for p in outside} == {"redemption", "recovery_release"}
     recipients = {"A": {"tranche": "A"}, "B": {"tranche": "B"}, "E": "equity"}
-    for payment in redemptions:
-        tranche_id = payment["tranche_id"]
+    for tranche_id in ("A", "B", "E"):
         flows = run["tranches"][tranche_id]
-        assert payment["interest"] == {"amount": "0", "currency": "USD"}
-        assert flows["principal_flows"][-1] == [payment["payment_date"], payment["principal"]]
-        for principal, booked in ((True, flows["principal_flows"][:-1]), (False, flows["interest_flows"])):
-            assert booked == [
-                [period["payment_date"], record["paid_amount"]]
-                for period in periods
-                for record in period["waterfall"]["payment_records"]
-                if record["recipient"] == recipients[tranche_id] and record["is_principal"] == principal
-            ]
+        outside_tranche = [p for p in outside if p["tranche_id"] == tranche_id]
+        assert all(p["interest"] == {"amount": "0", "currency": "USD"} for p in outside_tranche)
+        outside_principal = [[p["payment_date"], p["principal"]] for p in outside_tranche]
+        waterfall_principal = [
+            [period["payment_date"], record["paid_amount"]]
+            for period in periods
+            for record in period["waterfall"]["payment_records"]
+            if record["recipient"] == recipients[tranche_id]
+            and record["is_principal"]
+            and float(record["paid_amount"]["amount"]) != 0.0
+        ]
+        assert flows["principal_flows"] == waterfall_principal + outside_principal
+        assert flows["interest_flows"] == [
+            [period["payment_date"], record["paid_amount"]]
+            for period in periods
+            for record in period["waterfall"]["payment_records"]
+            if record["recipient"] == recipients[tranche_id]
+            and not record["is_principal"]
+            and float(record["paid_amount"]["amount"]) != 0.0
+        ]
 
 
 def test_first_breaches_and_credit_enhancement_come_from_run_simulation() -> None:

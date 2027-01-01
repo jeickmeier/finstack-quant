@@ -496,6 +496,37 @@ class AsianOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def mc_estimator(self) -> dict[str, Any] | str | None:
+        """Read the Monte Carlo estimator election for arithmetic Asian options.
+
+        Returns
+        -------
+        dict[str, Any] | str | None
+            Serialized ``AsianMcEstimator`` election, or ``None`` for default.
+
+        Raises
+        ------
+        ValueError
+            If the stored estimator cannot be serialized.
+        """
+        ...
+
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class AsianOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -825,6 +856,26 @@ class AsianOptionBuilder(_FactoryOnly):
         """
         ...
 
+    def mc_estimator(self, value: dict[str, Any] | str | None) -> AsianOptionBuilder:
+        """Set the Monte Carlo estimator election for arithmetic Asian options.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | str | None
+            Serialized ``AsianMcEstimator`` election, or ``None`` to clear it.
+
+        Returns
+        -------
+        AsianOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
+        """
+        ...
+
     def attributes(self, value: Attributes | dict[str, Any]) -> AsianOptionBuilder:
         """Set the Asian option grouping and filter attributes.
 
@@ -911,5 +962,24 @@ class AsianOptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> AsianOptionBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        AsianOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
         """
         ...

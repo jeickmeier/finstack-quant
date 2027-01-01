@@ -354,6 +354,21 @@ class CommodityFuture(_FactoryOnly):
         """
         ...
 
+    @property
+    def mark_basis(self) -> str:
+        """Read the futures mark basis (``"curve_projection"`` or ``"observed_mark"``).
+
+        Returns
+        -------
+        str
+            Canonical serde label of ``CommodityFutureMarkBasis``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class CommodityFutureBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -480,6 +495,26 @@ class CommodityFutureBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def mark_basis(self, value: str) -> CommodityFutureBuilder:
+        """Set the futures mark basis.
+
+        Parameters
+        ----------
+        value : str
+            Canonical label: ``"curve_projection"`` or ``"observed_mark"``.
+
+        Returns
+        -------
+        CommodityFutureBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized mark basis or the builder has been consumed.
         """
         ...
 

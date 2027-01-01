@@ -85,18 +85,21 @@ def calculate_var(
     Examples
     --------
     >>> import datetime
-    >>> from finstack_quant.core.currency import Currency
-    >>> from finstack_quant.core.dates import StubKind
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.core.money import Money
-    >>> from finstack_quant.core.types import Rate
     >>> from finstack_quant.valuations import calculate_var
     >>> from finstack_quant.valuations.instruments import Bond, MarketHistory
     >>> as_of = datetime.date(2024, 1, 2)
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
     >>> def bond(id):
-    ...     return Bond.fixed(
-    ...         id, Money(1e6, Currency("USD")), Rate(0.05), as_of, datetime.date(2029, 1, 2), StubKind.NONE, "USD-OIS"
+    ...     return (
+    ...         Bond
+    ...         .example()
+    ...         .to_builder()
+    ...         .id(id)
+    ...         .issue_date(as_of)
+    ...         .maturity(datetime.date(2029, 1, 2))
+    ...         .discount_curve_id("USD-OIS")
+    ...         .build()
     ...     )
     >>> shift = lambda s: [
     ...     {

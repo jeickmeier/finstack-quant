@@ -12,6 +12,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     AtHitPayment,
+    BarrierPdeConfig,
     InstrumentPricingOverrides,
     Monitoring,
     ScenarioPricingOverrides,
@@ -585,6 +586,51 @@ class BarrierOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def flat_carry_policy(self) -> str:
+        """Read the policy governing non-flat discount curves in analytic/PDE pricing.
+
+        Returns
+        -------
+        str
+            Canonical serde label of ``FlatCarryPolicy``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def pde_config(self) -> dict[str, Any] | None:
+        """Read the explicit PDE solver configuration, if set.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``BarrierPdeConfig`` dictionary, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class BarrierOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1034,6 +1080,46 @@ class BarrierOptionBuilder(_FactoryOnly):
         """
         ...
 
+    def flat_carry_policy(self, value: str) -> BarrierOptionBuilder:
+        """Set the policy governing non-flat discount curves.
+
+        Parameters
+        ----------
+        value : str
+            Canonical label of ``FlatCarryPolicy`` (``"exact_constant"`` or ``"terminal_matched_proxy"``).
+
+        Returns
+        -------
+        BarrierOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is invalid or the builder has been consumed.
+        """
+        ...
+
+    def pde_config(self, value: BarrierPdeConfig | None) -> BarrierOptionBuilder:
+        """Set explicit PDE grid and scheme configuration for PDE pricing.
+
+        Parameters
+        ----------
+        value : dict[str, Any] | None
+            Serialized ``BarrierPdeConfig`` dictionary, or ``None`` to clear.
+
+        Returns
+        -------
+        BarrierOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is malformed or the builder has been consumed.
+        """
+        ...
+
     def attributes(self, value: Attributes | dict[str, Any]) -> BarrierOptionBuilder:
         """Set the barrier option grouping and filter attributes.
 
@@ -1120,5 +1206,24 @@ class BarrierOptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> BarrierOptionBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        BarrierOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
         """
         ...

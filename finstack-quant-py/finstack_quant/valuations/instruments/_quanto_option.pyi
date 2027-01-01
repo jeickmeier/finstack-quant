@@ -11,6 +11,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    FxSpotBasis,
     InstrumentPricingOverrides,
     OptionType,
     ScenarioPricingOverrides,
@@ -360,12 +361,12 @@ class QuantoOption(_FactoryOnly):
         ...
 
     @property
-    def quantity(self) -> float | None:
+    def quantity(self) -> float:
         """Read the contract's quantity.
 
         Returns
         -------
-        float | None
+        float
             Number of underlying units covered by the option payoff. Quanto pricing is performed per unit of the underlying in the base currency. This quantity converts the per-unit price into contract-level exposure.
 
         Notes
@@ -375,12 +376,12 @@ class QuantoOption(_FactoryOnly):
         ...
 
     @property
-    def payoff_fx_rate(self) -> float | None:
+    def payoff_fx_rate(self) -> float:
         """Read the contract's payoff fx rate.
 
         Returns
         -------
-        float | None
+        float
             Fixed payoff FX conversion rate from base-currency payoff into quote currency. Example: for a JPY-underlying option settled in USD at a fixed 140 JPY/USD conversion, payoff_fx_rate is 1.0 / 140.0 USD per JPY.
 
         Notes
@@ -554,6 +555,51 @@ class QuantoOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            Holder side (``"long"`` or ``"short"``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spot_basis(self) -> dict[str, object]:
+        """Read the contract's FX spot quoting basis.
+
+        Returns
+        -------
+        dict[str, object]
+            Serialized ``FxSpotBasis`` describing the spot quote convention.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_date(self) -> date:
+        """Read the contract's cash settlement payment date.
+
+        Returns
+        -------
+        date
+            Contractual settlement date for option payout or premium cashflows.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class QuantoOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -703,12 +749,12 @@ class QuantoOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def quantity(self, value: float | None) -> QuantoOptionBuilder:
+    def quantity(self, value: float) -> QuantoOptionBuilder:
         """Set the contract's quantity.
 
         Parameters
         ----------
-        value : float | None
+        value : float
             Number of underlying units covered by the option payoff. Quanto pricing is performed per unit of the underlying in the base currency. This quantity converts the per-unit price into contract-level exposure.
 
         Returns
@@ -723,12 +769,12 @@ class QuantoOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def payoff_fx_rate(self, value: float | None) -> QuantoOptionBuilder:
+    def payoff_fx_rate(self, value: float) -> QuantoOptionBuilder:
         """Set the contract's payoff fx rate.
 
         Parameters
         ----------
-        value : float | None
+        value : float
             Fixed payoff FX conversion rate from base-currency payoff into quote currency. Example: for a JPY-underlying option settled in USD at a fixed 140 JPY/USD conversion, payoff_fx_rate is 1.0 / 140.0 USD per JPY.
 
         Returns
@@ -1049,5 +1095,64 @@ class QuantoOptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def position(self, value: str) -> QuantoOptionBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : str
+            Holder side (``"long"`` or ``"short"``).
+
+        Returns
+        -------
+        QuantoOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def spot_basis(self, value: FxSpotBasis) -> QuantoOptionBuilder:
+        """Set the contract's FX spot quoting basis.
+
+        Parameters
+        ----------
+        value : FxSpotBasis
+            Serialized ``FxSpotBasis`` specifying the spot quote convention.
+
+        Returns
+        -------
+        QuantoOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be decoded or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str) -> QuantoOptionBuilder:
+        """Set the contract's cash settlement payment date.
+
+        Parameters
+        ----------
+        value : date | str
+            Contractual settlement date (``datetime.date`` or ISO-8601 string).
+
+        Returns
+        -------
+        QuantoOptionBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be parsed or the builder has been consumed.
         """
         ...

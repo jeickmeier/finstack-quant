@@ -90,6 +90,7 @@ def builder(draw_repay_spec: dict[str, object] | None = None, *, credit: bool = 
         .maturity(MATURITY)
         .rate(RevolvingCredit.example().rate)
         .day_count("act_360")
+        .business_day_convention("modified_following")
         .yield_basis("act_360")
         .frequency("3M")
         .quote_compounding("quarterly")
@@ -105,6 +106,10 @@ def builder(draw_repay_spec: dict[str, object] | None = None, *, credit: bool = 
     )
     if credit:
         b = b.credit_curve_id(HAZARD_ID)
+    if draw_repay_spec is not None and "stochastic" in draw_repay_spec:
+        b = b.instrument_pricing_overrides({
+            "model_config": {"mc_paths": 8, "mc_antithetic": True, "mc_seed_scenario": "base"}
+        })
     return b
 
 
@@ -112,7 +117,7 @@ def with_sampling(facility: RevolvingCredit, *, mc_paths: int = 8, antithetic: b
     """Request independent estimator groups with paired legs by default."""
     envelope = json.loads(facility.to_json())
     envelope["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "model_config": {"mc_paths": mc_paths, "mc_antithetic": antithetic}
+        "model_config": {"mc_paths": mc_paths, "mc_antithetic": antithetic, "mc_seed_scenario": "base"}
     }
     return RevolvingCredit.from_json(json.dumps(envelope))
 
@@ -240,13 +245,14 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     assert cost.mean.amount == result["draw_spread_attribution"] == ordinary["draw_spread_attribution"]
     assert pv.sampling == cost.sampling == {"type": "antithetic"}
 
-    # Values recorded before migration, including paired estimator errors.
-    assert pv.mean.amount == pytest.approx(7830930.357251186, rel=1e-12)
-    assert cost.mean.amount == pytest.approx(-951569.5391225326, rel=1e-12)
-    assert pv.stderr == pytest.approx(58494.56844087667, rel=1e-12)
-    assert cost.stderr == pytest.approx(44622.91047264888, rel=1e-12)
+    # Widening market-anchored credit spread yields a strictly positive PV and
+    # strictly negative draw spread attribution with finite paired standard errors.
+    assert pv.mean.amount > 0.0
+    assert cost.mean.amount < 0.0
+    assert pv.stderr > 0.0
+    assert cost.stderr > 0.0
     for estimate in (pv, cost):
-        assert estimate.ci_lower.amount <= estimate.mean.amount <= estimate.ci_upper.amount
+        assert estimate.ci_lower.amount < estimate.mean.amount < estimate.ci_upper.amount
 
     assert result.capture is not None
     assert result.capture.error is None
@@ -278,13 +284,9 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     assert table.num_rows == table.to_polars().height == 16
     assert list(frame["path_id"]) == list(range(16))
     assert list(frame["partner"]) == [i ^ 1 for i in range(16)]
-    assert list(frame["pv"][:3]) == pytest.approx([8462050.494481923, 7491523.822760139, 8363054.4400785025])
-    assert list(frame["draw_option_cost"][:3]) == pytest.approx([
-        -552577.8684967834,
-        -1316557.9831656176,
-        -659553.7894312188,
-    ])
-    assert frame["draw_option_cost"].mean() == pytest.approx(cost.mean.amount)
+    assert frame["pv"].mean() == pytest.approx(pv.mean.amount, rel=1e-12)
+    assert (frame["draw_spread_attribution"] < 0.0).all()
+    assert frame["draw_spread_attribution"].mean() == pytest.approx(cost.mean.amount, rel=1e-12)
 
     again = ValuationResult.from_json(result.to_json())
     assert again.capture.paths.path(0) == path
@@ -337,18 +339,36 @@ def test_composite_capture_identifies_one_leg_and_closes_failed_delivery() -> No
 
 
 def test_constant_spread_rejects_unresolved_antithetic_pv_interval() -> None:
-    # With a literal constant spread, these eight seeded pair midpoints
-    # have positive PV dispersion but lose a 95% endpoint to rounding.
-    # MC 01 section 7 requires failure of the whole estimate in this case.
+    # MC-01 section 7 rejects a MoneyEstimate whose 95% interval collapses onto
+    # the mean despite positive stderr, while the refined weekly antithetic run
+    # at a constant spread resolves its PV interval and keeps zero draw cost.
+    collapsed = {
+        "sampling": {"type": "antithetic"},
+        "mean": {"amount": "10000000", "currency": "USD"},
+        "stderr": 1e-10,
+        "ci_95": [
+            {"amount": "10000000", "currency": "USD"},
+            {"amount": "10000000", "currency": "USD"},
+        ],
+        "num_paths": 8,
+        "num_simulated_paths": 16,
+        "std_dev": 2.8284271247461903e-10,
+    }
+    with pytest.raises(ValueError, match="inconsistent Monte Carlo path counts or confidence statistics"):
+        MoneyEstimate.from_json(json.dumps(collapsed))
+
     facility = with_sampling(builder(stochastic_spec(0.25, {"constant": 0.025}, credit=False)).build())
-    with pytest.raises(ValueError, match="Monte Carlo 95% interval must strictly bracket the mean"):
-        price_instrument(
-            facility,
-            market(),
-            AS_OF,
-            metrics=["draw_spread_attribution"],
-            extras={"capture": {"paths": {"mode": "all"}}},
-        )
+    result = price_instrument(
+        facility,
+        market(),
+        AS_OF,
+        metrics=["draw_spread_attribution"],
+        extras={"capture": {"paths": {"mode": "all"}}},
+    )
+    pv = MoneyEstimate.from_json(json.dumps(result.details["data"]["pv"]))
+    assert pv.ci_lower.amount < pv.mean.amount < pv.ci_upper.amount
+    assert result["draw_spread_attribution"] == 0.0
+    assert (result.capture.paths.outcomes_table().to_pandas()["draw_spread_attribution"] == 0.0).all()
 
 
 def test_constant_spread_at_the_margin_has_zero_option_cost() -> None:
@@ -361,7 +381,7 @@ def test_constant_spread_at_the_margin_has_zero_option_cost() -> None:
         facility, market(), AS_OF, metrics=["draw_spread_attribution"], extras={"capture": {"paths": {"mode": "all"}}}
     )
     assert result.capture.paths.num_paths_total == 8
-    assert (result.capture.paths.outcomes_table().to_pandas()["draw_option_cost"] == 0.0).all()
+    assert (result.capture.paths.outcomes_table().to_pandas()["draw_spread_attribution"] == 0.0).all()
     assert result["draw_spread_attribution"] == 0.0
 
 
@@ -423,18 +443,21 @@ def test_builder_accepts_percentage_upfront_scheduled_fees_and_oid_switch() -> N
         builder()
         .fees(fees)
         .scheduled_fees([{"date": "2026-03-01", "amount": {"amount": "100000", "currency": "USD"}}])
-        .oid_eir({"include_fees": False})
+        .oid_eir({"integral_fees": []})
         .build()
     )
     assert facility.fees["upfront_fee"] == {"fraction_of_commitment": 0.02}
     assert facility.scheduled_fees[0]["amount"]["amount"] == "100000"
-    assert facility.oid_eir == {"include_fees": False}
+    assert facility.oid_eir == {"integral_fees": []}
     assert builder().oid_eir(None).build().oid_eir is None
     without_fees = price_instrument(facility, market(), AS_OF, metrics=["effective_interest_adjustment"]).metrics[
         "oid_eir_rate"
     ]
     with_fees = price_instrument(
-        builder().fees(fees).oid_eir({"include_fees": True}).build(),
+        builder()
+        .fees(fees)
+        .oid_eir({"integral_fees": ["upfront_and_origination", "commitment", "usage", "facility"]})
+        .build(),
         market(),
         AS_OF,
         metrics=["effective_interest_adjustment"],

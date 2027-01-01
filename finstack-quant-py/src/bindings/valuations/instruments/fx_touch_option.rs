@@ -41,13 +41,22 @@ py_getters!(PyFxTouchOption("FxTouchOption", module = "finstack_quant.valuations
 
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
 
-    observed_barrier_breached -> Option<bool> = s.inner.observed_barrier_breached;
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
 });
 
 py_builder_setters!(PyFxTouchOptionBuilder("FxTouchOptionBuilder", module = "finstack_quant.valuations.instruments._fx_touch_option") |slf| {
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
+    spot_basis(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "spot_basis")?;
+    } => |b| b.spot_basis(value);
+    payment_date(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::date_utils::py_to_date(value)?;
+    } => |b| b.payment_date(value);
     base_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.base_currency(value);
@@ -85,7 +94,12 @@ py_builder_setters!(PyFxTouchOptionBuilder("FxTouchOptionBuilder", module = "fin
     vol_surface_id(value: &str) {
         let value = value.into();
     } => |b| b.vol_surface_id(value);
-    observed_barrier_breached(value: Option<bool>) => |b| b.observed_barrier_breached_opt(value);
+    barrier_observation(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "barrier_observation")?,
+            None => None,
+        };
+    } => |b| b.barrier_observation_opt(value);
     at_hit_payment(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "at_hit_payment")?;
     } => |b| b.at_hit_payment_opt(value);
@@ -96,10 +110,13 @@ py_builder_setters!(PyFxTouchOptionBuilder("FxTouchOptionBuilder", module = "fin
 
 py_py_getters!(PyFxTouchOption("FxTouchOption", module = "finstack_quant.valuations.instruments._fx_touch_option") |s, py, 'py| {
     at_hit_payment -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py,&s.inner.at_hit_payment);
+    barrier_observation -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.barrier_observation.as_ref());
     touch_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.touch_type);
     barrier_direction -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.barrier_direction);
     payout_timing -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payout_timing);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
+    payment_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.payment_date);
     monitoring_start_date -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::date_utils::opt_date_to_py(py, s.inner
             .monitoring_start_date)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from finstack_quant._wire.models import CaptureRequest
+from finstack_quant._wire.models import CaptureRequest, IvControls
 
 from collections.abc import Callable, Sequence
 import datetime
@@ -979,8 +979,9 @@ class MetricPricingOverrides:
     bump_config : dict[str, Any], optional
         Finite-difference bump sizes: ``spot_bump_decimal`` (``0.01`` = 1%),
         ``vol_bump_decimal`` (absolute vol, ``0.01`` = 1 vol point),
-        ``rate_bump_bp``, ``credit_spread_bump_bp``, and ``ytm_bump_bp`` (basis
-        points). ``None`` keeps the defaults.
+        ``rate_bump_bp``, ``credit_spread_bump_bp``, ``ytm_bump_bp`` (basis
+        points), and ``use_rate_quote_replay`` (opt-in boolean for calibrated
+        quote-replay DV01). ``None`` keeps the defaults.
     theta_period : Tenor | str, optional
         Theta / carry horizon as a ``Tenor`` or tenor string (``"1D"``,
         ``"1W"``, ``"1M"``, ``"3M"``); day and week tenors roll fixed days,
@@ -1004,6 +1005,15 @@ class MetricPricingOverrides:
     var_config : dict[str, Any], optional
         Historical VaR / expected-shortfall configuration override
         (confidence level, horizon, decay).
+    carry_funding_amount : Money | None, optional
+        Explicit signed opening funding balance ``B`` for funded carry
+        decomposition (``F = B * (1 / D_f(open, H) - 1)``). ``None`` treats
+        the position as unfunded (zero funding cost).
+    iv_controls : IvControls | None, optional
+        Explicit implied-volatility inversion controls (``max_vol``,
+        ``vol_tol``, ``max_iterations``, ``price_abs_tol``, ``price_rel_tol``)
+        required by registered ``implied_vol`` metrics on European equity
+        options.
 
     Raises
     ------
@@ -1011,7 +1021,8 @@ class MetricPricingOverrides:
         If a sub-document is malformed, ``theta_day_basis`` is not one of the
         accepted names, or ``theta_period`` is not a valid positive tenor.
     TypeError
-        If ``theta_period`` is neither a ``Tenor`` nor a string.
+        If ``theta_period`` is neither a ``Tenor`` nor a string, or
+        ``carry_funding_amount`` is not a ``Money`` or ``None``.
 
     Examples
     --------
@@ -1031,6 +1042,8 @@ class MetricPricingOverrides:
         breakeven_config: BreakevenConfig | None = None,
         theta_day_basis: Literal["calendar_365", "trading_252"] | None = None,
         var_config: VarConfig | None = None,
+        carry_funding_amount: Money | None = None,
+        iv_controls: IvControls | None = None,
     ) -> None:
         """
         Build metric-time overrides from keyword fields.
@@ -1040,8 +1053,9 @@ class MetricPricingOverrides:
         bump_config : BumpConfig | None, optional
             Finite-difference bump sizes: ``spot_bump_decimal`` (``0.01`` = 1%),
             ``vol_bump_decimal`` (absolute vol, ``0.01`` = 1 vol point),
-            ``rate_bump_bp``, ``credit_spread_bump_bp``, and ``ytm_bump_bp`` (basis
-            points). ``None`` keeps the defaults.
+            ``rate_bump_bp``, ``credit_spread_bump_bp``, ``ytm_bump_bp`` (basis
+            points), and ``use_rate_quote_replay`` (opt-in boolean for
+            quote-replay DV01). ``None`` keeps the defaults.
         theta_period : Tenor | str, optional
             Theta / carry horizon as a ``Tenor`` or tenor string (``"1D"``,
             ``"1W"``, ``"1M"``, ``"3M"``); day and week tenors roll fixed days,
@@ -1065,6 +1079,12 @@ class MetricPricingOverrides:
         var_config : VarConfig | None, optional
             Historical VaR / expected-shortfall configuration override
             (confidence level, horizon, decay).
+        carry_funding_amount : Money | None, optional
+            Explicit signed opening funding balance ``B`` for funded carry
+            decomposition. ``None`` treats the position as unfunded.
+        iv_controls : IvControls | None, optional
+            Explicit implied-volatility inversion controls required by
+            registered ``implied_vol`` metrics on European equity options.
 
         Raises
         ------
@@ -1072,7 +1092,8 @@ class MetricPricingOverrides:
             If a sub-document is malformed, ``theta_day_basis`` is not one of
             the accepted names, or ``theta_period`` is not a valid positive tenor.
         TypeError
-            If ``theta_period`` is neither a ``Tenor`` nor a string.
+            If ``theta_period`` is neither a ``Tenor`` nor a string, or
+            ``carry_funding_amount`` is not a ``Money`` or ``None``.
 
         Examples
         --------
@@ -1163,6 +1184,40 @@ class MetricPricingOverrides:
         ------
         ValueError
             If the configuration cannot be serialized to a Python object.
+        """
+        ...
+
+    @property
+    def carry_funding_amount(self) -> Money | None:
+        """
+        Explicit signed opening funding amount for carry decomposition.
+
+        Returns
+        -------
+        Money or None
+            Signed opening funding balance ``B``, or ``None`` when unfunded.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def iv_controls(self) -> dict[str, Any] | None:
+        """
+        Implied-volatility inversion controls override.
+
+        Returns
+        -------
+        dict[str, Any] or None
+            Control dictionary (``max_vol``, ``vol_tol``, ``max_iterations``,
+            ``price_abs_tol``, ``price_rel_tol``), or ``None`` when unset.
+
+        Raises
+        ------
+        ValueError
+            If the controls cannot be serialized to a Python object.
         """
         ...
 
@@ -1610,14 +1665,20 @@ def instrument_cashflows(
     --------
     >>> import datetime
     >>> from finstack_quant.core.currency import Currency
-    >>> from finstack_quant.core.dates import StubKind
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
     >>> from finstack_quant.core.money import Money
-    >>> from finstack_quant.core.types import Rate
     >>> from finstack_quant.valuations.instruments import Bond, instrument_cashflows
     >>> as_of = datetime.date(2024, 1, 1)
-    >>> bond = Bond.fixed(
-    ...     "B", Money(1000.0, Currency("USD")), Rate(0.05), as_of, datetime.date(2026, 1, 1), StubKind.NONE, "USD-OIS"
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .id("B")
+    ...     .notional(Money(1000.0, Currency("USD")))
+    ...     .issue_date(as_of)
+    ...     .maturity(datetime.date(2026, 1, 1))
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
     ... )
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
     >>> envelope = instrument_cashflows(bond, market, as_of, "discounting")

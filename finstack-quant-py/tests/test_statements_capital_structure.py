@@ -17,14 +17,15 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import StubKind
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Rate
-from finstack_quant.valuations.instruments import Bond, InterestRateSwap, TermLoan
+from finstack_quant.valuations.instruments import InterestRateSwap, TermLoan
+from tests._bond_factory import make_fixed_bond
 
 SWEEP_PRIORITIES = ["fees", "interest", "amortization", "sweep", "equity"]
 
 
 def _debt_envelope_json(instrument_id: str) -> dict:
     return json.loads(
-        Bond.fixed(
+        make_fixed_bond(
             instrument_id,
             Money(25_000_000.0, Currency("USD")),
             Rate(0.05),
@@ -201,7 +202,7 @@ class TestModelBuilderCapitalStructure:
         b = statements.ModelBuilder("deal")
         b.add_debt(
             "BOND-001",
-            Bond.fixed(
+            make_fixed_bond(
                 "BOND-001",
                 Money(10_000_000.0, usd),
                 0.05,
@@ -299,7 +300,7 @@ class TestModelBuilderCapitalStructure:
         # Attach capital structure BEFORE periods
         b.add_debt(
             "B1",
-            Bond.fixed(
+            make_fixed_bond(
                 "B1", Money(1_000_000.0, usd), 0.05, date(2025, 1, 15), date(2030, 1, 15), "short_front", "USD-OIS"
             ),
         )
@@ -532,7 +533,7 @@ def test_upfront_fee_amortizes_outside_interest() -> None:
         .settlement_days(0)
         .discount_curve_id("USD-OIS")
         .upfront_fee({"amount": Money(200_000.0, "USD")})
-        .oid_eir({"include_fees": True})
+        .oid_eir({"integral_fees": ["upfront_and_origination"]})
         .build()
     )
     builder = statements.ModelBuilder("fee").periods("2025Q1..Q2", None)

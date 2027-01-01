@@ -207,6 +207,7 @@ class TestInterestRateSwapTyped:
             rate="0.04",
             frequency=Tenor.semi_annual(),
             day_count=DayCount.THIRTY_360,
+            business_day_convention="modified_following",
             start=start,
             end=end,
         )
@@ -217,6 +218,7 @@ class TestInterestRateSwapTyped:
             spread_bp="0",
             frequency=Tenor.quarterly(),
             day_count=DayCount.ACT_360,
+            business_day_convention="modified_following",
             start=start,
             end=end,
         )
@@ -273,6 +275,7 @@ class TestFixedLegSpecTyped:
             rate="0.04",
             frequency=Tenor.semi_annual(),
             day_count=DayCount.THIRTY_360,
+            business_day_convention="modified_following",
             start=datetime.date(2024, 1, 15),
             end=datetime.date(2029, 1, 15),
             stub=stub,
@@ -307,6 +310,7 @@ class TestFloatLegSpecTyped:
             spread_bp="0",
             frequency=Tenor.quarterly(),
             day_count=DayCount.ACT_360,
+            business_day_convention="modified_following",
             start=datetime.date(2024, 1, 15),
             end=datetime.date(2029, 1, 15),
             stub=stub,
@@ -478,7 +482,7 @@ def test_future_option_terms_json_validates_contract_economics() -> None:
 
 
 def test_other_listed_futures_roundtrip_typed_terms_at_exchange_marks() -> None:
-    from finstack_quant.core.market_data import MarketContext
+    from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketContext
     from finstack_quant.valuations.instruments import (
         EquityFuture,
         FxFuture,
@@ -486,14 +490,21 @@ def test_other_listed_futures_roundtrip_typed_terms_at_exchange_marks() -> None:
         VolatilityIndexFuture,
     )
 
+    as_of = datetime.date(2025, 1, 2)
+    fx = FxMatrix(None)
+    fx.set_quotes([("EUR", "USD", 1.1)])
+    market = (
+        MarketContext()
+        .insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+        .insert(DiscountCurve.flat("EUR-OIS", as_of, 0.03, "act_365f"))
+        .insert_fx(fx)
+    )
     for cls in (EquityFuture, FxFuture, InterestRateFuture, VolatilityIndexFuture):
         original = cls.example()
         terms = original.terms.with_marks(99.0, None)
         edited = original.to_builder().id("EDITED").terms(terms).build()
         assert original.id != edited.id
         assert edited.terms.to_json() == terms.to_json()
-        as_of = datetime.date(2025, 1, 2)
-        market = MarketContext()
         wire_value = price_instrument(json.loads(edited.to_json()), market, as_of).value
         assert price_instrument(edited, market, as_of).value == wire_value
 
@@ -516,18 +527,18 @@ def test_bond_future_cheapest_deliverable_switches_with_the_yield_level(
     """
     from finstack_quant.core.market_data import DiscountCurve
     from finstack_quant.valuations.instruments import (
-        Bond,
         BondFuture,
         ListedFutureTerms,
         bond_future_basis,
         ust_conversion_factor,
     )
+    from tests._bond_factory import make_convention_bond
 
     as_of = datetime.date(2025, 1, 15)
     face, issued = Money(100_000, "USD"), datetime.date(2024, 2, 15)
     notes = [
-        Bond.with_convention("2.5S-32", face, 0.025, issued, datetime.date(2032, 2, 15), "us_treasury", "USD-TREASURY"),
-        Bond.with_convention("4.5S-34", face, 0.045, issued, datetime.date(2034, 2, 15), "us_treasury", "USD-TREASURY"),
+        make_convention_bond("2.5S-32", face, 0.025, issued, datetime.date(2032, 2, 15), "us_treasury", "USD-TREASURY"),
+        make_convention_bond("4.5S-34", face, 0.045, issued, datetime.date(2034, 2, 15), "us_treasury", "USD-TREASURY"),
     ]
     factors = [ust_conversion_factor(contract="ZN", bond=note, delivery_month="2025-09-01") for note in notes]
     assert factors == [0.8198, 0.9034]
@@ -584,10 +595,11 @@ def test_bond_xirr_measures_a_purchase_at_the_quoted_price() -> None:
     """
     from finstack_quant.core.market_data import DiscountCurve
     from finstack_quant.portfolio import mwr_xirr
-    from finstack_quant.valuations.instruments import Bond, instrument_cashflows
+    from finstack_quant.valuations.instruments import instrument_cashflows
+    from tests._bond_factory import make_convention_bond
 
     as_of, settle = datetime.date(2025, 1, 15), datetime.date(2025, 1, 16)
-    bond = Bond.with_convention(
+    bond = make_convention_bond(
         "USD-CORP",
         Money(2_000_000, "USD"),
         0.055,

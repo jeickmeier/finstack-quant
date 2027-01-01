@@ -3,6 +3,7 @@
 use crate::bindings::repr_support::opt_repr;
 use pyo3::prelude::*;
 
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::EquityMetrics;
@@ -47,7 +48,7 @@ impl PyEquityMetrics {
             self.inner.tranche_id,
             opt_repr(self.inner.irr),
             opt_repr(self.inner.moic),
-            self.inner.nav_pct
+            opt_repr(self.inner.nav_pct)
         )
     }
 }
@@ -75,5 +76,7 @@ crate::bindings::macros::py_getters!(PyEquityMetrics("EquityMetrics", module = "
 
     moic -> Option<f64> = s.inner.moic;
 
-    nav_pct -> f64 = s.inner.nav_pct;
+    nav -> PyMoney = PyMoney::from_inner(s.inner.nav);
+
+    nav_pct -> Option<f64> = s.inner.nav_pct;
 });

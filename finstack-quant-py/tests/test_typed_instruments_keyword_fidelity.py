@@ -86,6 +86,7 @@ def test_swaption_builder_setters_accept_keyword_value() -> None:
         rate="0.04",
         frequency=Tenor.semi_annual(),
         day_count=DayCount.THIRTY_360,
+        business_day_convention="modified_following",
         start=start,
         end=end,
     )
@@ -96,6 +97,7 @@ def test_swaption_builder_setters_accept_keyword_value() -> None:
         spread_bp="0",
         frequency=Tenor.quarterly(),
         day_count=DayCount.ACT_360,
+        business_day_convention="modified_following",
         start=start,
         end=end,
     )
@@ -131,6 +133,7 @@ def test_capfloor_builder_setters_accept_keyword_value() -> None:
         .maturity(value=datetime.date(2027, 1, 15))
         .frequency(value=Tenor.quarterly())
         .day_count(value=DayCount.ACT_360)
+        .business_day_convention(value="modified_following")
         .calendar_id(value="nyse")
         .discount_curve_id(value="USD-OIS")
         .forward_curve_id(value="USD-SOFR-3M")
@@ -176,6 +179,7 @@ def test_fx_option_builder_setters_accept_keyword_value() -> None:
             value={"premium_currency": Currency("USD")},
         )
         .expiry(value=datetime.date(2025, 12, 15))
+        .day_count(value="act_365f")
         .notional(value=Money(1_000_000.0, Currency("EUR")))
         .domestic_discount_curve_id(value="USD-OIS")
         .foreign_discount_curve_id(value="EUR-OIS")
@@ -197,6 +201,8 @@ def test_equity_option_builder_setters_accept_keyword_value() -> None:
         .option_type(value="call")
         .exercise_style(value="american")
         .expiry(value=datetime.date(2025, 6, 20))
+        .day_count(value="act_365f")
+        .settlement(value="cash")
         .quantity(value=100.0)
         .currency(value="USD")
         .discount_curve_id(value="USD-OIS")
@@ -390,12 +396,22 @@ def test_result_wrapper_from_json_accepts_keyword_argument() -> None:
         "market_price": 98.75,
         "num_paths": 256,
         "price_std_error": 0.05,
+        "residual": 0.0,
+        "physical_paths": 256,
+        "antithetic": False,
+        "compounding": {"periodic": 2},
     })
     assert OasResult.from_json(json=oas_payload).oas == 0.0125
 
     scenario_payload = json.dumps({
         "tranche_id": "A",
         "currency": "USD",
+        "affected_exposure": {
+            "total_pool_balance": 100_000_000.0,
+            "cpr_affected_fraction": 1.0,
+            "cdr_affected_fraction": 1.0,
+            "severity_affected_fraction": 1.0,
+        },
         "cells": [{"cpr": 0.06, "cdr": 0.02, "severity": 0.6, "price": 98.2, "wal": 4.1, "writedown": 0.0}],
     })
     assert ScenarioTable.from_json(json=scenario_payload).tranche_id == "A"
@@ -417,6 +433,13 @@ def test_structured_credit_analytics_function_accepts_keyword_arguments() -> Non
         tranche_id="CLONOTES-A",
         market=market,
         as_of="2024-01-01",
+        config={
+            "loss_threshold": {"amount": "1", "currency": "USD"},
+            "min_cdr": 0.0,
+            "max_cdr": 1.0,
+            "tolerance": 1e-6,
+            "max_iterations": 60,
+        },
     )
     assert result["status"] == "cdr"
     assert isinstance(result["cdr"], float)

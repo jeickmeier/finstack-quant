@@ -141,6 +141,7 @@ pub(crate) const EXPORTS: &[&str] = &[
     "TrancheStructure",
     "Waterfall",
     "calculate_pool_stats",
+    "calculate_yield_risk",
     "pool_report",
     "tranche_breakeven_cdr",
     "tranche_discount_margin",

@@ -29,7 +29,7 @@ py_getters!(PyCommodityForward("CommodityForward", module = "finstack_quant.valu
 
     multiplier -> f64 = s.inner.multiplier;
 
-    contract_price -> Option<f64> = s.inner.contract_price;
+    contract_price -> f64 = s.inner.contract_price;
 
     quoted_forward -> Option<f64> = s.inner.quoted_forward;
 
@@ -72,7 +72,7 @@ py_builder_setters!(PyCommodityForwardBuilder("CommodityForwardBuilder", module 
     position(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "position")?;
     } => |b| b.position(value);
-    contract_price(value: Option<f64>) => |b| b.contract_price_opt(value);
+    contract_price(value: f64) => |b| b.contract_price(value);
     quoted_forward(value: Option<f64>) => |b| b.quoted_forward_opt(value);
     forward_curve_id(value: &str) {
         let value = value.into();

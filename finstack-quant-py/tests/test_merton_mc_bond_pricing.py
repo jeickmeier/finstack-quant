@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal
 import json
 from pathlib import Path
 import pickle
@@ -10,9 +11,7 @@ import pickle
 import pytest
 
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.dates import StubKind
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Rate
 from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel, ToggleExerciseModel
 from finstack_quant.valuations.instruments import (
     BarrierCrossing,
@@ -29,8 +28,8 @@ def test_pik_inputs_validate_before_pricing_and_restoration() -> None:
     for invalid in (-0.01, float("inf"), float("nan")):
         with pytest.raises(ValueError, match="PIK rates"):
             PikMode.toggle(0.1, invalid)
-    with pytest.raises(ValueError, match="fractions"):
-        PikMode.split(0.2, 0.3)
+    with pytest.raises(ValueError, match=r"cash_fraction|fraction|PIK"):
+        PikMode.split(Decimal("1.5"))
     with pytest.raises(TypeError):
         PikMode.toggle(False, 0.1)
     with pytest.raises(ValueError, match=r"explicit knot at time 0\.0"):
@@ -45,7 +44,7 @@ def test_pik_inputs_validate_before_pricing_and_restoration() -> None:
     )
     for invalid_schedule in (
         {"uniform": {"toggle": {"cash_rate": -0.1, "pik_rate": 0.1}}},
-        {"uniform": {"split": {"cash_fraction": 0.2, "pik_fraction": 0.3}}},
+        {"uniform": {"split": {"cash_fraction": "1.5"}}},
         {"stepped": [[1.0, "pik"], [0.5, "cash"]]},
     ):
         with pytest.raises(ValueError, match="PIK"):
@@ -159,27 +158,46 @@ def test_merton_mc_toggle_benchmark_diagnostics() -> None:
 
 def _merton_bond_with_config(config: MertonMcConfig, as_of: datetime.date) -> Bond:
     """A 5-year 8% bond carrying ``config`` as its ``merton_mc`` model configuration."""
-    bond = Bond.fixed(
-        "PIK-1",
-        Money(100.0, Currency("USD")),
-        Rate(0.08),
-        as_of,
-        datetime.date(2030, 1, 15),
-        StubKind.SHORT_FRONT,
-        "USD-OIS",
+    spec = {
+        "fixed": {
+            "coupon_type": "cash",
+            "rate": "0.08",
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "following",
+                "calendar_id": "weekends_only",
+                "stub": "short_front",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": False,
+            },
+        }
+    }
+    bond = (
+        Bond
+        .builder()
+        .id("PIK-1")
+        .notional(Money(100.0, Currency("USD")))
+        .issue_date(as_of)
+        .maturity(datetime.date(2030, 1, 15))
+        .cashflow_spec(spec)
+        .quote_compounding("semi_annual")
+        .discount_curve_id("USD-OIS")
+        .build()
     )
     envelope = json.loads(bond.to_json())
-    spec = envelope["instrument"]["spec"]
-    spec["merton_mc_config"] = json.loads(config.to_json())
+    bond_spec = envelope["instrument"]["spec"]
+    bond_spec["merton_mc_config"] = json.loads(config.to_json())
     return Bond.from_json(json.dumps(envelope))
 
 
 def test_merton_mc_calibration_spec_is_typed_and_round_trips() -> None:
-    """VALB-004: the calibration spec is a typed class with Rust defaults."""
+    """VALB-004: the calibration spec is a typed class with explicit solver controls."""
     from finstack_quant.valuations.instruments import MertonMcCalibrationSpec
 
     spec = MertonMcCalibrationSpec(
-        {"z_spread": 0.03}, "asset_vol", low_paths=500, tolerance_pv=0.05, bracket=(0.05, 1.0)
+        {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=40, tolerance_pv=0.05, bracket=(0.05, 1.0)
     )
     assert spec.target == {"z_spread": 0.03}
     assert spec.parameter == "asset_vol"
@@ -188,7 +206,7 @@ def test_merton_mc_calibration_spec_is_typed_and_round_trips() -> None:
     assert spec.seed is None
     assert json.loads(MertonMcCalibrationSpec.from_json(spec.to_json()).to_json()) == json.loads(spec.to_json())
     with pytest.raises(ValueError, match="calibration parameter"):
-        MertonMcCalibrationSpec({"z_spread": 0.03}, "leverage")
+        MertonMcCalibrationSpec({"z_spread": 0.03}, "leverage", low_paths=500, max_iterations=40, tolerance_pv=0.05)
 
 
 def test_merton_mc_config_typed_calibration_drives_registry_pricer() -> None:
@@ -213,7 +231,7 @@ def test_merton_mc_config_typed_calibration_drives_registry_pricer() -> None:
         0.40,
     )
     spec = MertonMcCalibrationSpec(
-        {"z_spread": 0.03}, "asset_vol", low_paths=500, tolerance_pv=0.05, bracket=(0.05, 1.0)
+        {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=40, tolerance_pv=0.05, bracket=(0.05, 1.0)
     )
     calibrated = base.calibration(spec)
     assert json.loads(calibrated.to_json())["calibration"] == json.loads(spec.to_json())

@@ -183,6 +183,10 @@ class TestStructuredCreditTypedAnalytics:
             "market_price": 98.75,
             "num_paths": 256,
             "price_std_error": 0.05,
+            "residual": 0.0,
+            "physical_paths": 256,
+            "antithetic": False,
+            "compounding": {"periodic": 2},
         })
         result = OasResult.from_json(payload)
         assert result.oas == pytest.approx(0.0125)
@@ -194,6 +198,12 @@ class TestStructuredCreditTypedAnalytics:
         payload = json.dumps({
             "tranche_id": "A",
             "currency": "USD",
+            "affected_exposure": {
+                "total_pool_balance": 100_000_000.0,
+                "cpr_affected_fraction": 1.0,
+                "cdr_affected_fraction": 1.0,
+                "severity_affected_fraction": 1.0,
+            },
             "cells": [
                 {
                     "cpr": 0.06,

@@ -49,6 +49,7 @@ from finstack_quant.valuations.instruments import (
     list_models_grouped,
     price_instrument,
 )
+from tests._bond_factory import make_convention_bond, make_fixed_bond
 from tests.tests_typed_helpers import projection_curve
 
 AS_OF = datetime.date(2025, 1, 15)
@@ -71,6 +72,7 @@ def _fixed_leg(**overrides: object) -> FixedLegSpec:
         "rate": "0.04",
         "frequency": Tenor.semi_annual(),
         "day_count": DayCount.THIRTY_360,
+        "business_day_convention": "modified_following",
         "start": AS_OF,
         "end": END,
     }
@@ -86,6 +88,7 @@ def _float_leg(**overrides: object) -> FloatLegSpec:
         "spread_bp": "0",
         "frequency": Tenor.quarterly(),
         "day_count": DayCount.ACT_360,
+        "business_day_convention": "modified_following",
         "start": AS_OF,
         "end": END,
     }
@@ -248,6 +251,7 @@ def test_leg_specs_pickle_round_trip() -> None:
         end="2029-06-20",
         frequency=Tenor.quarterly(),
         day_count=DayCount.ACT_360,
+        business_day_convention="modified_following",
         coupon_bp="100",
         discount_curve_id="USD-OIS",
         date_regime="standard",
@@ -273,6 +277,7 @@ def test_leg_spec_decimal_fields_take_exact_decimal_strings() -> None:
         end=END,
         frequency=Tenor.quarterly(),
         day_count=DayCount.ACT_360,
+        business_day_convention="modified_following",
         coupon_bp="100",
         discount_curve_id="USD-OIS",
         date_regime="standard",
@@ -308,12 +313,12 @@ def test_leg_spec_repr_is_python_style() -> None:
 
 
 def test_bond_fixed_accepts_floats_strings_and_with_convention_takes_a_stub() -> None:
-    bond = Bond.fixed("BOND-STR", Money(1_000_000.0, "USD"), 0.05, "2024-01-15", "2034-01-15", "none", "USD-OIS")
+    bond = make_fixed_bond("BOND-STR", Money(1_000_000.0, "USD"), 0.05, "2024-01-15", "2034-01-15", "none", "USD-OIS")
     assert bond.issue_date == datetime.date(2024, 1, 15)
     assert bond.maturity == datetime.date(2034, 1, 15)
     assert bond.notional.amount == pytest.approx(1_000_000.0)
     assert bond.settlement_days == 1
-    typed = Bond.fixed(
+    typed = make_fixed_bond(
         "BOND-TYPED",
         Money(1_000_000.0, Currency("USD")),
         Rate(0.05),
@@ -323,17 +328,29 @@ def test_bond_fixed_accepts_floats_strings_and_with_convention_takes_a_stub() ->
         "USD-OIS",
     )
     assert typed.to_dict()["cashflow_spec"] == bond.to_dict()["cashflow_spec"]
-    bund = Bond.with_convention(
+    bund = make_convention_bond(
         "BUND", Money(1_000_000.0, "EUR"), 0.025, "2024-01-15", "2034-01-15", "german_bund", "EUR-OIS"
     ).with_stub("long_back")
     assert bund.settlement_days == 2
     assert bund.to_dict()["cashflow_spec"]["fixed"]["schedule"]["stub"] == "long_back"
-    with pytest.raises(TypeError, match=r"notional"):
-        Bond.fixed("X", 1.0, 0.05, "2024-01-15", "2034-01-15", "none", "USD-OIS")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match=r"Money"):
+        Bond.builder().notional(1.0)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match=r"unknown variant `martian`"):
-        Bond.with_convention("X", Money(1.0, "USD"), 0.05, "2024-01-15", "2034-01-15", "martian", "USD-OIS")
-    with pytest.raises(TypeError):
-        Bond.fixed("X", Money(1.0, "USD"), 0.05, "2024-01-15", "2034-01-15", "none", "USD-OIS", convention="uk_gilt")
+        Bond.floating_with_convention(
+            {
+                "id": "X",
+                "notional": Money(1.0, "USD"),
+                "forward_curve_id": "USD-SOFR-3M",
+                "spread_bp": "0",
+                "issue_date": "2024-01-15",
+                "maturity": "2034-01-15",
+                "frequency": Tenor.quarterly(),
+                "day_count": DayCount.ACT_360,
+                "quote_compounding": {"periodic": 4},
+                "discount_curve_id": "USD-OIS",
+            },
+            "martian",
+        )
 
 
 def test_bond_constructors_and_examples() -> None:
@@ -343,24 +360,27 @@ def test_bond_constructors_and_examples() -> None:
         ).has_floating_coupons
         is False
     )
-    gilt = Bond.with_convention(
+    gilt = make_convention_bond(
         "GILT", Money(1_000_000.0, "GBP"), 0.04, "2024-01-01", "2034-01-01", "uk_gilt", "GBP-OIS"
     )
     assert gilt.settlement_days == 1
     assert gilt.settlement_convention is not None
     assert gilt.settlement_convention["ex_coupon_after_record"] is True
-    frn = Bond.floating({
-        "id": "FRN",
-        "notional": Money(1000.0, "USD"),
-        "forward_curve_id": "USD-SOFR-3M",
-        "spread_bp": "125",
-        "issue_date": "2024-01-01",
-        "maturity": "2029-01-01",
-        "frequency": Tenor.quarterly(),
-        "day_count": DayCount.ACT_360,
-        "quote_compounding": {"periodic": 4},
-        "discount_curve_id": "USD-OIS",
-    })
+    frn = Bond.floating_with_convention(
+        {
+            "id": "FRN",
+            "notional": Money(1000.0, "USD"),
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "125",
+            "issue_date": "2024-01-01",
+            "maturity": "2029-01-01",
+            "frequency": Tenor.quarterly(),
+            "day_count": DayCount.ACT_360,
+            "quote_compounding": {"periodic": 4},
+            "discount_curve_id": "USD-OIS",
+        },
+        "us_corporate",
+    )
     assert frn.has_floating_coupons
     assert frn.cashflow_spec["floating"]["rate_spec"]["forward_curve_id"] == "USD-SOFR-3M"
     frn_eur = Bond.floating_with_convention(
@@ -552,7 +572,9 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
 
 
 def test_bond_getters_and_pricing_helpers() -> None:
-    bond = Bond.fixed("BOND-GETTERS", Money(1_000_000.0, "USD"), 0.05, "2024-01-15", "2034-01-15", "none", "USD-OIS")
+    bond = make_fixed_bond(
+        "BOND-GETTERS", Money(1_000_000.0, "USD"), 0.05, "2024-01-15", "2034-01-15", "none", "USD-OIS"
+    )
     assert isinstance(bond.notional, Money)
     assert isinstance(bond.issue_date, datetime.date)
     assert bond.credit_curve_id is None
@@ -620,6 +642,7 @@ def test_term_loan_builder_and_getters() -> None:
         .frequency(Tenor.quarterly())
         .quote_compounding("quarterly")
         .day_count(DayCount.ACT_360)
+        .business_day_convention("modified_following")
         .yield_basis("act_360")
         .stub("none")
         .discount_curve_id("USD-OIS")
@@ -650,6 +673,7 @@ def test_term_loan_builder_and_getters() -> None:
         .frequency(Tenor.quarterly())
         .quote_compounding("quarterly")
         .day_count(DayCount.ACT_360)
+        .business_day_convention("modified_following")
         .yield_basis("act_360")
         .discount_curve_id("USD-OIS")
         .amortization("none")
@@ -672,7 +696,7 @@ def test_term_loan_selects_its_call_rule_in_the_model_inputs() -> None:
     def nodes(**model_config: object) -> pd.DataFrame:
         spec["instrument_pricing_overrides"] = {
             "model_config": {
-                "tree_steps": 28,
+                "substeps_per_day": 1,
                 "hw1f_mean_reversion": 0.03,
                 "hw1f_sigma": 0.0,
                 "hazard_mean_reversion": 0.0,
@@ -681,7 +705,7 @@ def test_term_loan_selects_its_call_rule_in_the_model_inputs() -> None:
             }
         }
         result = price_instrument(
-            document, _market(), AS_OF, model="tree", extras={"capture": {"tree": {"start_step": 20, "levels": 2}}}
+            document, _market(), AS_OF, model="tree", extras={"capture": {"tree": {"start_step": 730, "levels": 2}}}
         )
         return result.capture.tree.nodes_table().to_pandas()
 

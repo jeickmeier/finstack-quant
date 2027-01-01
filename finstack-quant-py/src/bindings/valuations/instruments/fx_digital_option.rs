@@ -35,14 +35,14 @@ py_getters!(PyFxDigitalOption("FxDigitalOption", module = "finstack_quant.valuat
 
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
-    notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
-
     domestic_discount_curve_id -> String = s.inner.domestic_discount_curve_id.to_string();
 
     foreign_discount_curve_id -> String = s.inner.foreign_discount_curve_id.to_string();
 
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
 
 });
 
@@ -60,6 +60,18 @@ py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = 
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
+    spot_basis(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "spot_basis")?;
+    } => |b| b.spot_basis(value);
+    benchmark_value_date(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::date_utils::py_to_date(value)?;
+    } => |b| b.benchmark_value_date(value);
+    payment_date(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::date_utils::py_to_date(value)?;
+    } => |b| b.payment_date(value);
     payout_type(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "payout_type")?;
     } => |b| b.payout_type(value);
@@ -72,7 +84,6 @@ py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = 
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
-    notional(value: &PyMoney) => |b| b.notional(value.inner);
     domestic_discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.domestic_discount_curve_id(value);
@@ -90,4 +101,7 @@ py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = 
 py_py_getters!(PyFxDigitalOption("FxDigitalOption", module = "finstack_quant.valuations.instruments._fx_digital_option") |s, py, 'py| {
     payout_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payout_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
+    benchmark_value_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.benchmark_value_date);
+    payment_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.payment_date);
 });

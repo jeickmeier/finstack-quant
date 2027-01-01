@@ -45,11 +45,15 @@ def _touch(**fields: Any) -> dict[str, Any]:
         "foreign_discount_curve_id": "EUR-OIS",
         "id": "FXTOUCH-EURUSD-UP-THETA",
         "monitoring_start_date": AS_OF,
+        "payment_date": "2026-07-30",
         "payout_amount": {"amount": "1000000", "currency": "USD"},
         "payout_timing": "at_expiry",
+        "position": "long",
         "quote_currency": "USD",
+        "spot_basis": {"type": "cash"},
         "touch_type": "one_touch",
         "vol_surface_id": "EURUSD-BARRIER-VOL-QL",
+        "instrument_pricing_overrides": {"model_config": {"vol_surface_extrapolation": "clamp"}},
     }
     spec.update(fields)
     return {"schema": "finstack_quant.instrument/1", "instrument": {"type": "fx_touch_option", "spec": spec}}
@@ -70,7 +74,15 @@ def test_theta_observes_the_held_spot(case: str, expected: float) -> None:
     """A live observation and an explicit unbreached state give the same carry."""
     barrier, market = _inputs()
     envelope = barrier if case == "fx_barrier_option" else _touch()
-    observed = _with_spec(envelope, observed_barrier_breached=False)
+    observed = _with_spec(
+        envelope,
+        barrier_observation={
+            "status": "not_breached",
+            "as_of": AS_OF,
+            "benchmark": "WMR-4PM",
+            "cut": "continuous",
+        },
+    )
     assert _theta(envelope, market) == pytest.approx(expected, abs=1e-9, rel=0)
     assert _theta(observed, market) == pytest.approx(expected, abs=1e-9, rel=0)
 
@@ -83,7 +95,7 @@ def test_seasoned_pricing_still_requires_observed_state(envelope: str) -> None:
     """Only theta rolls the observed state; ordinary seasoned pricing still raises ValueError."""
     barrier, market = _inputs()
     instrument = barrier if envelope == "fx_barrier_option" else _touch()
-    with pytest.raises(ValueError, match="observed_barrier_breached"):
+    with pytest.raises(ValueError, match="barrier_observation"):
         price_instrument(instrument, market, ROLLED)
 
 

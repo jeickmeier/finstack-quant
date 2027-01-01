@@ -463,12 +463,12 @@ class PathDatasetPlots(_ObjectPlots):
         ----------
         outcome : str
             Column of ``paths.outcomes_table()`` to plot, such as ``"pv"`` (the
-            default) or a product-specific amount like ``"draw_option_cost"``.
+            default) or a product-specific amount like ``"draw_spread_attribution"``.
             Amounts are in ``paths.currency``; the axis reads in millions or
             billions from one million.
         estimate : float or None
             The run's reported estimate for this outcome, such as
-            ``result.draw_option_cost.amount``, drawn as a dashed line. Omit to
+            ``result.draw_spread_attribution.amount``, drawn as a dashed line. Omit to
             draw the retained-path median the capture records for ``"pv"``, or
             no line for another outcome.
         bins : int
@@ -584,7 +584,9 @@ class PathDatasetPlots(_ObjectPlots):
         ...     .to_builder()
         ...     .rate(0.06)
         ...     .draw_repay_spec({"stochastic": config})
-        ...     .instrument_pricing_overrides({"model_config": {"mc_paths": 4}})
+        ...     .instrument_pricing_overrides({
+        ...         "model_config": {"mc_paths": 4, "mc_antithetic": True, "mc_seed_scenario": "revolver_doc"}
+        ...     })
         ...     .build()
         ... )
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", facility.issue_date, 0.04, "act_365f"))

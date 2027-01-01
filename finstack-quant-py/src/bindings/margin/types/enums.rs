@@ -138,6 +138,22 @@ crate::bindings::macros::wire_methods!(
 py_getters!(PyClearingStatus("ClearingStatus", module = "finstack_quant.margin._types.enums") |s| {
     is_bilateral -> bool = matches!(s.inner, fm::types::ClearingStatus::Bilateral);
     is_cleared -> bool = matches!(s.inner, fm::types::ClearingStatus::Cleared { .. });
+    ccp -> Option<&str> = match &s.inner {
+        fm::types::ClearingStatus::Cleared { ccp, .. } => Some(ccp.as_str()),
+        _ => None,
+    };
+    clearing_member_id -> Option<&str> = match &s.inner {
+        fm::types::ClearingStatus::Cleared { clearing_member_id, .. } => clearing_member_id.as_deref(),
+        _ => None,
+    };
+    account_id -> Option<&str> = match &s.inner {
+        fm::types::ClearingStatus::Cleared { account_id, .. } => account_id.as_deref(),
+        _ => None,
+    };
+    service_id -> Option<&str> = match &s.inner {
+        fm::types::ClearingStatus::Cleared { service_id, .. } => service_id.as_deref(),
+        _ => None,
+    };
 });
 
 #[pymethods]
@@ -155,6 +171,25 @@ impl PyClearingStatus {
     fn cleared(ccp: &str) -> Self {
         Self {
             inner: fm::types::ClearingStatus::cleared(ccp),
+        }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ClearingStatus.cleared_partitioned")]
+    #[staticmethod]
+    #[pyo3(signature = (ccp, *, clearing_member_id=None, account_id=None, service_id=None))]
+    fn cleared_partitioned(
+        ccp: &str,
+        clearing_member_id: Option<String>,
+        account_id: Option<String>,
+        service_id: Option<String>,
+    ) -> Self {
+        Self {
+            inner: fm::types::ClearingStatus::Cleared {
+                ccp: ccp.to_string(),
+                clearing_member_id,
+                account_id,
+                service_id,
+            },
         }
     }
 
@@ -241,6 +276,9 @@ py_getters!(PyNettingSetId("NettingSetId", module = "finstack_quant.margin._type
     counterparty_id -> &str = s.inner.counterparty_id();
     csa_id -> Option<&str> = s.inner.csa_id();
     ccp_id -> Option<&str> = s.inner.ccp_id();
+    clearing_member_id -> Option<&str> = s.inner.clearing_member_id();
+    account_id -> Option<&str> = s.inner.account_id();
+    service_id -> Option<&str> = s.inner.service_id();
     is_cleared -> bool = s.inner.is_cleared();
 });
 
@@ -259,6 +297,25 @@ impl PyNettingSetId {
     fn cleared(ccp_id: &str) -> Self {
         Self {
             inner: fm::types::NettingSetId::cleared(ccp_id),
+        }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "NettingSetId.cleared_partitioned")]
+    #[staticmethod]
+    #[pyo3(signature = (ccp_id, *, clearing_member_id=None, account_id=None, service_id=None))]
+    fn cleared_partitioned(
+        ccp_id: &str,
+        clearing_member_id: Option<String>,
+        account_id: Option<String>,
+        service_id: Option<String>,
+    ) -> Self {
+        Self {
+            inner: fm::types::NettingSetId::cleared_partitioned(
+                ccp_id,
+                clearing_member_id,
+                account_id,
+                service_id,
+            ),
         }
     }
 

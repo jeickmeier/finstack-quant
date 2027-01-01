@@ -298,6 +298,22 @@ class Tarn(_FactoryOnly):
         ...
 
     @property
+    def position(self) -> str:
+        """Read the contract's position side.
+
+        Returns
+        -------
+        str
+            ``"long"`` or ``"short"`` position label.
+
+        Raises
+        ------
+        ValueError
+            If the stored position label cannot be serialized.
+        """
+        ...
+
+    @property
     def fixed_rate(self) -> Decimal:
         """Read the contract's fixed rate.
 
@@ -313,13 +329,13 @@ class Tarn(_FactoryOnly):
         ...
 
     @property
-    def coupon_floor(self) -> float:
+    def coupon_floor(self) -> Decimal:
         """Read the contract's coupon floor.
 
         Returns
         -------
-        float
-            Floor on each period's coupon (typically 0.0).
+        Decimal
+            Floor on each period's coupon (typically ``Decimal("0")``).
 
         Notes
         -----
@@ -328,12 +344,12 @@ class Tarn(_FactoryOnly):
         ...
 
     @property
-    def target_coupon(self) -> float:
+    def target_coupon(self) -> Decimal:
         """Read the contract's target coupon.
 
         Returns
         -------
-        float
+        Decimal
             Target cumulative coupon level (triggers early redemption). A zero target is allowed and represents redemption at the first future coupon date without coupon accrual.
 
         Notes
@@ -496,6 +512,26 @@ class TarnBuilder(_FactoryOnly):
         """
         ...
 
+    def position(self, value: str) -> TarnBuilder:
+        """Set the contract's position side.
+
+        Parameters
+        ----------
+        value : str
+            ``"long"`` or ``"short"`` position label.
+
+        Returns
+        -------
+        TarnBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized position label or the builder has been consumed.
+        """
+        ...
+
     def fixed_rate(self, value: Decimal | str | int) -> TarnBuilder:
         """Set the contract's fixed rate.
 
@@ -516,13 +552,13 @@ class TarnBuilder(_FactoryOnly):
         """
         ...
 
-    def coupon_floor(self, value: float) -> TarnBuilder:
+    def coupon_floor(self, value: Decimal | float | str | int) -> TarnBuilder:
         """Set the contract's coupon floor.
 
         Parameters
         ----------
-        value : float
-            Floor on each period's coupon (typically 0.0).
+        value : Decimal | float | str | int
+            Floor on each period's coupon (typically ``Decimal("0")``).
 
         Returns
         -------
@@ -536,12 +572,12 @@ class TarnBuilder(_FactoryOnly):
         """
         ...
 
-    def target_coupon(self, value: float) -> TarnBuilder:
+    def target_coupon(self, value: Decimal | float | str | int) -> TarnBuilder:
         """Set the contract's target coupon.
 
         Parameters
         ----------
-        value : float
+        value : Decimal | float | str | int
             Target cumulative coupon level (triggers early redemption). A zero target is allowed and represents redemption at the first future coupon date without coupon accrual.
 
         Returns

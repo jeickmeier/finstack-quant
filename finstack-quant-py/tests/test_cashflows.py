@@ -12,7 +12,50 @@ from finstack_quant.cashflows import build_cashflow_schedule
 from finstack_quant.cashflows.accrual import accrued_interest
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import Bond, price_instrument
+
+
+def _custom_cashflow_bond(
+    bond_id: str,
+    schedule: CashFlowSchedule,
+    day_count: str,
+    quote_compounding: str,
+    discount_curve_id: str,
+    quoted_clean_price_pct: float | None = None,
+) -> Bond:
+    builder = (
+        Bond
+        .builder()
+        .id(bond_id)
+        .notional(Money(1_000_000, "USD"))
+        .issue_date("2024-08-31")
+        .maturity("2025-08-31")
+        .cashflow_spec({
+            "fixed": {
+                "coupon_type": "cash",
+                "rate": "0",
+                "schedule": {
+                    "frequency": {"count": 12, "unit": "months"},
+                    "day_count": day_count,
+                    "business_day_convention": "following",
+                    "calendar_id": "weekends_only",
+                    "stub": "none",
+                    "grid": "natural",
+                    "adjust_accrual_dates": False,
+                    "payment_lag_days": 0,
+                },
+            }
+        })
+        .custom_cashflows(schedule)
+        .quote_compounding(quote_compounding)
+        .discount_curve_id(discount_curve_id)
+    )
+    if quoted_clean_price_pct is not None:
+        builder = builder.instrument_pricing_overrides({
+            "market_quotes": {"quoted_clean_price_pct": quoted_clean_price_pct}
+        })
+    return builder.build()
 
 
 def _schedule_json(spec_json: str, market_json: str | None = None, as_of: object = None) -> str:
@@ -167,7 +210,7 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     # QuantLib US 30/360, contractual issue on August 31, 178 days to February 28.
     assert _quote(schedule_json, "2025-02-28") == pytest.approx(29666.666666666668, abs=1e-8)
 
-    bond = Bond.from_cashflows(
+    bond = _custom_cashflow_bond(
         "CUSTOM-CF", CashFlowSchedule.from_json(schedule_json), "30_360", "quarterly", "USD-OIS", 99.0
     )
     instrument = json.loads(bond.to_json())
@@ -181,7 +224,7 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     assert wire_result.value.amount == pytest.approx(990_500.0, abs=1e-7)
     # Also exercise discounting without a market quote. The full 6% coupon
     # accrues from Aug 31 to Aug 31 and pays Sep 1. ACT/365F linear factors.
-    unquoted = Bond.from_cashflows(
+    unquoted = _custom_cashflow_bond(
         "UNQUOTED", CashFlowSchedule.from_json(schedule_json), "30_360", "quarterly", "USD-OIS"
     )
     discounted = price_instrument(unquoted, market, "2024-09-03", "discounting")
@@ -324,11 +367,9 @@ def test_cashflows_accrued_interest_requires_aligned_first_ex_dates() -> None:
 
 
 def test_cashflows_bond_from_cashflows_allows_missing_quoted_clean_price_pct() -> None:
-    from finstack_quant.core.dates import DayCount
-
     schedule_json = _schedule_json(_cashflow_spec())
     schedule = CashFlowSchedule.from_json(schedule_json)
-    bond = Bond.from_cashflows("CUSTOM-CF-NO-QUOTE", schedule, DayCount.ACT_365F, "periodic(1)", "USD-OIS")
+    bond = _custom_cashflow_bond("CUSTOM-CF-NO-QUOTE", schedule, "act_365f", "periodic(1)", "USD-OIS")
     instrument = json.loads(bond.to_json())
 
     assert instrument["instrument"]["type"] == "bond"
@@ -337,7 +378,7 @@ def test_cashflows_bond_from_cashflows_allows_missing_quoted_clean_price_pct() -
     assert spec["cashflow_spec"]["fixed"]["schedule"]["day_count"] == "act_365f"
     assert spec["custom_cashflows"] == json.loads(schedule_json)
     with pytest.raises(ValueError, match="unknown_day_count"):
-        Bond.from_cashflows("BAD-QUOTE", schedule, "unknown_day_count", "periodic(1)", "USD-OIS")
+        _custom_cashflow_bond("BAD-QUOTE", schedule, "unknown_day_count", "periodic(1)", "USD-OIS")
 
 
 def test_cashflows_reject_malformed_json_and_invalid_dates() -> None:

@@ -13,7 +13,9 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     CashflowSpec,
+    ConvertibleIvControls,
     ConvertibleSettlement,
+    HazardSpreadControls,
     InstrumentPricingOverrides,
     PriceTrigger,
     ScenarioPricingOverrides,
@@ -407,6 +409,205 @@ class ConvertibleBond(_FactoryOnly):
             If required market data is missing.
         RuntimeError
             If the tree pricer fails.
+        """
+        ...
+    def parity_as_of(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> float:
+        """
+        Compute equity conversion parity using anti-dilution events on or before ``as_of``.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context containing ``spot_id`` in the bond currency.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Cutoff date filtering recorded dilution events to ``event.date <= as_of``.
+
+        Returns
+        -------
+        float
+            Policy-specific equity conversion value divided by notional.
+
+        Raises
+        ------
+        KeyError
+            If ``spot_id`` is missing from ``market``.
+        ValueError
+            If validation fails or ``as_of`` is invalid.
+        """
+        ...
+    def conversion_premium_as_of(
+        self,
+        market: MarketContext,
+        bond_price: float,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> float:
+        """
+        Compute decimal conversion premium using anti-dilution events on or before ``as_of``.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context containing ``spot_id``.
+        bond_price : float
+            Finite nonnegative total bond value in notional currency units (not % of par).
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Cutoff date filtering recorded dilution events.
+
+        Returns
+        -------
+        float
+            Decimal conversion premium ``bond_price / conversion_value - 1``.
+
+        Raises
+        ------
+        KeyError
+            If ``spot_id`` is missing from ``market``.
+        ValueError
+            If ``bond_price`` or conversion value is invalid.
+        """
+        ...
+    def crr_domain_lower_bound(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        model: str = "tree",
+    ) -> float:
+        """
+        Compute the minimum CRR lattice volatility lower bound for the aligned convertible tree.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying discount curve, spot, dividend yield, and optional hazard curve.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Valuation date strictly before maturity.
+        model : str, optional
+            Convertible lattice model: ``"tree"`` (default) or ``"tsiveriotis_fernandes"``.
+
+        Returns
+        -------
+        float
+            Lower volatility bound ``max_i |b_i| / sqrt(h_i)`` as an annualized decimal.
+
+        Raises
+        ------
+        ValueError
+            If ``model`` is unknown, the bond is matured, or inputs fail validation.
+        KeyError
+            If required market data is missing.
+        """
+        ...
+    def implied_vol_with_controls(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        controls: ConvertibleIvControls,
+        model: str = "tree",
+    ) -> float:
+        """
+        Solve implied equity volatility for the convertible bond with explicit solver controls.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying curves, spot, and optional dividend yield.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Valuation date strictly before maturity.
+        controls : dict[str, Any]
+            Serialized convertible ``IvControls`` with ``lower``, ``upper``,
+            ``tol``, ``max_iterations``, and ``residual_tol``.
+        model : str, optional
+            Convertible lattice model: ``"tree"`` (default) or ``"tsiveriotis_fernandes"``.
+
+        Returns
+        -------
+        float
+            Annualized equity implied volatility as a decimal.
+
+        Raises
+        ------
+        ValueError
+            If ``controls`` violates the CRR lower bound or bracket conditions, or
+            the bond lacks ``quoted_clean_price_pct``.
+        KeyError
+            If required market data is missing.
+        RuntimeError
+            If the solver fails to converge within ``residual_tol``.
+        """
+        ...
+    def implied_hazard_spread(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        controls: HazardSpreadControls,
+        model: str = "tree",
+    ) -> float:
+        """
+        Solve parallel additive hazard-rate shift matching ``quoted_clean_price_pct``.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying the active issuer ``HazardCurve``, discount curve,
+            spot, and volatility.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Valuation date strictly before maturity.
+        controls : dict[str, Any]
+            Serialized ``HazardSpreadControls`` with ``lower_shift``, ``upper_shift``,
+            ``tol``, ``max_iterations``, and ``residual_tol``.
+        model : str, optional
+            Convertible lattice model: ``"tree"`` (default) or ``"tsiveriotis_fernandes"``.
+
+        Returns
+        -------
+        float
+            Additive parallel hazard-rate shift as a decimal fraction.
+
+        Raises
+        ------
+        ValueError
+            If ``credit_curve_id`` or ``quoted_clean_price_pct`` is missing,
+            ``model`` is unsupported, or ``controls`` is invalid.
+        KeyError
+            If required market data is missing.
+        RuntimeError
+            If the root search fails to converge.
+        """
+        ...
+    def calculate_accrued_interest_with_ex_dates(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        first_ex_dates: list[datetime.date | str | None] | None = None,
+    ) -> float:
+        """
+        Compute settlement accrued interest with explicit per-coupon first ex-dates.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying forward curves and fixings for floating coupons.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Trade or valuation date from which settlement is resolved.
+        first_ex_dates : list[datetime.date | str | None] | None, optional
+            Optional inclusive first ex-date per cash coupon in schedule order;
+            ``None`` or empty uses completed-period entitlement.
+
+        Returns
+        -------
+        float
+            Accrued interest in the bond's currency.
+
+        Raises
+        ------
+        ValueError
+            If dates or schedule entitlement rules are invalid.
+        KeyError
+            If required floating-rate market data is missing.
         """
         ...
     @property

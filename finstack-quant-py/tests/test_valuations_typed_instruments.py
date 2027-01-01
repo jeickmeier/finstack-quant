@@ -20,6 +20,7 @@ from finstack_quant.valuations.instruments import (
     instrument_cashflows,
     price_instrument,
 )
+from tests._bond_factory import make_fixed_bond
 
 
 def _market() -> MarketContext:
@@ -51,7 +52,7 @@ def _market() -> MarketContext:
 
 
 def _fixed_bond() -> Bond:
-    return Bond.fixed(
+    return make_fixed_bond(
         "BOND-1",
         Money(1_000_000.0, Currency("USD")),
         Rate(0.05),
@@ -118,7 +119,7 @@ class TestBondTyped:
         assert payload["instrument"]["spec"]["id"] == "BOND-1"
 
     def test_fixed_constructor_preserves_explicit_stub(self) -> None:
-        bond = Bond.fixed(
+        bond = make_fixed_bond(
             "BOND-LONG-FRONT",
             Money(1_000_000.0, Currency("USD")),
             Rate(0.05),
@@ -137,18 +138,21 @@ class TestBondTyped:
 
     @pytest.mark.parametrize("spread", ["200", Decimal("200.125")])
     def test_floating_constructor(self, spread: str | Decimal) -> None:
-        frn = Bond.floating({
-            "id": "FRN-1",
-            "notional": Money(1_000_000.0, Currency("USD")),
-            "forward_curve_id": "USD-SOFR-3M",
-            "spread_bp": spread,
-            "issue_date": datetime.date(2024, 1, 1),
-            "maturity": datetime.date(2030, 1, 1),
-            "frequency": Tenor.quarterly(),
-            "day_count": DayCount.ACT_360,
-            "quote_compounding": {"periodic": 4},
-            "discount_curve_id": "USD-OIS",
-        })
+        frn = Bond.floating_with_convention(
+            {
+                "id": "FRN-1",
+                "notional": Money(1_000_000.0, Currency("USD")),
+                "forward_curve_id": "USD-SOFR-3M",
+                "spread_bp": spread,
+                "issue_date": datetime.date(2024, 1, 1),
+                "maturity": datetime.date(2030, 1, 1),
+                "frequency": Tenor.quarterly(),
+                "day_count": DayCount.ACT_360,
+                "quote_compounding": {"periodic": 4},
+                "discount_curve_id": "USD-OIS",
+            },
+            "us_corporate",
+        )
         payload = json.loads(frn.to_json())
         assert payload["instrument"]["type"] == "bond"
         assert frn.id == "FRN-1"
@@ -165,7 +169,7 @@ class TestBondTyped:
 
     def test_invalid_dates_raise_value_error(self) -> None:
         with pytest.raises(ValueError, match=r"issue date .* must be before maturity date"):
-            Bond.fixed(
+            make_fixed_bond(
                 "BOND-BAD",
                 Money(1_000_000.0, Currency("USD")),
                 Rate(0.05),

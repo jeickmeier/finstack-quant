@@ -41,6 +41,7 @@ from tests import (
     test_typed_structured_credit_surface as sc_cases,
     test_valuations_credit_equity_fx as cef_cases,
 )
+from tests._bond_factory import make_fixed_bond
 from tests.tests_typed_helpers import TRANCHE_SCHEDULE, TRANCHE_SETTLEMENT, build_irs, structured_credit_pool
 
 PARITY = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.json"
@@ -255,6 +256,7 @@ def _default_risk_case() -> dict[str, Any]:
     specs["RevolvingCredit"]["instrument"]["spec"]["rate"] = {"fixed": {"rate": "0.05"}}
     specs["TermLoan"]["instrument"]["spec"]["instrument_pricing_overrides"] = {
         "model_config": {
+            "substeps_per_day": 1,
             "hw1f_mean_reversion": 0.03,
             "hw1f_sigma": 0.0,
             "hazard_mean_reversion": 0.0,
@@ -345,7 +347,7 @@ def _schema_summary(text: str) -> dict[str, Any]:
 
 
 def _merton_bond() -> ins.Bond:
-    bond = ins.Bond.fixed(
+    bond = make_fixed_bond(
         "PIK-1",
         Money(100.0, USD),
         Rate(0.08),
@@ -536,10 +538,10 @@ def build_cases() -> dict[str, Any]:
     sc_market = sc_cases._market()
     close = sc_cases.CLOSE.isoformat()
     stochastic = sc_cases._with_clo_stochastic(deal)
-    stochastic_result = stochastic.price_stochastic(sc_market, close, num_paths=8)
+    stochastic_result = stochastic.price_stochastic(sc_market, close, num_paths=8, antithetic=True)
     assert [t["tranche_id"] for t in stochastic_result.tranche_results] == ["A", "B", "E"]
     assert stochastic_result.npv.amount == pytest.approx(sc_cases.CLO_PATH_PINS["npv"], rel=0, abs=1e-5)
-    equity = deal.equity_metrics(sc_market, close)
+    equity = deal.equity_metrics("E", sc_market, close, 100.0)
     simulation = deal.run_simulation(sc_market, close)
     flows = simulation.tranches["A"]
     cases["structured"] = {
@@ -613,7 +615,11 @@ def build_cases() -> dict[str, Any]:
         "default_rate": merton_result.path_statistics.default_rate,
         "calibrated_config": json.loads(
             config
-            .calibration(ins.MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500))
+            .calibration(
+                ins.MertonMcCalibrationSpec(
+                    {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=30, tolerance_pv=1e-4
+                )
+            )
             .cashflow_dfs([(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
             .to_json()
         ),
@@ -656,6 +662,12 @@ def build_cases() -> dict[str, Any]:
     scenario_table = {
         "tranche_id": "A",
         "currency": "USD",
+        "affected_exposure": {
+            "total_pool_balance": 100_000_000.0,
+            "cpr_affected_fraction": 1.0,
+            "cdr_affected_fraction": 1.0,
+            "severity_affected_fraction": 1.0,
+        },
         "cells": [{"cpr": 0.1, "cdr": 0.02, "severity": 0.4, "price": 99.5, "wal": 4.2, "writedown": 0.0}],
     }
     index_params = ins.CdsIndexParams.cdx_na_hy(42, 1, Bps(500.0))
@@ -664,7 +676,7 @@ def build_cases() -> dict[str, Any]:
         "pik_mode": [
             _json(ins.PikMode.cash()),
             _json(ins.PikMode.pik()),
-            _json(ins.PikMode.split(0.6, 0.4)),
+            _json(ins.PikMode.split(Decimal("0.6"))),
             _json(ins.PikMode.toggle(0.08, 0.10)),
         ],
         "pik_schedule_uniform": _json(ins.PikSchedule.uniform(ins.PikMode.pik())),
@@ -691,7 +703,11 @@ def build_cases() -> dict[str, Any]:
             _json(ins.PrepaymentPenalty.lockout("2026-01-15")),
             _json(ins.PrepaymentPenalty.fixed(3.0)),
             _json(ins.PrepaymentPenalty.step_down([("2026-01-15", 3.0), ("2027-01-15", 1.0)])),
-            _json(ins.PrepaymentPenalty.yield_maintenance(reinvestment_rate=0.03, floor_pct=1.0)),
+            _json(
+                ins.PrepaymentPenalty.yield_maintenance(
+                    day_count=DayCount.ACT_360, reinvestment_rate=0.03, floor_pct=1.0
+                )
+            ),
         ],
         "coverage_rules": _json(ins.CoverageRules.clo_standard()),
         "amortization_event": [

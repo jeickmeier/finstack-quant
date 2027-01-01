@@ -301,9 +301,9 @@ class TestRoundTrips:
         from finstack_quant.core.currency import Currency
         from finstack_quant.core.money import Money
         from finstack_quant.core.types import Rate
-        from finstack_quant.valuations.instruments import Bond
+        from tests._bond_factory import make_fixed_bond
 
-        bond = Bond.fixed(
+        bond = make_fixed_bond(
             "BOND-1",
             Money(1_000_000.0, Currency("USD")),
             Rate(0.05),
@@ -335,7 +335,8 @@ class TestRoundTrips:
         from finstack_quant.core.market_data import MarketContext
         from finstack_quant.core.money import Money
         from finstack_quant.core.types import Rate
-        from finstack_quant.valuations.instruments import Bond, price_instrument
+        from finstack_quant.valuations.instruments import price_instrument
+        from tests._bond_factory import make_fixed_bond
 
         market_json = json.dumps({
             "schema_version": 1,
@@ -361,7 +362,7 @@ class TestRoundTrips:
             "vol_cubes": [],
             "hierarchy": None,
         })
-        bond = Bond.fixed(
+        bond = make_fixed_bond(
             "BOND-1",
             Money(1_000_000.0, Currency("USD")),
             Rate(0.05),

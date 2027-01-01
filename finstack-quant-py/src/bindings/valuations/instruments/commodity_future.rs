@@ -28,6 +28,8 @@ py_getters!(PyCommodityFuture("CommodityFuture", module = "finstack_quant.valuat
     terms -> super::listed::PyListedFutureTerms = super::listed::PyListedFutureTerms { inner: s.inner.terms.clone(), };
 
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
+
+    mark_basis -> PyResult<String> = crate::bindings::extract::label(&s.inner.mark_basis);
 });
 
 py_builder_setters!(PyCommodityFutureBuilder("CommodityFutureBuilder", module = "finstack_quant.valuations.instruments._commodity_future") |slf| {
@@ -46,6 +48,9 @@ py_builder_setters!(PyCommodityFutureBuilder("CommodityFutureBuilder", module = 
     fixing(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "fixing")?;
     } => |b| b.fixing(value);
+    mark_basis(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "mark_basis")?;
+    } => |b| b.mark_basis(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

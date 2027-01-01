@@ -44,6 +44,8 @@ py_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "finstack_quan
 
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
 
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
     settlement -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement);
 
 });
@@ -59,6 +61,9 @@ py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", m
     option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     exercise_style(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "exercise_style")?;
     } => |b| b.exercise_style(value);
@@ -95,6 +100,12 @@ py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", m
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
+    mc_params(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "mc_params")?,
+            None => None,
+        };
+    } => |b| b.mc_params_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
@@ -116,4 +127,5 @@ py_py_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "finstack_q
     };
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     exercise -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.exercise);
+    mc_params -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.mc_params.as_ref());
 });

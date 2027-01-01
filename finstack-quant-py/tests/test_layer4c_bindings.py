@@ -26,6 +26,7 @@ from finstack_quant.valuations.instruments import (
     TermLoan,
     bond_breakeven_ladder,
 )
+from tests._bond_factory import make_fixed_bond
 
 
 def test_h26_agency_cmo_and_mbs_plain_string_ids() -> None:
@@ -85,23 +86,25 @@ def test_quoted_bond_breakeven_holds_its_implied_spread() -> None:
     as_of = datetime.date(2025, 1, 15)
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
     bond = (
-        Bond
-        .fixed(
+        make_fixed_bond(
             "NOTE-2035",
             Money(1_000_000, "USD"),
             0.05,
             as_of,
             datetime.date(2035, 1, 15),
-            stub="none",
-            discount_curve_id="USD-OIS",
+            "none",
+            "USD-OIS",
         )
         .to_builder()
         .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": 98.1}})
         .build()
     )
+    # VALUATIONS-BONDS-19: plain-rate Z-spread bumps in bond.quote_compounding
+    # (Periodic(2)), carried back from settlement to rolled_date to match carry_total.
+    # Offline 60-digit Python Decimal references (breakeven_ladder.rs).
     for mode, expected in (
-        ("linear", [5.674991610771741, 71.71040310919253]),
-        ("iterative", [5.689619497137761, 73.92766849592167]),
+        ("linear", [5.795709398800, 73.186508825545]),
+        ("iterative", [5.811479968410, 75.589296761586]),
     ):
         ladder = bond_breakeven_ladder(bond, market, as_of, ["1M", "12M"], {"target": "z_spread", "mode": mode})
         assert [row.breakeven_bp for row in ladder.rows] == pytest.approx(expected, abs=1e-5)

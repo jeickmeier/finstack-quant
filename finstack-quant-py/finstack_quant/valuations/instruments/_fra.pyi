@@ -457,6 +457,37 @@ class ForwardRateAgreement(_FactoryOnly):
         ...
 
     @property
+    def index_id(self) -> str | None:
+        """Read the optional registered rate-index identifier governing the FRA fixing.
+
+        Returns
+        -------
+        str | None
+            Registered rate-index identifier (for example ``"USD-SOFR-3M"``), or
+            ``None`` when unset.
+
+        Notes
+        -----
+        This accessor does not raise for a valid contract.
+        """
+        ...
+
+    @property
+    def use_quote_replay(self) -> bool:
+        """Read whether quote-replay DV01 is elected for this FRA.
+
+        Returns
+        -------
+        bool
+            ``True`` when calibrated quote-replay rate shocks are enabled, otherwise ``False``.
+
+        Notes
+        -----
+        This accessor does not raise for a valid contract.
+        """
+        ...
+
+    @property
     def side(self) -> str:
         """Read the contract's side.
 
@@ -801,6 +832,46 @@ class ForwardRateAgreementBuilder(_FactoryOnly):
             If the argument has an incompatible type.
         ValueError
             If the value cannot be decoded or the builder has been consumed.
+        """
+        ...
+
+    def index_id(self, value: str | None) -> ForwardRateAgreementBuilder:
+        """Set the optional registered rate-index identifier governing the FRA fixing.
+
+        Parameters
+        ----------
+        value : str | None
+            Registered rate-index identifier, or ``None`` to clear.
+
+        Returns
+        -------
+        ForwardRateAgreementBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def use_quote_replay(self, value: bool) -> ForwardRateAgreementBuilder:
+        """Set whether quote-replay rate shocks are enabled for this FRA.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` to opt into quote-replay DV01 on calibrated forward curves.
+
+        Returns
+        -------
+        ForwardRateAgreementBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
         """
         ...
 

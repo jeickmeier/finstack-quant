@@ -46,8 +46,6 @@ py_getters!(PyRealEstateAsset("RealEstateAsset", module = "finstack_quant.valuat
 
     terminal_cap_rate -> Option<f64> = s.inner.terminal_cap_rate;
 
-    terminal_growth_rate -> Option<f64> = s.inner.terminal_growth_rate;
-
     sale_price -> Option<PyMoney> = s.inner.sale_price.map(PyMoney::from_inner);
 
     purchase_price -> Option<PyMoney> = s.inner.purchase_price.map(PyMoney::from_inner);
@@ -92,7 +90,6 @@ py_builder_setters!(PyRealEstateAssetBuilder("RealEstateAssetBuilder", module = 
         let value = value.map(|money| money.inner);
     } => |b| b.terminal_noi_opt(value);
     terminal_cap_rate(value: Option<f64>) => |b| b.terminal_cap_rate_opt(value);
-    terminal_growth_rate(value: Option<f64>) => |b| b.terminal_growth_rate_opt(value);
     sale_date(value: Option<&Bound<'_, PyAny>>) {
         let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.sale_date_opt(value);
