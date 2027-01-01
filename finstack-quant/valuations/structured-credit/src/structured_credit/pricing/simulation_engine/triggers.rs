@@ -243,6 +243,7 @@ pub(super) fn advance(
             restricted_cash: state.principal_funding_account,
             defaulted_collateral_value,
             floating_rate_shift: state.floating_rate_shift,
+            prior_breach_states: Some(&state.coverage_test_breach_states),
         },
     )?;
 

@@ -104,6 +104,69 @@ pub struct XccySwapLeg {
     pub leg: FloatLegSpec,
 }
 
+/// Authored FX reset terms for an MtM-resetting cross-currency swap (Rec 16 Cl. 4–5).
+///
+/// Separates the FX benchmark fixing identity, fixing lag, FX reference value
+/// lag, principal rebalancing settlement lag, and spot-to-cash bridge lag so
+/// historical lookup, CIP projection, and rebalancing payment dates are never
+/// collapsed onto a single schedule date or implicit pair string.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct MtMFxResetSpec {
+    /// Authored FX benchmark index identifier (e.g. `"WMR-EURUSD"`).
+    /// Fixing observations are resolved from `FIXING:{fx_index_id}`.
+    pub fx_index_id: finstack_quant_core::types::IndexId,
+    /// Non-negative business-day lag before each period's notional effective
+    /// date on which the FX fixing is observed (e.g. `2` for T-2 fixing).
+    pub fixing_lag_days: i32,
+    /// Optional holiday calendar used for FX fixing and value-date lags;
+    /// defaults to the resetting leg's resolved calendar when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixing_calendar_id: Option<finstack_quant_core::types::CalendarId>,
+    /// Non-negative business-day lag from the FX fixing date to the FX
+    /// reference value date `L` at which the CIP forward `X_L` is formed.
+    pub fx_value_lag_days: i32,
+    /// Non-negative business-day lag from the notional effective date to the
+    /// rebalancing principal exchange settlement date.
+    pub settlement_lag_days: i32,
+    /// Non-negative business-day lag from `as_of` to the spot FX quote value
+    /// date `P` used to bridge spot FX `S_P` to valuation-date cash FX
+    /// `X_V = S_P * D_C(as_of, P) / D_R(as_of, P)`.
+    #[serde(default)]
+    pub spot_value_lag_days: i32,
+}
+
+impl MtMFxResetSpec {
+    /// Validate that `fx_index_id` is non-empty and every lag is non-negative.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `fx_index_id` is invalid or any lag is negative.
+    pub fn validate(&self) -> Result<()> {
+        finstack_quant_core::market_data::fixings::validate_fixing_index_id(
+            self.fx_index_id.as_str(),
+        )?;
+        for (name, lag) in [
+            ("fixing_lag_days", self.fixing_lag_days),
+            ("fx_value_lag_days", self.fx_value_lag_days),
+            ("settlement_lag_days", self.settlement_lag_days),
+            ("spot_value_lag_days", self.spot_value_lag_days),
+        ] {
+            if lag < 0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "MtMFxResetSpec.{name} must be non-negative, got {lag}"
+                )));
+            }
+        }
+        if let Some(cal) = &self.fixing_calendar_id {
+            finstack_quant_core::dates::calendar_by_id_strict(cal.as_str())?;
+        }
+        Ok(())
+    }
+}
+
 /// Cross-currency floating-for-floating swap.
 ///
 /// Each leg owns its own dates, stub conventions, and calendar. The parent struct
@@ -126,6 +189,10 @@ pub struct XccySwap {
     pub leg2: XccySwapLeg,
     /// Whether and when principal is exchanged.
     pub notional_exchange: NotionalExchange,
+    /// Optional authored MtM FX reset terms (benchmark FX index, fixing/value/settlement
+    /// lags, and spot-to-cash value-date bridge lag).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtm_reset_spec: Option<MtMFxResetSpec>,
     /// PV reporting currency (output currency of `value`/`npv`).
     pub reporting_currency: Currency,
     /// Instrument-owned pricing inputs.
@@ -197,6 +264,7 @@ impl XccySwap {
             leg1,
             leg2,
             notional_exchange,
+            mtm_reset_spec: None,
             reporting_currency,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -335,6 +403,19 @@ impl XccySwap {
             self.leg2.leg.index_id.as_str(),
             &self.leg2.leg.compounding,
         )?;
+
+        if let Some(spec) = &self.mtm_reset_spec {
+            spec.validate()?;
+            if !matches!(
+                self.notional_exchange,
+                NotionalExchange::MtmResetting { .. }
+            ) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "XccySwap '{}': mtm_reset_spec requires NotionalExchange::MtmResetting",
+                    self.id
+                )));
+            }
+        }
 
         if let NotionalExchange::MtmResetting { resetting_side } = &self.notional_exchange {
             // Confirm resetting_side resolves and yields different currencies.
@@ -1076,10 +1157,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for XccySwap {
                 resetting_leg.notional.currency(),
                 constant_leg.notional.currency(),
             );
-            deps.add_series_id(crate::xccy_swap::pricing_mtm::mtm_fx_fixing_series_id(
-                resetting_leg.notional.currency(),
-                constant_leg.notional.currency(),
-            ));
+            let series_id = if let Some(spec) = &self.mtm_reset_spec {
+                finstack_quant_core::market_data::fixings::fixing_series_id(
+                    spec.fx_index_id.as_str(),
+                )
+            } else {
+                crate::xccy_swap::pricing_mtm::mtm_fx_fixing_series_id(
+                    resetting_leg.notional.currency(),
+                    constant_leg.notional.currency(),
+                )
+            };
+            deps.add_series_id(series_id);
         }
         Ok(deps)
     }

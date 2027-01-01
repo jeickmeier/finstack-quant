@@ -68,6 +68,7 @@ fn run_waterfall(waterfall: &Waterfall, interest: i64) -> WaterfallDistribution 
         recovery_proceeds: usd(0),
         floating_rate_shift: 0.0,
         equity_history: None,
+        prior_breach_states: None,
     };
     finstack_quant_valuations_structured_credit::structured_credit::execute_waterfall(
         waterfall, &tranches, &pool, context,

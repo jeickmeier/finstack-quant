@@ -534,10 +534,10 @@ fn tranche_structure_wire_omits_derived_fields() {
     let wire: serde_json::Value = serde_json::to_value(&structure).unwrap();
     assert!(wire.get("total_size").is_none());
     for tranche in wire["tranches"].as_array().unwrap() {
-        assert!(tranche.get("payment_priority").is_none());
         assert!(tranche.get("behavior_type").is_none());
     }
 
+    // Round-trip with wire payment_priority AND legacy payloads omitting it.
     let decoded: TrancheStructure = serde_json::from_value(wire.clone()).unwrap();
     let priorities: Vec<(&str, u32)> = decoded
         .tranches
@@ -547,10 +547,22 @@ fn tranche_structure_wire_omits_derived_fields() {
     assert_eq!(priorities, vec![("EQUITY", 2), ("SENIOR", 1)]);
     assert_eq!(decoded.total_size().unwrap().amount(), 100_000_000.0);
 
-    let mut stale = wire.clone();
+    let mut legacy = wire.clone();
+    for tranche in legacy["tranches"].as_array_mut().unwrap() {
+        tranche.as_object_mut().unwrap().remove("payment_priority");
+    }
+    let decoded_legacy: TrancheStructure = serde_json::from_value(legacy.clone()).unwrap();
+    let legacy_priorities: Vec<(&str, u32)> = decoded_legacy
+        .tranches
+        .iter()
+        .map(|t| (t.id.as_str(), t.payment_priority))
+        .collect();
+    assert_eq!(legacy_priorities, vec![("EQUITY", 2), ("SENIOR", 1)]);
+
+    let mut stale = wire;
     stale["total_size"] = serde_json::json!({"amount": "1", "currency": "USD"});
     assert!(serde_json::from_value::<TrancheStructure>(stale).is_err());
-    let mut stale = wire;
-    stale["tranches"][0]["payment_priority"] = serde_json::json!(7);
-    assert!(serde_json::from_value::<TrancheStructure>(stale).is_err());
+    let mut partial = legacy;
+    partial["tranches"][0]["payment_priority"] = serde_json::json!(7);
+    assert!(serde_json::from_value::<TrancheStructure>(partial).is_err());
 }

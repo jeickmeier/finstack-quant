@@ -1180,3 +1180,60 @@ fn trs_financing_uses_explicit_index_id_and_reset_lag_days() {
         fin_pv.amount()
     );
 }
+
+#[test]
+fn compounded_overnight_trs_uses_explicit_index_id_for_calendar_and_projected_fixings() {
+    let as_of = date(2025, 1, 2);
+    let start = date(2025, 1, 6);
+    let end = date(2025, 1, 13);
+    // Unspecified calendar forces overnight calendar resolution through index_id ("USD-SOFR"),
+    // NOT forward_curve_id ("CUSTOM-OIS-CURVE", which has no registered calendar).
+    let schedule = TrsScheduleSpec::from_params(
+        start,
+        end,
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::weekly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::None,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions"),
+    );
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let fwd = ForwardCurve::flat("CUSTOM-OIS-CURVE", as_of, 0.04, DayCount::Act360).expect("fwd");
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("insert disc")
+        .insert(fwd)
+        .expect("insert fwd");
+    let financing = FinancingLegSpec {
+        discount_curve_id: CurveId::new("USD-OIS"),
+        forward_curve_id: CurveId::new("CUSTOM-OIS-CURVE"),
+        index_id: finstack_quant_core::types::IndexId::new("USD-SOFR"),
+        reset_lag_days: 0,
+        spread_bp: Decimal::ZERO,
+        day_count: DayCount::Act360,
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+    };
+    let (_flows, projected) = TrsEngine::cashflows_financing_leg_with_fixings(
+        &financing,
+        &schedule,
+        Money::from((1_000_000_i64, Currency::USD)),
+        &market,
+        as_of,
+        false,
+    )
+    .expect("compounded overnight TRS should resolve USD-SOFR calendar via index_id");
+    assert!(
+        !projected.is_empty(),
+        "expected projected overnight fixings for future weekly period"
+    );
+    for fixing in &projected {
+        assert_eq!(fixing.index_id(), "USD-SOFR");
+        assert_eq!(fixing.source(), "CUSTOM-OIS-CURVE");
+    }
+}

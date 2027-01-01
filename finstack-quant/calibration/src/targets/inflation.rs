@@ -21,7 +21,9 @@ use finstack_quant_core::market_data::term_structures::InflationCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-use finstack_quant_valuations_rates::inflation_swap::{InflationSwap, YoYInflationSwap};
+use finstack_quant_valuations_rates::inflation_swap::{
+    FixedCompoundingBasis, InflationSwap, YoYInflationSwap,
+};
 use std::sync::Arc;
 
 // CPI hard bounds are now configurable via InflationCurveSolveConfig.
@@ -175,6 +177,13 @@ impl InflationCurveTarget {
                 .inflation_series(index.get_series().clone())
                 .discount_curve_id(self.params.discount_curve_id.clone())
                 .day_count(conventions.day_count)
+                .fixed_compounding_basis(
+                    if conventions.day_count == finstack_quant_core::dates::DayCount::OneOne {
+                        FixedCompoundingBasis::AnnualGridShortFront
+                    } else {
+                        FixedCompoundingBasis::DayCount
+                    },
+                )
                 .side(PayReceive::Pay)
                 .lag_opt(Some(lag))
                 .interpolation_opt(Some(conventions.interpolation))

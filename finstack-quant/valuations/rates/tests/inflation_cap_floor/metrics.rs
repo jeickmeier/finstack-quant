@@ -553,3 +553,62 @@ fn inflation_cap_floor_schedule_strict_grid_and_vega_boundary() {
         "non-boundary vega error must propagate"
     );
 }
+
+#[test]
+fn inflation_cap_floor_instrument_cashflows_reconciles_black76_and_normal() {
+    use finstack_quant_core::market_data::surfaces::VolQuoteType;
+    use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
+    let option = build_caplet();
+
+    let black_market = build_market(as_of, 0.20);
+    let black_export = instrument_cashflows(&option, &black_market, "2025-01-02", "black76")
+        .expect("Black76 export");
+    let black_pv = option
+        .value(&black_market, as_of)
+        .expect("Black76 PV")
+        .amount();
+    let black_export_pv: f64 = black_export.flows.iter().map(|row| row.pv).sum();
+    assert_eq!(black_export.flows.len(), 1);
+    assert!((black_export_pv - black_pv).abs() < 1e-6);
+    assert!(
+        instrument_cashflows(&option, &black_market, "2025-01-02", "normal").is_err(),
+        "Normal export must reject a BlackLognormal surface"
+    );
+
+    let normal_market = MarketContext::new()
+        .insert(flat_discount("USD-OIS", as_of, 0.02, DayCount::Act365F))
+        .unwrap()
+        .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
+        .unwrap()
+        .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
+        .insert_surface(flat_vol_surface_with_quote_type(
+            "US-CPI-VOL",
+            &[1.0, 5.0],
+            &[0.025],
+            0.006,
+            VolQuoteType::Normal,
+            None,
+        ));
+    let normal_export = instrument_cashflows(&option, &normal_market, "2025-01-02", "normal")
+        .expect("Normal export");
+    let normal_pv = option
+        .price_with_metrics(
+            &normal_market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::Normal),
+        )
+        .expect("Normal PV")
+        .value
+        .amount();
+    let normal_export_pv: f64 = normal_export.flows.iter().map(|row| row.pv).sum();
+    assert_eq!(normal_export.flows.len(), 1);
+    assert!((normal_export_pv - normal_pv).abs() < 1e-6);
+    assert!(
+        instrument_cashflows(&option, &normal_market, "2025-01-02", "black76").is_err(),
+        "Black76 export must reject a Normal surface"
+    );
+}

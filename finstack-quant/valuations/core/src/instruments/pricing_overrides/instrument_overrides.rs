@@ -272,6 +272,18 @@ impl InstrumentPricingOverrides {
         self
     }
 
+    /// Set the explicit checked LMM Bermudan configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Explicit displacement, loading profile, disjoint training
+    ///   and pricing budgets, root seed, discretization, and basis degree.
+    #[must_use]
+    pub fn with_lmm_bermudan(mut self, config: super::LmmBermudanConfig) -> Self {
+        self.model_config.lmm_bermudan = Some(config);
+        self
+    }
+
     /// Validate instrument-owned override fields.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.market_quotes.validate()?;

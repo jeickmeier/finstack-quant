@@ -137,6 +137,119 @@ impl Pricer for CapFloorHullWhitePricer {
     }
 }
 
+/// Price a single unpaid caplet/floorlet under the Hull-White 1F closed-form model.
+///
+/// Shared between [`CapFloorHullWhitePricer`] and
+/// [`CapFloor::raw_cashflow_schedule_for_model`] so PV and cashflow export
+/// reconcile identically under `ModelKey::HullWhite1F`.
+pub(crate) fn price_caplet_hw1f_raw(
+    cap_floor: &CapFloor,
+    period: &finstack_quant_cashflows::builder::SchedulePeriod,
+    resolved_inputs: &crate::cap_floor::pricing::projection::OptionedCapletInputs,
+    market: &MarketContext,
+    as_of: Date,
+    live_model: &mut Option<HullWhiteParams>,
+) -> finstack_quant_core::Result<f64> {
+    let ctx = DayCountContext::default();
+    let strike = cap_floor.strike_f64()?;
+    let term_strike = strike - cap_floor.spread_rate()?;
+    let notional = cap_floor.notional.amount();
+    let is_cap = cap_floor.rate_option_type.is_cap();
+    let projection = &resolved_inputs.coupon;
+    let fixing_date = projection.fixing_date;
+    let tau = projection.accrual_year_fraction;
+    if tau <= 0.0 {
+        return Ok(0.0);
+    }
+    let forward = projection.forward;
+    let df = resolved_inputs.discount_factor;
+    if fixing_date <= as_of {
+        if projection.is_compounded_overnight
+            && projection
+                .observation_exposures
+                .iter()
+                .any(|e| e.coupon_forward_derivative != 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "unpublished overnight option fixing requires a live model horizon".into(),
+            ));
+        }
+        let intrinsic_rate = if is_cap {
+            (forward - strike).max(0.0)
+        } else {
+            (strike - forward).max(0.0)
+        };
+        return Ok(notional * tau * df * intrinsic_rate);
+    }
+    let hw_model = match live_model {
+        Some(model) => model,
+        None => live_model.insert(resolve_capfloor_hw1f_model_params(
+            cap_floor, market, as_of,
+        )?),
+    };
+    let t_fix = resolved_inputs.time_to_fixing;
+    if projection.is_compounded_overnight {
+        let normal_vol = hw1f_compounded_rfr_normal_vol(as_of, hw_model, projection)?;
+        crate::cap_floor::pricing::normal::price_caplet_floorlet_raw(CapletFloorletInputs {
+            is_cap,
+            notional,
+            strike,
+            forward,
+            discount_factor: df,
+            sigma: normal_vol,
+            time_to_fixing: t_fix,
+            accrual_year_fraction: tau,
+            currency: cap_floor.notional.currency(),
+        })
+    } else {
+        let (index_start, index_end, index_alpha) = crate::swap_legs::term_index_interval(
+            cap_floor.contractual_index(),
+            fixing_date,
+            period,
+            cap_floor.resolved_schedule_calendar_id()?,
+        )?;
+        let (pf_start, pf_end) = if cap_floor.forward_curve_id == cap_floor.discount_curve_id {
+            let curve = market.get_discounting(&cap_floor.discount_curve_id)?;
+            (
+                curve.df_between_dates(as_of, index_start)?,
+                curve.df_between_dates(as_of, index_end)?,
+            )
+        } else {
+            let curve = market.get_forward(&cap_floor.forward_curve_id)?;
+            (
+                curve.df_between_dates(as_of, index_start)?,
+                curve.df_between_dates(as_of, index_end)?,
+            )
+        };
+        let t_end =
+            finstack_quant_core::dates::DayCount::Act365F.year_fraction(as_of, index_end, ctx)?;
+        let t_pay = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
+            as_of,
+            period.get_payment_date(),
+            ctx,
+        )?;
+        let t_start =
+            finstack_quant_core::dates::DayCount::Act365F.year_fraction(as_of, index_start, ctx)?;
+        Ok(notional
+            * (tau / index_alpha)
+            * hw1f_term_caplet_price_from_dfs_with_model(
+                hw_model,
+                &TermCapletPeriod {
+                    pf_start,
+                    pf_end,
+                    pd_pay: df,
+                    t_fix,
+                    t_start,
+                    t_end,
+                    t_pay,
+                    accrual: index_alpha,
+                },
+                term_strike,
+                is_cap,
+            )?)
+    }
+}
+
 impl CapFloorHullWhitePricer {
     /// Core pricing routine.
     pub(super) fn price_internal(
@@ -159,7 +272,6 @@ impl CapFloorHullWhitePricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<f64, PricingError> {
-        let ctx = DayCountContext::default();
         cap_floor.validate_for_pricing()?;
 
         let periods = cap_floor.pricing_periods()?;
@@ -176,17 +288,8 @@ impl CapFloorHullWhitePricer {
             return net_result(0.0);
         }
 
-        let strike = cap_floor.strike_f64()?;
-        let term_strike = strike - cap_floor.spread_rate()?;
-        let notional = cap_floor.notional.amount();
-
-        let is_cap = cap_floor.rate_option_type.is_cap();
-
         // Fixed or settled coupons do not consume a short-rate model.
         let mut live_model = None;
-
-        // Price each caplet/floorlet in closed form (Bachelier with the
-        // HW1F-implied normal vol); no tree is built.
         let mut total_pv = 0.0;
 
         for period in &periods {
@@ -194,113 +297,17 @@ impl CapFloorHullWhitePricer {
                 continue;
             }
             let resolved_inputs = resolve_optioned_caplet_inputs(cap_floor, period, market, as_of)?;
-            let projection = &resolved_inputs.coupon;
-            if projection.payment_date <= as_of {
+            if resolved_inputs.coupon.payment_date <= as_of {
                 continue;
             }
-            let fixing_date = projection.fixing_date;
-            let tau = projection.accrual_year_fraction;
-            if tau <= 0.0 {
-                continue;
-            }
-            let forward = projection.forward;
-            let df = resolved_inputs.discount_factor;
-            if fixing_date <= as_of {
-                if projection.is_compounded_overnight
-                    && projection
-                        .observation_exposures
-                        .iter()
-                        .any(|e| e.coupon_forward_derivative != 0.0)
-                {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "unpublished overnight option fixing requires a live model horizon".into(),
-                    )
-                    .into());
-                }
-                let intrinsic_rate = if is_cap {
-                    (forward - strike).max(0.0)
-                } else {
-                    (strike - forward).max(0.0)
-                };
-                total_pv += notional * tau * df * intrinsic_rate;
-                continue;
-            }
-            let hw_model = match &live_model {
-                Some(model) => model,
-                None => live_model.insert(resolve_capfloor_hw1f_model_params(
-                    cap_floor, market, as_of,
-                )?),
-            };
-            let t_fix = resolved_inputs.time_to_fixing;
-
-            let caplet_pv = if projection.is_compounded_overnight {
-                let normal_vol = hw1f_compounded_rfr_normal_vol(as_of, hw_model, projection)?;
-                crate::cap_floor::pricing::normal::price_caplet_floorlet_raw(
-                    CapletFloorletInputs {
-                        is_cap,
-                        notional,
-                        strike,
-                        forward,
-                        discount_factor: df,
-                        sigma: normal_vol,
-                        time_to_fixing: t_fix,
-                        accrual_year_fraction: tau,
-                        currency: cap_floor.notional.currency(),
-                    },
-                )?
-            } else {
-                let (index_start, index_end, index_alpha) = crate::swap_legs::term_index_interval(
-                    cap_floor.contractual_index(),
-                    fixing_date,
-                    period,
-                    cap_floor.resolved_schedule_calendar_id()?,
-                )?;
-                let (pf_start, pf_end) =
-                    if cap_floor.forward_curve_id == cap_floor.discount_curve_id {
-                        let curve = market.get_discounting(&cap_floor.discount_curve_id)?;
-                        (
-                            curve.df_between_dates(as_of, index_start)?,
-                            curve.df_between_dates(as_of, index_end)?,
-                        )
-                    } else {
-                        let curve = market.get_forward(&cap_floor.forward_curve_id)?;
-                        (
-                            curve.df_between_dates(as_of, index_start)?,
-                            curve.df_between_dates(as_of, index_end)?,
-                        )
-                    };
-                let t_end = finstack_quant_core::dates::DayCount::Act365F
-                    .year_fraction(as_of, index_end, ctx)?;
-                let t_pay = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
-                    as_of,
-                    period.get_payment_date(),
-                    ctx,
-                )?;
-                let t_start = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
-                    as_of,
-                    index_start,
-                    ctx,
-                )?;
-                notional
-                    * (tau / index_alpha)
-                    * hw1f_term_caplet_price_from_dfs_with_model(
-                        hw_model,
-                        &TermCapletPeriod {
-                            pf_start,
-                            pf_end,
-                            pd_pay: df,
-                            t_fix,
-                            t_start,
-                            t_end,
-                            t_pay,
-                            accrual: index_alpha,
-                        },
-                        term_strike,
-                        is_cap,
-                    )?
-            };
-
-            total_pv += caplet_pv;
+            total_pv += price_caplet_hw1f_raw(
+                cap_floor,
+                period,
+                &resolved_inputs,
+                market,
+                as_of,
+                &mut live_model,
+            )?;
         }
 
         net_result(total_pv)

@@ -301,13 +301,18 @@ pub(in super::super) fn simulate_period(
     // Early amortization (master-trust style): once cumulative losses or the
     // trailing excess spread breach the rule, the revolving period ends and
     // stays closed.
-    let early_amortization_event = super::losses::early_amortization_event(state, instrument)?;
-    if early_amortization_event {
+    let trigger_reason = super::losses::early_amortization_trigger_reason(state, instrument)?;
+    if trigger_reason.is_some() {
         state.early_amortization_triggered = true;
     }
     let early_amortization = trigger_actions.accelerate || state.early_amortization_triggered;
     if early_amortization && state.early_amortization_date.is_none() {
         state.early_amortization_date = Some(pay_date);
+        state.early_amortization_reason = Some(
+            trigger_reason
+                .unwrap_or("tranche_trigger_acceleration")
+                .to_string(),
+        );
     }
 
     // Apply current-period trigger outcomes before buying replacement collateral.
@@ -484,6 +489,7 @@ pub(in super::super) fn simulate_period(
         recovery_proceeds: released_recoveries,
         floating_rate_shift: state.floating_rate_shift,
         equity_history: equity_history.as_ref(),
+        prior_breach_states: Some(&state.coverage_test_breach_states),
     };
 
     let waterfall_result = crate::structured_credit::pricing::waterfall::execute_waterfall(
@@ -492,6 +498,11 @@ pub(in super::super) fn simulate_period(
         &state.pool,
         waterfall_context,
     )?;
+    for (test_id, _ratio, passing) in &waterfall_result.coverage_tests {
+        state
+            .coverage_test_breach_states
+            .insert(test_id.clone(), !passing);
+    }
     // Carry residual cash forward. Tier payments are rounded to the currency's
     // smallest unit, so the residual can sit a few ulps below zero; snapping
     // sub-cent negatives keeps a period with no other interest (an instrument

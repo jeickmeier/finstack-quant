@@ -207,6 +207,35 @@ impl WaterfallRules {
                     "waterfall_rules: early_amortization.min_excess_spread_3m must be finite, got {floor}"
                 )));
             }
+            for obs in &ea.excess_spread_history {
+                if !obs.months.is_finite() || obs.months <= 0.0 {
+                    return Err(invalid(format!(
+                        "waterfall_rules: early_amortization.excess_spread_history months must be finite and positive, got {}",
+                        obs.months
+                    )));
+                }
+                if !obs.annualized_rate.is_finite() {
+                    return Err(invalid(format!(
+                        "waterfall_rules: early_amortization.excess_spread_history annualized_rate must be finite, got {}",
+                        obs.annualized_rate
+                    )));
+                }
+            }
+            if let Some(reason) = &ea.early_amortization_reason {
+                if ea.early_amortization_date.is_none() {
+                    return Err(invalid(
+                        "waterfall_rules: early_amortization.early_amortization_reason requires \
+                         early_amortization_date"
+                            .to_string(),
+                    ));
+                }
+                if reason.trim().is_empty() {
+                    return Err(invalid(
+                        "waterfall_rules: early_amortization.early_amortization_reason must be non-empty"
+                            .to_string(),
+                    ));
+                }
+            }
         }
 
         if let Some(ca) = &self.controlled_accumulation {
@@ -589,6 +618,19 @@ impl ShiftingInterestSpec {
     }
 }
 
+/// Completed historical excess-spread observation for restoring a seasoned
+/// deal's trailing three-month early-amortization window (Record 13 item 5).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExcessSpreadObservation {
+    /// Completed calendar months covered by this observation (must be positive,
+    /// e.g. `1.0` for a monthly period or `3.0` for a quarterly period).
+    pub months: f64,
+    /// Realized annualized excess spread as a decimal fraction of the period's
+    /// opening pool balance (e.g. `0.025` for 2.5%).
+    pub annualized_rate: f64,
+}
+
 /// Early-amortization specification for revolving (master-trust) deals.
 ///
 /// While a deal's reinvestment/revolving period is active, principal is recycled
@@ -597,6 +639,11 @@ impl ShiftingInterestSpec {
 /// `min_excess_spread_3m`, an early-amortization event is triggered: the
 /// revolving period ends immediately and the deal begins paying principal down
 /// (amortizing) even before its scheduled revolving-period end.
+///
+/// Seasoned deals can restore prior completed excess-spread history via
+/// `excess_spread_history`, or restore an already-latched early-amortization
+/// breach via `early_amortization_date` and `early_amortization_reason`
+/// (Record 13 item 5).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EarlyAmortizationSpec {
@@ -607,10 +654,25 @@ pub struct EarlyAmortizationSpec {
     pub max_cumulative_loss: Option<f64>,
     /// Annualized excess spread (decimal of the opening pool balance: pool
     /// interest less debt coupons due, fees paid and net charge-offs) whose
-    /// three-period trailing average, once it falls below this floor, ends the
+    /// three-month trailing average, once it falls below this floor, ends the
     /// revolving period for good. `None` disables the excess-spread test.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_excess_spread_3m: Option<f64>,
+    /// Prior completed excess-spread observations, oldest first, carried into
+    /// the simulation to seed the trailing three-month window for seasoned
+    /// deals (Record 13 item 5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excess_spread_history: Vec<ExcessSpreadObservation>,
+    /// Opening breach date when early amortization already triggered prior to
+    /// valuation; latches permanent early amortization from the start of the
+    /// simulation and anchors any post-early-amortization term-out rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub early_amortization_date: Option<Date>,
+    /// Opening breach reason recorded alongside `early_amortization_date`
+    /// (for example `"excess_spread_3m"` or `"cumulative_loss_threshold"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_amortization_reason: Option<String>,
 }
 
 /// Controlled-accumulation specification for revolving (master-trust) deals.

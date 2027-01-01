@@ -13,6 +13,8 @@ fn waterfall_with_oc_test(id: &str, trigger_level: f64) -> Waterfall {
         action: CoverageTestAction::PayDownSenior,
         placement: None,
         divert_pct: None,
+        cure_threshold: None,
+        in_breach: false,
     };
     Waterfall::new(Currency::USD)
         .add_tier(WaterfallTier::coverage_tests("oc_tier", 1, vec![spec]))

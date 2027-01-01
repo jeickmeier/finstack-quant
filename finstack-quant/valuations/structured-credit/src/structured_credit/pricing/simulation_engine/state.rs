@@ -43,6 +43,9 @@ pub(super) struct SimulationState<'a> {
     pub(super) tranche_recipient_keys: Vec<RecipientType>,
     /// Independently evolving OC/IC breach states for this simulation path.
     pub(super) tranche_triggers: Vec<super::triggers::TrancheTriggerState>,
+    /// Persistent breach states keyed by waterfall coverage test ID for
+    /// hysteresis across periods (Record 12 item 5).
+    pub(super) coverage_test_breach_states: FxHashMap<String, bool>,
     /// Projected hedge-swap flows for this run, bucketed per period by
     /// `hedges::period_hedge_flows`.
     pub(super) hedge_schedules: Vec<super::hedges::HedgeSchedule>,
@@ -80,8 +83,11 @@ pub(super) struct SimulationState<'a> {
     /// available-funds cap withheld and not yet repaid from excess.
     pub(super) carryover_balance: FxHashMap<String, Money>,
     /// Payment date of the early-amortization (or acceleration) event, once
-    /// one has fired.
+    /// one has fired or been restored from seasoned state.
     pub(super) early_amortization_date: Option<Date>,
+    /// Reason recorded for the early-amortization event, once fired or
+    /// restored from seasoned state.
+    pub(super) early_amortization_reason: Option<String>,
     /// Index of the next scheduled `tranche_draws` entry not yet applied.
     pub(super) next_tranche_draw: usize,
     /// Every lender draw applied, as `(tranche id, payment date, amount)`.
@@ -403,6 +409,7 @@ impl<'a> SimulationState<'a> {
             closing_date,
             tranche_recipient_keys: template.tranche_recipient_keys.clone(),
             tranche_triggers: super::triggers::initial_states(tranches),
+            coverage_test_breach_states: FxHashMap::default(),
             hedge_schedules: Vec::new(),
             excess_spread_history: Vec::new(),
             period_diagnostics: Vec::new(),
@@ -416,6 +423,7 @@ impl<'a> SimulationState<'a> {
             reserve_covers_principal_at_final: true,
             carryover_balance: FxHashMap::default(),
             early_amortization_date: None,
+            early_amortization_reason: None,
             next_tranche_draw: 0,
             tranche_draws: Vec::new(),
             cumulative_realized_loss: initial_realized_loss,
@@ -498,6 +506,7 @@ impl<'a> SimulationState<'a> {
             unfunded_draws: self.cumulative_unfunded_draws,
             reserve_replenished: self.reserve_replenished,
             early_amortization_date: self.early_amortization_date,
+            early_amortization_reason: self.early_amortization_reason.take(),
             tranche_draws: std::mem::take(&mut self.tranche_draws),
         };
         for (tranche_id, res) in self.results.iter_mut() {

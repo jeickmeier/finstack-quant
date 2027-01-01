@@ -238,20 +238,31 @@ fn zero_volatility_does_not_freeze_utilization_away_from_target() {
     assert_eq!(result.unfunded_draw_path_fraction, 0.0);
 }
 
-/// A reserve too small for the draw calendar is refused deterministically but
-/// recorded per path stochastically, and every path is affected here.
+/// An unfundable mandatory scheduled draw fails both deterministic and
+/// stochastic valuation (Record 08 item 6 / Record 16 item 4), while an
+/// unfundable discretionary utilization draw is capped and recorded per path.
 #[test]
 fn unfunded_draws_are_recorded_per_path() {
-    let deal = zero_volatility_deal(1_000_000.0, 0.50);
     let market = market_with_curves(CLOSING);
-    let err = deal
+    let unfundable_mandatory = zero_volatility_deal(1_000_000.0, 0.50);
+    let err = unfundable_mandatory
         .value(&market, CLOSING)
         .expect_err("the deterministic run must refuse an unfundable calendar");
     assert!(err.to_string().contains("exceeds the reserve"), "{err}");
-
-    let stochastic = deal
+    let stoch_err = unfundable_mandatory
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
-        .expect("stochastic pricing records the shortfall");
+        .expect_err("stochastic run must fail unfundable mandatory scheduled draws");
+    assert!(
+        stoch_err.to_string().contains("mandatory collateral draws"),
+        "{stoch_err}"
+    );
+
+    // Reserve of 6M covers the 5M mandatory draw on the fixed revolver, leaving
+    // 1M against ~14M of stochastic discretionary draws -> capped & recorded.
+    let discretionary_shortfall = zero_volatility_deal(6_000_000.0, 0.50);
+    let stochastic = discretionary_shortfall
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
+        .expect("stochastic pricing records discretionary draw shortfalls");
     assert_eq!(stochastic.unfunded_draw_path_fraction, 1.0);
 }
 

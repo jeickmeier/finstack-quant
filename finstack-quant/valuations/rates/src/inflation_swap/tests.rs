@@ -685,3 +685,47 @@ fn zero_coupon_and_yoy_reject_nonpositive_cpi_end() {
         "YoY inflation swap must reject nonpositive cpi_end"
     );
 }
+
+#[test]
+fn inflation_swap_separates_one_one_unit_from_explicit_annual_grid_short_front() {
+    use super::zero_coupon::FixedCompoundingBasis;
+
+    let start = d(2025, Month::January, 15);
+    let maturity = d(2027, Month::July, 15); // 2 years + 6-month short front stub
+    let mut one_one_swap = sample_swap(start, maturity);
+    one_one_swap.day_count = DayCount::OneOne;
+    one_one_swap.fixed_rate = Decimal::try_from(0.05).unwrap();
+    one_one_swap.fixed_compounding_basis = FixedCompoundingBasis::DayCount;
+
+    let mut annual_grid_swap = one_one_swap.clone();
+    annual_grid_swap.fixed_compounding_basis = FixedCompoundingBasis::AnnualGridShortFront;
+
+    let market = MarketContext::new()
+        .insert(sample_discount_curve(start))
+        .unwrap()
+        .insert(sample_inflation_curve(start))
+        .unwrap()
+        .insert_inflation_index(flat_historical_index());
+
+    // Under DayCount::OneOne (default FixedCompoundingBasis::DayCount), tau = 1.0:
+    // fixed leg = 1_000_000 * ((1.05)^1 - 1) = 50_000.0 (DF = 1.0).
+    let pv_one_one = one_one_swap.pv_fixed_leg(&market, start).unwrap().amount();
+    assert!(
+        (pv_one_one - 50_000.0).abs() < 1e-6,
+        "DayCount::OneOne must stay a single unit (50_000.0), got {pv_one_one}"
+    );
+
+    // Under FixedCompoundingBasis::AnnualGridShortFront:
+    // 2027-07-15 -> 2026-07-15 -> 2025-07-15 (2 full years), stub 2025-01-15..2025-07-15 (181 days),
+    // reference year 2024-07-15..2025-07-15 (365 days) -> tau = 2 + 181/365 = 2.495890410958904.
+    // Offline 60-digit Decimal: 1_000_000 * ((1.05)^(2 + 181/365) - 1) = 129_499.82602727946
+    let pv_grid = annual_grid_swap
+        .pv_fixed_leg(&market, start)
+        .unwrap()
+        .amount();
+    const EXPECTED_GRID_PV: f64 = 129_499.826_027_279_46;
+    assert!(
+        (pv_grid - EXPECTED_GRID_PV).abs() < 1e-8,
+        "AnnualGridShortFront fixed leg={pv_grid} vs offline {EXPECTED_GRID_PV}"
+    );
+}

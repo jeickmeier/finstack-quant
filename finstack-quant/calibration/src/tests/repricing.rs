@@ -1337,6 +1337,13 @@ fn inflation_curve_swap_repricing() {
             )
             .discount_curve_id("USD-OIS".into())
             .day_count(conventions.day_count)
+            .fixed_compounding_basis(
+                if conventions.day_count == finstack_quant_core::dates::DayCount::OneOne {
+                    finstack_quant_valuations_rates::inflation_swap::FixedCompoundingBasis::AnnualGridShortFront
+                } else {
+                    finstack_quant_valuations_rates::inflation_swap::FixedCompoundingBasis::DayCount
+                },
+            )
             .side(PayReceive::Pay)
             .lag_opt(Some(lag))
             .interpolation_opt(Some(conventions.interpolation))

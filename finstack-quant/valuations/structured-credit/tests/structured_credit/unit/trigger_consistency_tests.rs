@@ -263,6 +263,7 @@ fn diverted_and_equity(deal: &StructuredCredit, waterfall: &Waterfall) -> (f64, 
         recovery_proceeds: usd(0.0),
         floating_rate_shift: 0.0,
         equity_history: None,
+        prior_breach_states: None,
     };
     let result =
         execute_waterfall(waterfall, &deal.tranches, &deal.pool, context).expect("waterfall");

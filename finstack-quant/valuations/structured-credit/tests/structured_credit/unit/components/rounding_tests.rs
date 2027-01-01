@@ -69,6 +69,7 @@ fn fee_payment(rate: f64, rounding: RoundingConvention) -> f64 {
         recovery_proceeds: Money::new(0.0, currency).expect("valid money fixture"),
         floating_rate_shift: 0.0,
         equity_history: None,
+        prior_breach_states: None,
     };
 
     let result = finstack_quant_valuations_structured_credit::structured_credit::execute_waterfall(

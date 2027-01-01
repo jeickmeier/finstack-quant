@@ -190,11 +190,12 @@ pub(super) fn financing_period_projection(
         compounding @ (FloatingLegCompounding::CompoundedInArrears { .. }
         | FloatingLegCompounding::CompoundedWithObservationShift { .. }
         | FloatingLegCompounding::CompoundedWithRateCutoff { .. }) => {
+            let index_id = financing.index_id.as_str();
             let calendar: &dyn finstack_quant_core::dates::HolidayCalendar =
                 if calendar_id.is_empty() {
                     crate::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                         None,
-                        financing.forward_curve_id.as_str(),
+                        index_id,
                         "TRS financing",
                     )?
                 } else if calendar_id == finstack_quant_core::dates::WEEKENDS_ONLY_ID {
@@ -202,7 +203,7 @@ pub(super) fn financing_period_projection(
                 } else {
                     crate::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                         Some(calendar_id),
-                        financing.forward_curve_id.as_str(),
+                        index_id,
                         "TRS financing",
                     )?
                 };
@@ -219,7 +220,7 @@ pub(super) fn financing_period_projection(
                 published_today,
                 curve: OvernightProjectionCurve::Forward(fwd),
                 fixings,
-                fixing_id: financing.forward_curve_id.as_str(),
+                fixing_id: index_id,
                 as_of,
                 accrual_start,
                 accrual_end,
@@ -246,7 +247,7 @@ pub(super) fn financing_period_projection(
                 projection.compound_factor,
             )?;
             financing_projection.fixings = projection.projected_fixings(
-                financing.forward_curve_id.as_str(),
+                index_id,
                 as_of,
                 financing.forward_curve_id.as_str(),
             )?;
@@ -261,7 +262,7 @@ pub(super) fn financing_period_projection(
 /// Accrues on the financing leg's day count (not the schedule day count,
 /// which governs date generation) and projects the period rate per the leg's
 /// compounding convention: simple term rate, or daily-compounded overnight
-/// splicing realized `FIXING:{forward_curve_id}` observations into
+/// splicing realized `FIXING:{index_id}` observations into
 /// in-progress periods. The fixing series is optional here; a missing fixing
 /// errors only when an in-progress period needs it.
 #[inline]
@@ -560,6 +561,56 @@ impl TrsEngine {
         Ok(flows)
     }
 
+    /// Calculates the unrounded present value of the financing leg in native
+    /// currency units (`f64`), preserving full binary64 precision for
+    /// finite-difference sensitivities.
+    ///
+    /// # Arguments
+    /// * `financing` — Financing leg specification (curves, spread, day count, compounding).
+    /// * `schedule` — Schedule specification for payment periods, calendar, and payment lag.
+    /// * `notional` — Notional amount and currency for the leg.
+    /// * `market` — Market context containing discount/forward curves and realized fixings.
+    /// * `as_of` — Valuation date.
+    /// * `include_today` — Whether payments due exactly on `as_of` are included
+    ///   at discount factor `1.0` without curve lookup.
+    ///
+    /// # Returns
+    /// Unrounded present value of the financing leg in `notional.currency()`.
+    ///
+    /// # Errors
+    /// Returns an error if schedule generation, curve/fixing lookup, or
+    /// floating-point accumulation fails.
+    pub fn pv_financing_leg_raw(
+        financing: &FinancingLegSpec,
+        schedule: &TrsScheduleSpec,
+        notional: Money,
+        market: &MarketContext,
+        as_of: Date,
+        include_today: bool,
+    ) -> finstack_quant_core::Result<f64> {
+        let spread_decimal = financing_spread_decimal(financing)?;
+        let disc = market.get_discount(financing.discount_curve_id.as_str())?;
+        let currency = notional.currency();
+        let mut pv = NeumaierAccumulator::new();
+        for_each_financing_period(
+            financing,
+            schedule,
+            market,
+            as_of,
+            FinancingPeriodVisit {
+                currency,
+                include_today,
+                collect_fixings: false,
+            },
+            |payment_date, projected| {
+                let amount = projected.unsigned_coupon(notional.amount(), spread_decimal);
+                // A completed accrual remains in PV until its lagged payment date.
+                pv.add(amount * payment_discount_factor(disc.as_ref(), as_of, payment_date)?)
+            },
+        )?;
+        pv.get_total()
+    }
+
     /// Calculates the present value of the financing leg.
     ///
     /// This is shared by both equity and fixed income TRS.
@@ -583,27 +634,17 @@ impl TrsEngine {
         as_of: Date,
         include_today: bool,
     ) -> finstack_quant_core::Result<Money> {
-        let spread_decimal = financing_spread_decimal(financing)?;
-        let disc = market.get_discount(financing.discount_curve_id.as_str())?;
-        let currency = notional.currency();
-        let mut pv = NeumaierAccumulator::new();
-        for_each_financing_period(
-            financing,
-            schedule,
-            market,
-            as_of,
-            FinancingPeriodVisit {
-                currency,
+        Money::new(
+            Self::pv_financing_leg_raw(
+                financing,
+                schedule,
+                notional,
+                market,
+                as_of,
                 include_today,
-                collect_fixings: false,
-            },
-            |payment_date, projected| {
-                let amount = projected.unsigned_coupon(notional.amount(), spread_decimal);
-                // A completed accrual remains in PV until its lagged payment date.
-                pv.add(amount * payment_discount_factor(disc.as_ref(), as_of, payment_date)?)
-            },
-        )?;
-        Money::new(pv.get_total()?, currency)
+            )?,
+            notional.currency(),
+        )
     }
 
     /// Financing-leg cashflows together with the raw index observations they

@@ -236,13 +236,55 @@ fn calibrate_base_vol(
     Ok(base_vol)
 }
 
+/// Calibrate the explicit flat LMM loading scale for a Bermudan swaption
+/// using an explicit authored displacement and loading profile (Rec 09 Cl. 5).
+///
+/// # Arguments
+///
+/// * `swaption` - Bermudan contract whose schedule, exercise dates, curve
+///   roles, and volatility-surface identifier define the target.
+/// * `market` - Immutable market containing discount/projection curves and the
+///   Black-lognormal swaption volatility surface with an explicit expiry clock
+///   anchored on `as_of`.
+/// * `as_of` - Calibration date; only exercise dates strictly after `as_of` are targeted.
+/// * `displacement` - Authored shifted-lognormal displacement `d`.
+/// * `loading_profile` - Authored two-factor loading profile.
+///
+/// # Errors
+///
+/// Returns an error for unsupported LMM contracts, shifted-support violations,
+/// invalid surfaces, missing future exercises, or degenerate Rebonato inversion.
+pub fn calibrate_bermudan_lmm_base_vol_with_config(
+    swaption: &BermudanSwaption,
+    market: &MarketContext,
+    as_of: Date,
+    displacement: f64,
+    loading_profile: finstack_quant_valuations_core::instruments::pricing_overrides::LmmLoadingProfile,
+) -> Result<f64> {
+    market.validate_term_projection(swaption.get_forward_curve_id())?;
+    let discount = market.get_discounting(swaption.get_discount_curve_id().as_str())?;
+    let structure = BermudanSwaptionLmmPricer::build_lmm_params_checked(
+        swaption,
+        discount.as_ref(),
+        as_of,
+        1.0,
+        displacement,
+        loading_profile,
+    )
+    .map_err(|error| {
+        finstack_quant_core::Error::Validation(format!(
+            "LMM structure construction failed for '{}': {error}",
+            swaption.id
+        ))
+    })?;
+    calibrate_bermudan_lmm_base_vol_from_structure(swaption, market, as_of, &structure)
+}
+
 /// Calibrate the explicit flat LMM loading scale for a Bermudan swaption.
 ///
-/// The helper constructs the same valuations-owned tenor, forward,
-/// displacement, and loading shape used by pricing, validates the swaption
-/// surface as a dated expiry-by-strike Black-lognormal grid, targets the
-/// earliest future exercise, and matches its ATM premium in the Rebonato
-/// approximation. Past exercises and their preceding tenor periods are omitted.
+/// When `swaption.instrument_pricing_overrides.model_config.lmm_bermudan` is
+/// supplied, uses its authored displacement and loading profile directly;
+/// otherwise builds the shared structure via `build_lmm_params`.
 ///
 /// # Arguments
 ///
@@ -266,6 +308,19 @@ pub fn calibrate_bermudan_lmm_base_vol(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
+    if let Some(lmm_cfg) = swaption
+        .instrument_pricing_overrides
+        .model_config
+        .lmm_bermudan
+    {
+        return calibrate_bermudan_lmm_base_vol_with_config(
+            swaption,
+            market,
+            as_of,
+            lmm_cfg.displacement,
+            lmm_cfg.loading_profile,
+        );
+    }
     market.validate_term_projection(swaption.get_forward_curve_id())?;
     let discount = market.get_discounting(swaption.get_discount_curve_id().as_str())?;
     let structure =
@@ -276,7 +331,15 @@ pub fn calibrate_bermudan_lmm_base_vol(
                     swaption.id
                 ))
             })?;
+    calibrate_bermudan_lmm_base_vol_from_structure(swaption, market, as_of, &structure)
+}
 
+fn calibrate_bermudan_lmm_base_vol_from_structure(
+    swaption: &BermudanSwaption,
+    market: &MarketContext,
+    as_of: Date,
+    structure: &finstack_quant_models::monte_carlo::process::lmm::LmmParams,
+) -> Result<f64> {
     // The shared structure starts at the earliest remaining exercise, so its
     // clock and live forwards are identical to those used by the pricer.
     let expiry = structure.tenors[0];
@@ -341,3 +404,121 @@ pub fn calibrate_bermudan_lmm_base_vol(
 #[cfg(test)]
 #[path = "tests/lmm.rs"]
 mod tests;
+
+#[cfg(test)]
+mod explicit_config_tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor, VolatilityClock};
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_models::types::OptionType;
+    use finstack_quant_valuations_core::instruments::pricing_overrides::{
+        LmmBermudanConfig, LmmLoadingProfile,
+    };
+    use finstack_quant_valuations_rates::swaption::{BermudanSchedule, BermudanSwaptionParams};
+
+    #[test]
+    fn calibrate_bermudan_lmm_honors_explicit_model_config_displacement_and_profile() {
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let start = time::macros::date!(2026 - 01 - 01);
+        let end = time::macros::date!(2028 - 01 - 01);
+        let mut swaption = BermudanSwaption::new(BermudanSwaptionParams {
+            id: "LMM-CAL-CFG".into(),
+            option_type: OptionType::Call,
+            notional: Money::from((10_000_000_i64, Currency::USD)),
+            strike: 0.04,
+            underlying_start_date: start,
+            underlying_maturity: end,
+            exercise_schedule: BermudanSchedule::new(vec![start]),
+            discount_curve_id: "D".into(),
+            forward_curve_id: "D".into(),
+            vol_surface_id: "VOL".into(),
+        })
+        .expect("valid Bermudan");
+        swaption.underlying_fixed_leg.frequency = Tenor::annual();
+        swaption.underlying_fixed_leg.day_count = DayCount::Act365F;
+        swaption.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        swaption.underlying_float_leg.frequency = Tenor::annual();
+        swaption.underlying_float_leg.day_count = DayCount::Act365F;
+        swaption.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+
+        let curve = DiscountCurve::builder("D")
+            .base_date(as_of)
+            .knots([
+                (0.0, 1.0),
+                (1.0, (-0.04_f64).exp()),
+                (2.0, (-0.08_f64).exp()),
+                (3.0, (-0.12_f64).exp()),
+            ])
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .build()
+            .expect("discount curve");
+        let surface = VolSurface::builder("VOL")
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiry_clock(
+                VolatilityClock::new(as_of, DayCount::Act365F, Default::default())
+                    .expect("source clock"),
+            )
+            .expiries(&[0.5, 1.0, 2.0])
+            .secondary_values(&[0.01, 0.04, 0.08])
+            .row(&[0.20, 0.20, 0.20])
+            .row(&[0.20, 0.20, 0.20])
+            .row(&[0.20, 0.20, 0.20])
+            .build()
+            .expect("vol surface");
+        let market = MarketContext::new()
+            .insert(curve)
+            .expect("insert curve")
+            .insert_surface(surface);
+
+        let direct = calibrate_bermudan_lmm_base_vol_with_config(
+            &swaption,
+            &market,
+            as_of,
+            0.03,
+            LmmLoadingProfile::LinearTwoFactorV1,
+        )
+        .expect("explicit displacement calibration");
+        let zero_disp = calibrate_bermudan_lmm_base_vol_with_config(
+            &swaption,
+            &market,
+            as_of,
+            0.0,
+            LmmLoadingProfile::LinearTwoFactorV1,
+        )
+        .expect("zero displacement calibration");
+        assert!(
+            direct < zero_disp,
+            "positive displacement must reduce shifted-lognormal base vol: direct={direct}, zero={zero_disp}"
+        );
+
+        let cfg = LmmBermudanConfig {
+            displacement: 0.03,
+            loading_profile: LmmLoadingProfile::LinearTwoFactorV1,
+            train_groups: 200,
+            price_groups: 400,
+            antithetic: true,
+            seed: 42,
+            basis_degree: 2,
+            min_steps_between_events: 1,
+            oos_lsmc: true,
+        };
+        swaption.instrument_pricing_overrides =
+            swaption.instrument_pricing_overrides.with_lmm_bermudan(cfg);
+        let via_override =
+            calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of).expect("override cal");
+        assert!(
+            (via_override - direct).abs() < 1e-15,
+            "model_config.lmm_bermudan must route through calibrate_bermudan_lmm_base_vol_with_config"
+        );
+    }
+}

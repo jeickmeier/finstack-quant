@@ -533,6 +533,49 @@ impl StructuredCredit {
 
         Ok(pv)
     }
+
+    /// Unrounded binary64 present value of tranche cashflows in the pool
+    /// currency, skipping intermediate `Money` rounding (Framework #17).
+    pub(crate) fn value_tranche_cashflows_raw_amount(
+        &self,
+        cashflows: &TrancheCashflows,
+        context: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        let disc = context.get_discount(&self.discount_curve_id)?;
+        let ccy = self.pool.get_currency();
+        let mut raw_flows =
+            Vec::with_capacity(cashflows.cashflows.len() + cashflows.detailed_flows.len());
+        for &(date, amount) in &cashflows.cashflows {
+            if amount.currency() != ccy {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: ccy,
+                    actual: amount.currency(),
+                });
+            }
+            raw_flows.push((date, amount.amount()));
+        }
+        for flow in &cashflows.detailed_flows {
+            if flow.get_kind() == finstack_quant_core::cashflow::CFKind::Notional
+                && flow.get_amount().amount() < 0.0
+            {
+                if flow.get_amount().currency() != ccy {
+                    return Err(finstack_quant_core::Error::CurrencyMismatch {
+                        expected: ccy,
+                        actual: flow.get_amount().currency(),
+                    });
+                }
+                raw_flows.push((flow.get_date(), flow.get_amount().amount()));
+            }
+        }
+        let pv = finstack_quant_core::cashflow::npv_amounts(
+            disc.as_ref(),
+            as_of,
+            &raw_flows,
+            self.include_same_day_cashflows,
+        )?;
+        Ok((pv, ccy))
+    }
 }
 
 #[cfg(test)]

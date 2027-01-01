@@ -210,7 +210,7 @@ mod tests {
         // Offline sequential waterfall on 100 PSA, 4.5% WAC and a 3.5%
         // class A coupon, January 2024 as PSA month 1. Federal Reserve
         // following dates, dated Act/365F linear discounts, 14/360 accrued
-        // removed from the quote (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py).
+        // removed from the quote (independent Python Decimal ledger).
         // Zero spread in decimal units, within the solver's tolerance.
         let clean_pct = 96.509_499_781_519_45;
         let spread = calculate_tranche_zspread(&cmo, clean_pct, &market, as_of).expect("zspread");
@@ -251,10 +251,10 @@ mod production_mortgage_audit {
                     .expect("curve"),
             )
             .expect("insert market curve");
-        // Same independent monthly waterfall at zero rates
-        // (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py). USD dirty PV
-        // and clean percentage per USD 100 current face exclude different
-        // amounts of accrued interest. Check each convention separately.
+        // Same independent monthly waterfall at zero rates (offline Python
+        // Decimal ledger). USD dirty PV and clean percentage per USD 100
+        // current face exclude different amounts of accrued interest. Check
+        // each convention separately.
         let dirty = price_cmo(&cmo, &market, as_of).expect("price").amount();
         assert!(
             (dirty - 45_368_015.130_747_28).abs() < 1e-6,
@@ -310,9 +310,9 @@ mod production_mortgage_audit {
         );
         // Offline bisection on the buyer's February accrual onward at
         // 100 PSA, February 2024 being PSA month 14 of the January 2023
-        // issue (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py). US bank following dates, 30/360
-        // spreads compounded semiannually, 99.60 clean. The decimal spread tolerance is the Brent
-        // stopping error.
+        // issue (independent Python Decimal ledger). US bank following dates,
+        // 30/360 spreads compounded semiannually, 99.60 clean. The decimal
+        // spread tolerance is the Brent stopping error.
         assert!(
             (before - 0.000_001_028_064_575_026_022).abs() < 1e-8,
             "{before}"

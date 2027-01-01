@@ -13,7 +13,8 @@ pub use metric_overrides::{
     BumpConfig, MetricPricingOverrides, ScenarioPricingOverrides, ThetaDayBasis,
 };
 pub use model_config::{
-    CallRateModel, LatticeMethod, ModelConfig, ShortRateTreeModel, VolSurfaceExtrapolation,
+    CallRateModel, LatticeMethod, LmmBermudanConfig, LmmLoadingProfile, ModelConfig,
+    ShortRateTreeModel, VolSurfaceExtrapolation,
 };
 
 pub use instrument_overrides::InstrumentPricingOverrides;

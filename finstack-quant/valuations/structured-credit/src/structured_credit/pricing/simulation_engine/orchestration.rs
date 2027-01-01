@@ -734,6 +734,7 @@ impl SimulationRun {
                 unfunded_draws: zero,
                 reserve_replenished: zero,
                 early_amortization_date: None,
+                early_amortization_reason: None,
                 tranche_draws: Vec::new(),
                 first_breaches: Vec::new(),
             },
@@ -788,6 +789,29 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
         .as_ref()
         .and_then(|rules| rules.reserve.as_ref())
         .is_none_or(|spec| spec.covers_principal_at_final);
+    if let Some(ea) = instrument
+        .waterfall_rules
+        .as_ref()
+        .and_then(|rules| rules.early_amortization.as_ref())
+    {
+        state.excess_spread_history = ea
+            .excess_spread_history
+            .iter()
+            .map(|obs| (obs.months, obs.annualized_rate))
+            .collect();
+        if let Some(date) = ea.early_amortization_date {
+            state.early_amortization_triggered = true;
+            state.early_amortization_date = Some(date);
+            state.early_amortization_reason = ea.early_amortization_reason.clone();
+        }
+    }
+
+    for test in prepared.waterfall.coverage_tests() {
+        test.validate()?;
+        state
+            .coverage_test_breach_states
+            .insert(test.id.clone(), test.in_breach);
+    }
 
     // Hedge swaps depend on the market context, not on the path.
     state.hedge_schedules = super::hedges::hedge_schedules(instrument, context, as_of)?;

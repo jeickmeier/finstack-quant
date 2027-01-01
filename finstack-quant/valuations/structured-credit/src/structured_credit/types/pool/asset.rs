@@ -120,6 +120,21 @@ pub struct PoolAsset {
     /// must not exceed `balance`. `None` for a fully current asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delinquency_buckets: Option<Vec<Money>>,
+    /// Opening accrued borrower interest arrears carried into the simulation
+    /// for a seasoned delinquent asset, in the asset's currency (Record 04 item 3).
+    /// `None` initializes opening interest arrears to zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrears_interest: Option<Money>,
+    /// Opening unpaid scheduled borrower principal arrears carried into the
+    /// simulation for a seasoned delinquent asset, in the asset's currency
+    /// (Record 04 item 3). `None` initializes opening principal arrears to zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrears_principal: Option<Money>,
+    /// Opening outstanding servicer advances carried into the simulation for a
+    /// seasoned delinquent asset, in the asset's currency (Record 04 item 3).
+    /// `None` initializes opening advances to zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advances: Option<Money>,
     /// Balloon maturity behavior (commercial mortgages): the share that does
     /// not refinance at maturity is extended instead of paid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -230,6 +245,9 @@ impl PoolAsset {
             io_months: None,
             market_price_pct: None,
             delinquency_buckets: None,
+            arrears_interest: None,
+            arrears_principal: None,
+            advances: None,
             balloon: None,
             prepayment_penalty: None,
             special_servicing: None,
@@ -277,6 +295,9 @@ impl PoolAsset {
             io_months: None,
             market_price_pct: None,
             delinquency_buckets: None,
+            arrears_interest: None,
+            arrears_principal: None,
+            advances: None,
             balloon: None,
             prepayment_penalty: None,
             special_servicing: None,

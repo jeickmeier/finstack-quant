@@ -154,7 +154,7 @@ fn test_price_cmo() {
 
     // USD dirty price on the independent 100 PSA monthly ledger (January
     // 2024, the issue month, is PSA month 1), US bank following dates, and
-    // linear Act/365F discount factors (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py).
+    // linear Act/365F discount factors (offline Python Decimal reference).
     assert!((pv.amount() - 38_658_244.357_052_23).abs() < 1e-6, "{pv}");
 }
 
@@ -182,7 +182,7 @@ fn test_pac_tranche_amortizes_on_pac_schedule_not_sequential() {
     // in this window. Allow sub-cent differences from annuity arithmetic.
     // The collateral runs at 100 PSA on the same pool ages as the contract
     // (January 2024, the issue month, is PSA month 1), so every month pays
-    // its full target (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py).
+    // its full target (offline Python Decimal ledger).
     let expected = [
         148_345.306_124_45,
         165_458.008_084_4,
@@ -413,7 +413,7 @@ fn io_plus_po_pv_bounded_by_collateral_pv() {
     // Independently valued monthly strip ledgers in USD. 100 PSA on
     // 4% WAC, 3.5% pass-through, January 2024 as PSA month 1, Federal
     // Reserve following on the 25th, Act/365F dated linear discounts
-    // (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py). The two strips exhaust the
+    // (offline Python Decimal reference). The two strips exhaust the
     // collateral. The tolerance permits only floating-point accumulation.
     assert!(
         (io_pv.amount() - 27_308_428.186_116_483).abs() < 1e-6,
@@ -486,7 +486,7 @@ fn z_accretion_accelerates_senior_retirement() {
     let plain_retire = retirement_period(&plain);
     let accrual_retire = retirement_period(&accrual);
     // Zero-based payoff rows on the independent monthly ledgers
-    // (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py).
+    // (offline Python Decimal calculation).
     assert_eq!(plain_retire, 85);
     assert_eq!(accrual_retire, 68);
 }
@@ -509,7 +509,7 @@ fn z_deal_cash_conservation_across_periods() {
     // 4.5% mortgage annuity runs at 100 PSA after scheduled amortization.
     // Pool age counts calendar months from the January 2024 issue month to
     // each accrual month's end, so January is PSA month 1
-    // (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py writes this ledger).
+    // (independently generated offline Python Decimal ledger).
     // Z accrues 4% annually, compounded monthly until A and B retire, directing
     // its coupon to them. Roundoff allowance is below one cent per row.
     let ledger: Vec<[f64; 5]> =
@@ -750,7 +750,7 @@ fn seasoned_pac_keeps_original_dated_targets_after_serialization() {
     assert_eq!(serde_json::to_value(plan).expect("schedule"), original);
     assert!(flows[0].payment_date > plan.payments[0].date);
     // Offline 4.5% WAC ledger on 80M with 358 months left, February to
-    // April 2024 being PSA months 2 to 4 (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py).
+    // April 2024 being PSA months 2 to 4 (independent Python Decimal ledger).
     // The first three months at 100 PSA are collateral-limited. All available
     // principal pays the scheduled PAC claim, including the in-flight row.
     let expected = [

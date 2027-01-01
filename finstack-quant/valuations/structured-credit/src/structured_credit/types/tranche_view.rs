@@ -265,8 +265,12 @@ impl Instrument for StructuredCreditTranche {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
-        let value = self.base_value(market, as_of)?;
-        Ok((value.amount(), value.currency()))
+        let flows = self
+            .deal
+            .tranche_cashflows(&self.tranche_id, market, as_of)?;
+        let effective_as_of = self.deal.resolve_pricing_as_of(market, as_of)?;
+        self.deal
+            .value_tranche_cashflows_raw_amount(&flows, market, effective_as_of)
     }
 
     fn seed_metric_context(

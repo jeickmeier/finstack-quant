@@ -246,6 +246,41 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsOption {
         finstack_quant_valuations_core::pricer::ModelKey::Black76
     }
 
+    fn validate_cashflow_export(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<()> {
+        use finstack_quant_valuations_core::pricer::ModelKey;
+        match model {
+            ModelKey::Black76 | ModelKey::StaticReplication => Ok(()),
+            _ => Err(finstack_quant_core::Error::Validation(format!(
+                "CmsOption '{}' supports cashflow export only for Black76 or StaticReplication, got {model}",
+                self.id
+            ))),
+        }
+    }
+
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
+    fn cashflow_export_terms_for_model(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        self.validate_cashflow_export(model)?;
+        let schedule = self.raw_cashflow_schedule_for_model(market, as_of, model)?;
+        Ok(
+            finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
+                schedule,
+            ),
+        )
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -369,15 +404,27 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
-    fn notional(&self) -> finstack_quant_core::Result<Option<finstack_quant_core::money::Money>> {
-        Ok(Some(self.notional))
-    }
-
-    fn raw_cashflow_schedule(
+impl CmsOption {
+    /// Project the undiscounted forward-measure cashflow schedule under an
+    /// explicit valuation `model` (`ModelKey::Black76` or `ModelKey::StaticReplication`).
+    ///
+    /// Prevents PV/cashflow method mixing when `replication_support` is
+    /// populated on a contract valued under `Black76` (Rec 11 Cl. 10, Rec 12 Cl. 8).
+    ///
+    /// # Arguments
+    ///
+    /// * `curves` - Market context supplying discount, forward, volatility, and fixing data.
+    /// * `as_of` - Effective valuation date.
+    /// * `model` - Selected pricing model (`Black76` or `StaticReplication`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for unsupported models or invalid market/contract inputs.
+    pub fn raw_cashflow_schedule_for_model(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         use finstack_quant_cashflows::builder::{
             CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
@@ -388,16 +435,17 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
         use finstack_quant_core::market_data::traits::Discounting;
         use finstack_quant_core::money::Money;
         use finstack_quant_models::closed_form::black76_price;
+        use finstack_quant_valuations_core::pricer::ModelKey;
 
         self.validate()?;
-        if let Some(support) = self.replication_support {
+        if model == ModelKey::StaticReplication {
             let discount_curve = curves.get_discount(self.discount_curve_id.as_ref())?;
             let exports =
                 crate::cms_option::replication_pricer::CmsReplicationPricer::export_periods(
                     self,
                     curves,
                     as_of,
-                    Some(support),
+                    self.replication_support,
                 )?;
             let mut flows = Vec::with_capacity(exports.len());
             for export in exports {
@@ -444,6 +492,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
                 None,
                 CashFlowMeta::new(CashflowRepresentation::Projected),
             );
+        }
+        if model != ModelKey::Black76 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CmsOption '{}' does not support cashflow schedule for model {model}",
+                self.id
+            )));
         }
         let strike = self.strike_f64()?;
         let reference = self.reference_swap();
@@ -568,6 +622,21 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
             None,
             CashFlowMeta::new(CashflowRepresentation::Projected),
         )
+    }
+}
+
+impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
+    fn notional(&self) -> finstack_quant_core::Result<Option<finstack_quant_core::money::Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_valuations_core::instruments::Instrument;
+        self.raw_cashflow_schedule_for_model(curves, as_of, self.default_model())
     }
 }
 

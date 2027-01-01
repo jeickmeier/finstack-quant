@@ -31,7 +31,10 @@ const PARALLEL_DIRECTION_TOL: f64 = 1e-6;
 /// Verify that a family's measured shift reflects a uniform parallel move
 /// matching the opening cross-gamma experiment's scalar direction (Rec 12 Cl. 8).
 fn rate_direction_is_parallel(inputs: &MetricsContext<'_>) -> bool {
-    if inputs.shifts.rate_curves_measured != inputs.rates_curves.len() {
+    if inputs.rates_curves.is_empty()
+        || inputs.shifts.rate_curves_measured != inputs.rates_curves.len()
+        || !inputs.shifts.rate_shift_is_parallel
+    {
         return false;
     }
     let Some(avg) = inputs.shifts.avg_rate_shift_bp else {
@@ -51,7 +54,10 @@ fn rate_direction_is_parallel(inputs: &MetricsContext<'_>) -> bool {
 
 fn credit_direction_is_parallel(inputs: &MetricsContext<'_>) -> bool {
     let expected = inputs.market_deps.curves.credit_curves.len();
-    if expected == 0 || inputs.shifts.credit_curves_measured != expected {
+    if expected == 0
+        || inputs.shifts.credit_curves_measured != expected
+        || !inputs.shifts.credit_shift_is_parallel
+    {
         return false;
     }
     let Some(avg) = inputs.shifts.avg_credit_shift_bp else {
@@ -67,6 +73,10 @@ fn credit_direction_is_parallel(inputs: &MetricsContext<'_>) -> bool {
         }
     }
     true
+}
+
+fn vol_direction_is_parallel(inputs: &MetricsContext<'_>) -> bool {
+    inputs.shifts.avg_vol_shift_abs.is_some() && inputs.shifts.vol_shift_is_parallel
 }
 
 fn fx_direction_matches_experiment(inputs: &MetricsContext<'_>) -> bool {
@@ -102,6 +112,7 @@ pub(super) fn apply(
 
     let rate_ok = rate_direction_is_parallel(inputs);
     let credit_ok = credit_direction_is_parallel(inputs);
+    let vol_ok = vol_direction_is_parallel(inputs);
     let fx_ok = fx_direction_matches_experiment(inputs);
     let spot_ok = spot_direction_matches_experiment(inputs);
 
@@ -120,7 +131,7 @@ pub(super) fn apply(
             inputs.shifts.avg_rate_shift_bp,
             rate_ok,
             inputs.shifts.avg_vol_shift_abs,
-            inputs.shifts.avg_vol_shift_abs.is_some(),
+            vol_ok,
         ),
         (
             MetricId::CrossGammaSpotVol,
@@ -128,7 +139,7 @@ pub(super) fn apply(
             inputs.shifts.avg_spot_shift_pct,
             spot_ok,
             inputs.shifts.avg_vol_shift_abs,
-            inputs.shifts.avg_vol_shift_abs.is_some(),
+            vol_ok,
         ),
         (
             MetricId::CrossGammaSpotCredit,
@@ -144,7 +155,7 @@ pub(super) fn apply(
             inputs.shifts.fx_shift_pct,
             fx_ok,
             inputs.shifts.avg_vol_shift_abs,
-            inputs.shifts.avg_vol_shift_abs.is_some(),
+            vol_ok,
         ),
         (
             MetricId::CrossGammaFxRates,
@@ -160,7 +171,7 @@ pub(super) fn apply(
             inputs.shifts.avg_credit_shift_bp,
             credit_ok,
             inputs.shifts.avg_vol_shift_abs,
-            inputs.shifts.avg_vol_shift_abs.is_some(),
+            vol_ok,
         ),
     ];
     for (metric, label, first_move, first_ok, second_move, second_ok) in pairs {
@@ -256,10 +267,13 @@ mod tests {
         let shifts = MarketShifts {
             avg_rate_shift_bp: Some(10.0),
             rate_curves_measured: 1,
+            rate_shift_is_parallel: true,
             avg_credit_shift_bp: None,
             credit_curves_measured: 0,
+            credit_shift_is_parallel: false,
             unmeasured_hazard_moved: false,
             avg_vol_shift_abs: Some(0.02),
+            vol_shift_is_parallel: true,
             vol_shift_error: None,
             fx_shift_pct: None,
             fx_spot_diff: None,
@@ -314,5 +328,39 @@ mod tests {
                 .iter()
                 .any(|n| n.contains("Rates×Vol") && n.contains("uniform opening-experiment"))
         );
+
+        // Parallel-only menu (empty rate_keyrates) MUST NOT vacuously pass when
+        // the curve twisted (`rate_shift_is_parallel = false`).
+        let mut parallel_only_twisted_attr = base_attribution();
+        let parallel_only_twisted_ctx = MetricsContext {
+            rate_keyrates: FxHashMap::default(),
+            shifts: MarketShifts {
+                rate_shift_is_parallel: false,
+                ..twisted_ctx.shifts
+            },
+            ..twisted_ctx
+        };
+        apply(
+            &parallel_only_twisted_ctx,
+            &mut parallel_only_twisted_attr,
+            &mut non_finite,
+        );
+        assert_eq!(parallel_only_twisted_attr.cross_factor_pnl.amount(), 0.0);
+        assert!(parallel_only_twisted_attr.cross_factor_detail.is_none());
+
+        // Single-point vol skew shift (`vol_shift_is_parallel = false`) MUST be
+        // deferred to residual even when `avg_vol_shift_abs` is `Some(...)`.
+        let mut skew_vol_attr = base_attribution();
+        let skew_vol_ctx = MetricsContext {
+            shifts: MarketShifts {
+                rate_shift_is_parallel: true,
+                vol_shift_is_parallel: false,
+                ..parallel_only_twisted_ctx.shifts
+            },
+            ..parallel_only_twisted_ctx
+        };
+        apply(&skew_vol_ctx, &mut skew_vol_attr, &mut non_finite);
+        assert_eq!(skew_vol_attr.cross_factor_pnl.amount(), 0.0);
+        assert!(skew_vol_attr.cross_factor_detail.is_none());
     }
 }

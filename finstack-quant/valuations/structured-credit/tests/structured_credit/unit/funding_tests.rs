@@ -166,6 +166,7 @@ fn context(market: &MarketContext) -> WaterfallContext<'_> {
         recovery_proceeds: usd(0.0),
         floating_rate_shift: 0.0,
         equity_history: None,
+        prior_breach_states: None,
     }
 }
 

@@ -149,6 +149,7 @@ fn run_waterfall(
         recovery_proceeds: Money::new(0.0, available_cash.currency()).expect("valid money fixture"),
         floating_rate_shift: 0.0,
         equity_history: None,
+        prior_breach_states: None,
     };
     finstack_quant_valuations_structured_credit::structured_credit::execute_waterfall(
         waterfall, tranches, pool, context,

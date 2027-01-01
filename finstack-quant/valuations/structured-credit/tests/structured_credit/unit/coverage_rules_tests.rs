@@ -102,6 +102,7 @@ fn oc_ratio(pool: &AssetPool, tranches: &TrancheStructure, rules: Option<&Covera
         interest_claim_caps: &caps,
         floating_rate_shift: 0.0,
         deferred_interest: None,
+        prior_breach_states: None,
     };
     CoverageTestSpec::oc("A", 1.0)
         .evaluate(&ctx)

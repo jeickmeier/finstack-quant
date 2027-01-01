@@ -474,6 +474,15 @@ fn test_fra_quote_replay_single_curve_pv01_uses_forward_rate_without_basis_quote
         .expect("single-curve use_quote_replay=true PV01 should use direct ForwardRate");
     let pv01 = res.get_measures()["pv01"];
     let fwd_pv01 = res.get_measures()["forward_pv01"];
+    // Offline 60-digit Decimal central-FD reference for $1M ReceiveFixed 3M×6M FRA
+    // at K=5%, ACT/360, flat 5% discount, bumped forward curve +/- 1 bp: -24.960305231994563 USD/bp.
+    const EXPECTED_SINGLE_CURVE_PV01: f64 = -24.960_305_231_994_563;
+    approx_eq(
+        pv01,
+        EXPECTED_SINGLE_CURVE_PV01,
+        1e-6,
+        "single-curve FRA PV01 vs offline reference",
+    );
     assert!(
         (pv01 - fwd_pv01).abs() < 1e-12,
         "pv01={pv01} should match forward_pv01={fwd_pv01}"

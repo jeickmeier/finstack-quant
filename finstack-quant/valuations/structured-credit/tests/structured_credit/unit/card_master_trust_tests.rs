@@ -188,6 +188,7 @@ fn three_periods_of_negative_excess_spread_trigger_early_amortization() {
         early_amortization: Some(EarlyAmortizationSpec {
             max_cumulative_loss: Some(1.0),
             min_excess_spread_3m: floor,
+            ..EarlyAmortizationSpec::default()
         }),
         ..no_rules()
     };
@@ -286,6 +287,7 @@ fn early_amortization_pays_down_at_the_fixed_allocation_of_the_payment_rate() {
             early_amortization: Some(EarlyAmortizationSpec {
                 max_cumulative_loss: Some(1.0),
                 min_excess_spread_3m: Some(0.0),
+                ..EarlyAmortizationSpec::default()
             }),
             ..no_rules()
         },

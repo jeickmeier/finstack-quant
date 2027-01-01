@@ -483,6 +483,17 @@ impl BermudanSwaptionPricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
+        Ok(self.price_lsmc_observations(swaption, market, as_of)?.0)
+    }
+
+    /// Price via Hull–White 1F LSMC and optionally return per-group held-out PV
+    /// observations for paired finite-difference Student-t confidence intervals.
+    pub(crate) fn price_lsmc_observations(
+        &self,
+        swaption: &BermudanSwaption,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(ValuationResult, Option<Vec<f64>>), PricingError> {
         require_single_curve(
             "Bermudan Hull-White",
             swaption.get_forward_curve_id(),
@@ -493,7 +504,9 @@ impl BermudanSwaptionPricer {
             exercise_times,
         }) = live_bermudan(swaption, as_of)?
         else {
-            return Ok(settled_result(swaption, as_of));
+            let mut res = settled_result(swaption, as_of);
+            apply_exercise_today(swaption, market, as_of, self.key().model, &mut res)?;
+            return Ok((res, None));
         };
 
         let hw_params = self.effective_hw_params(swaption, market)?;
@@ -561,6 +574,17 @@ impl BermudanSwaptionPricer {
             ..self.config.mc
         };
 
+        // Origin exercise policy frozen against mean training continuation (Rec 08 Cl. 9).
+        let origin_exercise_value = if swaption
+            .exercise_schedule
+            .effective_dates()
+            .contains(&as_of)
+        {
+            Some(exercise_today_value(swaption, disc.as_ref(), as_of)?)
+        } else {
+            None
+        };
+
         let model = FittedHullWhite::new(hw_params.try_into()?, disc, as_of)?;
         let mut lsmc_pricer = SwaptionLsmcPricer::with_config(lsmc_config, model);
         if swaption.settlement == finstack_quant_valuations_core::instruments::SettlementType::Cash
@@ -576,12 +600,13 @@ impl BermudanSwaptionPricer {
 
         let basis = PolynomialDegree::try_from(self.config.mc.basis_degree)?;
 
-        let estimate = lsmc_pricer.price_bermudan_with_grid(
+        let (estimate, observations) = lsmc_pricer.price_bermudan_with_grid_observations(
             exercise_value,
             &time_grid,
             &exercise_indices,
             basis,
             swaption.notional.currency(),
+            origin_exercise_value,
         )?;
 
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
@@ -611,7 +636,7 @@ impl BermudanSwaptionPricer {
             )?;
         }
 
-        Ok(result)
+        Ok((result, Some(observations)))
     }
 }
 
@@ -632,11 +657,31 @@ impl Pricer for BermudanSwaptionPricer {
         let exercise_metric =
             finstack_quant_valuations_core::metrics::MetricId::ExpectedExerciseTime;
         if ttm <= 0.0 || swaption.exercise_times(context.as_of)?.is_empty() {
-            // No remaining exercise: the tree policy publishes zero.
+            // Origin-only exercise with positive intrinsic has expected exercise time 0.0;
+            // zero total exercise mass is unavailable (Rec 08 Cl. 6).
             if self.method == BermudanPricingMethod::HullWhiteTree
                 && metrics.contains(&exercise_metric)
             {
-                context.insert_computed(exercise_metric, 0.0)?;
+                let has_positive_origin = swaption
+                    .exercise_schedule
+                    .effective_dates()
+                    .contains(&context.as_of)
+                    && context
+                        .curves
+                        .get_discount(swaption.get_discount_curve_id().as_str())
+                        .ok()
+                        .and_then(|disc| {
+                            exercise_today_value(&swaption, disc.as_ref(), context.as_of).ok()
+                        })
+                        .is_some_and(|v| v > 0.0);
+                if has_positive_origin {
+                    context.insert_computed(exercise_metric, 0.0)?;
+                } else {
+                    return Err(finstack_quant_core::Error::MetricNotApplicable {
+                        metric_id: exercise_metric.to_string(),
+                        instrument_type: InstrumentType::BermudanSwaption.to_string(),
+                    });
+                }
             }
             return Ok(());
         }
@@ -746,12 +791,22 @@ impl Pricer for BermudanSwaptionPricer {
             InstrumentType::BermudanSwaption,
         )?;
 
-        let mut result = match self.method {
-            BermudanPricingMethod::HullWhiteTree => self.price_tree(swaption, market, as_of),
+        match self.method {
+            BermudanPricingMethod::HullWhiteTree => {
+                // When future exercises exist, `BermudanSwaptionTreeValuator`
+                // handles origin exercise directly at step 0 inside rollback;
+                // only origin-only schedules (no live future exercises) need
+                // `apply_exercise_today`.
+                let mut result = self.price_tree(swaption, market, as_of)?;
+                if live_bermudan(swaption, as_of)?.is_none() {
+                    apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
+                }
+                Ok(result)
+            }
+            // `price_lsmc` freezes origin exercise against training continuation
+            // inside rollback (and calls `apply_exercise_today` when origin-only).
             BermudanPricingMethod::Lsmc => self.price_lsmc(swaption, market, as_of),
-        }?;
-        apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
-        Ok(result)
+        }
     }
 
     fn price_raw_with_currency_dyn(
@@ -764,15 +819,21 @@ impl Pricer for BermudanSwaptionPricer {
             instrument,
             InstrumentType::BermudanSwaption,
         )?;
-        let raw_continuation = match self.method {
-            BermudanPricingMethod::HullWhiteTree => self.price_tree_raw(swaption, market, as_of)?.0,
+        let value = match self.method {
+            BermudanPricingMethod::HullWhiteTree => {
+                let (pv, live) = self.price_tree_raw(swaption, market, as_of)?;
+                if live {
+                    pv
+                } else {
+                    apply_exercise_today_raw(swaption, market, as_of, pv)?
+                }
+            }
             BermudanPricingMethod::Lsmc => {
                 // `price_lsmc` returns `MoneyEstimate::mean` stored via `Money::from_model_value`
-                // (12-decimal precision, not minor-unit cent rounding).
+                // (12-decimal precision, not minor-unit cent rounding) with origin exercise already applied.
                 self.price_lsmc(swaption, market, as_of)?.value.amount()
             }
         };
-        let value = apply_exercise_today_raw(swaption, market, as_of, raw_continuation)?;
         Ok((value, swaption.notional.currency()))
     }
 }
@@ -985,8 +1046,13 @@ mod lsmc_diagnostics_tests {
         let pricer = BermudanSwaptionPricer::tree();
         let price = || pricer.price_dyn(&swaption, &market, as_of);
         let ordinary = price().expect("ordinary price");
+        let mut future_only = swaption.clone();
+        future_only
+            .exercise_schedule
+            .exercise_dates
+            .retain(|&d| d > as_of);
         let future = pricer
-            .price_tree(&swaption, &market, as_of)
+            .price_tree(&future_only, &market, as_of)
             .expect("future only");
         assert!(exercise > future.value.amount());
         for start_step in [0, 1] {

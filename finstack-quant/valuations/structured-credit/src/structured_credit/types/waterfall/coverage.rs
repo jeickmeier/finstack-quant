@@ -5,6 +5,10 @@ use finstack_quant_core::types::CreditRating;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Collateral valuation rules for the OC tests: rating haircuts, the value
 /// carried for defaulted collateral, the excess-CCC bucket and discount
 /// obligations (CLO indenture conventions). Percentages are percent values
@@ -212,6 +216,16 @@ pub struct CoverageTestSpec {
     /// the cure amount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub divert_pct: Option<f64>,
+    /// Optional cure threshold (hysteresis; Record 12 item 5): once in breach,
+    /// the test remains in breach until the ratio reaches at least
+    /// `cure_threshold` (must satisfy `cure_threshold >= trigger_level`).
+    /// `None` uses `trigger_level` for both entry and cure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cure_threshold: Option<f64>,
+    /// Opening breach state carried into the simulation for seasoned deals
+    /// (Record 12 item 5). Defaults to `false`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_breach: bool,
 }
 
 /// Where the template places a coverage test tier.
@@ -240,7 +254,64 @@ impl CoverageTestSpec {
             action: CoverageTestAction::default(),
             placement: None,
             divert_pct: None,
+            cure_threshold: None,
+            in_breach: false,
         }
+    }
+
+    /// Return the effective cure threshold (`cure_threshold.unwrap_or(trigger_level)`).
+    #[must_use]
+    pub fn effective_cure_threshold(&self) -> f64 {
+        self.cure_threshold.unwrap_or(self.trigger_level)
+    }
+
+    /// Set a hysteresis cure threshold at or above `trigger_level` (Record 12 item 5).
+    ///
+    /// # Arguments
+    ///
+    /// * `cure_threshold` - Minimum ratio required to clear an active breach
+    ///   (must be finite and `>= trigger_level`).
+    #[must_use]
+    pub fn with_cure_threshold(mut self, cure_threshold: f64) -> Self {
+        self.cure_threshold = Some(cure_threshold);
+        self
+    }
+
+    /// Set the opening breach state for a seasoned deal (Record 12 item 5).
+    ///
+    /// # Arguments
+    ///
+    /// * `in_breach` - `true` if the test opens already in breach at valuation.
+    #[must_use]
+    pub fn with_in_breach(mut self, in_breach: bool) -> Self {
+        self.in_breach = in_breach;
+        self
+    }
+
+    /// Validate thresholds for finiteness and hysteresis monotonicity
+    /// (`cure_threshold >= trigger_level`, Record 12 item 5).
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `trigger_level` is non-finite or
+    /// negative, or when `cure_threshold` is non-finite or strictly less than
+    /// `trigger_level`.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if !self.trigger_level.is_finite() || self.trigger_level < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "coverage test '{}' trigger_level must be finite and non-negative, got {}",
+                self.id, self.trigger_level
+            )));
+        }
+        if let Some(cure) = self.cure_threshold
+            && (!cure.is_finite() || cure < self.trigger_level)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "coverage test '{}' cure_threshold ({cure}) must be finite and >= trigger_level ({})",
+                self.id, self.trigger_level
+            )));
+        }
+        Ok(())
     }
 
     /// Overcollateralization test on `tranche_id` at `trigger_level`

@@ -124,11 +124,23 @@ pub(super) fn ensure_finite(value: f64, metric_name: &str) -> finstack_quant_cor
     }
 }
 
-pub(super) fn clone_with_crn_seed(instrument: &dyn Instrument) -> Result<Box<dyn Instrument>> {
-    // Preserve the instrument's configured seed/profile (never overwrite Sobol
-    // profiles, which reject `mc_seed_scenario`) and allow deterministic
-    // instruments without mutable overrides.
-    Ok(instrument.clone_box())
+pub(super) fn clone_with_crn_seed(
+    instrument: &dyn Instrument,
+    active_model: crate::pricer::ModelKey,
+) -> Result<Box<dyn Instrument>> {
+    let mut cloned = instrument.clone_box();
+    // For Monte Carlo models, preserve any caller-configured `mc_seed_scenario`
+    // (never clobber explicit scenarios or Sobol profiles). When unset on a
+    // Monte Carlo instrument that exposes mutable overrides, bind a fixed CRN
+    // scenario label so every stencil node replays identical Philox streams.
+    // Deterministic models need no mutable override requirement (Rec 11 Cl. 4).
+    if active_model.is_monte_carlo()
+        && let Some(overrides) = cloned.get_instrument_pricing_overrides_mut()
+        && overrides.model_config.mc_seed_scenario.is_none()
+    {
+        overrides.model_config.mc_seed_scenario = Some("fd_crn".to_string());
+    }
+    Ok(cloned)
 }
 
 pub(super) fn eval_raw_with_scratch_bumps(
@@ -214,11 +226,17 @@ pub(super) fn cached_spot_and_surfaces(
     need_vol: bool,
     greek_name: &str,
 ) -> Result<FdSetup> {
+    let active_model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
     let mut setup = if let Some(existing) = context.ext::<FdSetup>() {
         existing.clone()
     } else {
         FdSetup {
-            seeded: std::sync::Arc::from(clone_with_crn_seed(context.instrument.as_ref())?),
+            seeded: std::sync::Arc::from(clone_with_crn_seed(
+                context.instrument.as_ref(),
+                active_model,
+            )?),
             spot_id: None,
             vol_surface_ids: None,
             min_vol: None,

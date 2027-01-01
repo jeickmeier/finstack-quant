@@ -72,6 +72,9 @@ fn create_test_pool() -> AssetPool {
             io_months: None,
             market_price_pct: None,
             delinquency_buckets: None,
+            arrears_interest: None,
+            arrears_principal: None,
+            advances: None,
             balloon: None,
             prepayment_penalty: None,
             special_servicing: None,
@@ -488,6 +491,7 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
             recovery_proceeds: Money::new(0.0, Currency::USD).expect("valid money fixture"),
             floating_rate_shift: shift,
             equity_history: None,
+            prior_breach_states: None,
         };
         let dist = execute_waterfall(&waterfall, &tranches, &pool, ctx).expect("execute");
         dist.distributions()

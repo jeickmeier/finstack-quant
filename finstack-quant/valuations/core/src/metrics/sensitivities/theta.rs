@@ -3,8 +3,8 @@
 //! Provides date rolling, and a generic theta calculator that
 //! works for any instrument implementing the `Instrument` trait.
 //!
-//! When an instrument expires before the theta period ends, theta is automatically
-//! capped at the expiry date.
+//! Horizons are rolled without silently clamping past expiry or termination
+//! dates (Rec 13 Cl. 1).
 //!
 //! # How Theta is Calculated
 //!
@@ -94,13 +94,27 @@ use finstack_quant_core::dates::{BusinessDayConvention, Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
-/// Theta horizon for a metric context: `metric_pricing_overrides.theta_period`,
-/// else one day.
-pub fn theta_period(context: &crate::metrics::MetricContext) -> Tenor {
+/// Explicit theta horizon from `metric_pricing_overrides.theta_period`, if supplied.
+///
+/// # Arguments
+///
+/// * `context` - Metric context carrying optional metric pricing overrides.
+#[must_use]
+pub fn theta_period_explicit(context: &crate::metrics::MetricContext) -> Option<Tenor> {
     context
         .get_metric_pricing_overrides()
         .and_then(|po| po.theta_period)
-        .unwrap_or_else(Tenor::daily)
+}
+
+/// Theta horizon for a metric context: explicit `metric_pricing_overrides.theta_period`,
+/// else the `Standard` risk profile's `"1D"` horizon stamped in
+/// [`SensitivityBumps::horizon_period`](crate::results::SensitivityBumps::horizon_period).
+///
+/// # Arguments
+///
+/// * `context` - Metric context carrying optional metric pricing overrides.
+pub fn theta_period(context: &crate::metrics::MetricContext) -> Tenor {
+    theta_period_explicit(context).unwrap_or_else(Tenor::daily)
 }
 
 /// Calculate the rolled forward date for theta calculation.
@@ -241,7 +255,7 @@ struct ThetaBreakdown {
     total: f64,
     carry: f64,
     roll_down: f64,
-    /// Calendar days actually rolled (theta_period capped at expiry).
+    /// Calendar days actually rolled across the unclamped theta horizon.
     horizon_days: f64,
 }
 

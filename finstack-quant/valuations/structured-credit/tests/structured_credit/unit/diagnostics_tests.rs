@@ -402,6 +402,7 @@ fn table_diagnostics(periods: Vec<PeriodDiagnostics>) -> SimulationDiagnostics {
         unfunded_draws: usd(0.0),
         reserve_replenished: usd(0.0),
         early_amortization_date: None,
+        early_amortization_reason: None,
         tranche_draws: Vec::new(),
         first_breaches: Vec::new(),
     }

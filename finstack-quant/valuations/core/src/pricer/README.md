@@ -149,17 +149,17 @@ pub trait Pricer: Send + Sync {
     fn key(&self) -> PricerKey;
     fn price_dyn(&self, instrument: &dyn Instrument, market: &MarketContext, as_of: Date)
         -> Result<ValuationResult, PricingError>;
-    fn price_raw_dyn(&self, instrument: &dyn Instrument, market: &MarketContext, as_of: Date)
-        -> Result<f64, PricingError>;   // default: price_dyn(..).value.amount()
+    fn price_raw_with_currency_dyn(&self, instrument: &dyn Instrument, market: &MarketContext, as_of: Date)
+        -> Result<(f64, Currency), PricingError>; // no Money::amount() default; must implement unrounded raw kernel
 }
 ```
 
 `price_dyn` is an **unchecked, unshocked model kernel**. It may assume the
 instrument already passed `validate_for_pricing()` and that `as_of` is the
 resolved effective date; it must return the base PV without any scenario price
-override, because the registry owns applying that exactly once. Override
-`price_raw_dyn` whenever the pricer has a genuine `f64` path, so finite-difference
-risk does not inherit `Money` rounding noise.
+override, because the registry owns applying that exactly once. Implement
+`price_raw_with_currency_dyn` using a genuine unrounded `f64` pricing path so
+finite-difference risk never inherits `Money` rounding noise.
 
 Storage is `BTreeMap<PricerKey, Arc<dyn Pricer>>`. Dispatch is by key alone, so
 a hash map would work; the ordered map is there to make any enumeration of the

@@ -119,6 +119,7 @@ mod to_currency_units_tests {
                 recovery_proceeds: Money::zero(Currency::USD),
                 floating_rate_shift: 0.0,
                 equity_history: None,
+                prior_breach_states: None,
             },
         )
         .expect("execute waterfall");
@@ -195,6 +196,9 @@ mod coverage_position_tests {
             io_months: None,
             market_price_pct: None,
             delinquency_buckets: None,
+            arrears_interest: None,
+            arrears_principal: None,
+            advances: None,
             balloon: None,
             prepayment_penalty: None,
             special_servicing: None,
@@ -251,6 +255,7 @@ mod coverage_position_tests {
             recovery_proceeds: usd(0.0),
             floating_rate_shift: 0.0,
             equity_history: None,
+            prior_breach_states: None,
         }
     }
 
@@ -909,6 +914,7 @@ mod water_fill_tests {
                 recovery_proceeds: Money::from((0_i64, ccy)),
                 floating_rate_shift: 0.0,
                 equity_history: None,
+                prior_breach_states: None,
             },
         )
         .expect("waterfall executes");
@@ -1082,6 +1088,7 @@ mod water_fill_tests {
                 recovery_proceeds: Money::from((0_i64, ccy)),
                 floating_rate_shift: 0.0,
                 equity_history: None,
+                prior_breach_states: None,
             },
         )
         .expect("IO waterfall executes");
@@ -1138,6 +1145,7 @@ mod water_fill_tests {
                 recovery_proceeds: Money::from((0_i64, ccy)),
                 floating_rate_shift: 0.0,
                 equity_history: None,
+                prior_breach_states: None,
             },
         )
         .expect("period 2 waterfall executes");

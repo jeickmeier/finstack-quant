@@ -523,6 +523,9 @@ fn settle_matured_asset(
                 cohort.balloon = None;
                 cohort.defaulted = false;
                 cohort.delinquency_buckets = None;
+                cohort.arrears_interest = None;
+                cohort.arrears_principal = None;
+                cohort.advances = None;
                 if let Some(extension_rate) = spec.extension_rate {
                     cohort.rate = extension_rate;
                     cohort.spread_bp = None;
@@ -1288,6 +1291,9 @@ pub(super) fn calculate_pool_flows_with_rates(
                             mod_asset.id = mod_id.into();
                             mod_asset.balance = Money::from_model_value(carved, currency)?;
                             mod_asset.delinquency_buckets = None;
+                            mod_asset.arrears_interest = None;
+                            mod_asset.arrears_principal = None;
+                            mod_asset.advances = None;
                             mod_asset.contractual_payment = None;
                             if let Some(spread) = mod_asset.spread_bp.as_mut() {
                                 *spread -= spec.rate_reduction_bp;

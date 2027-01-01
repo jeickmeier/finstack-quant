@@ -16,6 +16,10 @@ use super::enums::TriggerConsequence;
 use finstack_quant_core::types::CreditRating;
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 
+fn is_zero_priority(value: &u32) -> bool {
+    *value == 0
+}
+
 /// Coverage-test trigger specification for a tranche or deal.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -153,13 +157,12 @@ pub struct Tranche {
 
     /// Payment priority (1 = most senior, paid first).
     ///
-    /// Derived state, not a wire field: a standalone `Tranche` carries `0`
-    /// (unassigned). [`TrancheStructure::new`] (and deserialization of a
-    /// `TrancheStructure`) ranks every tranche by structural seniority, input
-    /// order breaking ties, so that multiple notes at one `TrancheSeniority`
-    /// (e.g. Class A-1/A-2/A-3 all `Senior`) receive distinct priorities
-    /// `1..=n`.
-    #[serde(skip)]
+    /// Optional wire field: `0` means unassigned (omitted on serialization) and
+    /// [`TrancheStructure::new`] ranks every tranche by structural seniority,
+    /// input order breaking ties. Positive values are persisted on the wire so
+    /// pari-passu structures sharing equal `payment_priority` round-trip
+    /// cleanly through JSON (Record 02 item 6).
+    #[serde(default, skip_serializing_if = "is_zero_priority")]
     pub payment_priority: u32,
 
     /// Attributes for scenario selection
@@ -707,8 +710,9 @@ pub struct TrancheStructure {
 /// Deserialize a `TrancheStructure` through the same validation +
 /// `payment_priority` assignment path as [`TrancheStructure::new`].
 ///
-/// `payment_priority` is not a wire field: it is derived state, assigned
-/// here from structural seniority exactly as the builder path assigns it.
+/// When every tranche omits `payment_priority` (or carries `0`), priorities
+/// are assigned from structural seniority; positive wire priorities are
+/// preserved so pari-passu structures round-trip cleanly.
 impl<'de> Deserialize<'de> for TrancheStructure {
     fn deserialize<D>(deserializer: D) -> core::result::Result<Self, D::Error>
     where
@@ -739,8 +743,11 @@ impl TrancheStructure {
         if tranches.is_empty() {
             return Err(finstack_quant_core::InputError::TooFewPoints.into());
         }
-        // Assign deterministic, distinct payment priorities by structural rank.
-        Self::assign_priorities(&mut tranches);
+        // Assign deterministic, distinct payment priorities by structural rank,
+        // or preserve caller-supplied positive priorities (for pari-passu
+        // structures, Record 02 item 6). Reject mixed zero and positive values
+        // so partial wire priorities are never silently overwritten.
+        Self::assign_priorities(&mut tranches)?;
 
         // Notes built without points take the balance-share boundaries;
         // declared points are then validated against those same shares.
@@ -925,11 +932,17 @@ impl TrancheStructure {
     /// only changes behavior for genuinely same-seniority notes (the bug).
     ///
     /// After assignment the priorities are `1..=n`, distinct and contiguous.
-    fn assign_priorities(tranches: &mut [Tranche]) {
-        // When every tranche carries a caller-supplied positive rank, preserve
-        // explicit pari-passu shared payment priorities (Record 02 item 6).
-        if tranches.iter().all(|t| t.payment_priority > 0) {
-            return;
+    fn assign_priorities(tranches: &mut [Tranche]) -> finstack_quant_core::Result<()> {
+        let all_positive = tranches.iter().all(|t| t.payment_priority > 0);
+        let all_zero = tranches.iter().all(|t| t.payment_priority == 0);
+        if all_positive {
+            return Ok(());
+        }
+        if !all_zero {
+            return Err(finstack_quant_core::Error::Validation(
+                "tranche payment_priority must be omitted (0) on all tranches or supplied (> 0) on all tranches"
+                    .to_string(),
+            ));
         }
         // Rank indices by seniority discriminant ascending, input index
         // ascending as the tie-break for sequential same-seniority notes.
@@ -956,6 +969,7 @@ impl TrancheStructure {
             },
             "assigned payment priorities must be distinct and contiguous 1..=n"
         );
+        Ok(())
     }
 
     /// Check the capital structure in attachment order without changing the
@@ -1252,5 +1266,67 @@ mod tests {
             "an existing breach persists until the cure threshold"
         );
         assert!(!trigger.is_breached(1.25));
+    }
+
+    #[test]
+    fn pari_passu_tranche_structure_round_trips_json_cleanly() {
+        let mat = test_date();
+        let coupon = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        };
+        let mut a1 = Tranche::new(
+            "A-1",
+            20.0,
+            100.0,
+            TrancheSeniority::Senior,
+            Money::from((40_000_000_i64, Currency::USD)),
+            coupon.clone(),
+            mat,
+        )
+        .expect("A-1");
+        a1.payment_priority = 1;
+        let mut a2 = Tranche::new(
+            "A-2",
+            20.0,
+            100.0,
+            TrancheSeniority::Senior,
+            Money::from((40_000_000_i64, Currency::USD)),
+            coupon,
+            mat,
+        )
+        .expect("A-2");
+        a2.payment_priority = 1;
+        let mut eq = Tranche::new(
+            "EQ",
+            0.0,
+            20.0,
+            TrancheSeniority::Equity,
+            Money::from((20_000_000_i64, Currency::USD)),
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::ZERO,
+            },
+            mat,
+        )
+        .expect("EQ");
+        eq.payment_priority = 2;
+
+        let structure = TrancheStructure::new(vec![a1, a2, eq]).expect("pari-passu structure");
+        let json = serde_json::to_string(&structure).expect("serialize pari-passu structure");
+        let restored: TrancheStructure =
+            serde_json::from_str(&json).expect("deserialize pari-passu structure");
+
+        assert_eq!(restored.tranches.len(), 3);
+        assert_eq!(restored.tranches[0].payment_priority, 1);
+        assert_eq!(restored.tranches[1].payment_priority, 1);
+        assert_eq!(restored.tranches[2].payment_priority, 2);
+        assert_eq!(restored.tranches[0].attach_pct, Some(20.0));
+        assert_eq!(restored.tranches[0].detach_pct, Some(100.0));
+        assert_eq!(restored.tranches[1].attach_pct, Some(20.0));
+        assert_eq!(restored.tranches[1].detach_pct, Some(100.0));
+        assert_eq!(restored.tranches[2].attach_pct, Some(0.0));
+        assert_eq!(restored.tranches[2].detach_pct, Some(20.0));
+        assert!(restored.senior_to("A-1").expect("senior_to A-1").is_empty());
+        assert!(restored.senior_to("A-2").expect("senior_to A-2").is_empty());
+        assert_eq!(restored.senior_to("EQ").expect("senior_to EQ").len(), 2);
     }
 }

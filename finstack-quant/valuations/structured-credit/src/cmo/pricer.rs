@@ -265,6 +265,29 @@ pub(crate) fn build_reference_tranche_schedule(
     )
 }
 
+/// Unrounded binary64 present value of a CMO reference tranche and its currency.
+pub(crate) fn price_cmo_raw(
+    cmo: &AgencyCmo,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+    let schedule = build_reference_tranche_schedule(cmo, as_of, None)?;
+    let currency = cmo.reference_tranche()?.current_face.currency();
+
+    if schedule.get_flows().is_empty() {
+        return Ok((0.0, currency));
+    }
+
+    let discount_curve = market.get_discount(&cmo.discount_curve_id)?;
+    let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    for cf in schedule.get_flows() {
+        let df = discount_curve.df_between_dates(as_of, cf.get_date())?;
+        pv.add(cf.get_amount().amount() * df)?;
+    }
+
+    Ok((pv.get_total()?, currency))
+}
+
 /// Price a CMO reference tranche.
 ///
 /// Generates tranche cashflows and discounts them to present value.
@@ -281,20 +304,7 @@ pub(crate) fn build_reference_tranche_schedule(
     err,
 )]
 pub(crate) fn price_cmo(cmo: &AgencyCmo, market: &MarketContext, as_of: Date) -> Result<Money> {
-    let schedule = build_reference_tranche_schedule(cmo, as_of, None)?;
-    let currency = cmo.reference_tranche()?.current_face.currency();
-
-    if schedule.get_flows().is_empty() {
-        return Ok(Money::from((0_i64, currency)));
-    }
-
-    let discount_curve = market.get_discount(&cmo.discount_curve_id)?;
-    let mut pv = 0.0;
-    for cf in schedule.get_flows() {
-        let df = discount_curve.df_between_dates(as_of, cf.get_date())?;
-        pv += cf.get_amount().amount() * df;
-    }
-
+    let (pv, currency) = price_cmo_raw(cmo, market, as_of)?;
     Money::new(pv, currency)
 }
 

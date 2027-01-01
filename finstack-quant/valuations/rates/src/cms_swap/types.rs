@@ -918,6 +918,42 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSwap {
         finstack_quant_valuations_core::pricer::ModelKey::Black76
     }
 
+    fn validate_cashflow_export(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<()> {
+        use finstack_quant_valuations_core::pricer::ModelKey;
+        match model {
+            ModelKey::Black76 | ModelKey::StaticReplication => Ok(()),
+            _ => Err(finstack_quant_core::Error::Validation(format!(
+                "CmsSwap '{}' supports cashflow export only for Black76 or StaticReplication, got {model}",
+                self.id
+            ))),
+        }
+    }
+
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
+    fn cashflow_export_terms_for_model(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        self.validate_cashflow_export(model)?;
+        let schedule =
+            self.raw_cashflow_schedule_for_model(market, as_of, model, self.replication_support)?;
+        Ok(
+            finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
+                schedule,
+            ),
+        )
+    }
+
     fn base_value(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -995,13 +1031,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         use finstack_quant_valuations_core::instruments::Instrument;
-        use finstack_quant_valuations_core::pricer::ModelKey;
-        let model = if self.replication_support.is_some() {
-            ModelKey::StaticReplication
-        } else {
-            self.default_model()
-        };
-        self.raw_cashflow_schedule_for_model(market, as_of, model, self.replication_support)
+        // Stay aligned with `default_model()` / `base_value()` (`Black76`);
+        // callers exporting `StaticReplication` pass `ModelKey::StaticReplication`
+        // via `instrument_cashflows` or `raw_cashflow_schedule_for_model`.
+        self.raw_cashflow_schedule_for_model(market, as_of, self.default_model(), None)
     }
 }
 

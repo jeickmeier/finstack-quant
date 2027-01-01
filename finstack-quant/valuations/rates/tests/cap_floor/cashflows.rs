@@ -302,3 +302,94 @@ fn test_cap_floor_raw_cashflow_schedule_emits_period_flows() {
             .all(|f| f.get_amount().amount() > 0.0)
     );
 }
+
+#[test]
+fn test_cap_floor_instrument_cashflows_reconciles_black76_and_hull_white_1f() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
+    use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+    use finstack_quant_valuations_rates::cap_floor::CapFloor;
+
+    let as_of = date!(2023 - 12 - 01);
+    let mut cap = CapFloor::example().expect("CapFloor example");
+    cap.instrument_pricing_overrides = InstrumentPricingOverrides::default()
+        .with_hw1f_mean_reversion(0.03)
+        .with_hw1f_sigma(0.01);
+
+    let disc = DiscountCurve::from_zero_rates(
+        cap.discount_curve_id.as_str(),
+        as_of,
+        &[(1.0, 0.04), (10.0, 0.04)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
+    let fwd =
+        finstack_quant_valuations_test_support::discount_forward_curves::flat_forward_with_tenor(
+            cap.forward_curve_id.as_str(),
+            as_of,
+            0.045,
+            10.0,
+        );
+    let vol = VolSurface::builder(cap.vol_surface_id.as_str())
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.001, 1.0, 10.0])
+        .secondary_values(&[0.01, 0.05, 0.10])
+        .row(&[0.30, 0.30, 0.30])
+        .row(&[0.30, 0.30, 0.30])
+        .row(&[0.30, 0.30, 0.30])
+        .build()
+        .unwrap();
+    let market = MarketContext::new()
+        .insert(disc)
+        .unwrap()
+        .insert(fwd)
+        .unwrap()
+        .insert_surface(vol);
+
+    let black_export = instrument_cashflows(&cap, &market, "2023-12-01", "black76")
+        .expect("CapFloor black76 export");
+    let black_export_pv: f64 = black_export.flows.iter().map(|row| row.pv).sum();
+    let black_pv = cap.value(&market, as_of).expect("Black76 PV").amount();
+    assert!(!black_export.flows.is_empty());
+    assert!((black_export_pv - black_pv).abs() < 1e-4);
+
+    let hw_export = instrument_cashflows(&cap, &market, "2023-12-01", "hull_white_1f")
+        .expect("CapFloor hull_white_1f export");
+    let hw_export_pv: f64 = hw_export.flows.iter().map(|row| row.pv).sum();
+    assert_eq!(hw_export.flows.len(), black_export.flows.len());
+    let hw_pv = cap
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::HullWhite1F),
+        )
+        .expect("HW1F price")
+        .value
+        .amount();
+    assert!(
+        (hw_export_pv - hw_pv).abs() < 1e-4,
+        "HW1F export PV {hw_export_pv} must reconcile with HW1F PV {hw_pv}"
+    );
+    assert!(
+        (hw_export_pv - black_export_pv).abs() > 1.0,
+        "HW1F export must differ from Black76 export"
+    );
+    assert!(
+        cap.raw_cashflow_schedule_for_model(&market, as_of, ModelKey::Normal)
+            .is_err(),
+        "Lognormal CapFloor must reject Normal cashflow export"
+    );
+}

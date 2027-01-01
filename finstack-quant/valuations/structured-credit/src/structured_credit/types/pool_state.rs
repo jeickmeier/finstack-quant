@@ -274,9 +274,21 @@ impl PoolState {
                 .iter()
                 .map(|asset| asset.special_servicing.is_some())
                 .collect(),
-            arrears_interest: vec![0.0; n],
-            arrears_principal: vec![0.0; n],
-            advances: vec![0.0; n],
+            arrears_interest: pool
+                .assets
+                .iter()
+                .map(|asset| asset.arrears_interest.map_or(0.0, |m| m.amount()))
+                .collect(),
+            arrears_principal: pool
+                .assets
+                .iter()
+                .map(|asset| asset.arrears_principal.map_or(0.0, |m| m.amount()))
+                .collect(),
+            advances: pool
+                .assets
+                .iter()
+                .map(|asset| asset.advances.map_or(0.0, |m| m.amount()))
+                .collect(),
             liquidation,
         }
     }

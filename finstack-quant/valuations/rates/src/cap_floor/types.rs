@@ -892,6 +892,41 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
         self.final_fixing_date().ok()
     }
 
+    fn validate_cashflow_export(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<()> {
+        use finstack_quant_valuations_core::pricer::ModelKey;
+        match model {
+            ModelKey::Black76 | ModelKey::Normal | ModelKey::HullWhite1F => Ok(()),
+            _ => Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' supports cashflow export only for Black76, Normal, or HullWhite1F, got {model}",
+                self.id
+            ))),
+        }
+    }
+
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
+    fn cashflow_export_terms_for_model(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        self.validate_cashflow_export(model)?;
+        let schedule = self.raw_cashflow_schedule_for_model(market, as_of, model)?;
+        Ok(
+            finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
+                schedule,
+            ),
+        )
+    }
+
     fn projected_fixing_observations(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -1154,80 +1189,150 @@ impl CapFloor {
     }
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CapFloor {
-    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
-        Ok(Some(self.notional))
-    }
-
-    fn raw_cashflow_schedule(
+impl CapFloor {
+    /// Project the undiscounted forward-measure cashflow schedule under an
+    /// explicit valuation `model` (`Black76`, `Normal`, or `HullWhite1F`).
+    ///
+    /// # Arguments
+    ///
+    /// * `curves` - Market context supplying curves, fixings, and volatility surface.
+    /// * `as_of` - Effective valuation date.
+    /// * `model` - Selected pricing model (`Black76`, `Normal`, or `HullWhite1F`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for unsupported models, incompatible
+    /// volatility quote types, or invalid pricing inputs.
+    pub fn raw_cashflow_schedule_for_model(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         use finstack_quant_cashflows::builder::{
             CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
         };
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-
         use finstack_quant_valuations_core::instruments::Instrument;
+        use finstack_quant_valuations_core::pricer::ModelKey;
 
         self.validate_for_pricing()?;
         let mut flows = Vec::new();
-        let is_cap = self.rate_option_type.is_cap();
-        for caplet in crate::cap_floor::pricing::projection::unpaid_caplets(self, curves, as_of)? {
-            let crate::cap_floor::pricing::projection::UnpaidCaplet {
-                inputs: resolved_inputs,
-                forward,
-                strike,
-            } = caplet?;
-            let projection = &resolved_inputs.coupon;
-            let has_no_option_time = projection.fixing_date <= as_of;
-            let effective_t_fix = if has_no_option_time {
-                0.0
-            } else {
-                resolved_inputs.time_to_fixing
-            };
-            let quote = if !has_no_option_time {
-                crate::cap_floor::pricing::pricer::resolve_caplet_volatility(
-                    self,
-                    curves,
-                    effective_t_fix,
-                    strike,
-                )?
-            } else {
-                crate::vol_resolution::ResolvedVolatility {
-                    sigma: 0.0,
-                    convention: finstack_quant_models::volatility::VolatilityConvention::Normal,
+        match model {
+            ModelKey::HullWhite1F => {
+                let mut live_model = None;
+                for period in &self.pricing_periods()? {
+                    if period.get_payment_date() <= as_of {
+                        continue;
+                    }
+                    let resolved_inputs =
+                        crate::cap_floor::pricing::projection::resolve_optioned_caplet_inputs(
+                            self, period, curves, as_of,
+                        )?;
+                    let projection = &resolved_inputs.coupon;
+                    if projection.payment_date <= as_of || projection.accrual_year_fraction <= 0.0 {
+                        continue;
+                    }
+                    let df = resolved_inputs.discount_factor;
+                    let pv = crate::cap_floor::hw_pricer::price_caplet_hw1f_raw(
+                        self,
+                        period,
+                        &resolved_inputs,
+                        curves,
+                        as_of,
+                        &mut live_model,
+                    )?;
+                    let expected_payoff = if df > 0.0 { pv / df } else { 0.0 };
+                    flows.push(
+                        CashFlowParams::new(
+                            projection.payment_date,
+                            Some(projection.fixing_date),
+                            Money::from_model_value(expected_payoff, self.notional.currency())?,
+                            CFKind::Floating,
+                            projection.accrual_year_fraction,
+                            Some(projection.forward),
+                        )
+                        .build()?,
+                    );
                 }
-            };
-            let df = resolved_inputs.discount_factor;
-            let pv = crate::cap_floor::pricing::pricer::price_caplet_quote_raw(
-                crate::cap_floor::pricing::CapletFloorletInputs {
-                    is_cap,
-                    notional: self.notional.amount(),
-                    strike,
-                    forward,
-                    discount_factor: df,
-                    sigma: quote.sigma,
-                    time_to_fixing: effective_t_fix,
-                    accrual_year_fraction: projection.accrual_year_fraction,
-                    currency: self.notional.currency(),
-                },
-                quote,
-            )?;
-            // Forward-measure expected payoff (undiscounted) for the schedule row.
-            let expected_payoff = if df > 0.0 { pv / df } else { 0.0 };
-            flows.push(
-                CashFlowParams::new(
-                    projection.payment_date,
-                    Some(projection.fixing_date),
-                    Money::from_model_value(expected_payoff, self.notional.currency())?,
-                    CFKind::Floating,
-                    projection.accrual_year_fraction,
-                    Some(forward),
-                )
-                .build()?,
-            );
+            }
+            ModelKey::Black76 | ModelKey::Normal => {
+                let expected_vol_type = match model {
+                    ModelKey::Normal => CapFloorVolType::Normal,
+                    _ => CapFloorVolType::Lognormal,
+                };
+                if self.vol_type != expected_vol_type {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CapFloor '{}' vol_type {:?} is incompatible with model {model}",
+                        self.id, self.vol_type
+                    )));
+                }
+                let is_cap = self.rate_option_type.is_cap();
+                for caplet in
+                    crate::cap_floor::pricing::projection::unpaid_caplets(self, curves, as_of)?
+                {
+                    let crate::cap_floor::pricing::projection::UnpaidCaplet {
+                        inputs: resolved_inputs,
+                        forward,
+                        strike,
+                    } = caplet?;
+                    let projection = &resolved_inputs.coupon;
+                    let has_no_option_time = projection.fixing_date <= as_of;
+                    let effective_t_fix = if has_no_option_time {
+                        0.0
+                    } else {
+                        resolved_inputs.time_to_fixing
+                    };
+                    let quote = if !has_no_option_time {
+                        crate::cap_floor::pricing::pricer::resolve_caplet_volatility(
+                            self,
+                            curves,
+                            effective_t_fix,
+                            strike,
+                        )?
+                    } else {
+                        crate::vol_resolution::ResolvedVolatility {
+                            sigma: 0.0,
+                            convention:
+                                finstack_quant_models::volatility::VolatilityConvention::Normal,
+                        }
+                    };
+                    let df = resolved_inputs.discount_factor;
+                    let pv = crate::cap_floor::pricing::pricer::price_caplet_quote_raw(
+                        crate::cap_floor::pricing::CapletFloorletInputs {
+                            is_cap,
+                            notional: self.notional.amount(),
+                            strike,
+                            forward,
+                            discount_factor: df,
+                            sigma: quote.sigma,
+                            time_to_fixing: effective_t_fix,
+                            accrual_year_fraction: projection.accrual_year_fraction,
+                            currency: self.notional.currency(),
+                        },
+                        quote,
+                    )?;
+                    // Forward-measure expected payoff (undiscounted) for the schedule row.
+                    let expected_payoff = if df > 0.0 { pv / df } else { 0.0 };
+                    flows.push(
+                        CashFlowParams::new(
+                            projection.payment_date,
+                            Some(projection.fixing_date),
+                            Money::from_model_value(expected_payoff, self.notional.currency())?,
+                            CFKind::Floating,
+                            projection.accrual_year_fraction,
+                            Some(forward),
+                        )
+                        .build()?,
+                    );
+                }
+            }
+            _ => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CapFloor '{}' does not support cashflow schedule for model {model}",
+                    self.id
+                )));
+            }
         }
         if let Some((prem_date, prem)) = self.premium
             && prem_date > as_of
@@ -1242,6 +1347,21 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CapFloor {
             None,
             CashFlowMeta::new(CashflowRepresentation::Projected),
         )
+    }
+}
+
+impl finstack_quant_cashflows::CashflowScheduleSource for CapFloor {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_valuations_core::instruments::Instrument;
+        self.raw_cashflow_schedule_for_model(curves, as_of, self.default_model())
     }
 }
 
