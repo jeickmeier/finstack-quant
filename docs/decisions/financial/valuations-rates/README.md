@@ -1,13 +1,10 @@
 # Rates valuations: implementation methodology audit
 
-Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
+**Reconciliation date:** 2027-01-01 (revision `2fed2eb963`; original audit 2026-11-05).
 
-This slice inspects **101 assigned Rust files**: **81 algorithm-bearing, 18 support and 2 dedicated test files**. The exact file-by-file mapping is [coverage.json](coverage.json). Runtime code was inspected across complete files, including declarations that resume after inline test modules. Shared models, cashflow projections, market conventions and risk engines are linked as dependencies; this slice records each product's actual selection and additional assumptions.
+This slice covers **126 Rust source files**: **89 algorithm-bearing, 25 support and 12 dedicated test files**. The exact file-by-file mapping is [coverage.json](coverage.json). Shared models, cashflow projections, market conventions and risk engines are linked as dependencies; this slice records each product's actual selection and additional assumptions.
 
-All **17 detailed records** are accepted.
-The accepted records include published references and independent arithmetic.
-Runtime, product, calibration and host qualification are tracked in the
-owning records.
+All **17 detailed records are accepted and implemented** as of **2027-01-01**, closing all 29 scoped follow-ups. Key reconciled contracts include `CmsOption`, `CmsSwap`, and `InflationCapFloor` retaining `default_model() -> Black76` with strict surface validation; explicit CMS smile-replication chord laws; Hull–White and LMM Bermudan two-phase train-then-price LSMC with consistent physical co-terminal gates and continue-only sparse-ITM handling; required `MtMFxResetSpec` on resetting cross-currency swaps; `AnnualGridShortFront` on zero-coupon inflation swaps; explicit opt-in `use_quote_replay` on FRAs; and index-aligned fixing-calendar defaults on swap legs. Rust, Python, WASM, and QuantLib/vendor golden suites pass at revision `2fed2eb963`.
 
 This inventory contains **60 algorithm-level rows**, covering projection, numerical inversion, option kernels, exercise, local calibration/parameter construction, risk, approximation and fallback behavior. It expands the earlier product-family inventory. No assigned runtime algorithm is left for later inspection; open items identify adoption, implementation discrepancies or missing independent validation.
 
@@ -89,4 +86,4 @@ from the detailed algorithm records and source counts below.
 
 Shared [listed-product settlement/marks](../valuations-framework/listed-products.md), [Hull–White analytic kernels](../models-analytic/hull-white-analytic-kernels.md), [Hull–White tree construction](../models-numerical/hull-white-event-grid-and-affine-bonds.md), [LMM process](../models-monte-carlo/10-lmm.md) and [regression solver policies](../models-monte-carlo/24-regression-policies.md) own their numerical kernels. The rates records describe how instruments configure, compose and restrict them. [ADR 0029](0029-rate-option-exercise-and-volatility.md) summarizes the accepted rate-option selection contract.
 
-The [rates-valuation follow-ups](../FOLLOW_UPS.md#rates-valuations) track scoped discrepancies; [central follow-ups](../../FOLLOW_UPS.md#financial-methodology-audit) coordinate cross-slice work. Financial adoption and accuracy qualification remain separate from this inventory.
+All 29 scoped follow-ups were reconciled and closed on 2027-01-01; see the [rates-valuation follow-ups](../FOLLOW_UPS.md#rates-valuations) and [central follow-ups](../../FOLLOW_UPS.md#financial-methodology-audit).

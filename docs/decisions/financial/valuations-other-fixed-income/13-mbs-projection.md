@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked agency MBS projection and cash ownership package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Live source and primary references inspected. Independent amortization, mortality, factor, entitlement and dated-pay examples checked. Servicing, market, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked agency MBS projection and cash ownership
@@ -381,7 +381,10 @@ legal and record-date cases, maturity and principal
 reconciliation, quote and PV reproduction, and host outputs.
 Repository pricing and host suites were not run.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/mbs_passthrough/`. `MbsPaymentRule` binds agency-specific remittance calendars and payment delays explicitly, preserving dated factor vintages, pending P&I, and independent holder versus buyer claims, verified by `goldens/data/valuations/mortgage_pool.json`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

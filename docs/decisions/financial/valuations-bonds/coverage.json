@@ -1,7 +1,9 @@
 {
   "scope": "valuations-bonds",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
+  "audit_date": "2027-01-01",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
   "records": [
     {
       "id": "VALUATIONS-BONDS-01",
@@ -50,7 +52,7 @@
     },
     {
       "id": "VALUATIONS-BONDS-10",
-      "title": "Street, Moosmüller and Japanese yield pricing and inversion",
+      "title": "Street, Moosm\u00fcller and Japanese yield pricing and inversion",
       "path": "10-quoted-yield.md"
     },
     {
@@ -106,13 +108,52 @@
   ],
   "files": [
     {
+      "path": "finstack-quant/valuations/fixed-income/src/balance_path.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-01"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "1f1a13634c2a58aebbf0761edbdf1b7149f8fe66968848d57a35d5577e7e46a9"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/bond_quote.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-02",
+        "VALUATIONS-BONDS-10"
+      ],
+      "reason": "Bond quote representation and settlement price-basis conversions.",
+      "sha256": "315bb982e781f740a144a94f711c7b945c2e869e01d3277f6559e51e3f6a9492"
+    },
+    {
       "path": "finstack-quant/valuations/fixed-income/src/bond/cashflow_spec.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-BONDS-01"
       ],
       "reason": "Coupon-spec constructors/default calendars and reset lags, amortization wrapping, frequency/day-count access and coupon-type conversion.",
-      "sha256": "81e9eb8434b6c2be9fe5ee656961c74f6ae481569c1a7b89407102c6703c4d0e"
+      "sha256": "3c15b4bf3fa2990bf241b3484ceb2b2054ce4bc0e12e061f5d1d3dd81e58edda"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/conventions.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-02",
+        "VALUATIONS-BONDS-10"
+      ],
+      "reason": "Bond market convention profiles, settlement lag, and yield basis defaults.",
+      "sha256": "973c46628f6f5cbfba08a5e8b029586384cdc57d1926ee664cab29c10b5abe1c"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/merton_mc_config.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-08",
+        "VALUATIONS-BONDS-09"
+      ],
+      "reason": "Structural Merton Monte Carlo simulation and mandatory calibration validation configuration.",
+      "sha256": "3663efecb375663c254f516ddfe76e85516cc2289f0fba72d251f02a0a47b12f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/accrued.rs",
@@ -122,7 +163,16 @@
         "VALUATIONS-BONDS-02"
       ],
       "reason": "Settlement-date accrual, holder-entitlement cache and context convention propagation.",
-      "sha256": "44b3e57dcb33ddcebe1ff25e2d06441a040be759dde2068f2fb1778de87c43a8"
+      "sha256": "8dacd98956df9dd2ea36b242cbe8023c58e71b619405f17b7ca38a74fdc558f3"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/breakeven.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-19"
+      ],
+      "reason": "Bond breakeven yield/spread carry and horizon ladder calculations.",
+      "sha256": "567c7775dee323b2244d7b3598f08cc8bf2732ce6e99126b4e122d62b5d18c09"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/carry.rs",
@@ -132,7 +182,7 @@
         "VALUATIONS-BONDS-19"
       ],
       "reason": "Street yield accretion with coupon-spec frequency, ICMA reference periods and segmented ACT/365L time.",
-      "sha256": "6e1577155f57447280175b877bf4e92e7b4153c81517d78e9a1b172100557f4c"
+      "sha256": "241881c80b59c5fd990f6be7fb38dc28060a8b6df72933bb9777d0238c65beef"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/convexity.rs",
@@ -142,7 +192,7 @@
         "VALUATIONS-BONDS-15"
       ],
       "reason": "Yield second derivative with /100 quote scale and optional CallableOas effective-risk branch.",
-      "sha256": "ae7d88f2ab64a601548ca5c7ac8292124123f45a9646a2501b3f6b1812afe1e7"
+      "sha256": "d091c5bad2f5cc3c0957dd0f4dba21285da792cd128aaf13be20b76b6cbb08b9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/cs01.rs",
@@ -152,7 +202,7 @@
         "VALUATIONS-BONDS-16"
       ],
       "reason": "Active-credit-model routing, replayability gate, selected-model Z/OAS bumps, settlement carry and instrument-key fallback.",
-      "sha256": "5677fde2216767d2e778d4b377f25ba9849028de348043a7d5afd0bcd3752354"
+      "sha256": "7d668c8fa6c27223db627f93fe48a70b28b90cf5a13d49399e9a39322914d5de"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/default_risk.rs",
@@ -161,7 +211,7 @@
         "VALUATIONS-BONDS-17"
       ],
       "reason": "Hazard-only metric domain, OAS-pinned recovery repricing and immediate cash-date outstanding recovery minus PV.",
-      "sha256": "5dc097da69f38d86b976eacdd1ecdb6a609bd50bf64d380ce06f7cb8023318af"
+      "sha256": "df3c6985b634e7d7299272fe610a869da7539c90a428fad11eda7006fdb9acf7"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/duration_macaulay.rs",
@@ -170,7 +220,7 @@
         "VALUATIONS-BONDS-14"
       ],
       "reason": "Settlement/workout yield-discounted time weighting with zero-price handling and compensated sums.",
-      "sha256": "f40a924f4bf03368b7d4d659e369804f4ee19a2d13103efd4bf9a40d6e45e003"
+      "sha256": "eda92e1ebb273e16374d7f2862e6998a89ca84e0372671b357292ee515f4950e"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/duration_modified.rs",
@@ -180,7 +230,7 @@
         "VALUATIONS-BONDS-15"
       ],
       "reason": "Workout-yield denominator versus optional CallableOas effective-duration dispatch and dynamic metric dependencies.",
-      "sha256": "c0cb534fe8b2984fc2c5eac7d76bd860d884c34ce122a2462b5877cff84fbd1c"
+      "sha256": "6edac7da65f37dd91644e5c651b83ec0d66f41705ff6a2343e58126dc2f06138"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/dv01.rs",
@@ -190,7 +240,7 @@
         "VALUATIONS-BONDS-15"
       ],
       "reason": "Quote/exercise-dependent yield versus curve DV01 selection; single-tree-curve central bump and triangular-key-rate risk view.",
-      "sha256": "712f1c9fe4d5a38f4e9b580801c1d8c0d771b6c7a723ad890991901cac30f1a0"
+      "sha256": "406b80a3f36c758f7eee42deb7dd245f517d6f6e1646e234af92b971829d5c8e"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/effective.rs",
@@ -198,8 +248,8 @@
       "records": [
         "VALUATIONS-BONDS-15"
       ],
-      "reason": "Fixed-OAS quote normalization, ±25 bp tree-curve duration/convexity and zero-base-value branch.",
-      "sha256": "21bde67529814f9d57b1cb7042ebee8bb5b9b68ddeac5f79388ddba580d32a5f"
+      "reason": "Fixed-OAS quote normalization, \u00b125 bp tree-curve duration/convexity and zero-base-value branch.",
+      "sha256": "2dedaa2e3cb055ed91361760a47fe8d903dfc09064ef863add9a682162505058"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/mod.rs",
@@ -214,7 +264,7 @@
         "VALUATIONS-BONDS-20"
       ],
       "reason": "Active model/risk-basis selection, OAS/Z pinning, cached workout risk basis and metric-specific calculator/default registration.",
-      "sha256": "50140fa3efcfffd7fd1a6297e1417eb3a65be0d19103e5b49a4e19e352a3c27d"
+      "sha256": "4a9aadb979d8ed0ba66530ffd7c1b12ac796cd7c35bcb6e32ac061de903df9ae"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/asw.rs",
@@ -223,7 +273,7 @@
         "VALUATIONS-BONDS-13"
       ],
       "reason": "Plain, workout and custom ASW calculator selection, equivalent coupon, direct forward/discounter annuity routes.",
-      "sha256": "5223e2db61f3b98eef2af0b8e8d05a0c5b7dcfed891d80b97bc6c31c0dc34dab"
+      "sha256": "475273862a55c6478e93e9629dda87aa424ce680c5788ceac62440112246f85b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/dm.rs",
@@ -232,7 +282,7 @@
         "VALUATIONS-BONDS-12"
       ],
       "reason": "Floating-only DM, cleared price overrides, frozen projected coupon kernel and settlement target inversion.",
-      "sha256": "79d1d53354cee73cf1ed43bcad88036cac7872f404ee2fcfdf58ae90b26a3e41"
+      "sha256": "13cc79cb2a4c9aad8739a983b6efe3a2453cef7a0eae17df553bd2ac4c1963ad"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/embedded_option_value.rs",
@@ -241,7 +291,7 @@
         "VALUATIONS-BONDS-18"
       ],
       "reason": "Fixed-OAS holder option-minus-straight repricing preserving selected model and other inputs.",
-      "sha256": "55712dcf2dd6ab7a361fcda4f7d56a7a4aa4d35d64979b83bc1f384e82ac8373"
+      "sha256": "ff64b65fe06384ea8d9092cb714027f69c79df5973094815824bc1df74037b71"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/g_spread.rs",
@@ -250,7 +300,7 @@
         "VALUATIONS-BONDS-12"
       ],
       "reason": "Explicit government-curve requirement and yield/workout minus benchmark par rate.",
-      "sha256": "64925dc8beb6b005a57b31e4b2da3721485101a0bc7c40668ff5247562dee4c8"
+      "sha256": "d2c5b9c7a5a751905c2685f34e0445501cdab6879fd4974de01ce4e3c26c2904"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/i_spread.rs",
@@ -259,7 +309,16 @@
         "VALUATIONS-BONDS-12"
       ],
       "reason": "Discount-curve par benchmark at maturity or quoted workout horizon subtracted from corresponding yield.",
-      "sha256": "dfc70230785feb98734da8ec5922936775205c279ff98a3fd994a7f7f294509b"
+      "sha256": "7ec6bc84c39e723f0c810bb6c7c513f7b81ce51f85282000f2da718db40acf94"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/japanese_simple_yield.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-10"
+      ],
+      "reason": "Scoped Japanese simple yield calculation on settlement claims.",
+      "sha256": "553d53c8a8150a01c6d87edbc20931962f6e368eedf8e0b89eeda7f840065228"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/mod.rs",
@@ -269,7 +328,7 @@
         "VALUATIONS-BONDS-10"
       ],
       "reason": "Quote-date dirty target and Japanese clean-price simple-yield metric; not only module reexports.",
-      "sha256": "bfe6e67716a10e3b4ab3fab9830857f3e3f42c0d831777c9b5b596f68c37157e"
+      "sha256": "3c6fdf94f1ac8e8db279622370938c0f96c3e27a06cda09f8164554f8d083ffa"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/oas.rs",
@@ -278,7 +337,7 @@
         "VALUATIONS-BONDS-12"
       ],
       "reason": "Quoted-OAS pass-through, quote-derived settlement target, model-preserving prepared solve and optional final MC CI gate.",
-      "sha256": "d04ce27854e0948d010c1932325995243f711895b43d728db06cc018c86c3bfa"
+      "sha256": "7037fbef112896d0cfe66427317321d5880c37bf028a8464745916e9954256f3"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/prices.rs",
@@ -288,7 +347,7 @@
         "VALUATIONS-BONDS-03"
       ],
       "reason": "Direct quote normalization or detached-cash settlement carry, then dirty-minus-accrued clean currency price.",
-      "sha256": "dd3ccdf949dbc482505fd1c453659ecea684adf200bfdaa15b67fdcc438260b7"
+      "sha256": "d4967821e415cff64603b3ce519d5aecffabb9fc0d1661ef35249e0cd57683ec"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/vega.rs",
@@ -297,7 +356,7 @@
         "VALUATIONS-BONDS-18"
       ],
       "reason": "Model-specific sigma channel, asymmetric lower-bound bump and option-only price-point vega normalization.",
-      "sha256": "17895bc823878f77bd503f59d006456eed635575fc97b1b4cd4b89fcd317872a"
+      "sha256": "a63c849ef315993ca2648ee27a7f17eead6e029b53a6c685b5c1c51641014991"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs",
@@ -307,7 +366,7 @@
         "VALUATIONS-BONDS-10"
       ],
       "reason": "Settlement entitlement/timing cache, compounding selection and dirty-target quoted-yield inversion.",
-      "sha256": "a3b773ed8f5fe83cbfea46dc0d1aaadb422b8a3cd57947e021be11d271f4c86d"
+      "sha256": "d5288495c674eed56f68d2b640a063a61c493723e41cc490a629dd71ed57cdee"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytw.rs",
@@ -316,7 +375,7 @@
         "VALUATIONS-BONDS-11"
       ],
       "reason": "Exercise-right and clean-quote domain, effective return-floor lowering and minimum workout yield.",
-      "sha256": "9bde55fa297f37e5a6fa35292340cdebc8ddf3eba1a537695299725658709e25"
+      "sha256": "3f4006d3e6ec6d83f07bd1b7fb0d63bf35db0f7b54adadb9b93b1aad91be48d2"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/z_spread.rs",
@@ -325,7 +384,14 @@
         "VALUATIONS-BONDS-12"
       ],
       "reason": "Quoted Z retrieval or settlement-target inversion through periodic spread/workout kernel.",
-      "sha256": "a31ae5cb4892ae90dda436073cbba9f9ab79284239816774c3d6772e3b7172be"
+      "sha256": "040f513819cf416b3db531f2fcfc738725510428e16db6ff776a4aa25caa91da"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for bond calculators.",
+      "sha256": "4819e27f8673877e72c8a9d4912aa2ba80adf3be9314300b0297b0215b5a922d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/mod.rs",
@@ -334,7 +400,7 @@
         "VALUATIONS-BONDS-20"
       ],
       "reason": "Module declarations for MOIC/XIRR only; economic behavior is implemented in children.",
-      "sha256": "662a743b285b0052926584151fb7d1b085c5557aa74a77223e3198c63d072170"
+      "sha256": "62c61e5f303a86f3930e46f85898770532091213aa54e328028b97735d9cd1a9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/moic.rs",
@@ -343,7 +409,7 @@
         "VALUATIONS-BONDS-20"
       ],
       "reason": "Issue cost, lifetime holder streams, effective exercise redemption and minimum positive-inflow money multiple.",
-      "sha256": "985f4f9b660a5bb33376d5ab4246ee9134f78461621e258d427dd79155f3399b"
+      "sha256": "14f6ba9ab803091056bb78178eedc5eaf78a7020c0bd512f73142d8658b9d177"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/xirr.rs",
@@ -352,7 +418,7 @@
         "VALUATIONS-BONDS-20"
       ],
       "reason": "XIRR of a purchase at the settlement invoice price, to maturity and to the worst workout exit, with failed exits reported.",
-      "sha256": "99076129daab44e1b9ef5afb3b1db1c25fe945b0ea19993b107be3a720e5c9e9"
+      "sha256": "963700623e7971b4fc580ba84006f90659b5ad2f732c995cee0bb90ba1e49494"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/risk_view.rs",
@@ -363,7 +429,7 @@
         "VALUATIONS-BONDS-17"
       ],
       "reason": "Price-driver removal, Z versus OAS quote-reproducing clone selection and credit-model recognition.",
-      "sha256": "bc6a3d00fc172a08060caba70e0359c61a79f007edddaeeeb1905c47875e8163"
+      "sha256": "a9181248c9fd08f0ff21f8ca7e1ddb0577d276e5f15c1a2e096fd9f0b5d2106f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/spread_duration.rs",
@@ -372,7 +438,28 @@
         "VALUATIONS-BONDS-16"
       ],
       "reason": "Always-Z forward-bump duration with notional-relative denominator guard and finite-result validation.",
-      "sha256": "1b9e8bd81f005e8a2837cc492e1197c9b4c24373e987c2cd3ff4a25d017f6102"
+      "sha256": "c44a864063bf41403afe2eb21db399dd964e8a41ed507abe43884493050673c3"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/tests/carry.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "64df2a99359e36e92854037b59db1c4d26299b8b7c0cb7cea4a33266b420178b"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/tests/dv01.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "b49190581e6e35a3c5c356a825c94f35928c02f05299b8d57b94a326ffadfb44"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/tests/effective.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "779db5e90345567ef456db5c787cca8e3ebc4cc14a37a36edf696ce15d213ed3"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/wal.rs",
@@ -381,7 +468,7 @@
         "VALUATIONS-BONDS-19"
       ],
       "reason": "Positive amortization/notional cash amounts and cash dates weighted with ACT/365F; zero when no principal.",
-      "sha256": "52ce7550bd628d8677ac75f31c5805111582b1d5f6a0cd5b57c8fe679b7395bf"
+      "sha256": "43774da5b02a357cafb3e96587a49574ce67d4be4420665cdd6a9fd9605f6f47"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/yield_dv01.rs",
@@ -391,7 +478,7 @@
         "VALUATIONS-BONDS-15"
       ],
       "reason": "Signed one-bp yield P&L using yield-basis price and the currently selected modified/effective duration.",
-      "sha256": "730036f24bad1b71ef0a2387eeeb62f1fae29e76b792ad1378f4bf94f9b4b472"
+      "sha256": "6bd84bf4b7b39aa22ad3a9ec97080b6560aa6f2ce762ca873813464789e09f22"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/mod.rs",
@@ -403,7 +490,7 @@
         "VALUATIONS-BONDS-04"
       ],
       "reason": "Public module/type exports and explanatory prose only; no runtime construction or dispatch.",
-      "sha256": "961b3715452a203937aba9764e84052930bbbb56a0a0e2e08f4ac7102fb931dd"
+      "sha256": "9bb1d7782da660bf1e2716e6a9ecadbc5f9d2d0251d78735bba6c02b44f7cbeb"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/discount.rs",
@@ -412,7 +499,7 @@
         "VALUATIONS-BONDS-03"
       ],
       "reason": "Entitled-flow DF sum, quote-compounding-to-continuous OAS conversion and compensated PV accumulation.",
-      "sha256": "46f96e7fe109bc7581fa94d255a860fe5cb205e0fe51949deb5c3ae082295aa2"
+      "sha256": "e6030547a0a5854c3f02c61473754edb1b05e190751d33f9770eecb6ef65d4ac"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/hazard.rs",
@@ -422,7 +509,7 @@
         "VALUATIONS-BONDS-03"
       ],
       "reason": "Straight-only hazard domain plus production daily conditional FRP integration after interleaved cfg(test) wrappers.",
-      "sha256": "067ea1426ecd3bddaefe2c037bcac9893e52ae83b9933d42c841aee3a9ff5227"
+      "sha256": "cdcdcbaedae5033fe4c536faec3718928dbbc2b538240de408a518a00d3cf8b4"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/calibration.rs",
@@ -431,7 +518,7 @@
         "VALUATIONS-BONDS-09"
       ],
       "reason": "Cash-equivalent target conversion, single-parameter brackets, common-random-number bisection and residual failure.",
-      "sha256": "a92eca96fa95fc35ed302d1ef0cd29cf1ee32d51396605b742512fd0225c5ba6"
+      "sha256": "80bc077ce9455caf4f6e5a46c06a3e03e79b5a312f39d419111c0dda89a0602a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs",
@@ -440,7 +527,7 @@
         "VALUATIONS-BONDS-08"
       ],
       "reason": "Estimator streams, GBM/bridge default, PIK/toggle state, recovery, coupon timing, DF interpolation and loss/spread statistics.",
-      "sha256": "fa2d65af54ffd375083c46af1f54be4701c81703385d3e6d67ee2441e0b4e66e"
+      "sha256": "f6c91e69d94c324df2ca328a2ad2a1281a39641e68805ee659e4a6c69f07f1d4"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/mod.rs",
@@ -450,7 +537,7 @@
         "VALUATIONS-BONDS-09"
       ],
       "reason": "Module visibility and Merton engine/result/calibration reexports; no runtime engine selection.",
-      "sha256": "935005fc099c6b7f96a68d792d01424fd0a1e18a32e0c254c4d074de6126667f"
+      "sha256": "646c067cf1965e7a41a19ebfc91bc3c2cb81ff8474e377cf0e0ab11de5799da1"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/pricer.rs",
@@ -461,7 +548,7 @@
         "VALUATIONS-BONDS-09"
       ],
       "reason": "Model adapter ordering, quote/schedule discount basis, optional cash calibration then full-budget curve-DF run and diagnostics.",
-      "sha256": "b1195af0c87ac1f62b61a8826d5dd702604dec3a2e47104ae1827db82129ac16"
+      "sha256": "69d288a645619a929ef1016daf5fc9690de4b163a59818cea60cbfe3ac8267e4"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/tests.rs",
@@ -471,7 +558,7 @@
         "VALUATIONS-BONDS-09"
       ],
       "reason": "Test-only fixtures/assertions for simulation branches, configuration, seeded samples, toggle/PIK, statistics and standard error.",
-      "sha256": "861eb53f59f561f88e9f9bd556bbdff723220f07e7857a6033baa9dcb70ad2e2"
+      "sha256": "0e4aa3766811c3f2f867cf00e15b6522d8951bdd07f70307902a95fac0426e15"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/types.rs",
@@ -480,7 +567,7 @@
         "VALUATIONS-BONDS-08"
       ],
       "reason": "Embedded simulation defaults, monitoring-mode default, configuration validation and economically interpreted result/statistic shapes.",
-      "sha256": "4520b6b45afb3034384ea63fa613c81e6d5de9e711f99121df2eb1fec777c3a5"
+      "sha256": "6a50f0b864437e8d51c020be55425de256fca359840bdd7dabc7b7cb668a3bae"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/mod.rs",
@@ -491,7 +578,16 @@
         "VALUATIONS-BONDS-08"
       ],
       "reason": "Registry family pricing envelope, supported model dispatch, quote/raw ordering and joint MC estimate/result diagnostics.",
-      "sha256": "a73c751930c4e045dd16857c00a623696c88090efcae26a26ff316d385f7b0c7"
+      "sha256": "f9acd0b122e024ac62370cfba24d9ad236047671eec23cb02e72c7fbc203f633"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-03"
+      ],
+      "reason": "Canonical bond PV dispatch across discount, hazard, tree, joint, and Merton models.",
+      "sha256": "fee900bdde8bc81c9a7faca64dae1731b25346a7497c1ab01619cbcb0d5680b6"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/annuity.rs",
@@ -501,7 +597,16 @@
         "VALUATIONS-BONDS-13"
       ],
       "reason": "Fixed/floating annuities, discount/dual-curve par benchmarks, calibration-quote interpolation and ASW settlement/workout schedules.",
-      "sha256": "90b63256361f0f1d53a14ef643a90697c0ce9d6e0b5f970f7bf3a26886a4fb4a"
+      "sha256": "4fbea1e5e655a6e5bf5e9b1abd86e49d75db398072ef0ad7f47c9c81c10b3587"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/breakeven_ladder.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-19"
+      ],
+      "reason": "Bond breakeven yield/spread carry and horizon ladder calculations.",
+      "sha256": "a709584f14ca1727d8fc338534f7f8d854390b9be52516a8417c0a2a0c0a92de"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/compute.rs",
@@ -515,7 +620,7 @@
         "VALUATIONS-BONDS-13"
       ],
       "reason": "Quote input normalization, inverse-method dispatch, eligible quote set construction, error propagation and finite-option sanitization.",
-      "sha256": "fec4f3a44cd2c0434e40f320f8ffd320c428f0a523489fef052b1ec78a098743"
+      "sha256": "501e4b02553926af27070eb34d498db375f48441c743bc025a890783a7de2cd7"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/mod.rs",
@@ -524,7 +629,7 @@
         "VALUATIONS-BONDS-11"
       ],
       "reason": "Module/reexports and passive ExitCandidate data carrier; exit generation and price calculations live in children.",
-      "sha256": "1ba9a51a86f1ac7caf5ba26119b26aca0fb16064551c3f4306c6fa99bab7b6af"
+      "sha256": "278b817e60becc1f97c0b2a02f319afd2760ee166fa8e667443d3f867b327e7c"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/spread_price.rs",
@@ -535,7 +640,7 @@
         "VALUATIONS-BONDS-13"
       ],
       "reason": "Workout cashflow selection, periodic Z pricing kernel, Brent spread solves and price inversions for DM/OAS/I-spread/ASW.",
-      "sha256": "7eec9c85e530809160e3df97c8f1a0392858694b66c75dfb0009b4aeb33a513c"
+      "sha256": "dd3a76fa233e3ae93388acf7ffa261fa4bb71034836ea728df6f5471392d70db"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/tests.rs",
@@ -547,7 +652,7 @@
         "VALUATIONS-BONDS-13"
       ],
       "reason": "Test-only quote conversions, round trips, forward-DF projection and applicable/inapplicable/error-field behavior.",
-      "sha256": "6d1435e686fb4b7413fea7f2be4dd24c4940494971cfc11433d5761776022d90"
+      "sha256": "98f0e487fed5c1e1bb4e7c6592142578c209df978da78174d9c76fce1604e281"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/types.rs",
@@ -557,7 +662,7 @@
         "VALUATIONS-BONDS-10"
       ],
       "reason": "Supported yield compounding alternatives and quote units/nullability contract; table export itself is representation-only.",
-      "sha256": "8e8bcc5a4ab4846fc6ff7692c248817cc3b37be834cc8770e4e7e4ca7c8a1106"
+      "sha256": "789f324989561379e45fbc78331e67227311761206da5f3afb8f99baa3a60a16"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/workout_ladder.rs",
@@ -566,18 +671,49 @@
         "VALUATIONS-BONDS-11"
       ],
       "reason": "Settlement target requirements, ladder row construction, nullable nonfinite metrics and selected worst-exit reporting.",
-      "sha256": "107c36d00c1df76da8171f8e9d9f7a3091a5f5e28f90deb278e56cbc112f73e3"
+      "sha256": "6a1fd8238ef22876e9ceee32fd9bf28c55a438e788205197e888f6f893549717"
     },
     {
-      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/conventions.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-BONDS-02",
-        "VALUATIONS-BONDS-10",
+        "VALUATIONS-BONDS-10"
+      ],
+      "reason": "Bond market convention profiles, settlement lag, and yield basis defaults.",
+      "sha256": "9f18619144fb7eee359be73a71e4e2905b0b16a70b18f20dd138b313e302309a"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/discounting.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-10"
+      ],
+      "reason": "Bond settlement yield conventions, discounting, and monotone price-to-yield inversion.",
+      "sha256": "27d8fa921c689ab61ceab0df4d0fb47e36513b0e5b1532e83c81b5dae5ea1f95"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for bond calculators.",
+      "sha256": "ed99ef36a615ef5af0825df72669349d06ae5d88e151d28d9f486e8ae2f1d0db"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "c8bfd3463c1473b8257ce91e617c1dee86c264d9be1141f3eed88f86e64dd848"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/workout.rs",
+      "classification": "algorithm",
+      "records": [
         "VALUATIONS-BONDS-11"
       ],
-      "reason": "Street/Moosmuller kernels and inversion, ACT/365L times, candidate enumeration, principal/accrued/make-whole redemption and inverse YTW.",
-      "sha256": "884441749852201bc0e55f54f0251fd1db8d18071f4b4c8da601124cf93bfb64"
+      "reason": "Bond issuer-workout candidate evaluation and yield-to-worst selection.",
+      "sha256": "ed9ddc1caed72055f66857f7e3145e0174015311c15b91da182ae180abb0c7a0"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/return_floor.rs",
@@ -587,7 +723,7 @@
         "VALUATIONS-BONDS-20"
       ],
       "reason": "Protected windows/distributions, MOIC/XIRR clean-strike calculation and merging/creating issuer calls.",
-      "sha256": "05dce15407b0c8bfd5c2874bc5d484f7b920598f74e9cb918579d38af72ba225"
+      "sha256": "59ddf7e5c77136b245459e8349ccfea17b694490eb8ca266719e5ea9ed42ab4b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/settlement.rs",
@@ -599,7 +735,21 @@
         "VALUATIONS-BONDS-17"
       ],
       "reason": "Strict business-day settlement, detached-cash carry bridge, quote accrual and actual-repayment-date recovery balances.",
-      "sha256": "363c9138c469eb79c5a21f4d407b0e5d69b1e92b6833c6437680bed1dedd6331"
+      "sha256": "828e36c06557731b2db89467bf1ddc36643cd6936a0cf0810a71eaff16ecd1bb"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tests/hazard.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "ecb82802d90456cb7640829ff934697d7e702521e4752fb13a759c825cd50755"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tests/return_floor.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "79c12e963602926feca32c6b15c7ab7831b27b91792ea18b56c6b43923b86cc4"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/time_basis.rs",
@@ -610,19 +760,41 @@
         "VALUATIONS-BONDS-19"
       ],
       "reason": "Coupon-period metadata, ACT/365L segmentation, model clocks, Merton exact coupon times and curve-DF knots.",
-      "sha256": "2e23afa3b3eafa174c1138129967fd092c78bba30e80897e8fdfc000ab2c0f1e"
+      "sha256": "baa24c760de165690e2fcd554d90510760f1b94fa24e7dea348f4f7b28e5786d"
     },
     {
-      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/build.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-BONDS-02",
-        "VALUATIONS-BONDS-04",
-        "VALUATIONS-BONDS-05",
-        "VALUATIONS-BONDS-06"
+        "VALUATIONS-BONDS-04"
       ],
-      "reason": "Cash/grid PV preservation, principal/accrual/exercise mapping, deterministic and stochastic rollback, FRP and node exercise ordering.",
-      "sha256": "90d3a5754e9eebabb8bc6247c5b4d44be1d5cd07e693668bb0d5de9c0a44a391"
+      "reason": "Short-rate bond tree grid construction, exact/snapped policy, and backward-induction rollback.",
+      "sha256": "d5ba65a41ff198a72b901c45025e37f5d0e7b98f2d1ac1d94ec660a59d0c0fab"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/grid.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-04"
+      ],
+      "reason": "Short-rate bond tree grid construction, exact/snapped policy, and backward-induction rollback.",
+      "sha256": "dcf9f932a288da06c40bb955f0d6ecef937dc5e7e2afebe5312eddb15c781985"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for bond calculators.",
+      "sha256": "b5ad00e692d904db30b47483edcaf6b50b28bf58e716a702cdd2bb182bc035d3"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-04"
+      ],
+      "reason": "Short-rate bond tree grid construction, exact/snapped policy, and backward-induction rollback.",
+      "sha256": "e40f3ef251438fc452b2ca6a9164ee5ae52b723601a1f1043f3aeb46703d9687"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/tests.rs",
@@ -633,7 +805,16 @@
         "VALUATIONS-BONDS-06"
       ],
       "reason": "Rates-credit recovery and final redemption/coupon checks using fixed local integrated-hazard targets.",
-      "sha256": "a5d1e8918a462dc38760bdab04b59b3148f71e0bdb4bf6bcebb86b587b069c43"
+      "sha256": "8705b5441d2f3dc775c1a00955ac2fd4511d62248d8e0d8899260cec2aa5112c"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/valuator.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-04"
+      ],
+      "reason": "Short-rate bond tree grid construction, exact/snapped policy, and backward-induction rollback.",
+      "sha256": "ff921341fc4ed58def14c82e3e63e0f4ef8a3fd335e96cfcf9069a69a34d754a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/config.rs",
@@ -641,8 +822,8 @@
       "records": [
         "VALUATIONS-BONDS-04"
       ],
-      "reason": "Public model/default resolver, scalar Hull–White inputs, explicit BDT/BK requirements and compounding choices.",
-      "sha256": "2dbe2ce287614d10aa797c04182c2c2b73ea90c49b6c685e5a7cae373f777ed7"
+      "reason": "Public model/default resolver, scalar Hull\u2013White inputs, explicit BDT/BK requirements and compounding choices.",
+      "sha256": "36d81ecc9b946327c6b9e7c6c80d3937e328d7b5c508415a5ec8aa1669ed7913"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/build.rs",
@@ -653,7 +834,16 @@
         "VALUATIONS-BONDS-07"
       ],
       "reason": "Historical/static schedule compilation, dynamic term/overnight observations, index-basis shocks, event grid and make-whole reference basis.",
-      "sha256": "ce3aefd1187e5726a10c3d01ed646ccf34e465066f877ca7749dce135dca4f85"
+      "sha256": "bc95c8fae1e6b378eb61027563c527a1de00e69771864b64d564c7eb4f2064c9"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/engine.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-07"
+      ],
+      "reason": "Joint rates-credit LSMC continuation regression, make-whole strike, and exercise engine.",
+      "sha256": "684d14c15aa4fcba2db85f0fc48c06157f0099e941c7dffe2a4fcffa17546bd0"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/mod.rs",
@@ -663,7 +853,16 @@
         "VALUATIONS-BONDS-07"
       ],
       "reason": "All production below interleaved tests declaration inspected: sampling defaults/stage seeds, CI gate, parallel ordering and checkpoint orchestration.",
-      "sha256": "3090560432497f78763ebdacfdd89eabed62f44ad27ce199e3272e3cdd0a13dd"
+      "sha256": "d18fc433aceb35ac6ee292fac0a4576e6a0f0a5e0603a9487716b9431ea4878b"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/observations.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-07"
+      ],
+      "reason": "Joint rates-credit LSMC continuation regression, make-whole strike, and exercise engine.",
+      "sha256": "a3fe5e1c8df0407053e9be72111a706df480b7033790438899fd6aac7e7e7d8a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/policy.rs",
@@ -672,18 +871,50 @@
         "VALUATIONS-BONDS-07"
       ],
       "reason": "Standardized polynomial continuation/make-whole fitting, independent-policy backward exercise and replay blocks.",
-      "sha256": "73dd1f0b5bc0922c01f7af3ed8163ad676aec3b961cee74803b87b1991ba149e"
+      "sha256": "904c8b149fc766dc4f9640557f2eb59c194cde852329ac8faff737c1230a6ba3"
     },
     {
-      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/cursor.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-BONDS-05",
-        "VALUATIONS-BONDS-06",
-        "VALUATIONS-BONDS-07"
+        "VALUATIONS-BONDS-06"
       ],
-      "reason": "Chronological coupon/PIK/balance/accrual state, FRP interval accumulation, exercise decisions and path/block replay.",
-      "sha256": "e20ce1fedcc24ddbc9814800a68269d22059847bdf1cf17a8d88c88bedcd2448"
+      "reason": "Joint rates-credit bond path replay, floating coupon projection, and recovery folding.",
+      "sha256": "2c9d793c6c95f38b6235abadb8f60f90bba18b45ede0281e80e77d685f63eff2"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/evaluation.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-06"
+      ],
+      "reason": "Joint rates-credit bond path replay, floating coupon projection, and recovery folding.",
+      "sha256": "cfddebf1a675d91cb8fe841b5ff67eee9f88807e783f99ee2162e96cebb9080f"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/floating.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-06"
+      ],
+      "reason": "Joint rates-credit bond path replay, floating coupon projection, and recovery folding.",
+      "sha256": "3a50bbc7bbd9c4c648d5313058ade0036c87c6e4c0c156c645e4c705d85bc50e"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for bond calculators.",
+      "sha256": "fa172efe85ccd6d66c3bc9f8b8d14d215d00d4b6eace0521af8a860394597f27"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/template.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-06"
+      ],
+      "reason": "Joint rates-credit bond path replay, floating coupon projection, and recovery folding.",
+      "sha256": "21daa1aa716da4128063fc7a59748ead6a2ffd73f4772336f58241e212ee9246"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/state.rs",
@@ -694,7 +925,7 @@
         "VALUATIONS-BONDS-07"
       ],
       "reason": "Return-floor/conditional-index formulas plus production after test-only reference helper: checkpoint state, static replay and cached FRP interval policy.",
-      "sha256": "e73560ad449149870bb869d66f4e4e03d3a64a1a35224f9784a3338e14d75688"
+      "sha256": "bceca1dc4ade159d25a67ddc9f510d960b8b81502dea3d403bf1d4110b7380bc"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/tests.rs",
@@ -705,7 +936,7 @@
         "VALUATIONS-BONDS-07"
       ],
       "reason": "Test-only event timing, accrual/PIK, conditional-forward, policy recovery, stage independence, checkpoint and estimator fixtures.",
-      "sha256": "44a24cb7dbf8f379a4c0021a3394d71c9dacfe95a90505f4949bb0c41231787f"
+      "sha256": "703b64e961798eceaf551157d6797a0911d78cdf703eae210f01e3b2d77a37a9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/mod.rs",
@@ -716,7 +947,7 @@
         "VALUATIONS-BONDS-07"
       ],
       "reason": "Module/type reexports including production tree_pricer declaration after cfg(test); no numerical dispatch.",
-      "sha256": "69e752da3cdb151d8fd4c8c45c33945da227489e4b47fb8f2d95974089f47357"
+      "sha256": "839ac6079c3e0e888d3a3101987ce50a46f340308845ba29c0bba90b900c817b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tests.rs",
@@ -728,7 +959,7 @@
         "VALUATIONS-BONDS-12"
       ],
       "reason": "Test-only lattice/exercise/OAS/curve-target and deterministic floating/return-floor fixtures.",
-      "sha256": "4362ed204f6f34cd1e55bc08958c869204a487f2ff0544355711d1ff575d7156"
+      "sha256": "b2428839a3f4f3a14a744bca8fad31ea1a565ca8f8cd947a6ecac6f7655cd328"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs",
@@ -741,7 +972,7 @@
         "VALUATIONS-BONDS-12"
       ],
       "reason": "Model preparation/deterministic-versus-sampled dispatch, aligned grids and calibration quality; post-test-marker OasPricer rollback dispatch inspected.",
-      "sha256": "a0326cc0083372e3a801708a2841f24f930c0aadba317b4833b9842997ff8fdf"
+      "sha256": "bcbb1ad7df07549cf3767eb38be3206c4ec9f5c55938ce19bdd9e57ef9a63182"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/ytm_solver.rs",
@@ -750,7 +981,24 @@
         "VALUATIONS-BONDS-10"
       ],
       "reason": "Single-flow inverse shortcut, current-yield/pull-to-par initial guess and fallible high-precision Brent solve.",
-      "sha256": "974ce7541b60ba86448fa592a243209514cec6322e4b19eb69440fc44c5af3be"
+      "sha256": "1cd2de956a6d93d80a4abb30abf34f19df2bd548378ddbca0f5a56e8de87cec6"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/redemption.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-01",
+        "VALUATIONS-BONDS-05"
+      ],
+      "reason": "Bond redemption, principal-paydown, and settled cashflow schedule helpers.",
+      "sha256": "b64447ee205320c1aa72f3161510364a39685bfedf558404702aa5b4a0c4fc3f"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "819042965b3d69a30579a91d93c026b1f6c13b9e00d2fbf55114aa7ea0f15a95"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/types/construction.rs",
@@ -760,7 +1008,7 @@
         "VALUATIONS-BONDS-05"
       ],
       "reason": "Convention constructors, custom-cashflow validation/frequency inference and immutable builder transformations.",
-      "sha256": "d00f2f75aa435c02a2c3d9cfb9740456c42ea7ef85036083685576be2b02d3c7"
+      "sha256": "b319654245c486933dc4484775ffd077da7ac4294e7c4515e705beb0531ea4d4"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/types/definitions.rs",
@@ -771,7 +1019,7 @@
         "VALUATIONS-BONDS-04"
       ],
       "reason": "Positive-notional/date/coupon/option/override validation, custom issue-date deserialization and exercise/dependency contracts.",
-      "sha256": "bd43d5b6d389349fc1f3117fc1b3c55a0413973bd5a47ff7f4c7141f63f12752"
+      "sha256": "dba258c40493bf05b3d5ba7b29ea73be5d39544b9e9d225f03b7c652fd65d040"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/types/mod.rs",
@@ -781,7 +1029,7 @@
         "VALUATIONS-BONDS-05"
       ],
       "reason": "Module declarations, test modules and public type reexports only; no runtime behavior.",
-      "sha256": "8a85cc27f99d64675516bf8de0ed83350e2ac3848a9a55b0b05f6ab386f04c68"
+      "sha256": "8f2538e55309df176bedb44344fe0b992071bc8f15d941118bcb6830d0b9ced8"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/types/pricing.rs",
@@ -793,7 +1041,7 @@
         "VALUATIONS-BONDS-05"
       ],
       "reason": "Canonical schedule building, entitlement/ex-coupon filters, native model dispatch, quote precedence and floor lowering.",
-      "sha256": "a2ed5ece646c658bba627494c14ebd0c0d4aeee64d95a9f5e19b9fa9f97fe59a"
+      "sha256": "c9b2c665d893e0fd7529a61998356fc947692dfd5aa91f60c06c6f3a1ab3e9e0"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/types/return_floor.rs",
@@ -803,17 +1051,21 @@
         "VALUATIONS-BONDS-20"
       ],
       "reason": "Issue price resolution, floor domain validation, protected date windows and default annualization.",
-      "sha256": "b6d9034ebd6a84d9dab5ed87cc180771773100573da273f3467a5281ba3d480f"
+      "sha256": "cad6cdce73c5aa60ba744f7a7ce67b8b5c55f3b6a037758a5ce6b13a356da6f2"
     },
     {
-      "path": "finstack-quant/valuations/fixed-income/src/bond/types/tests.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/bond/types/tests/core.rs",
       "classification": "test",
-      "records": [
-        "VALUATIONS-BONDS-01",
-        "VALUATIONS-BONDS-03"
-      ],
-      "reason": "Test-only construction/custom-schedule, conventions, validation and pricing-domain behavior.",
-      "sha256": "f580a58de0eba8797b23b7b08c5ed5149530eb444ad5f7bd354b888636ed400d"
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "32c57323282d4e61a48103f3d37260cf3ea01e9e5d765cab9b7992b6378a05f1"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/types/tests/mod.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for bond valuation, quotes, tree pricing, and risk.",
+      "sha256": "4a294dbc47b360a571c27f5f3cef212bc452b48991698e65732bd0dd1a793f47"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/types/tests/stepup.rs",
@@ -822,7 +1074,7 @@
         "VALUATIONS-BONDS-01"
       ],
       "reason": "Test-only step-up/serde issue-date, split floating cash/PIK signs and schedule validation fixtures.",
-      "sha256": "85de41410a661c598606eb43cf49e09815f9e1fa4fe4ee339648155c7f0d69d8"
+      "sha256": "024bc8d3bef48d85923631f9c60c4e30dfabd02d3f02d74c3a3c7cba6d17b78b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/types/traits.rs",
@@ -834,7 +1086,70 @@
         "VALUATIONS-BONDS-08"
       ],
       "reason": "Instrument/market dependency selection, schedule exports, metrics-equivalent cash bond and Merton scalar bond-term adaptation.",
-      "sha256": "b9e2ba66525b09c9e9903e012c58de97fe1f3a1dfa863a68d5f5466eb6df21e0"
+      "sha256": "6b1c72a9c1c6ec2d51b80452cd42072a55d47e76752ca861b42fa50ba013bb20"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/cs01_z_spread.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-16"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "fbdff05b2cfb5a89dadd6a5ad651b4689e45db5d2c7648bd13b0896c338ab17c"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/earned_interest.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-02"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "8ffedd6b12a83b97c94d43827c412b76b048fccdcb97c7380b1c3b421332cd8f"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/floating_reset_descriptors.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-01"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "eeaa77a04230834d0c273f04598bed434a45a3572b7c6cc04f5582f77687c6fd"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/hazard01.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-16"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "804a46ffce5ab568ae88cef4d363930636d1d3d15c1dfe4e529a1b1c59dee9b3"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/oas_solve.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-12"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "368b00cb024fec72db183e1beea62ee523bc2df8735afe52c20b2b8f593167ff"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/pre_delivery.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-02"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "aecdbde0f6dc4367a01e502c776751c9682606c985eb56d0b11b68973f0daedc"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/tree_cash.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-BONDS-04"
+      ],
+      "reason": "Shared fixed-income valuation kernel for bond and debt instruments.",
+      "sha256": "0d7506b24d71e37203e64e1070629834ffee8482a5eba9b23a3dccc87558d9ad"
     }
   ]
 }

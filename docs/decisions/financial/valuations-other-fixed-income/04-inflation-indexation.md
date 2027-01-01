@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked inflation-linked bond indexation and floors package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
-- **Validation status:** Live source and primary issue rules inspected. Independent index, cash and option arithmetic checked. Runtime, issue, market and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked inflation-linked bond indexation and floors
@@ -287,7 +287,10 @@ substitute/rebase cases, price and volatility evidence, a quantified
 live rounding approximation, and native/registry/export/host
 agreement. Repository pricing and host suites were not run.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/inflation_linked_bond/`. TIPS reference-CPI interpolation and 5-decimal index-ratio rounding follow 31 CFR Part 356 Appendix B, with point-in-time fixing vintages, deflation floor valuation, and QuantLib parity (`usd_inflation_linked_bond_5y_quantlib.json`).
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

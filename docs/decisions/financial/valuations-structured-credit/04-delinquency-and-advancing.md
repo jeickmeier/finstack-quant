@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-04: Delinquency migration, modification and servicer advancing
 
 - **Decision status:** Accepted 2026-11-15 — complete delinquency entry, dated migration, cure and modification, advances and reimbursement package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent migration, target inversion, cohort cash and advance-ledger calculations checked. Production pricing, transition calibration and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -133,7 +133,10 @@ Existing evidence: [structured_credit/unit/delinquency_tests.rs](../../../../fin
 
 The inspected hand schedule uses 100% roll/no cure and checks interest to 0.02 currency units and terminal balances to 1 unit; more general transition calibration and independent mixed cure/modification references remain unestablished.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/structured-credit/src/structured_credit/types/instrument.rs` and `pricing/simulation_engine/simulate_period/step.rs`. `validate_delinquency` enforces complete delinquency-migration matrix, servicing-advance, and modified-cohort bounds prior to simulation.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

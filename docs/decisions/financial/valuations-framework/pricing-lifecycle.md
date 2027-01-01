@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-01 — Selected-model dispatch, valuation lifecycle, and metric enrichment
 
 - Decision status: **Accepted — complete checked valuation dispatch and lifecycle package, 2026-11-13**.
-- Implementation status: Accepted target. Observed behavior is recorded below.
-- Validation status: Source and independent arithmetic examples inspected and checked. Runtime and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked valuation dispatch and lifecycle
@@ -214,7 +214,7 @@ The `validate_on_deserialize` macro invokes instrument invariants after serde pa
 
 ### Limitations, alternatives and evidence
 
-[registry.rs](../../../../finstack-quant/valuations/core/src/pricer/registry.rs), [enrichment.rs](../../../../finstack-quant/valuations/core/src/pricer/enrichment.rs), [instrument trait](../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs), [lifecycle.rs](../../../../finstack-quant/valuations/core/src/instruments/lifecycle.rs), [generic adapter](../../../../finstack-quant/valuations/core/src/instruments/pricing/generic.rs), and [family.rs](../../../../finstack-quant/valuations/core/src/pricer/family.rs) are the inspected execution owners. Inline tests provide dispatch/lifecycle behavior evidence, not model accuracy; none was run. This orchestration has no external quantitative standard to claim.
+[registry.rs](../../../../finstack-quant/valuations/core/src/pricer/registry/mod.rs), [enrichment.rs](../../../../finstack-quant/valuations/core/src/pricer/enrichment.rs), [instrument trait](../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs), [lifecycle.rs](../../../../finstack-quant/valuations/core/src/instruments/lifecycle.rs), [generic adapter](../../../../finstack-quant/valuations/core/src/instruments/pricing/generic.rs), and [family.rs](../../../../finstack-quant/valuations/core/src/pricer/family.rs) are the inspected execution owners. Inline tests provide dispatch/lifecycle behavior evidence, not model accuracy; none was run. This orchestration has no external quantitative standard to claim.
 
 A complete replay artifact would additionally need market/model/calibration state; present provenance should not be described as that artifact. Alternate registries and explicit models are supported choices; automatic failover is not.
 
@@ -255,7 +255,10 @@ A complete replay artifact would additionally need market/model/calibration stat
   error parity across native, JSON, Python and WASM, and
   selected-source, composite, raw repricing and trace fixtures.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/core/src/pricer/registry/dispatch.rs`, `finstack-quant/valuations/core/src/pricer/enrichment.rs`, and `finstack-quant/valuations/core/src/results/provenance.rs`. Valuation results record explicit `ValuationProvenance` metadata and dispatch through `PricingDispatch::Model` without silent model fallback. Raw currency PV kernels are preserved unrounded until final `Money` boundary conversion, and host bindings in Python and WASM delegate directly to Rust lifecycle dispatch.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

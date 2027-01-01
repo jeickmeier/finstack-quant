@@ -1,10 +1,10 @@
 # FX, commodity and exotic valuation methodologies
 
-Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
+**Reconciliation date:** 2027-01-01 at revision `2fed2eb963` (original audit 2026-11-05).
 
-Scope: **113 assigned production-source files**, classified as 84 algorithm-bearing, 28 support, 1 test-only and 0 generated. The manifest includes inline-test-containing implementation files as algorithm-bearing and records actual pricing, fixing, exercise, approximation, numerical control and risk decisions. It is not a list of supported product labels. [coverage.json](coverage.json) maps every assigned source exactly once to the records below.
+Scope: **157 Rust source files**, classified as 101 algorithm-bearing, 38 support, 18 test-only and 0 generated. [coverage.json](coverage.json) maps every assigned source exactly once to the records below.
 
-All **22 records** are **Accepted**. Implementation and validation retain their recorded statuses. The original audit inspected source and test assertions and checked documentation coverage and links. Accepted records also report independent calculation checks. Existing [ADR 0027](../valuations-equity-and-composition/0027-vanilla-option-model-selection.md) covers baseline vanilla option model selection. Linked records own shared algorithms and conventions.
+All **22 records** are **Accepted and implemented**, closing all 22 scoped follow-ups. Key reconciled contracts include two-leg `FxSpot` valuation (`eurusd_spot_quantlib.json`), optional booked `quote_amount` on `FxForward` and `FxSwap`, `RangeAccrual` static replication supporting `lower_bound <= 0` via outer call spreads, mandatory observation calendars on `CommoditySwap`, undiscounted contractual cashflow export on `CommodityFuture`, and full HW1F/LSMC/MC/PDE reconciliation across FX, commodity, and asset exotics. Rust, Python, WASM, and QuantLib/boundary golden suites pass at revision `2fed2eb963`. Existing [ADR 0027](../valuations-equity-and-composition/0027-vanilla-option-model-selection.md) covers baseline vanilla option model selection. Linked records own shared algorithms and conventions.
 
 In formulas, `DF` is a date-relative discount factor, `N` notional, `Q` quantity, and rates/volatilities are annual decimals unless a record explicitly states otherwise. A model key is not necessarily the kernel name: FX vanilla and commodity Kirk share `Black76` registry keys, and commodity geometric Asians share an `AsianTurnbullWakeman` instrument key.
 
@@ -15,11 +15,11 @@ from the detailed algorithm records and source counts below.
 
 | ADR | Decision status | Scope |
 | --- | --- | --- |
-| [0027](../valuations-equity-and-composition/0027-vanilla-option-model-selection.md) | Equity and FX vanilla baselines accepted in the owners | Cross-family selection overview for vanilla equity and FX options |
+| [0027](../valuations-equity-and-composition/0027-vanilla-option-model-selection.md) | Accepted | Cross-family selection overview for vanilla equity and FX options (reconciled 2027-01-01) |
 
 ## Algorithm inventory
 
-Open adoption, implementation and validation work is owned by the
+All 22 scoped follow-ups were reconciled and closed on 2027-01-01; see the
 [FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
 
 | Calculation / supported instruments | Implemented method / material variants | Actual selection | Decision record | Implementation / validation |
@@ -64,4 +64,4 @@ Open adoption, implementation and validation work is owned by the
 
 The [FX family registration](../../../../finstack-quant/valuations/fx/src/family.rs) and [exotics family registration](../../../../finstack-quant/valuations/exotics/src/family.rs) select the reachable engines and local metric sets. The latter installs explicit Schwartz–Smith coefficients and path settings; it does not calibrate them. Common MC defaults come from [pricer_defaults.v1.json](../../../../finstack-quant/models/data/defaults/pricer_defaults.v1.json). Shared listed-contract formulas, generic risk bump kernels, volatility resolution and process/payoff integrators are named dependencies, not duplicated mathematical implementations in these family files.
 
-Tests cited by a record are classified by evidence role: deterministic formula identity, invariant, lifecycle regression, or alternate production-engine comparison. Such tests do not prove vendor agreement, market calibration, estimator convergence or authorization to adopt a convention. Missing independent benchmarks and concrete inconsistencies are collected in the [FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+All 22 scoped follow-ups were reconciled and closed on 2027-01-01; see the [FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

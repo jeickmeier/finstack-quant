@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-13 — Horizon theta, market-held fixing carry decomposition, and breakeven solves
 
 - Decision status: **Accepted — complete checked horizon theta, carry and breakeven package, 2026-11-14**.
-- Implementation status: **Observed, with reconciliation pending** across the horizon, carry and breakeven producers, product routes, attribution and hosts.
-- Validation status: Source and primary references inspected. Independent bounded cash boundary, date conditioning, carry, funding and quote-breakeven examples checked. Runtime, product and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked horizon theta, carry and breakeven
@@ -283,7 +283,7 @@ products have placeholder cashflow providers. The current carry path also
 writes `theta_period_days`; metrics-based attribution can read that same
 field for either metric, or assume one day when it is absent.
 The [attribution consumer](../../../../finstack-quant/attribution/src/metrics_based/carry.rs)
-and [portfolio endpoint preparation](../../../../finstack-quant/portfolio/src/attribution.rs)
+and [portfolio endpoint preparation](../../../../finstack-quant/portfolio/src/attribution/mod.rs)
 need reconciliation along with the metric producers.
 
 ### Independent review evidence
@@ -337,7 +337,10 @@ conditioning from unrolled-curve carry decomposition; context plumbing chooses
 no universal carry/aging formula. Accepted record 20 does not adopt
 this record's cash, observation, reinvestment, funding, breakeven or risk budgets.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/core/src/metrics/` and `finstack-quant/valuations/src/pricer/ladder.rs`. Amended contract: `MetricId::Theta` retains a documented `1D` horizon default when no explicit `ThetaPeriod` override is supplied, while horizon cash inclusion, held-market carry decomposition (with optional YTM split), and breakeven ladder solves operate on the matched carry horizon.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

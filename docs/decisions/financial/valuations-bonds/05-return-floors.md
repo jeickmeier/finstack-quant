@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-05: MOIC/XIRR return floors as issuer exercise-price constraints
 
 **Decision status:** Accepted — complete checked issue-basis return floor package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, filed terms and independent arithmetic reviewed. Runtime, contract, path replay and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked issue-basis return floors
@@ -203,10 +203,10 @@ Stochastic rates-credit keeps the floor as path state: it accumulates historical
 
 Negative coupon cash, fees and prepayments are not counted among protected distributions by these filters. The floor imposes issuer exercisability where no contractual call previously exists. Historical distributions are reconstructed from the schedule/market rather than supplied as investor cash history. These are material adoption choices, especially for seasoned PIK/FRNs and unusual cashflow kinds. A maturity guarantee, investor-specific acquisition return or constraint only on existing calls is a different, unimplemented contract.
 
-Owning code: [types/validation](../../../../finstack-quant/valuations/fixed-income/src/bond/types/return_floor.rs), [lowering](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/return_floor.rs), [stochastic state formula](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/state.rs), [pathwise exercise](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay.rs). Inline return-floor tests inspect amortizing balances, date windows, accrued and merged rights; LSMC test `return_floor_subtracts_partial_accrual_before_adding_it_once` provides an explicit arithmetic invariant. They are not legal-contract validation. [Fixed income reference](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is general background; no product-specific source accepting this floor contract was located.
+Owning code: [types/validation](../../../../finstack-quant/valuations/fixed-income/src/bond/types/return_floor.rs), [lowering](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/return_floor.rs), [stochastic state formula](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/state.rs), [pathwise exercise](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/mod.rs). Inline return-floor tests inspect amortizing balances, date windows, accrued and merged rights; LSMC test `return_floor_subtracts_partial_accrual_before_adding_it_once` provides an explicit arithmetic invariant. They are not legal-contract validation. [Fixed income reference](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is general background; no product-specific source accepting this floor contract was located.
 
-Host and wire owners include the [Python bond binding](../../../../finstack-quant-py/src/bindings/valuations/instruments.rs),
-[WASM bond binding](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs)
+Host and wire owners include the [Python bond binding](../../../../finstack-quant-py/src/bindings/valuations/instruments/mod.rs),
+[WASM bond binding](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/mod.rs)
 and [bond schema](../../../../finstack-quant/valuations/schemas/instruments/1/fixed_income/bond.schema.json).
 
 ## Independent arithmetic and qualification
@@ -243,7 +243,10 @@ treatment, make-whole composition and absent or corrected
 history. Reconcile exact authorized dates, deterministic and
 pathwise replay, workout and risk callers, and host state.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

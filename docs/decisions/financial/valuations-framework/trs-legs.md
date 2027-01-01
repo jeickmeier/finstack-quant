@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-06 — Total-return swap leg lifecycle, financing, and par spread
 
 - Decision status: **Accepted — complete checked TRS legs and par spread package, 2026-11-13**.
-- Implementation status: **Observed, with reconciliation pending** across shared legs, both products, reporting and hosts.
-- Validation status: Source and primary references inspected; independent bounded cash, timing and spread examples checked. Runtime, product-price and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked TRS legs and par spread
@@ -184,7 +184,7 @@ Unimplemented alternatives here include payment-date cash inclusion, compounding
 
 ## Evidence
 
-- [trs.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/trs.rs): complete engine after the test-only helper, financing projection, PV, annuity and par spread; inline tests are formula/reconciliation evidence, not an independent market benchmark.
+- [trs.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/trs/mod.rs): complete engine after the test-only helper, financing projection, PV, annuity and par spread; inline tests are formula/reconciliation evidence, not an independent market benchmark.
 - [trs_common.rs](../../../../finstack-quant/valuations/core/src/instruments/parameters/trs_common.rs) and [legs.rs](../../../../finstack-quant/valuations/core/src/instruments/legs.rs): schedule and compounding/default validation.
 - [Hull](../../../REFERENCES.md#hull-options-futures) supplies general carry/discounting context. A product-specific source supporting each TRS fixing and payment convention is not established here.
 - [Equity TRS pricing](../../../../finstack-quant/valuations/equity/src/equity_trs/pricer.rs) and [fixed-income index TRS pricing](../../../../finstack-quant/valuations/fixed-income/src/fi_trs/pricer.rs) are the live return and export adapters. Both use the financing discount source for the return leg today. [ISDA's disclosure annex](https://www.isda.org/a/AVEDE/equity-derivatives-risk-disclosure-statement-702595828-2.pdf) and [FpML's dated example](https://www.fpml.org/spec/fpml-4-9-5-rec-1/html/fpml-4-9-examples.html) give contract context for signed returns, financing and settlement. Their broader product variants do not define the shared profile.
@@ -231,7 +231,10 @@ versions, term and shifted-overnight spread cash, same-day payment
 state, separate component settlement, consistent cashflow/price
 reconciliation and existing host-route evidence.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

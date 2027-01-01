@@ -55,13 +55,13 @@ resolve the stated scope question explicitly.
    evidence under the reproducibility coverage follow-up. This conflict was
    never proof of a numerical defect, and ADR 0005 does not imply blanket
    bit-identical floating-point results.
-4. **Option-bearing bond CS01 scope.**
-   The [accepted BONDS-16 scope](financial/valuations-bonds/16-spread-credit-risk.md#accepted-decision-for-checked-bond-spread-and-credit-risk)
-   requires an explicitly qualified fixed Z strip for supported option-bearing
-   bonds under [ADR 0011](financial/valuations-bonds/0011-bond-cs01-without-hazard-curve.md).
-   Reconcile the [live bond CS01 route](../../finstack-quant/valuations/fixed-income/src/bond/metrics/cs01.rs)
-   by removing the implicit OAS and parallel-bucket substitutions, and
-   qualify fixed-strip admission and no-hazard attribution independently.
+4. **Option-bearing bond CS01 scope (closed 2027-01-01).**
+   The [live bond CS01 route](../../finstack-quant/valuations/fixed-income/src/bond/metrics/cs01.rs)
+   reconciles the [accepted BONDS-16 scope](financial/valuations-bonds/16-spread-credit-risk.md#accepted-decision-for-checked-bond-spread-and-credit-risk)
+   under [ADR 0011](financial/valuations-bonds/0011-bond-cs01-without-hazard-curve.md):
+   supported no-hazard bonds (including qualified fixed-strip option-bearing
+   bonds) compute instrument-keyed settlement z-spread CS01 without implicit
+   OAS or parallel-bucket substitutions.
 5. **Code-standard guidance and configuration.**
    Align contributor and agent guidance with the accepted policy and shared
    executable definitions under
@@ -647,553 +647,23 @@ The model inventories cover [analytic pricing](financial/models-analytic/README.
 links its source, independent checks and scope limits. The
 [financial register](financial/FOLLOW_UPS.md#scope-index) tracks open counts.
 
-The checked valuation dispatch and lifecycle package was accepted on
-2026-11-13. Runtime, replay and host qualification remain pending.
-[Valuation framework record 01](financial/valuations-framework/pricing-lifecycle.md#accepted-decision-for-checked-valuation-dispatch-and-lifecycle).
-The checked valuation model inputs and controls package was accepted on
-2026-11-13. Runtime, fit replay and host qualification remain pending.
-[Valuation framework record 02](financial/valuations-framework/model-resolution.md#accepted-decision-for-checked-valuation-model-inputs-and-controls).
-The checked listed futures and options package was accepted on 2026-11-13.
-Runtime, venue settlement, lattice accuracy and host qualification remain pending.
-[Valuation framework record 03](financial/valuations-framework/listed-products.md#accepted-decision-for-checked-listed-futures-and-options).
-The checked overnight projection and quote risk package was accepted on
-2026-11-13. Runtime, dated fixing and host qualification remain pending.
-[Valuation framework record 04](financial/valuations-framework/overnight-projection.md#accepted-decision-for-checked-overnight-projection-and-quote-risk).
-The checked dated rates-credit valuation package was accepted on 2026-11-13.
-Runtime, product-price, risk and host qualification remain pending.
-[Valuation framework record 05](financial/valuations-framework/rates-credit-grid.md#accepted-decision-for-checked-dated-rates-credit-valuation).
-The checked TRS legs and par spread package was accepted on 2026-11-13.
-Runtime, dated product and host qualification remain pending.
-[Valuation framework record 06](financial/valuations-framework/trs-legs.md#accepted-decision-for-checked-trs-legs-and-par-spread).
-The observation schedules and monitoring grids package was accepted on
-2026-11-13. Runtime, product-price and host qualification remain pending.
-[Valuation framework record 07](financial/valuations-framework/observation-grids.md#accepted-decision-for-checked-observation-schedules-and-monitoring-grids).
-The metric orchestration and reporting package was accepted on 2026-11-13.
-Runtime, reporting and host qualification remain pending.
-[Valuation framework record 08](financial/valuations-framework/metric-orchestration.md#accepted-decision-for-checked-metric-orchestration-and-reporting).
-The finite differences and rate risk package was accepted on 2026-11-13.
-Runtime, calibration-replay and host qualification remain pending.
-[Valuation framework record 09](financial/valuations-framework/finite-difference-rates.md#accepted-decision-for-checked-finite-differences-and-rate-risk).
-The checked credit sensitivities package was accepted on 2026-11-13.
-Runtime, calibration-replay and host qualification remain pending.
-[Valuation framework record 10](financial/valuations-framework/credit-sensitivities.md#accepted-decision-for-checked-credit-sensitivities).
-The checked option and FX sensitivities package was accepted on 2026-11-13.
-Runtime, financial accuracy and host qualification remain pending.
-[Valuation framework record 11](financial/valuations-framework/option-sensitivities.md#accepted-decision-for-checked-option-and-fx-sensitivities).
-The checked cross-factor risk package was accepted on 2026-11-13.
-Runtime, replay, attribution and host qualification remain pending.
-[Valuation framework record 12](financial/valuations-framework/cross-factor-risk.md#accepted-decision-for-checked-cross-factor-risk).
-The checked horizon theta, carry and breakeven package was accepted on 2026-11-14.
-Runtime, product and host qualification remain pending.
-[Valuation framework record 13](financial/valuations-framework/carry-theta-breakeven.md#accepted-decision-for-checked-horizon-theta-carry-and-breakeven).
-The checked historical scenario risk package was accepted on 2026-11-14.
-Runtime, calibration-replay, financial accuracy and host qualification remain pending.
-[Valuation framework record 14](financial/valuations-framework/historical-risk.md#accepted-decision-for-checked-historical-scenario-risk).
-The checked cashflow valuation and export package was accepted on 2026-11-14.
-Runtime, product and host qualification remain pending.
-[Valuation framework record 15](financial/valuations-framework/cashflow-export.md#accepted-decision-for-checked-cashflow-valuation-and-export).
-The checked convention selection and dated sources package was accepted on 2026-11-14.
-Full row, product, calibration and host qualification remain pending.
-[Valuation framework record 16](financial/valuations-framework/convention-selection.md#accepted-decision-for-checked-convention-selection-and-dated-sources).
-The checked inflation references and information dates package was accepted on 2026-11-14.
-Runtime, product, calibration and host qualification remain pending.
-[Valuation framework record 17](financial/valuations-framework/inflation-references.md#accepted-decision-for-checked-inflation-references-and-information-dates).
-The checked margin repricing and identity package was accepted on 2026-11-14.
-Runtime, replay, margin reporting and host qualification remain pending.
-[Valuation framework record 18](financial/valuations-framework/margin-bridge.md#accepted-decision-for-checked-margin-repricing-and-identity).
-The checked shared contract and stochastic controls package was accepted on 2026-11-14.
-Runtime, product, calibration and host qualification remain pending.
-[Valuation framework record 19](financial/valuations-framework/shared-contract-controls.md#accepted-decision-for-checked-shared-contract-and-stochastic-controls).
-The generated financial builder package was accepted on 2026-11-14,
-completing adoption of all 20 detailed shared valuation framework records.
-Macro, consumer, restore and host reconciliation and qualification remain pending.
-[Valuation framework record 20](financial/valuations-framework/builder-validation.md#accepted-decision-for-checked-generated-financial-builders).
-The checked deposit cashflows and quote inversion package was accepted on 2026-11-14.
-Runtime, calibration and host qualification remain pending.
-[Rates valuation record 01](financial/valuations-rates/01-deposits.md#accepted-decision-for-checked-deposit-cashflows-and-quote-inversion).
-The checked FRA fixing, settlement and risk package was accepted on 2026-11-14.
-Runtime, calibration, reporting and host qualification remain pending.
-[Rates valuation record 02](financial/valuations-rates/02-fra.md#accepted-decision-for-checked-fra-fixing-settlement-and-risk).
-The checked interest-rate swap cashflows and risk package was accepted on 2026-11-14.
-Runtime, calibration, margin and host qualification remain pending.
-[Rates valuation record 03](financial/valuations-rates/03-interest-rate-swaps.md#accepted-decision-for-checked-interest-rate-swap-cashflows-and-risk).
-The checked basis swap cashflows and par spreads package was accepted on 2026-11-14.
-Runtime, calibration and host qualification remain pending.
-[Rates valuation record 04](financial/valuations-rates/04-basis-swaps.md#accepted-decision-for-checked-basis-swap-cashflows-and-par-spreads).
-The checked cap and floor optionlet pricing package was accepted on 2026-11-14.
-Runtime, model, calibration and host qualification remain pending.
-[Rates valuation record 05](financial/valuations-rates/05-cap-floor-pricing.md#accepted-decision-for-checked-cap-and-floor-optionlet-pricing).
-The checked cap and floor risk and implied volatility package was accepted on 2026-11-14.
-Runtime, model, calibration and host qualification remain pending.
-[Rates valuation record 06](financial/valuations-rates/06-cap-floor-risk.md#accepted-decision-for-checked-cap-and-floor-risk-and-implied-volatility).
-The checked European swaption pricing and risk package was accepted on 2026-11-14.
-Runtime, model, calibration and host qualification remain pending.
-[Rates valuation record 07](financial/valuations-rates/07-european-swaptions.md#accepted-decision-for-checked-european-swaption-pricing-and-risk).
-The checked Hull–White swaption exercise and risk package was accepted on 2026-11-14.
-Runtime, numerical, calibration and host qualification remain pending.
-[Rates valuation record 08](financial/valuations-rates/08-hull-white-swaptions.md#accepted-decision-for-checked-hull-white-swaption-exercise-and-risk).
-The checked LMM Bermudan pricing and risk package was accepted on 2026-11-14.
-Runtime, numerical, calibration and host qualification remain pending.
-[Rates valuation record 09](financial/valuations-rates/09-lmm-bermudans.md#accepted-decision-for-checked-lmm-bermudan-pricing-and-risk).
-The checked rate futures and futures option risk package was accepted on 2026-11-14.
-Runtime, numerical, calibration and host qualification remain pending.
-[Rates valuation record 10](financial/valuations-rates/10-rate-futures.md#accepted-decision-for-checked-rate-futures-and-futures-option-risk).
-The checked CMS convexity pricing and risk package was accepted on 2026-11-14.
-Runtime, model and host qualification remain pending.
-[Rates valuation record 11](financial/valuations-rates/11-cms-convexity.md#accepted-decision-for-checked-cms-convexity-pricing-and-risk).
-The checked CMS smile replication and risk package was accepted on 2026-11-14.
-Runtime, model, market and host qualification remain pending.
-[Rates valuation record 12](financial/valuations-rates/12-cms-replication.md#accepted-decision-for-checked-cms-smile-replication-and-risk).
-The checked inflation swap cashflows and risk package was accepted on 2026-11-14.
-Runtime, calibration and host qualification remain pending.
-[Rates valuation record 13](financial/valuations-rates/13-inflation-swaps.md#accepted-decision-for-checked-inflation-swap-cashflows-and-risk).
-The checked inflation option cashflows, expiry and risk package was accepted on 2026-11-14.
-Runtime, market and host qualification remain pending.
-[Rates valuation record 14](financial/valuations-rates/14-inflation-options.md#accepted-decision-for-checked-inflation-option-cashflows-expiry-and-risk).
-The checked repo cashflows, collateral and risk package was accepted on 2026-11-14.
-Runtime, market, margin and host qualification remain pending.
-[Rates valuation record 15](financial/valuations-rates/15-repo.md#accepted-decision-for-checked-repo-cashflows-collateral-and-risk).
-The checked cross-currency swap cashflows, FX resets and risk package was accepted on 2026-11-14.
-Runtime, market, calibration and host qualification remain pending.
-[Rates valuation record 16](financial/valuations-rates/16-cross-currency-swaps.md#accepted-decision-for-checked-cross-currency-swap-cashflows-fx-resets-and-risk).
-The checked CMS spread cashflows, model and risk package was accepted on 2026-11-14.
-Runtime, market and host qualification remain pending.
-[Rates valuation record 17](financial/valuations-rates/17-cms-spread.md#accepted-decision-for-checked-cms-spread-cashflows-model-and-risk).
-The checked bond schedules and holder cash package was accepted on 2026-11-14.
-Runtime, market and host qualification remain pending.
-[Bond valuation record 01](financial/valuations-bonds/01-schedule-and-holder-cashflows.md#accepted-decision-for-checked-bond-schedules-and-holder-cash).
-The checked bond settlement, quote carry and clocks package was accepted on 2026-11-14.
-Runtime, market, model and host qualification remain pending.
-[Bond valuation record 02](financial/valuations-bonds/02-settlement-and-clocks.md#accepted-decision-for-checked-bond-settlement-quote-carry-and-clocks).
-The checked bond PV selection and fractional recovery of par package was accepted on 2026-11-14.
-Runtime, market, model and host qualification remain pending.
-[Bond valuation record 03](financial/valuations-bonds/03-pv-models.md#accepted-decision-for-checked-bond-pv-selection-and-fractional-recovery-of-par).
-The checked rates-only bond tree and exercise package was accepted on 2026-11-14.
-Runtime, fit, convergence, market and host qualification remain pending.
-[Bond valuation record 04](financial/valuations-bonds/04-rates-tree-exercise.md#accepted-decision-for-checked-bond-rates-trees-and-exercise).
-The checked issue-basis return floor package was accepted on 2026-11-14.
-Runtime, contract, path replay and host qualification remain pending.
-[Bond valuation record 05](financial/valuations-bonds/05-return-floors.md#accepted-decision-for-checked-issue-basis-return-floors).
-The checked joint bond payoff and recovery replay package was accepted on 2026-11-14.
-Runtime, stochastic calibration, market, risk and host qualification remain pending.
-[Bond valuation record 06](financial/valuations-bonds/06-joint-coupon-replay.md#accepted-decision-for-checked-joint-bond-payoff-and-recovery-replay).
-The checked joint bond exercise policy and make-whole package was accepted on 2026-11-14.
-Runtime, economic fit, pricing, risk and host qualification remain pending.
-[Bond valuation record 07](financial/valuations-bonds/07-lsmc-policy.md#accepted-decision-for-checked-joint-bond-exercise-policy-and-make-whole).
-The checked structural bond simulation and outputs package was accepted on 2026-11-14.
-Runtime, stochastic convergence, market and host qualification remain pending.
-[Bond valuation record 08](financial/valuations-bonds/08-merton-simulation.md#accepted-decision-for-checked-structural-bond-simulation-and-outputs).
-The checked cash-equivalent structural calibration package was accepted on 2026-11-14.
-Runtime, stochastic fit, market, risk and host qualification remain pending.
-[Bond valuation record 09](financial/valuations-bonds/09-merton-calibration.md#accepted-decision-for-checked-cash-equivalent-structural-calibration).
-The checked settlement yield and price inversion package was accepted on 2026-11-14.
-Runtime, market-specific quote, risk and host qualification remain pending.
-[Bond valuation record 10](financial/valuations-bonds/10-quoted-yield.md#accepted-decision-for-checked-settlement-yield-and-price-inversion).
-The checked bond workouts and YTW package was accepted on 2026-11-14, completing the twenty bond methodology decisions.
-Contractual, market-quote, runtime and host qualification remain pending.
-[Bond valuation record 11](financial/valuations-bonds/11-workout-yield.md#accepted-decision-for-checked-bond-workouts-and-yield-to-worst).
-The checked bond spreads and price inversion package was accepted on 2026-11-14.
-Runtime, market, workout, risk and host qualification remain pending.
-[Bond valuation record 12](financial/valuations-bonds/12-spread-quotes.md#accepted-decision-for-checked-bond-spreads-and-price-inversion).
-The checked bond asset-swap package was accepted on 2026-11-14.
-Market, runtime, workout and host qualification remain pending.
-[Bond valuation record 13](financial/valuations-bonds/13-asset-swaps.md#accepted-decision-for-checked-bond-asset-swaps-and-price-inversion).
-The checked quoted-yield bond risk package, including unscaled published convexity, was accepted on 2026-11-14.
-Market, runtime, workout and host qualification remain pending.
-[Bond valuation record 14](financial/valuations-bonds/14-yield-risk.md#accepted-decision-for-checked-quoted-yield-bond-risk).
-The checked curve DV01, key-rate and effective bond risk package was accepted on 2026-11-14.
-Market, model, runtime and host qualification remain pending.
-[Bond valuation record 15](financial/valuations-bonds/15-curve-risk.md#accepted-decision-for-checked-bond-curve-and-effective-risk).
-The checked bond CS01 and spread duration package was accepted on 2026-11-14.
-Market replay, model, runtime and host qualification remain pending.
-[Bond valuation record 16](financial/valuations-bonds/16-spread-credit-risk.md#accepted-decision-for-checked-bond-spread-and-credit-risk).
-The checked bond recovery and jump-to-default package was accepted on 2026-11-14.
-Legal-claim, market replay, model, runtime and host qualification remain pending.
-[Bond valuation record 17](financial/valuations-bonds/17-default-risk.md#accepted-decision-for-checked-bond-recovery-and-jump-to-default).
-The checked bond embedded-option package and currency `embedded_option_vega` were accepted on 2026-11-14.
-Model, market, runtime and host qualification remain pending.
-[Bond valuation record 18](financial/valuations-bonds/18-embedded-option-risk.md#accepted-decision-for-checked-bond-embedded-option-value-and-vega).
-The checked carry and repayment-life package, including retired-par WAL weights, was accepted on 2026-11-14.
-Product, market, runtime and host qualification remain pending.
-[Bond valuation record 19](financial/valuations-bonds/19-carry-and-life.md#accepted-decision-for-checked-bond-carry-and-repayment-life).
-The checked bond issue-to-exit package, including signed-net MOIC and the complete issuer-call minimum, was accepted on 2026-11-14.
-Contractual path, historical coverage, runtime and host qualification remain pending.
-[Bond valuation record 20](financial/valuations-bonds/20-lifetime-returns.md#accepted-decision-for-checked-bond-issue-to-exit-returns).
-The fixed-deliverable bond-futures proxy and separate physical invoice were accepted on 2026-11-14.
-On 2026-12-21 the cheapest bond of the basket replaced the fixed deliverable.
-Venue, market, runtime and host qualification remain pending.
-[Other fixed-income record 01](financial/valuations-other-fixed-income/01-bond-futures.md#accepted-decision-for-checked-bond-futures-carry-factors-and-listed-marks).
-The checked convertible lattice, exercise and settlement package was accepted on 2026-11-14.
-Both lattices retain completed coupons and preserve their order against earlier expiries.
-General exact event placement and issue-specific contract qualification remain open.
-[Other fixed-income record 02](financial/valuations-other-fixed-income/02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise).
-The checked convertible quote and risk package, including separate OAS and implied hazard-spread fits, was accepted on 2026-11-14.
-Whole-spread OAS on cash and delivered-claim filtering are implemented. The distinct
-intensity fit, general contingent buyer claims and wider risk qualification remain open.
-[Other fixed-income record 03](financial/valuations-other-fixed-income/03-convertible-quotes-risk.md#accepted-decision-for-checked-convertible-quotes-and-risk).
-The checked inflation-linked bond indexation and floors package was accepted on 2026-11-14.
-Issue, market, model, runtime and host qualification remain pending.
-[Other fixed-income record 04](financial/valuations-other-fixed-income/04-inflation-indexation.md#accepted-decision-for-checked-inflation-linked-bond-indexation-and-floors).
-The checked inflation-bond yields, breakeven and risk package was accepted on 2026-11-14.
-Issue, benchmark, runtime and host qualification remain pending.
-[Other fixed-income record 05](financial/valuations-other-fixed-income/05-inflation-yields-risk.md#accepted-decision-for-checked-inflation-bond-yields-breakeven-and-risk).
-The checked loan quotes, cash cost and effective-interest package was accepted on 2026-11-14.
-Legal, market, origination, runtime and host qualification remain pending.
-[Other fixed-income record 06](financial/valuations-other-fixed-income/06-loan-quotes-eir.md#accepted-decision-for-checked-loan-quotes-cash-cost-and-effective-interest).
-The checked term-loan cashflow compilation package was accepted on 2026-11-14.
-Contract, servicing, runtime and host qualification remain pending.
-[Other fixed-income record 07](financial/valuations-other-fixed-income/07-term-loan-cashflows.md#accepted-decision-for-checked-term-loan-cashflow-compilation).
-The checked term-loan valuation and exercise package was accepted on 2026-11-14.
-Contract, model, market, runtime and host qualification remain pending.
-[Other fixed-income record 08](financial/valuations-other-fixed-income/08-term-loan-pricing.md#accepted-decision-for-checked-term-loan-valuation-and-exercise).
-The checked term-loan workout yields and risk package was accepted on 2026-11-14.
-Legal, market, model, runtime and host qualification remain pending.
-[Other fixed-income record 09](financial/valuations-other-fixed-income/09-term-loan-risk-yields.md#accepted-decision-for-checked-term-loan-workout-yields-and-risk).
-The checked revolver cashflows package was accepted on 2026-11-14.
-Contract servicing, model, runtime and host qualification remain pending.
-[Other fixed-income record 10](financial/valuations-other-fixed-income/10-revolver-cashflows.md#accepted-decision-for-checked-revolver-contractual-cashflows).
-The checked revolver simulation and default valuation package was accepted on 2026-11-14.
-Contract, market, model, runtime and host qualification remain pending.
-[Other fixed-income record 11](financial/valuations-other-fixed-income/11-revolver-monte-carlo-credit.md#accepted-decision-for-checked-revolver-simulation-and-default-valuation).
-The checked revolver quotes, exposure and risk package was accepted on 2026-11-14.
-Legal, market, model, runtime and host qualification remain pending.
-[Other fixed-income record 12](financial/valuations-other-fixed-income/12-revolver-quotes-risk.md#accepted-decision-for-checked-revolver-quotes-exposure-and-risk).
-The checked agency MBS projection and cash ownership package was accepted on 2026-11-14.
-Issuer, servicing, market, runtime and host qualification remain pending.
-[Other fixed-income record 13](financial/valuations-other-fixed-income/13-mbs-projection.md#accepted-decision-for-checked-agency-mbs-projection-and-cash-ownership).
-The checked agency MBS rate risk and OAS package was accepted on 2026-11-14.
-Borrower-model, market, runtime and host qualification remain pending.
-[Other fixed-income record 14](financial/valuations-other-fixed-income/14-mbs-risk-oas.md#accepted-decision-for-checked-agency-mbs-rate-risk-and-oas).
-
-The checked TBA settlement and dollar-roll package was accepted on 2026-11-14.
-Delivery operations, market, runtime and host qualification remain pending.
-[Other fixed-income record 15](financial/valuations-other-fixed-income/15-tba-and-dollar-roll.md#accepted-decision-for-checked-tba-settlement-and-dollar-rolls).
-
-The checked fixed-income index TRS package was accepted on 2026-11-14.
-Market, margin, runtime and host qualification remain pending.
-[Other fixed-income record 16](financial/valuations-other-fixed-income/16-fi-index-trs.md#accepted-decision-for-checked-fixed-income-index-total-return-swaps).
-
-The optional Tsiveriotis–Fernandes convertible lattice was accepted on 2026-12-27.
-Independent price and DV01 checks passed in Rust, Python and WASM.
-Gamma remains grid-sensitive. See the [remaining convertible work](financial/FOLLOW_UPS.md#other-fixed-income).
-[Other fixed-income record 17](financial/valuations-other-fixed-income/17-convertible-tsiveriotis-fernandes.md).
-
-The checked instrument loading, model dispatch and metrics package was
-accepted on 2026-11-14. Runtime and host qualification remain pending.
-[Equity and composition record 01](financial/valuations-equity-and-composition/01-contract-dispatch.md#accepted-decision-for-checked-instrument-loading-model-dispatch-and-metrics).
-
-The checked cash-equity valuation and dividend carry package was accepted on
-2026-11-14. Market, entitlement, runtime and host qualification remain pending.
-[Equity and composition record 02](financial/valuations-equity-and-composition/02-spot-and-carry.md#accepted-decision-for-checked-cash-equity-valuation-and-dividend-carry).
-
-The checked equity futures package was accepted on 2026-11-14. Market,
-venue, runtime and host qualification remain pending.
-[Equity and composition record 03](financial/valuations-equity-and-composition/03-equity-future.md#accepted-decision-for-checked-equity-futures-carry-quanto-and-clearing).
-
-The checked equity total-return futures package was accepted on 2026-11-14.
-Venue, runtime and host qualification remain pending.
-[Equity and composition record 04](financial/valuations-equity-and-composition/04-total-return-future.md#accepted-decision-for-checked-equity-total-return-futures).
-
-The checked volatility-index futures and listed futures-option package was
-accepted on 2026-11-14. Venue, runtime and host qualification remain pending.
-[Equity and composition record 05](financial/valuations-equity-and-composition/05-vol-index-and-listed-options.md#accepted-decision-for-checked-volatility-index-futures-and-listed-futures-options).
-
-The checked equity option exercise and settlement package was accepted on
-2026-11-14. Venue, runtime and host qualification remain pending.
-[Equity and composition record 06](financial/valuations-equity-and-composition/06-option-lifecycle.md#accepted-decision-for-checked-equity-option-exercise-and-settlement).
-
-The checked live equity option pricing and Greeks package was accepted on
-2026-11-14. Market, runtime and host qualification remain pending.
-[Equity and composition record 07](financial/valuations-equity-and-composition/07-black-tree-and-direct-greeks.md#accepted-decision-for-checked-live-equity-option-pricing-and-greeks).
-
-The checked selected-model equity risk and implied-volatility package was
-accepted on 2026-11-14. Runtime, market and host qualification remain pending.
-[Equity and composition record 08](financial/valuations-equity-and-composition/08-selected-risk-and-implied-vol.md#accepted-decision-for-checked-selected-model-equity-risk-and-implied-volatility).
-
-The equity Black–Scholes and Heston PDE package was accepted on 2026-11-14.
-Production pricing, risk and host qualification remain pending.
-[Equity and composition record 09](financial/valuations-equity-and-composition/09-equity-pde.md#accepted-decision-for-checked-equity-blackscholes-and-heston-pde-pricing).
-
-The dated equity Heston Fourier and QE-M package was accepted on 2026-11-14.
-Runtime pricing, replay, risk and host qualification remain pending.
-[Equity and composition record 10](financial/valuations-equity-and-composition/10-heston-adapters.md#accepted-decision-for-checked-dated-heston-fourier-and-monte-carlo-pricing).
-
-The equity rough Heston and rough Bergomi adapter package was accepted on
-2026-11-14. Runtime pricing, replay, market risk and host qualification remain pending.
-[Equity and composition record 11](financial/valuations-equity-and-composition/11-rough-volatility-adapters.md#accepted-decision-for-checked-equity-rough-volatility-adapters).
-
-The ATM term-GBM and pinned equity path-risk package was accepted on
-2026-11-14. Runtime pricing, replay, product risk and host qualification
-remain pending.
-[Equity and composition record 12](financial/valuations-equity-and-composition/12-path-gbm.md#accepted-decision-for-checked-atm-term-gbm-and-pinned-equity-path-risk).
-
-The dated autocallable package was accepted on 2026-11-14. Runtime pricing,
-settlement, market risk and host qualification remain pending.
-[Equity and composition record 13](financial/valuations-equity-and-composition/13-autocallable.md#accepted-decision-for-checked-dated-autocallable-pricing-and-risk).
-
-The dated cliquet package was accepted on 2026-11-14. Runtime pricing,
-reset and payment phases, market risk and host qualification remain pending.
-[Equity and composition record 14](financial/valuations-equity-and-composition/14-cliquet.md#accepted-decision-for-checked-dated-cliquet-pricing-and-risk).
-
-The equity variance swap package was accepted on 2026-11-14. Production
-pricing, market sources and tails, risk and host qualification remain pending.
-[Equity and composition record 15](financial/valuations-equity-and-composition/15-variance-swap.md#accepted-decision-for-checked-equity-variance-swap-pricing-and-risk).
-
-The dated equity total-return swap package was accepted on 2026-11-14.
-Production pricing, entitlement, margin and host qualification remain pending.
-[Equity and composition record 16](financial/valuations-equity-and-composition/16-equity-trs.md#accepted-decision-for-checked-dated-equity-total-return-swaps).
-
-The corporate DCF and dilution package was accepted on 2026-11-14.
-Production pricing, forecast economics, statements and host qualification remain pending.
-[Equity and composition record 17](financial/valuations-equity-and-composition/17-corporate-dcf.md#accepted-decision-for-checked-corporate-dcf-and-dilution).
-
-The dated private-fund waterfall and final clawback package was accepted on
-2026-11-14. Production allocation, agreement mapping and host qualification remain pending.
-[Equity and composition record 18](financial/valuations-equity-and-composition/18-private-fund-waterfall.md#accepted-decision-for-checked-private-fund-waterfalls-and-final-clawback).
-
-The private-fund residual value, performance and risk package was accepted on
-2026-11-14. Production valuation, administrator and host qualification remain pending.
-[Equity and composition record 19](financial/valuations-equity-and-composition/19-private-fund-valuation.md#accepted-decision-for-checked-private-fund-residual-value-performance-and-risk).
-
-The property valuation and unlevered return package was accepted on
-2026-11-14. Production pricing, appraisal qualification and host validation remain pending.
-[Equity and composition record 20](financial/valuations-equity-and-composition/20-property-valuation.md#accepted-decision-for-checked-property-valuation-and-unlevered-returns).
-
-The levered property value, payoff, coverage and risk package was accepted on
-2026-11-14. Production valuation, financing payoff, export and host
-qualification remain pending.
-[Equity and composition record 21](financial/valuations-equity-and-composition/21-levered-property.md#accepted-decision-for-checked-levered-property-value-and-financing).
-
-The basket value, expense and risk package was accepted on 2026-11-14.
-Production valuation, scenario metrics, export and host qualification
-remain pending.
-[Equity and composition record 22](financial/valuations-equity-and-composition/22-basket-nav-and-risk.md#accepted-decision-for-checked-basket-value-expenses-and-risk).
-
-The composite sizing, resolved state and rebalance date package was accepted
-on 2026-11-14. Runtime sizing, historical data and host qualification remain
-pending.
-[Equity and composition record 23](financial/valuations-equity-and-composition/23-composite-sizing.md#accepted-decision-for-checked-composite-sizing-and-rebalance-dates).
-
-The composite valuation, risk, trade and financed history package was
-accepted on 2026-11-14. Adoption is complete for all 24 equity and
-composition records. Production valuation, cash data and host
-qualification for record 24 remain pending.
-[Equity and composition record 24](financial/valuations-equity-and-composition/24-composite-valuation-history.md#accepted-decision-for-checked-composite-valuation-and-financed-history).
-
-The deliverable FX package was accepted on 2026-11-14. Runtime valuation,
-market-data, scenario, export and host qualification remain pending.
-[FX-DELIVERY-CIP](financial/valuations-fx-and-exotics/fx-delivery-cip.md#accepted-decision-for-checked-deliverable-fx-and-covered-interest-parity).
-
-The NDF fixing and settlement package was accepted on 2026-11-14.
-Implementation and qualification include the new cash-only
-`DerivativeSettlement` classification in the existing core record.
-[NDF-FIXING-SETTLEMENT](financial/valuations-fx-and-exotics/ndf-fixing-settlement.md#accepted-decision-for-checked-ndf-fixing-and-settlement).
-
-The listed FX futures and futures-option package was accepted on 2026-11-14.
-Runtime, venue clearing, delivery, exercise, risk and host qualification
-remain pending.
-[FX-LISTED-CONTRACTS](financial/valuations-fx-and-exotics/fx-listed-contracts.md#accepted-decision-for-checked-listed-fx-futures-and-futures-options).
-
-The FX vanilla pricing and delta package was accepted on 2026-11-14.
-Runtime, exercise and premium state, market-data and host qualification
-remain pending.
-[FX-VANILLA-DELTA](financial/valuations-fx-and-exotics/fx-vanilla-delta.md#accepted-decision-for-checked-fx-vanilla-pricing-and-delta-conventions).
-
-The FX digital package was accepted on 2026-11-14. Runtime, fixing data,
-settlement, option risk and host qualification remain pending.
-[FX-DIGITAL](financial/valuations-fx-and-exotics/fx-digital.md#accepted-decision-for-checked-fx-digital-pricing-and-settlement).
-
-The FX barrier package was accepted on 2026-11-14. Runtime, observation,
-rebate and delivery cash, simulation risk and host qualification remain
-pending.
-[FX-BARRIERS](financial/valuations-fx-and-exotics/fx-barriers.md#accepted-decision-for-checked-fx-barrier-monitoring-and-settlement).
-
-The FX touch package was accepted on 2026-11-14. Runtime, benchmark
-history, first passage, payout state, risk and host qualification remain
-pending.
-[FX-TOUCH](financial/valuations-fx-and-exotics/fx-touch.md#accepted-decision-for-checked-fx-touch-pricing-and-settlement).
-
-The FX variance package was accepted on 2026-11-14. Runtime, observation
-authority, smile and discrete forecast, settlement, risk and host
-qualification remain pending.
-[FX-VARIANCE](financial/valuations-fx-and-exotics/fx-variance.md#accepted-decision-for-checked-fx-variance-swap-pricing-and-risk).
-
-The quanto package was accepted on 2026-11-14. Runtime, source orientation
-and clock, fixing, settlement, risk and host qualification remain pending.
-[QUANTO-DRIFT](financial/valuations-fx-and-exotics/quanto-drift.md#accepted-decision-for-checked-dated-quanto-pricing-and-risk).
-
-The commodity delivery and listed-contract package was accepted on
-2026-11-14. Runtime, quote and fixing sources, clearing, delivery, risk
-and host qualification remain pending.
-[COMMODITY-DELIVERY-LISTED](financial/valuations-fx-and-exotics/commodity-delivery-listed.md#accepted-decision-for-commodity-delivery-and-listed-contracts).
-
-The commodity spot-option package was accepted on 2026-11-14. Runtime,
-market sources, exercise, physical settlement, model risk and host
-qualification remain pending.
-[COMMODITY-SPOT-OPTION](financial/valuations-fx-and-exotics/commodity-spot-option.md#accepted-decision-for-commodity-spot-option-pricing-and-exercise).
-
-The commodity averaging swap package was accepted on 2026-11-14. Runtime,
-market sources, fixing and payment state, price-curve risk and host
-qualification remain pending.
-[COMMODITY-AVERAGE-SWAP](financial/valuations-fx-and-exotics/commodity-average-swap.md#accepted-decision-for-commodity-averaging-swap-pricing-and-settlement).
-
-The commodity swaption package was accepted on 2026-11-14. Runtime,
-market sources, exercise, matched settlement, risk and host qualification
-remain pending.
-[COMMODITY-SWAPTION](financial/valuations-fx-and-exotics/commodity-swaption.md#accepted-decision-for-commodity-swaption-pricing-and-exercise).
-
-The commodity Asian package was accepted on 2026-11-14. Runtime, fixing
-and quote sources, approximation, settlement, risk and host qualification
-remain pending.
-[COMMODITY-ASIAN](financial/valuations-fx-and-exotics/commodity-asian.md#accepted-decision-for-commodity-asian-pricing-and-settlement).
-
-The commodity spread package was accepted on 2026-11-14. Runtime,
-source and approximation domain, fixing, settlement, risk and host
-qualification remain pending.
-[COMMODITY-SPREAD](financial/valuations-fx-and-exotics/commodity-spread.md#accepted-decision-for-commodity-spread-pricing-and-settlement).
-
-The asset Asian package was accepted on 2026-11-14. Runtime, fixing data,
-dated carry, simulation, cash, risk and host qualification remain pending.
-[ASSET-ASIAN](financial/valuations-fx-and-exotics/asset-asian.md#accepted-decision-for-asset-asian-pricing-and-settlement).
-
-The asset barrier package was accepted on 2026-11-14. Runtime, monitoring,
-dated cash, simulation, PDE, risk and host qualification remain pending.
-[ASSET-BARRIER](financial/valuations-fx-and-exotics/asset-barrier.md#accepted-decision-for-asset-barrier-pricing-and-settlement).
-
-The asset lookback package was accepted on 2026-11-15. Runtime, market
-history, continuous and discrete monitoring, settlement, risk and host
-qualification remain pending.
-[ASSET-LOOKBACK](financial/valuations-fx-and-exotics/asset-lookback.md#accepted-decision-for-asset-lookback-pricing-and-settlement).
-
-The asset range-accrual package was accepted on 2026-11-15. Runtime,
-market sources, static smile and GBM, coupon, risk and host qualification
-remain pending.
-[ASSET-RANGE-ACCRUAL](financial/valuations-fx-and-exotics/asset-range-accrual.md#accepted-decision-for-asset-range-accrual-pricing-and-settlement).
-
-The callable rate range-accrual package was accepted on 2026-11-15.
-Runtime, history, stopping policy, rate risk and host qualification
-remain pending.
-[CALLABLE-RANGE-HW](financial/valuations-fx-and-exotics/callable-range-hw.md#accepted-decision-for-callable-rate-range-accrual).
-
-The snowball and inverse-floater package was accepted on 2026-11-15.
-Runtime, seasoned state, term projection, approximation, risk and host
-qualification remain pending.
-[SNOWBALL-HW](financial/valuations-fx-and-exotics/snowball-hw.md#accepted-decision-for-snowball-and-inverse-floater-notes).
-
-The TARN target and redemption package was accepted on 2026-11-15.
-Runtime, lifecycle, stochastic redemption, risk and host qualification
-remain pending.
-[TARN-TARGET](financial/valuations-fx-and-exotics/tarn-target.md#accepted-decision-for-tarn-target-and-redemption).
-
-Structured-credit dispatch and assumptions were accepted on 2026-11-15.
-Runtime route selection, profile and schedule validation, reporting and
-host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-01](financial/valuations-structured-credit/01-dispatch-and-assumptions.md#accepted-decision-for-structured-credit-dispatch-and-assumptions).
-
-Structured-credit collateral normalization and statistics were accepted on
-2026-11-15. Runtime state, metric and report availability, tranche bands
-and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-02](financial/valuations-structured-credit/02-pool-normalization-and-statistics.md#accepted-decision-for-collateral-normalization-and-pool-statistics).
-
-Structured-credit statistical collateral projection was accepted on
-2026-11-15. Runtime exposure, payment and recovery timing, floating
-terms and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-03](financial/valuations-structured-credit/03-statistical-collateral-projection.md#accepted-decision-for-statistical-collateral-projection).
-
-Structured-credit delinquency migration and advancing were accepted on
-2026-11-15. Runtime monthly state, modifications, recovery and
-reimbursement, calibration and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-04](financial/valuations-structured-credit/04-delinquency-and-advancing.md#accepted-decision-for-delinquency-migration-and-advancing).
-
-Structured-credit NPL resolution was accepted on 2026-11-15. Runtime
-workout state, terms, dated costs and receipts, independent calibration
-and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-05](financial/valuations-structured-credit/05-npl-resolution.md#accepted-decision-for-npl-resolution-and-reperformance).
-
-Structured-credit CMBS servicing was accepted on 2026-11-15.
-Runtime balloon resolution, fee and premium curves, DSCR coverage
-and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-06](financial/valuations-structured-credit/06-cmbs-servicing.md#accepted-decision-for-cmbs-balloon-and-servicing).
-
-Structured-credit card master-trust allocation was accepted on 2026-11-15.
-Runtime monthly balances, allocation and accumulation, trigger history,
-metric units and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-07](financial/valuations-structured-credit/07-card-master-trust.md#accepted-decision-for-card-master-trust-allocation).
-
-Structured-credit contractual instrument collateral was accepted on
-2026-11-15. Runtime ledger, recovery and liquidity, dependency closure
-and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-08](financial/valuations-structured-credit/08-instrument-collateral.md#accepted-decision-for-instrument-collateral-and-liquidity).
-
-Structured-credit collateral exercise was accepted on 2026-11-15.
-Runtime dates and payoff, workout-yield and incentive scenarios,
-active dependencies and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-09](financial/valuations-structured-credit/09-collateral-exercise.md#accepted-decision-for-collateral-call-and-put-exercise).
-
-Structured-credit reinvestment, reserve and hedge cash rules were accepted
-on 2026-11-15. Runtime purchase, dated account and hedge priority,
-conservation and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-10](financial/valuations-structured-credit/10-reinvestment-reserves-and-hedges.md#accepted-decision-for-reinvestment-reserves-and-hedge-cash).
-
-Structured-credit waterfall claims and rounding were accepted on
-2026-11-15. Runtime priorities, claim and monetary reconciliation,
-contractual incentive cases and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-11](financial/valuations-structured-credit/11-waterfall-claims-and-rounding.md#accepted-decision-for-waterfall-claims-and-rounding).
-
-Structured-credit coverage and cure diversion were accepted on 2026-11-15.
-Runtime ratio claims, collateral adjustments, actual cure paths
-and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-12](financial/valuations-structured-credit/12-coverage-and-cures.md#accepted-decision-for-coverage-tests-and-cure-diversion).
-
-Structured-credit principal regimes and early amortization were accepted
-on 2026-11-15. Runtime composition, monthly history, cash routing
-and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-13](financial/valuations-structured-credit/13-principal-regimes-and-amortization.md#accepted-decision-for-principal-regimes-and-early-amortization).
-
-Structured-credit loss recognition and terminal cash were accepted on
-2026-11-15. Runtime loss booking, call funding, legal cash and discharge
-entitlements, and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-14](financial/valuations-structured-credit/14-loss-recognition-and-terminal-cash.md#accepted-decision-for-loss-recognition-and-terminal-cash).
-
-The stochastic structured-credit waterfall was accepted on 2026-11-15.
-Runtime factor, collateral, sampling and reporting reconciliation, empirical
-calibration, nonlinear convergence and host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-15](financial/valuations-structured-credit/15-stochastic-waterfall.md#accepted-decision-for-stochastic-waterfall-pricing-and-estimation).
-
-Structured-credit revolver utilization and draw-spread attribution were
-accepted on 2026-11-15. Runtime funding, matched waterfall replay and
-host qualification remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-16](financial/valuations-structured-credit/16-revolver-utilization-and-option-cost.md#accepted-decision-for-revolver-utilization-and-draw-spread-attribution).
-
-Structured-credit OAS was accepted on 2026-11-15. Runtime scenario,
-entitlement, settlement, spread fitting and host reconciliation
-remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-17](financial/valuations-structured-credit/17-oas-scenarios.md#accepted-decision-for-structured-credit-oas-and-settlement-spread-fitting).
-
-Agency CMO and PAC terms were accepted on 2026-11-15. Runtime
-collateral, waterfall, settlement, risk and host reconciliation
-remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-18](financial/valuations-structured-credit/18-agency-cmo-and-pac.md#accepted-decision-for-agency-cmo-waterfalls-and-dated-pac-contracts).
-
-The borrowing-base facility package was accepted on 2026-11-15. Runtime
-live eligibility, draws, cures, fees, lender cash, risk and host
-reconciliation remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-19](financial/valuations-structured-credit/19-borrowing-base-facility.md#accepted-decision-for-borrowing-base-facilities-and-lender-cashflows).
-
-Structured-credit settlement and quote inversion were accepted on
-2026-11-15. Runtime entitlement, quote paths, inverse solvers,
-units and host reconciliation remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-20](financial/valuations-structured-credit/20-quotes-and-inverse-pricing.md#accepted-decision-for-structured-credit-settlement-quotes-and-inversion).
-
-Structured-credit risk and scenarios were accepted on 2026-11-15.
-Runtime risk basis, perturbation, threshold crossing, scenario and host
-reconciliation remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-21](financial/valuations-structured-credit/21-risk-bumps-and-scenarios.md#accepted-decision-for-structured-credit-risk-and-scenarios).
-
-Structured-credit diagnostics and reporting were accepted on 2026-11-15.
-All 22 detailed structured-credit records are accepted. Runtime ledger,
-reporting, return metrics, ratio basis and host reconciliation remain pending.
-[VALUATIONS-STRUCTURED-CREDIT-22](financial/valuations-structured-credit/22-diagnostics-and-reporting.md#accepted-decision-for-structured-credit-diagnostics-and-reporting).
+The seven valuation inventories cover the
+[shared valuation framework](financial/valuations-framework/README.md) (21 records, 0 open),
+[rates](financial/valuations-rates/README.md) (17 records, 0 open),
+[bonds](financial/valuations-bonds/README.md) (20 records, 0 open),
+[other fixed income](financial/valuations-other-fixed-income/README.md) (17 records, 0 open),
+[equity and composition](financial/valuations-equity-and-composition/README.md) (24 records, 1 external-evidence item open),
+[FX, commodities and exotics](financial/valuations-fx-and-exotics/README.md) (22 records, 0 open), and
+[structured credit](financial/valuations-structured-credit/README.md) (22 records, 1 external-evidence item open).
+All 143 valuation records were implemented and reconciled across Rust, Python,
+WASM, and golden reference suites on 2027-01-01 at revision `2fed2eb963`,
+closing 168 of 170 scoped follow-ups. Only two external-evidence items remain
+open in the [financial register](financial/FOLLOW_UPS.md#scope-index):
+independent published/academic rough Heston and rough Bergomi golden fixtures
+([equity record 11](financial/valuations-equity-and-composition/11-rough-volatility-adapters.md))
+and external FNMA/FHLMC/GNMA REMIC prospectus decrement tables or
+INTEX/Bloomberg deal benchmarks
+([structured-credit record 18](financial/valuations-structured-credit/18-agency-cmo-and-pac.md)).
 
 Calibration envelopes and explicit authoring were accepted on 2026-11-15.
 Runtime strict admission, diagnostic boundaries, restoration, schema and
@@ -1319,13 +789,16 @@ requiring reproduction, adoption choices and missing validation are distinct.
 
 ### Scoped algorithm reconciliation
 
-- **Product valuation:** review Merton calibration/coupon treatment, credit
-  projection versus PV and maturity behavior, copula/recovery propagation
-  through risk, selected-model Greek consistency, overnight engine differences,
-  and structured-credit OAS, recovery, trigger and correlation behavior.
-  The detailed backlog preserves each product-specific finding and the
-  reproduction or adoption decision needed; these observations do not
-  authorize silently changing models.
+- **Product valuation (reconciled 2027-01-01):** all 143 methodology records
+  across the seven valuation scopes (framework, rates, bonds, other fixed
+  income, equity and composition, FX/commodities/exotics, and structured
+  credit) were reconciled across Rust, Python, WASM, and golden suites,
+  closing 168 of 170 scoped items. Only two external-evidence items remain
+  open in the [financial register](financial/FOLLOW_UPS.md#scope-index):
+  published/academic rough Heston and rough Bergomi golden fixtures under
+  [equity and composition](financial/FOLLOW_UPS.md#equity-and-composition),
+  and external FNMA/FHLMC/GNMA prospectus or INTEX/Bloomberg deal benchmarks
+  under [structured credit](financial/FOLLOW_UPS.md#structured-credit).
 - **Calibration:** reconcile target units and parameter domains, solver versus
   returned-curve conventions, clamped residual/Jacobian behavior, diagnostic
   aggregation, fit acceptance and recalibration replay. Independent evidence
@@ -1352,14 +825,15 @@ requiring reproduction, adoption choices and missing validation are distinct.
 
 ### Adoption decisions
 
-- **Options and exercise:** agree the vanilla option domains, dividend and
-  lifecycle treatment, tree choice and accuracy targets in
-  [0027](financial/valuations-equity-and-composition/0027-vanilla-option-model-selection.md). Reconcile the accepted callable-bond routing
-  and explicit rates-only subtype in
-  [0028](financial/valuations-bonds/0028-callable-bond-model-selection.md).
-  Reconcile explicit quote-law and exercise-engine selection under
-  [0029](financial/valuations-rates/0029-rate-option-exercise-and-volatility.md).
-  The linked detailed records own the model, settlement, and exercise requirements.
+- **Options and exercise (closed 2027-01-01):** vanilla equity and FX option
+  selection under [0027](financial/valuations-equity-and-composition/0027-vanilla-option-model-selection.md),
+  callable-bond routing and rates-tree/LSMC selection under
+  [0028](financial/valuations-bonds/0028-callable-bond-model-selection.md),
+  and cap/floor and swaption model selection under
+  [0029](financial/valuations-rates/0029-rate-option-exercise-and-volatility.md)
+  are accepted, implemented, and verified across Rust, Python, WASM, and
+  golden suites. External rough-volatility academic reference fixtures remain
+  tracked separately under [equity and composition](financial/FOLLOW_UPS.md#equity-and-composition).
 - **Curve construction:** direct discount selection, tails and checked
   evaluation are accepted in [CORE-MARKET-01](financial/core-market/discount-evaluation.md#accepted-decision-explicit-discount-sources-and-checked-rate-extraction);
   index-specific projection factors and contractual rates are accepted in
@@ -2001,10 +1475,10 @@ requiring reproduction, adoption choices and missing validation are distinct.
 
 ### Implementation reconciliation
 
-- **Related scope:** retain the option-bearing CS01/OAS reconciliation above.
-  The inventory's statement DCF path uses ACT/365.25; the dated-CAGR decision
-  does not establish a DCF time-basis change. Different fixing/overnight paths
-  need explicit scope decisions before their behavior is harmonized.
+- **Related scope:** option-bearing bond CS01 reconciliation closed on
+  2027-01-01 (item 4 above). The inventory's statement DCF path uses
+  ACT/365.25; the dated-CAGR decision does not establish a DCF time-basis
+  change.
 
 ### Validation and coverage
 

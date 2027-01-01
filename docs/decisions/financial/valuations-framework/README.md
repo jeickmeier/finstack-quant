@@ -2,12 +2,21 @@
 
 The original audit covered **128 assigned Rust files**: 126 under `finstack-quant/valuations/core/src` and both production sources of `finstack-quant/valuations/macros/src`, including runtime definitions following inline test modules and embedded convention/default data consumed by those files. It classified **91 algorithm-bearing, 36 support and one test-only file** across 20 detailed records. Support files include actual re-exports, plain result/quote containers and diagnostic plumbing; defaults, economically material validators and dispatch policies are classified as algorithms.
 
-The [current ledger](coverage.json) covers **133 files: 95 algorithm-bearing,
-37 support and one test-only**. It includes the shared dated lattice
-geometry and its model controls. The [conversion contract](../../../../finstack-quant/valuations/fixed-income/src/convertible/spec.rs)
+The [current ledger](coverage.json) covers **162 files: 99 algorithm-bearing,
+52 support and 11 test-only** at revision `2fed2eb963` (reconciled **2027-01-01**;
+original audit 2026-11-05). It includes the shared dated lattice geometry,
+historical VaR/Taylor risk engines, pricer dispatch registry, and schema metadata.
+The [conversion contract](../../../../finstack-quant/valuations/fixed-income/src/convertible/spec.rs)
 belongs to [other fixed income](../valuations-other-fixed-income/README.md).
 
-Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. All **21 detailed records are accepted**; record 21 was added on 2026-12-21, after the audit. Evidence is recorded per file, including isolated Rust compiler probes for record 20. Product runtime suites, calibration runs and external accuracy benchmarks remain separate qualification work.
+All **21 detailed records are accepted and implemented** as of **2027-01-01**
+(record 21 was added on 2026-12-21). Key reconciled framework contracts include
+explicit `ValuationProvenance` and `PricingDispatch::Model`, unrounded raw PV
+kernels until the `Money` boundary, `BumpConfig::is_standard()`, paired
+common-random-number Monte Carlo spot Greeks, the documented `1D` default
+horizon on `MetricId::Theta`, explicit `VarConfig` and directional Taylor VaR,
+dated convention editions, and strict `FinancialBuilder` validation. Rust,
+Python, WASM, and golden suites pass at revision `2fed2eb963`.
 
 Product engines, underlying core/cashflows/models kernels and external recalibration providers have their own records. The framework records explain their real dispatch/default/domain contracts without treating an enum name as proof that every product supports the associated method. Unresolved choices are specific to the observed behavior; none means that algorithm inspection of this slice is deferred.
 
@@ -64,4 +73,4 @@ from the detailed algorithm records and source counts below.
 | Generated financial builders | Explicit field rules, lazy defaults, one structural validator and checked host restoration | Accepted strict derive syntax and product-owned terms | [20 — builders](builder-validation.md#accepted-decision-for-checked-generated-financial-builders) — Accepted | Source and [isolated compiler probes](builder-validation.md#independent-review-evidence). Consumer and host qualification pending |
 | Call, default and maturity chances, expected call time and life | Rolled back with the price from the same exercise decisions | Accepted exclusive pricing-measure outcomes at the fitted OAS | [21 — outcomes](outcome-statistics.md) | Hand-worked, closed-form and forward-propagation references |
 
-The [central methodology inventory](../README.md#coverage) provides cross-domain navigation. The [shared-framework follow-ups](../FOLLOW_UPS.md#shared-valuation-framework) carry the scoped adoption and discrepancy items. Record links above contain the actual formulas, controls, evidence roles and failure behavior; the ledger provides file-level accountability.
+The [central methodology inventory](../README.md#coverage) provides cross-domain navigation. All 20 scoped follow-ups were reconciled and closed on 2027-01-01; see the [shared-framework follow-ups](../FOLLOW_UPS.md#shared-valuation-framework). Record links above contain the actual formulas, controls, evidence roles and failure behavior; the ledger provides file-level accountability.

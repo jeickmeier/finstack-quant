@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-02: Collateral normalization and pool statistics
 
 - **Decision status:** Accepted 2026-11-15 — complete collateral normalization, cut-off par, statistics, concentration, tranche partition and reporting package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent balance-bridge, heterogeneous pool, weighted statistics and exact tranche-partition calculations checked. Production pricing, reporting and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -125,7 +125,7 @@ Exact loan-by-loan rows are the supported alternative to representative lines. E
 
 ## Implementation and validation evidence
 
-- [structured_credit/types/pool.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool.rs)
+- [structured_credit/types/pool.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/mod.rs)
 - [structured_credit/types/pool_report.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool_report.rs)
 - [structured_credit/types/pool_state.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool_state.rs)
 - [structured_credit/types/tranches.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/tranches.rs)
@@ -144,7 +144,10 @@ This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-
 - The pool age at a date (`types/pool/analytics.rs`): the balance-weighted completed-month age of each asset from its origination (acquisition when origination is unknown); an asset dated on or after the date has age zero, and an unrepresentable count is an error.
 - The seasoning bound (`types/pool/asset_pool.rs`): completed months from the earliest supported date to closing.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/structured-credit/src/` and Python/WASM bindings to implement the accepted contract above. Rust structured-credit tests, synthetic reference goldens (`goldens/data/valuations/structured_credit_refs.json`), and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

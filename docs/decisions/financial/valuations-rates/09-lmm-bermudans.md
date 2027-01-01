@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-09-LMM-BERMUDANS
 - Decision status: **Accepted — complete checked LMM Bermudan pricing and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, numerical, calibration and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -254,7 +254,7 @@ Independent market/covariance and out-of-sample regression validation was not es
 
 ## Evidence
 
-- [LMM product adapter](../../../../finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs), [LSMC/numeraire kernel](../../../../finstack-quant/valuations/rates/src/swaption/pricing/lmm_bermudan.rs), [product defaults](../../../../finstack-quant/valuations/core/data/defaults/product_mc_defaults.v1.json), [shared metric registration](../../../../finstack-quant/valuations/rates/src/swaption/metrics/mod.rs).
+- [LMM product adapter](../../../../finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs), [LSMC/numeraire kernel](../../../../finstack-quant/valuations/rates/src/swaption/pricing/lmm_bermudan.rs), `product defaults`, [shared metric registration](../../../../finstack-quant/valuations/rates/src/swaption/metrics/mod.rs).
 - [Numeraire tests](../../../../finstack-quant/valuations/rates/src/swaption/pricing/tests/numeraire.rs) compare single-exercise terminal-measure estimates and a co-terminal lower bound using shared process primitives. Inline adapter/kernel tests locate contract gates, parameter shape, grid and sampling checks. They were not executed and do not qualify the low-ITM fallback as unbiased.
 - [Andersen/Piterbarg](../../../REFERENCES.md#andersen-piterbarg-interest-rate-modeling), [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) and [original LMM and discretization references](../../../REFERENCES.md#displaced-lmm-and-terminal-bond-pricing) give provenance. The observed factor shape has no independent fit qualification. The existing calibration routes include [Rust](../../../../finstack-quant/calibration/src/lmm.rs), [Python](../../../../finstack-quant-py/src/bindings/calibration/mod.rs) and [WASM](../../../../finstack-quant-wasm/src/api/calibration/mod.rs).
 
@@ -296,7 +296,10 @@ Independent market/covariance and out-of-sample regression validation was not es
   error `25`. An interval computed from two headline errors would
   not include the measured pairing covariance.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/rates/src/swaption/pricing/` and `pricing/tests/lmm_bermudan.rs`. LMM Bermudans enforce consistent physical co-terminal schedule gates (including valuation-origin exercise), explicit displacement and factor loadings, two-phase train-then-price LSMC with continue-only sparse-ITM handling (no future-payoff lookahead), held-out pricing, and paired curve risk.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

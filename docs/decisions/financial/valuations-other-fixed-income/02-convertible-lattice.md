@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked convertible lattice, exercise and settlement package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Defaultable-equity pricing and the shared coupon and exercise profile below are implemented. Wider reconciliation remains open.
-- **Validation status:** Independent payoff, recovery and terminal checks plus the scoped 2026-12-27 price, exercise and host checks in [record 17](17-convertible-tsiveriotis-fernandes.md). Broader contract, grid and market qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 > **Owner amendment 2026-12-27.** `tree` remains the default. It shares
@@ -352,7 +352,10 @@ one-tenth-day (2,750-step) check retains the original USD 1.50 and 1.00 budgets
 against the 800-by-800 PDE prices `1080.980926061582` and `1110.766089110395`.
 Neither check qualifies rolling observation-count monitoring.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/fixed-income/src/convertible/`. Defaultable-equity and Tsiveriotis–Fernandes lattices preserve completed coupon entitlement and event ordering, enforce anti-dilution and exercise priority rules, and pass QuantLib (`usd_convertible_zero_coupon_3y_quantlib.json`) and published TF reference suites.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

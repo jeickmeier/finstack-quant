@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-03-INTEREST-RATE-SWAPS
 - Decision status: **Accepted — complete checked interest-rate swap cashflows and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, calibration, margin and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -173,7 +173,7 @@ The accepted decision keeps quote replay and direct zero-curve risk as separate 
 
 ## Evidence
 
-- [IRS types/conventions](../../../../finstack-quant/valuations/rates/src/irs/types.rs), [cashflow projection](../../../../finstack-quant/valuations/rates/src/irs/cashflow.rs), [PV](../../../../finstack-quant/valuations/rates/src/irs/pricer.rs), [annuity](../../../../finstack-quant/valuations/rates/src/irs/metrics/annuity.rs), [metric selection/par](../../../../finstack-quant/valuations/rates/src/irs/metrics/mod.rs), [DV01](../../../../finstack-quant/valuations/rates/src/irs/metrics/dv01.rs), [convexity/cross-gamma](../../../../finstack-quant/valuations/rates/src/irs/metrics/ir_convexity.rs), [margin](../../../../finstack-quant/valuations/rates/src/irs/marginable.rs).
+- [IRS types/conventions](../../../../finstack-quant/valuations/rates/src/irs/types.rs), [cashflow projection](../../../../finstack-quant/valuations/rates/src/irs/cashflow.rs), [PV](../../../../finstack-quant/valuations/rates/src/irs/pricer.rs), [annuity](../../../../finstack-quant/valuations/rates/src/irs/metrics/annuity.rs), [metric selection/par](../../../../finstack-quant/valuations/rates/src/irs/metrics/mod.rs), [DV01](../../../../finstack-quant/valuations/rates/src/rate_bucketed_dv01.rs), [convexity/cross-gamma](../../../../finstack-quant/valuations/rates/src/irs/metrics/ir_convexity.rs), [margin](../../../../finstack-quant/valuations/rates/src/irs/marginable.rs).
 - [Compounding accuracy](../../../../finstack-quant/valuations/rates/tests/irs/test_compounding_accuracy.rs), [cashflow reconciliation](../../../../finstack-quant/valuations/rates/tests/irs/cashflows.rs), [par-rate tests](../../../../finstack-quant/valuations/rates/tests/irs/metrics/par_rate.rs), [margin tests](../../../../finstack-quant/valuations/rates/tests/irs/integration/margin.rs): formula, lifecycle and risk invariants.
 - [Ametrano/Bianchetti](../../../REFERENCES.md#ametrano-bianchetti-2013), [ARRC](../../../REFERENCES.md#arrc-sofr-users-guide), [ISDA](../../../REFERENCES.md#isda-2006-definitions).
 
@@ -216,7 +216,10 @@ risk fixtures still require qualification against resolved schedules, the
 complete live market basis, the accepted replay and margin contracts,
 and the host surfaces.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/rates/src/irs/`, `swap_legs.rs`, `overnight.rs`, and `rate_bucketed_dv01.rs`. Hand-built floating swap legs align fixing-calendar defaults with index conventions, remove implicit spread-only fallbacks, and verify QuantLib parity (`irs_5y_usd.json`) and SIMM IR subcurve delta extraction.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

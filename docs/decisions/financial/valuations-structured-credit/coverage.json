@@ -1,7 +1,9 @@
 {
   "scope": "valuations-structured-credit",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
+  "audit_date": "2027-01-01",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
   "records": [
     {
       "id": "VALUATIONS-STRUCTURED-CREDIT-01",
@@ -125,14 +127,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Facility borrowing-base/cushion/utilization formulas, lender/residual IRR and generic curve/spread risk dispatch.",
-      "sha256": "ecd6d4aad3199d3a4706171ddfeeb28c920f8fe04e466c2abfa9566fa8085695"
+      "sha256": "505eddfc4d88f03cebce036a8b3fc030a307345b3ca553c06a7fb6f73927b26f"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/asset_backed_facility/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Module declarations and public facility re-exports only.",
-      "sha256": "92d6b1fbdd4414725fb70827afc341a02334c4c0c788981534e0793de42b7687"
+      "sha256": "be2dc69d124406e0588d035a323d88f99fe854f239b2b1f95083befd85a5907f"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/asset_backed_facility/pricing.rs",
@@ -144,7 +146,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "Synthetic two-class deal, draws/readvance, term-out, commitment fee, lender cashflows, IRR and valuation.",
-      "sha256": "c008186858c575f88dc41f063990760d185e246a661962b179c3757323b9f229"
+      "sha256": "f01919bfccb18fc634e684262826779a3111b66c60c35f41a0251ee8d8f3a1f8"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/asset_backed_facility/types.rs",
@@ -153,7 +155,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-19"
       ],
       "reason": "Facility term validation, effective revolving/repayment dates and initial borrowing-base evaluation.",
-      "sha256": "fb8e44b9e1565bb495589af04c915e5f78995ee1e024db967f9e53266a91de73"
+      "sha256": "0a7b5b67d23afcabd33ce156b06c16633a8dedbde9fd1ab29eea55eec6e6dbd7"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/metrics/mod.rs",
@@ -163,7 +165,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "CMO quoted-clean-price requirement and static spread/common DV01 metric dispatch.",
-      "sha256": "5475bdc98780808ac9abe82747e76f120a7f31059adba69ff5f3f6c9aa348fc0"
+      "sha256": "83f54fc2ed6a595c5d6093f8c4e54310a9805686a5eb479251c2801af6f9cdf3"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/cmo/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "d8325813512c1e2976aa368b975faf0efbcaf60cd9b0a450581e9d4b2db18ea9"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/metrics/zspread.rs",
@@ -173,14 +182,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "CMO quote-basis collateral/accrued setup and bounded continuous-spread Brent solver.",
-      "sha256": "beeb4f51d15ad183035c325548725d05b2ae8cddd2e6a65be813a0d9eaa5fea0"
+      "sha256": "040f45f5b63ef35dd2977da9534ba9fe9718f33d4e61864b020e61404116cef4"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "CMO module declarations and public type/algorithm re-exports.",
-      "sha256": "7ebfd6430cdfb675d181e418e76aaa470ae8732baf4f75cf2931ac50abf23bf1"
+      "sha256": "29fa54eb4841e51274fcd5fcf55590757a07c58312139bdbbddf0adc1393fa79"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/pac_support.rs",
@@ -189,7 +198,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-18"
       ],
       "reason": "Persistent dated PAC generation from endpoint-collar collateral principal and schedule lookup/validation.",
-      "sha256": "fac23e509bf4b321b0a58ba83ae133f12e3f5fbf5feea727e7a63ff59bc639ca"
+      "sha256": "cc53a7f0f333ddde9642250fe566d7045578a92b0bc1daf1ef8544655938c7ee"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/pricer.rs",
@@ -198,7 +207,21 @@
         "VALUATIONS-STRUCTURED-CREDIT-18"
       ],
       "reason": "Explicit/assumed collateral resolution, full-waterfall reference-tranche projection, classification and PV.",
-      "sha256": "91be1169893a759e75e5f37726b739ff06ceae90b5abaf4158d9865105580e11"
+      "sha256": "671bc63772d4824cadd93cf2b823dfd6ec131e7e2f53a75da8ec74dac53077fb"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/cmo/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "f0ca795dc6e6f6b56b9e2450b3a30957c9ae2fef77a75e83f2a27de086d99942"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/cmo/tests/waterfall.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "760755b5cb6419640ac811b99e978f9ae26d0e73be31205d19ee13c2e1b6a15f"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/types.rs",
@@ -207,7 +230,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-18"
       ],
       "reason": "CMO class behavior, balance/priority validation, collateral constraints and reference-tranche selection.",
-      "sha256": "f6312febe67bbe4392a720d45d93df70357b9e521b08cafaf4c45c96f4bc8375"
+      "sha256": "e3a2435a78a76ee262a1362dfc78e799585ee96d60491a566da9732420996eee"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/waterfall.rs",
@@ -216,7 +239,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-18"
       ],
       "reason": "Priority interest/principal, funded accrual, PAC/support and IO survival plus principal attribution.",
-      "sha256": "1a9cfc973cda71e62c945a52e6a69e215773603c9f62771013e86ff8e09e08c4"
+      "sha256": "ce6c588da2dbeb0161aaebc296e6c1e61c88e30068c9cf2313d11e07e3dd12fc"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/family.rs",
@@ -229,14 +252,21 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Deterministic/stochastic model registration, seeded deterministic run and published MC risk ownership.",
-      "sha256": "8d27dc7d2326f8db753d3ccc9796bec9fdae3831a357c3bfc226b2daa7fb7db3"
+      "sha256": "b85564f737f9ca3a76326a882e547d0a6b8337624e5fb58998740b39399da187"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/field_units.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "1ab66c366fc05dfe300ac2668e70331c5064ecf4428bbf9d6b0f5a0f92cb7438"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/lib.rs",
       "classification": "support",
       "records": [],
       "reason": "Crate modules, public family/type exports and lint configuration only.",
-      "sha256": "244fd020635768cbf42414125d59e98b3e7b0d8dad521f273a3d2a792a47f32c"
+      "sha256": "2acf51ca0e1dd62d9d6773d098637faee6dc60dbf9d7b564cc4120d60c2ea3f5"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/assumptions.rs",
@@ -248,7 +278,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-18"
       ],
       "reason": "Embedded JSON registry with validated economic defaults, fee/preset lookups and cleanup threshold.",
-      "sha256": "7d02e6512c31804bdce40f9ff6a77853403ac9cdc4ffe3f061bd725f0f2ceb2a"
+      "sha256": "d45c8d6e57579a85c040d180ae1e23a8a6d1fc21e9e07ccd3b8df7e244449642"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/deal_specific/abs.rs",
@@ -258,7 +288,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "ABS delinquency, excess spread, payment/charge-off ratios and senior credit enhancement formulas.",
-      "sha256": "1ec7fcb32527a6290aae14466d59495bcd2222d8146850f99e2dff7c1cc96586"
+      "sha256": "fa36e16791dd6b3185d8047496ba80bce5d0a345cd8924dc0fe54e6a230fd3db"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/deal_specific/cmbs.rs",
@@ -268,14 +298,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Loan-level live floating/annuity debt service and NOI-subset DSCR.",
-      "sha256": "64c1fadd6d13c1a734bd2b3e1abd2c8fdd6a89961d7fcda83e76ba69bec47395"
+      "sha256": "614f773a55e5eaf1e20549fa39c4765ff687c1ae53d42d9a136e0938ce9b454e"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/deal_specific/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "ABS/CMBS metric module declarations and re-exports only.",
-      "sha256": "4bbef7276813de07734b7eec90650fbe60ba0a62ea48f99936954132390fc820"
+      "sha256": "b14358d08a2d2f529baf6fb72e3c98cb232bcfc68ca7de2003d811a056691768"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/finite.rs",
@@ -284,7 +314,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Financial-result finite guards for tranche/equity/OAS/scenario summaries.",
-      "sha256": "fa7296cffaf10a3d3b68081e3ac33c8f978aeb426cb4ef6afc900aaba766081a"
+      "sha256": "07341f4946e9bbaecc7a967b0cce38c940b40b8cd46034722c6ab0e7f4e1488c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/mod.rs",
@@ -295,7 +325,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Settlement-relative discounted-flow conversion, tranche/deal repricing scope and metric model registration.",
-      "sha256": "db74b312961e4f6454e0ca93c83e74171aca7a7c12bf4e5b8dd6643b9648086b"
+      "sha256": "7c615a647759c48c6776133a083f0b616efd1f1f780039763aefcfba3badcf68"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pool.rs",
@@ -306,7 +336,16 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "WARF/WAS/WAM metric fallback policies and model CPR/CDR annualization at pool seasoning.",
-      "sha256": "868d8aca833fc60e6d427f4180d891a1fc57ed65d795bc46a8078390fc9a6192"
+      "sha256": "28ad4fb70748ab2bfed9539f65447f911c038c47a4f69973df2105eedc0f7c15"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pricing/accrued.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-20"
+      ],
+      "reason": "Structured-credit tranche accrued-interest calculation on settlement basis.",
+      "sha256": "be70641b82f2360d29a46912b5511af032b7fbef7ad3dbf688679fb8107b79a4"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pricing/mod.rs",
@@ -316,7 +355,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Accrued coupon calculation from tranche or seeded deal accrual periods.",
-      "sha256": "6d3b0d0ffc58add9d1b1c2aec0b8d28995725b491080a02840c05ff8ebfba09e"
+      "sha256": "4db03c61db215cf368b3c6e79760cee5fc6bf18179e25a0457252ca8aaae774c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pricing/prices.rs",
@@ -325,7 +364,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "Current-face quote notional and settlement clean/dirty price conversion.",
-      "sha256": "b38d3d18b88e7701e9157981c646e043b1c0c4116f1a920b7e7b126b22ebe7bd"
+      "sha256": "f8d6f76d6597c6506472dfc71bda7e93d8ae349a88b9f9d6d403ce496062bd2c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pricing/wal.rs",
@@ -335,7 +374,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Principal-weighted WAL; tagged principal-kind absolute-value fallback and missing-input error.",
-      "sha256": "57ba403930e8192b5000607b77db71650b42084c6f5133c468661b46d4272730"
+      "sha256": "e443d5aae22b613ae3092dd0a0f08f9917726f3b9616a1bdd996cc09b91129be"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/quote.rs",
@@ -344,7 +383,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "Settlement validation, clean/dirty target precedence, current-face and accrued quote basis.",
-      "sha256": "f562922256276585b131692f973505880aedaa37429e46a560e0a8c4787956b0"
+      "sha256": "bde8f3c72de2922182187db43d5069b56478ce4b7aa73f831a5e15b29a372cd0"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "8894234d9d78a551f94b9dd3d09f7328bce9449e9261ca822fc3ff47017450c0"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/breakeven_cdr.rs",
@@ -353,7 +399,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "Tranche default-stress loss objective and bounded monotonic bisection.",
-      "sha256": "ed4283a5bdddb81f642436b85a3838a842961dffe5763afc4d7a1192545a76bd"
+      "sha256": "74deaa5f5d957e899ea89d68a0debd361e720ae82428c8fc476cf66c3da6fc1c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/convexity.rs",
@@ -362,7 +408,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "Fixed-flow symmetric ten-bp convexity and metric adaptation.",
-      "sha256": "afdb9db81411be69afd8dbae3820a69d8534f4c0231315c6a529f4f78031cdab"
+      "sha256": "3dba7be42bdcaf4576a4574fc0df4b0e5906745a6e9a87166dff1d86a3660df3"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/default01.rs",
@@ -371,7 +417,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "Annual-equivalent default bumps for constant/SDA/vector/timing/cumulative models and scoped repricing.",
-      "sha256": "e7a14ff21e05c95586de42d7918649d185176eca723abc37d7d0bd03a59958c8"
+      "sha256": "7d380143f3b1824dcc8f53beeec39b622e09161c3e91b081854e7d69820f0736"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/duration.rs",
@@ -380,7 +426,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "PV-time Macaulay and one-sided one-bp fixed-flow modified duration.",
-      "sha256": "1e0aeb24406f5e91618b294531f7ffd10977dd8fbc3e8c4d353c5bd92fd3c2bc"
+      "sha256": "930a5c019f29d9ce1a21de937e05ee003dc377b8a8f7b39b459d00e3e80fe76e"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/mod.rs",
@@ -389,7 +435,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "Severity-vector arithmetic effective recovery and risk module exports.",
-      "sha256": "3f02c848e50ebe734b3ac141877c8a5d2fa8c028cab2fe475b31e10bda02606a"
+      "sha256": "aac44c759eaafe7254dc4d4021d487395283153e1d4fbb2de043127b4a102d49"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/oas.rs",
@@ -399,7 +445,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "Separate OU/lognormal-credit OAS scenarios, stochastic DFs, cached-flow Brent inverse and sampling error.",
-      "sha256": "37128e89a5dfceee114de1b411eee54f33ef41cea63bbffca6bc0707f069c856"
+      "sha256": "401462945bdcd3c68c7d42a463e2a792f74c2ed226f46af3fb6ce5eeaedbc86d"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/prepayment01.rs",
@@ -408,7 +454,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "Annual-equivalent CPR/PSA/vector perturbations and repricing normalization.",
-      "sha256": "3a7e8a65a18bf4049a02b22044f9eb8f2809c5bca63fe9f6d650c67a01bdbe8b"
+      "sha256": "e8354017811045fa361c57a313cb1be4a506c554686ecb0a1c117529f913ed4c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/recovery01.rs",
@@ -417,7 +463,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "One-percentage-point recovery/severity-vector changes and scoped repricing.",
-      "sha256": "ca56eb618e2c067b6534af8bfdc399a0839133be30c8b5e6dce11e8a4d307a3f"
+      "sha256": "12de2560c6f247a1ba47047984faf5ea8623f1c534f48871bdb83a219121de3d"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/severity01.rs",
@@ -436,7 +482,17 @@
         "VALUATIONS-STRUCTURED-CREDIT-21"
       ],
       "reason": "Continuous spread inversion, CS01, discount-margin validation, spread convexity and time-distributed buckets.",
-      "sha256": "214667c2300e2e978f9aaddde10b6db565849bb8237e79c772b2bd25e8cfdec5"
+      "sha256": "ac8ec1a13548b76a7fa4ed4cf6576aac231ec249663f4bf642fcbd4c08f468df"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/stochastic_contrast.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-15",
+        "VALUATIONS-STRUCTURED-CREDIT-21"
+      ],
+      "reason": "Deterministic-versus-stochastic valuation contrast diagnostics.",
+      "sha256": "48fe9260388bf69048deedfbdbc558ebe09934d712791741ccb76893496fecab"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/ytm.rs",
@@ -445,7 +501,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "Configurable compounding, tranche day-count selection and Brent yield inversion.",
-      "sha256": "359aea2b25d9b6380c989a5627f14af982e27e32afa13d89960e9e144c657e18"
+      "sha256": "64090bdc71abcd095dd5ffd318c481b5c4eb1adce6d63d1aad122a379f24bac7"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/scenario.rs",
@@ -455,7 +511,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Capped deterministic scenario grids, model overrides, tranche summary aggregation and finite checks.",
-      "sha256": "5551db09e52889c23f97de552b6dd3341e2c3caafffea860515855e599beef00"
+      "sha256": "ff4cdef1b7c513bc61a8ca645de02ce4c4edd12430adfcb639128f381f06062c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/summary.rs",
@@ -467,24 +523,44 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Call/maturity separation, reprojected curve sensitivities, quote/yield/spread summary and equity return calculations.",
-      "sha256": "0d891bedbcfb5e8658575a80c1cc9ed03f382ffd51d20ca78ecc1eac1a72d606"
+      "sha256": "f17231e8e2f315e06740234aecff5181197b271a761f3adf962f722d8c8b21a8"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "1abe2f7897ab5159ec4b6960988722ff39939b2992106b7e6656a672ab9bcc16"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Structured-credit public module facade and re-exports; no calculation or selection logic.",
-      "sha256": "87db163cceafdeaab2506f39cc2f8c1265246f758c5f0cd7e433c5bbccaf3bca"
+      "sha256": "8250406509a80bb3ce81d5802c8b8c6e7b24431e38f49b49c143f533595aa2b3"
     },
     {
-      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage.rs",
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage/evaluator.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-STRUCTURED-CREDIT-12",
-        "VALUATIONS-STRUCTURED-CREDIT-19"
+        "VALUATIONS-STRUCTURED-CREDIT-12"
       ],
-      "reason": "Production OC/IC/borrowing-base ratios, collateral adjustments and principal-order cure sizing; not a test-only file.",
-      "sha256": "8df8a19f9eb9b6b6da204af4f46890b28f3d3ef286dcf8daac8b6fb8611f3f31"
+      "reason": "OC/IC coverage ratio evaluation and exact cure diversion calculation.",
+      "sha256": "9b99bc49174c116064327b6598e731ed235dd9fd844eb7b06af6b52a1f24839c"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "8427e656fd37503e0677788a12df3266915e86052d9d523edffb8626018ecd9b"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "a8a10a7edb2206e32a72c791cd5793e85aafeac7b4a2caa7ddbb305e4ae4c34c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/mod.rs",
@@ -494,7 +570,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-03"
       ],
       "reason": "Public run_simulation lifecycle validation and deterministic pool-source dispatch.",
-      "sha256": "da8b06c9971eaa8f63e109ac4789c71d3a6470d81ee2730d88fb113ad96ea7e1"
+      "sha256": "ed68a9c8420e2a26ed7c4c18b81fa2714cd31c043200c03b0b70d1cb0d237155"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/resolve.rs",
@@ -505,7 +581,16 @@
         "VALUATIONS-STRUCTURED-CREDIT-13"
       ],
       "reason": "Live waterfall edits for AFC, step-down/shifting weights, target OC, carryover and accumulation.",
-      "sha256": "2165282b24193d20e2aedf251778aeb68b56c2ea52486ac1654866059ab253f6"
+      "sha256": "dfdbafb56b24b6db672e3bd6a3374366b0599661211cb033b112aed83efec4ce"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/run.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-01"
+      ],
+      "reason": "Structured-credit deterministic and stochastic pricing dispatch.",
+      "sha256": "2d29f1eedae6458a56273a2f04da285e6248f6797a98f2b9b9ce1173f4bd4798"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/conservation.rs",
@@ -514,7 +599,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-10"
       ],
       "reason": "Cash conservation threshold and reinvestment-principal recycling.",
-      "sha256": "953fb93e1a73e5546be6ab66ccee273306a8bbac08f7e4b61e9829d17a698bf7"
+      "sha256": "4262ab26000bb2ac9625cc74cad1d41b77e860fb8825cb6729be66fce05049d1"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/delinquency.rs",
@@ -523,7 +608,16 @@
         "VALUATIONS-STRUCTURED-CREDIT-04"
       ],
       "reason": "Monthly delinquency migration, cures/modifications, arrears and advance repayment state.",
-      "sha256": "7b2557434dd0308f9f9fd884e3a444623cc256028e8b77d1c5417237a51b7cd3"
+      "sha256": "e92feb8ef34de890019d2e53bfe96272d8f7326ca8b2ec507c0deca83407c32d"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/diagnostics.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-22"
+      ],
+      "reason": "Structured-credit cashflow ledger reconciliation and waterfall diagnostics.",
+      "sha256": "7463fac7b2ae34f850e479f90c677d133827d178da67847c5ca3607281d26159"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/exercise.rs",
@@ -532,7 +626,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-09"
       ],
       "reason": "Collateral call/put rule selection, refinancing threshold and candidate yield comparisons.",
-      "sha256": "0f4efa609096c88ae7e803545d446f116bb169e1b4a61d028a1ff9fac0cbf79f"
+      "sha256": "10e36f735bce01efd77e59be2ade8ae9a4d64128c6933fc8d61c75b5beca4cbc"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/hedges.rs",
@@ -541,18 +635,50 @@
         "VALUATIONS-STRUCTURED-CREDIT-10"
       ],
       "reason": "IRS interval cash netting, live notional scaling and hedge payment waterfall placement.",
-      "sha256": "977dd043717254b98037361be438a2070d4a47758bedabc7103427908bbdc565"
+      "sha256": "e0367739050dc93cf6c52b69e86fb9abb89a5ad65ec46f10d7ff65daa5390e77"
     },
     {
-      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows.rs",
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "d77f259753f18d9786dfb74ac6349b63fe34c861ab4debfef7a950934e22095e"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/period.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-STRUCTURED-CREDIT-08",
-        "VALUATIONS-STRUCTURED-CREDIT-09",
-        "VALUATIONS-STRUCTURED-CREDIT-16"
+        "VALUATIONS-STRUCTURED-CREDIT-08"
       ],
-      "reason": "Prepared contractual schedules, opening balances, hazard/default exposure, exercise and capped draw funding.",
-      "sha256": "60c0bd252509beec0d6ca56fc3c0dcdf5b074fb8ab977bebdb4419773f0102b7"
+      "reason": "Contractual instrument collateral schedule, hazard/recovery, and period cashflow projection.",
+      "sha256": "3131780e8fda416b5e6d1972205de80b456feb1b1505433fb571c7b905c7905a"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/schedule.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-08"
+      ],
+      "reason": "Contractual instrument collateral schedule, hazard/recovery, and period cashflow projection.",
+      "sha256": "2afd8f5f9ec9a0c1f320c8e69a98237ad76d821c2087c4931aa391454cc61a1e"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/source.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-08"
+      ],
+      "reason": "Contractual instrument collateral schedule, hazard/recovery, and period cashflow projection.",
+      "sha256": "07a255806f351cf70f3c0df19fcad0e2a34a1f8e36d39264d0d9f3b683c3c592"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/types.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-08"
+      ],
+      "reason": "Contractual instrument collateral schedule, hazard/recovery, and period cashflow projection.",
+      "sha256": "e0fdd226809caac074241106fbe9adf7d4c41d3dfe94f0bf1bc2d32a81c59855"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_paths.rs",
@@ -565,14 +691,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-17"
       ],
       "reason": "Path-specific per-name defaults, floating/exercise shifts, CIR/OU utilization and draw-spread counterfactual replay.",
-      "sha256": "75dee1c1b55537fb1d144665921127fef05f1dfdc11ee5b1fc7a160aad839671"
+      "sha256": "810c126e1ef179e21febc9b9fd32fff9ef95c6ff79436ddd7906090229af1508"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Simulation module wiring/imports and exports; algorithms reside in the named children.",
-      "sha256": "e5ff2bcc38ce40cbd45faf6aabed4c89c2388fb8803e1b2581815ddbc90ee451"
+      "sha256": "979de2295e3f1afac7a76c746ffbfa189816e1116ff920e3b26ddaf0dfd1e4cc"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/orchestration.rs",
@@ -585,7 +711,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Schedule preparation, period sequencing, initial state, cleanup/call tests and terminal account/recovery closure.",
-      "sha256": "b7622b08da537b2c57258075acca07637f057c532aeddb668dfe5ea5445552f7"
+      "sha256": "f01021b43994e1c5b85d6f38e52498626a704d9df6bdeb68289979b145b18eb3"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/period_helpers.rs",
@@ -596,7 +722,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "Contractual versus adjusted dates, float fixing/projection, live AFC rate and coupon accrual.",
-      "sha256": "e7d716f51115fbd49c551fb3ff17393f7bb80f51f793a552c553c697e7b311d7"
+      "sha256": "93c78e8f210c2487b5138b5c61b421f5787480313b029e39383c1f27bbeefd54"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs",
@@ -608,7 +734,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-17"
       ],
       "reason": "Deterministic/stochastic/OAS flow-source dispatch, monthly survival aggregation and per-name/default-recovery coupling.",
-      "sha256": "540cb41465585dc563361ae5dc73896e3e2dcd02cc78cb1288ea714255d5af25"
+      "sha256": "4293d5d1b77d1da32d2712202989fd58c56a79c1474f4c3d1f20878bba461782"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flows.rs",
@@ -621,7 +747,17 @@
         "VALUATIONS-STRUCTURED-CREDIT-07"
       ],
       "reason": "Statistical asset recursion including default/prepay ordering, annuities, NPL/CMBS/card and servicing branches.",
-      "sha256": "4a5f54b883e92dcc22bb094b6afc203ffb9fb42aba5bf3efb636a4cc9b7df1a4"
+      "sha256": "9c6ef4e1a07a670ea350e3b3a12f7d24c48bfabcdceed9f42f52a484214fbf6a"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/recovery.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-03",
+        "VALUATIONS-STRUCTURED-CREDIT-14"
+      ],
+      "reason": "Cashflow buffers and timed recovery/loss queue accumulation, maturity settlement and pending claims.",
+      "sha256": "5a830c084c5ab717555ac1a6b1b754eb84a9497f19fb06ccabb4df7ca419b954"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/reserve.rs",
@@ -630,7 +766,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-10"
       ],
       "reason": "Reserve interest, target/release and reserve-funded cash shortfall handling.",
-      "sha256": "1771396db4fe11838eed7e4fb79238953d7b41249fe5fa99ede52ea101fa73b1"
+      "sha256": "5bf62869e2b7223c927a09a5122062b49e636a14860490f4c3412f0f2fa0aff0"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/cash.rs",
@@ -642,7 +778,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-19"
       ],
       "reason": "Period draws, collateral/recovery cash, reinvestment purchase sizing and cash-account transformations.",
-      "sha256": "7bac51a86843ca506cf25bc5d8ed07fe4826abf4c84a6ac025307e1c92010c7c"
+      "sha256": "20561ce0b2c00184aae06513aaefb5e9cbfdc02af1948873893c855a77a3dd44"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/losses.rs",
@@ -653,7 +789,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
       "reason": "Incremental junior-first writedown, pending-default collateral values and persistent amortization triggers.",
-      "sha256": "d40dd84d54b65dcfb5c514937caa7dd355653737f10a3500895cd274f5a998cb"
+      "sha256": "df8cb45ed3daca10e0a981448ef066f1e48e1a852526cdc886c88e92682591ff"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/mod.rs",
@@ -667,7 +803,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
       "reason": "Financial order of period operations and assembly of flow/loss/waterfall/record stages.",
-      "sha256": "c83258d87957378ca96ac5bed5aef90a5b5cb09401101159c2668f9b797624db"
+      "sha256": "13ad4df1a023f2f37d2de1cc2f7aa394b4c421bfa09f4369b60f9f7885435472"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/period_waterfall.rs",
@@ -679,7 +815,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-13"
       ],
       "reason": "Per-period current claims, rule resolution, funding and waterfall execution.",
-      "sha256": "be4446465e33f046fcb99bb0e1caf91ee89a9e385f89b2a415763a5ca3d85d5a"
+      "sha256": "d06d53694e55443c485b29884f960f9a13ecf68dc20b88e1a4d0645120b0bf17"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/record.rs",
@@ -690,7 +826,24 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Recorded principal/interest/PIK/deferred/writedown and diagnostics after allocation.",
-      "sha256": "bdeb3e4ff2c13c85a1932c87d10ddb36e86bace4acdda3ed0cf086571d5e755b"
+      "sha256": "490bea87c73ccb7d14614b5c9bf1386480fcb515328f18b8dcd090d3b98f1a61"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/step.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-03",
+        "VALUATIONS-STRUCTURED-CREDIT-13"
+      ],
+      "reason": "Single-period collateral evolution, delinquency, loss recognition, and amortization step.",
+      "sha256": "dcfa2f216bed58502e356453230e4fc3f0c47b422d770b2127da4edfa635ce1c"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "20fe7de17bcaba6c7974e8ef89a84ebf2924a304b83dd0c34e70bc54546138e3"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/state.rs",
@@ -704,7 +857,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Opening pool/note/default state, trigger metrics, diagnostics and credit-enhancement snapshots.",
-      "sha256": "b1e50327cf30e4f728e5ccbb65d3f0e0ddc563eefb289ceb7df70d9c87ef6049"
+      "sha256": "f7596e96bcae94cef5610024a40efbfce67bd645b16506cae81e6531e4006354"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/tests.rs",
@@ -716,7 +869,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
       "reason": "Test-only cases for accrual/calendar, trigger, reinvestment and terminal behavior; no production algorithms.",
-      "sha256": "8bae3a1816265d5ec959587da030584ff8d6d80274b152357ec1f616b334493d"
+      "sha256": "a425d9f13ff45576f41d4182a1a7574befd44ce5c91b2f6f363c01c3489dd5e7"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/triggers.rs",
@@ -726,7 +879,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-13"
       ],
       "reason": "Stateful breach/cure hysteresis and waterfall/reinvestment/acceleration consequences.",
-      "sha256": "5f1eb393aa975f0fa912a172dfe6b0020745484da748b8ac4cb84ec194cee71a"
+      "sha256": "65d7c5a653efcebc7674b3a6049d1c94d9bd179969081d77090233a76c0650bf"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/calibrations.rs",
@@ -736,14 +889,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-15"
       ],
       "reason": "Named embedded stochastic prepay/default/correlation preset construction; no fitted calibration optimizer.",
-      "sha256": "114dc879ae5c97f242cfa0075da10282a7d0cfaa5aa715e72d9cf56c5193f178"
+      "sha256": "d0aa437b9414409e0cee370d1964c64714f2d9bddd2645355e6a3f2698f80b93"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Stochastic module declarations only.",
-      "sha256": "def91ab92d93fb80bfd1108788e92311c843ccbcc6988867e82d30c99ab6c171"
+      "sha256": "81e4e17bb5a96085b9efd13ed3bab5335de677e949020be142b571f5d833cf32"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/config.rs",
@@ -753,18 +906,66 @@
         "VALUATIONS-STRUCTURED-CREDIT-15"
       ],
       "reason": "Scenario defaults, latent-factor selection carrier, granularity and seed/refinancing configuration.",
-      "sha256": "ce60d35404be0cc5a00144d07ac27f231ae8c5091301009b8a56f98758595371"
+      "sha256": "8389a1071f1655f311b1ce755fe7aa8dbfa89af189e3a8fffba5ca0d61f47fcb"
     },
     {
-      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine.rs",
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/capture.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-STRUCTURED-CREDIT-15",
-        "VALUATIONS-STRUCTURED-CREDIT-16",
-        "VALUATIONS-STRUCTURED-CREDIT-22"
+        "VALUATIONS-STRUCTURED-CREDIT-15"
       ],
-      "reason": "Complete MC path generation/coupling, antithetics, waterfall evaluation, draw counterfactual and risk statistics.",
-      "sha256": "59fe156af62b8e130d5f4cc486b13de34f0fa215c1b6c2cc8c93442afb1eda1f"
+      "reason": "Stochastic multi-factor waterfall simulation, path capture, and loss/PV estimation.",
+      "sha256": "05ec0b7a43393756d8d3176c97281b36849f9b34083ddd3bd2742b11b78d8223"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/collector.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-15"
+      ],
+      "reason": "Stochastic multi-factor waterfall simulation, path capture, and loss/PV estimation.",
+      "sha256": "76559a8cfa0f97eda9f2729aaec1d579df28073b81e00a740701d3dec9eb548d"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/factors.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-15"
+      ],
+      "reason": "Stochastic multi-factor waterfall simulation, path capture, and loss/PV estimation.",
+      "sha256": "719c60ecd53a40fc898df048ba08415a4768031dbb9081b610ff0c06eab6035c"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "9a05365a45bc8f6342be030679c3b7c45c739736d31efee7df841f7117fe3665"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/path.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-15"
+      ],
+      "reason": "Stochastic multi-factor waterfall simulation, path capture, and loss/PV estimation.",
+      "sha256": "6d48cb97979f1719c705bb2ef754236060d0ad76bb59bb6c73796f4a97f65e9e"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-15"
+      ],
+      "reason": "Stochastic multi-factor waterfall simulation, path capture, and loss/PV estimation.",
+      "sha256": "381bd2c1b5f91e38c0a4d50323e6e73f05e1e845df653bd34e192cf23a237103"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "9c00bc0bc0eb4eaf6c13a1c2b647c905049d173709c4c3d8ad7fd8060c0f29e6"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/mod.rs",
@@ -774,14 +975,48 @@
       "sha256": "cb040bd2fc2fc66a7534fc657ba60bca8a89181339b177e552bb4641492ad2ed"
     },
     {
-      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall.rs",
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/allocation.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-STRUCTURED-CREDIT-11",
-        "VALUATIONS-STRUCTURED-CREDIT-12"
+        "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
-      "reason": "Cash-source/claim allocation, coverage diversion, sequential/capped pro-rata integer-unit rounding.",
-      "sha256": "6363191617b8e09d11baa7ac438bac65f84d7770408434a3437ee7c85dfc8c87"
+      "reason": "Waterfall priority allocation, payment execution, fee/coupon rounding, and loss booking.",
+      "sha256": "bb20cf065822c4e0b484dc038f585da54b8a84a9f01c9f406b149552683a16ee"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/execute.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-11",
+        "VALUATIONS-STRUCTURED-CREDIT-14"
+      ],
+      "reason": "Waterfall priority allocation, payment execution, fee/coupon rounding, and loss booking.",
+      "sha256": "2d35cda10e91a73aefa251688e2f6def7169098d8165627643ba7517dbfbb861"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "c9f67554f0eddb0fa52391545d7881fa6a942472e276e285862e59212cd69f0a"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/payments.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-11",
+        "VALUATIONS-STRUCTURED-CREDIT-14"
+      ],
+      "reason": "Waterfall priority allocation, payment execution, fee/coupon rounding, and loss booking.",
+      "sha256": "0e92282ba791ad3068fd41747c9b0295675d41ed59fa1be8785e1763301e6b41"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "cacc295fcfa9e013eb68b4cfb1fb49a700e3f01ba8eb60e32eec841f2fd04bea"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/borrowing_base.rs",
@@ -791,7 +1026,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-19"
       ],
       "reason": "Advance eligibility, live delinquency/NPL adjustment and concentration-limit reductions.",
-      "sha256": "885da083bd5fc6d85615b298c19398dc959f443ce78846af42a29939a567ddfe"
+      "sha256": "f51f5e7e2442b2262ec5fdca3a7c3f81727515675c96fc71cc4198e346adb98b"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/call.rs",
@@ -800,7 +1035,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
       "reason": "Call date/scope/premium/early-amortization terms and validation.",
-      "sha256": "41308b2ce9b174e97cadcb00270acf700624edc04f162cc4803489db48b293a6"
+      "sha256": "26834a44d448803c04f4a1598d4fabc9ddce770c9d40d2603e41116d885437f7"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/card.rs",
@@ -809,7 +1044,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-07"
       ],
       "reason": "Card rate/share parameter domain and master-trust model selection.",
-      "sha256": "b6b839b5dc113dee42322d67b28011f559724be0600b7f03ba78a7979d191a06"
+      "sha256": "166b80d7753cbdbd48a2767cc5b069015923a56ac07c556e28c26a4775010e38"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/cmbs.rs",
@@ -818,7 +1053,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-06"
       ],
       "reason": "Balloon/penalty/workout specifications and financial-domain validation.",
-      "sha256": "51d6a5ac49ab8f5e3389db87bb2ab6b3cab9bc325721caa256bc1f091a75f600"
+      "sha256": "b7355e82a53ae7ee42768b5e8b05655394be7fc6a1a43d3321a9f488314fe5ed"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/collateral.rs",
@@ -830,7 +1065,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-16"
       ],
       "reason": "Instrument collateral, exercise policies, reserve conventions and stochastic funding terms.",
-      "sha256": "f01497cac3b6ed5a3b662f9df71efa9e0f753b8174685713ae14dc376ae43e2a"
+      "sha256": "28461f5fd4cbd4a857f31994262781967c33e6368dc3aa86a5668de15bfbc107"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/constants.rs",
@@ -839,7 +1074,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-20"
       ],
       "reason": "Numerical tolerance and initial bracket constants for spread/yield solvers.",
-      "sha256": "8ef1f08cb029ec3778129aa03b5e88f246e66513118bf57f09867d20fb1d65d8"
+      "sha256": "9c1f5aabf2cdbb20fb101c165a5da30081767ac019dc65f91e3cf201a916ad74"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/constructors.rs",
@@ -848,7 +1083,16 @@
         "VALUATIONS-STRUCTURED-CREDIT-01"
       ],
       "reason": "Family mapping, standard profile selection, dates and validated constructor defaults.",
-      "sha256": "80adccd8801597472c6c01a97e2b540a18f7e422f8c171ea6f9efa9079e668df"
+      "sha256": "c13a7020765d72f692d12d9294000eb5694db5d17356151fb4e6e9344e1a7ad6"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/deal.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-01"
+      ],
+      "reason": "Structured-credit deal container, validation, and schedule assumptions.",
+      "sha256": "8dd5d58ff7d4b9b7a9c5d09f506cc55874586825a53dcb5fd2c598d3cae057e9"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/delinquency.rs",
@@ -857,7 +1101,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-04"
       ],
       "reason": "Bucket transition, modification and advancing parameter validation and defaults.",
-      "sha256": "a270184cbdeabdbeb6eb901721b7d6214a02eaaa872b0e5903529fa1c3e43957"
+      "sha256": "bc6016e41fa2bb1d1a26b05f48b41dedd1de336d9f54eae8f7ecea419c5c39eb"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/draws.rs",
@@ -867,7 +1111,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-19"
       ],
       "reason": "Scheduled note funding and borrowing-base readvance term semantics.",
-      "sha256": "b5124645c69e4c81105cd575bc3d67abc691c9de08053f7345a46eb969c57048"
+      "sha256": "ff9e6f06ba42428adf8d02f974110914a1a49e5d2bba437b241fa7230725696b"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/enums.rs",
@@ -878,7 +1122,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
       "reason": "Deal day-count, amortizing-asset and loss-allocation/recognition dispatch.",
-      "sha256": "9e61a3689b70db761b6a905b83cdf08a85eb1851d67c9818ea093aa26c0bf3b0"
+      "sha256": "5d65e79b397a7b03140641b50d175e1e1ec2f524e840b0dbb17d2007b79b23d9"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/hedges.rs",
@@ -887,7 +1131,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-10"
       ],
       "reason": "Hedge notional/priority conventions and nested swap/currency validation.",
-      "sha256": "25f3c81c869a837190893634345af3bd64b9aba8ae55587ca3c2045e5271c292"
+      "sha256": "a30a5ca3d16c6086467524d004eaefa426c547a2094a781fac236553b18c044d"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/instrument.rs",
@@ -901,7 +1145,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Base deterministic PV, market dependencies, metric seeding, contract/domain validation and parameter replacement.",
-      "sha256": "4aec193e4e8b78d6e6dcb44e52ece404a82ea4486c2bcf116f87216194c56955"
+      "sha256": "ca525b34abc5cf25affa24b19fc73959be92b158b09c895ee2633a51516c1518"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/mod.rs",
@@ -915,7 +1159,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-15"
       ],
       "reason": "Public deal/credit model field defaults and optional economic-feature selection; not merely module plumbing.",
-      "sha256": "5f2b3334b7ae06650e0588afc6a6af1e0d061eae48225c69cd730fb831eba671"
+      "sha256": "fd37d58e75b513db032326ac57f6b3a9fa9594c90dbd266302c1645138eebf4d"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/npl.rs",
@@ -924,19 +1168,57 @@
         "VALUATIONS-STRUCTURED-CREDIT-05"
       ],
       "reason": "Resolution/reperformance/liquidation input domain and timing/cost validation.",
-      "sha256": "b3f88ebc27e2646cb5e877ae7f82b7a55ddbfe1ae68f3144e99e5dff2bef2ac3"
+      "sha256": "66c06fdbf0d96b4015b6d15d24a031e1a63159472689812cfbdcc2db51d7a999"
     },
     {
-      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool.rs",
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/analytics.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-STRUCTURED-CREDIT-02",
-        "VALUATIONS-STRUCTURED-CREDIT-03",
-        "VALUATIONS-STRUCTURED-CREDIT-10",
-        "VALUATIONS-STRUCTURED-CREDIT-19"
+        "VALUATIONS-STRUCTURED-CREDIT-02"
       ],
-      "reason": "Exclusive collateral normalization, representative-line conversion, pool statistics and reinvestment defaults.",
-      "sha256": "726db98ce7a77553c38de34c5637e5eba3b7b19e24188f81349b5954fc26b94e"
+      "reason": "Collateral asset pool representation, configuration, and normalized pool analytics.",
+      "sha256": "661892fa88643af6ad59736992265d2c22df5a249e46fd2ec5277348f7d63e86"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/asset.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-02"
+      ],
+      "reason": "Collateral asset pool representation, configuration, and normalized pool analytics.",
+      "sha256": "646ae6472fa1553307ff05655a9e3abe0eb59a1271b3ae50319e3db111af2438"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/asset_pool.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-02"
+      ],
+      "reason": "Collateral asset pool representation, configuration, and normalized pool analytics.",
+      "sha256": "b6365f9e2dd5e8e3fa93f905498078f5365b5844bc1838da923f9394885a7dfd"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/config.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-02"
+      ],
+      "reason": "Collateral asset pool representation, configuration, and normalized pool analytics.",
+      "sha256": "8e5c6685fa6b8877c55625c9a1cafe17a835b088f1b3b9b2b50609d54ee77127"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports, metric registration, or field-unit metadata for structured credit.",
+      "sha256": "16acced7248290a2dff4b49a66df983395838fce2b8fed4b91be15d4538c2ab0"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for structured-credit waterfall, collateral, and CMO pricing.",
+      "sha256": "31d540779f12a3414e27835215d41be60ed5c55367034b20c1287174a777f348"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool_report.rs",
@@ -946,7 +1228,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Grouped concentration/report aggregation and financial statistic selection.",
-      "sha256": "03bf7db7226a91cb259ac3c7b5cf4154c3a4c7ca735d2ea0e4c4244ea4ebb20a"
+      "sha256": "344b9354980aeab8a6d18476fd57da2b7618d7d9d811975c25152ca2a153646d"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pool_state.rs",
@@ -957,7 +1239,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-10"
       ],
       "reason": "Live pool balances/default amounts and state transitions supporting projection.",
-      "sha256": "22724f8e4aafcf142bdd25f349426478870478e620030e40ca3240ee799c6a22"
+      "sha256": "2cb5c7905152eefa480d5afae69e74168ae89e57b03df673b298f3e67405cac9"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs",
@@ -969,7 +1251,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Explicit stochastic dispatch/configuration and limitations, scalar correlation, seed, tranche projection/PV.",
-      "sha256": "487eb8156e80682948c4df947dac1f316d2e265760c5a68511f85aea1aac1536"
+      "sha256": "4dc75f7c7adf02918359c62a89d54dd0b8d6b1448507b9cd9d53ca31f7d2fab6"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/resolved.rs",
@@ -980,7 +1262,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-10"
       ],
       "reason": "Date/model validation, collateral normalization, recovery-claim and reinvestment domain constraints.",
-      "sha256": "c1ee115b6c0456f2cfccbe0941b4501ebbe6fa07c0484a7ca43bcbac63bd8d96"
+      "sha256": "9e1b28240fa2416ffc91ab1b96638a6f821b2d786c4c9ec9a676f59a3c21c282"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/results.rs",
@@ -990,7 +1272,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Accrued coupon formula, financial cash/noncash result channels and currency-checked table aggregation.",
-      "sha256": "0de5c856b6c9fd07a0a77cca53cbd2461b485f89905ae008853fb89b21fbd06e"
+      "sha256": "3462234235008cfde6e8b508610c6bb07d03608bfb8e7b74dfcef1c09e1f16ce"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/setup.rs",
@@ -1000,7 +1282,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-11"
       ],
       "reason": "Fee profile lookup and annual bp/fixed-money/incentive convention carriers.",
-      "sha256": "9c83db1e13d46251a14d771f74895b6d47a056d3b2c1f88a38e9530240c691d9"
+      "sha256": "77327d53b883cada88bd3561e25099c0af6e04cf8924b06c9520119fe8fda756"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/stochastic.rs",
@@ -1010,7 +1292,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-15"
       ],
       "reason": "Stochastic-state flags, family preset enable/disable dispatch and constant-default restriction.",
-      "sha256": "a97962f9bbb9d0a808803bed2e87d7caa003933a6d4da22f32be03aadb8552ed"
+      "sha256": "87935f33a8b0f3ead65fbe96662274e0dcc5749d8bef09e275d9aceaf4ab0a8e"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/structured_credit_impl.rs",
@@ -1022,7 +1304,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
       "reason": "Registry defaults, fee conversion, waterfall composition, custom-claim validation and loss-policy selection.",
-      "sha256": "5244b85a6e70dbd9fe645ba37e60883af9993f3771d8e59910e6538f11b2914e"
+      "sha256": "c27a66c6fca2735f602e5c0bae141495c47e4ae05284f2d6799f1d3308a45a79"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/tranche_view.rs",
@@ -1033,7 +1315,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Named tranche cashflow/PV/notional scope for generic metrics and model-parameter repricing.",
-      "sha256": "53366131818b9c7a29fd7c34c3940e726b7ccecf436fd76cd918129cfc6f187d"
+      "sha256": "6383bc38e9c8c015881b6e4eba5a1580d7331b0a0f3188c732593b6df4ba0100"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/tranches.rs",
@@ -1045,7 +1327,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-14"
       ],
       "reason": "Coupon/PIK/nondeferrable defaults, trigger hysteresis, capital structure derivation and loss fractions.",
-      "sha256": "aa68c7ab815de4267dba67325d421926871dc8c97f5402576c844a5557e48414"
+      "sha256": "4a50372d1b83507f42f71c4558643dac6293eb628ab19e7252df946c47a5483e"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/builder.rs",
@@ -1055,7 +1337,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-12"
       ],
       "reason": "Standard tier priority/funding construction, coverage placement and hedge-tier insertion.",
-      "sha256": "bcc58b1009e81d2065bf2b7ceaaa4c211c7427149a1b278c68041095fc42ed68"
+      "sha256": "88f8ffca374d83e1bd3ffa3d2a61d84aea1c81de998b2ea8d046ff1467455f3e"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/coverage.rs",
@@ -1065,7 +1347,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-19"
       ],
       "reason": "Coverage valuation/haircut parameters, CLO defaults, test placement/action and validation.",
-      "sha256": "ccb3bf009f6e9e1e575d38543c9b28476793ef57094950a308173ba48d323dc6"
+      "sha256": "89dd2cae96c0465049b917f80d7a0c9c876db5c78267c6f1dbead71289352c3f"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/mod.rs",
@@ -1075,7 +1357,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Payment/funding conventions, equity-hurdle XIRR/bisection and paid-recipient aggregation.",
-      "sha256": "a15f7b8bd4ce01a6343e1bdaf93b27d5c56ba2a18d109264a6420e0ce4a7ab11"
+      "sha256": "ebbca37a6e1d74d00cba049d08b950d6298bc45bc5b32fbb1008e9095de9b524"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/rules.rs",
@@ -1086,7 +1368,16 @@
         "VALUATIONS-STRUCTURED-CREDIT-13"
       ],
       "reason": "Rule domains, reserve/target-OC formulas and default optional-feature behavior.",
-      "sha256": "a71f6416a4500c05c85af4ae4cbe0ad26c49dadbb6329638112fb38fc0a2ecb9"
+      "sha256": "c47e99f64ecd8803ebf69dddcac8659c5ccc06a3eec0badcaf6d6df887bbc5c5"
+    },
+    {
+      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/spec.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-STRUCTURED-CREDIT-11"
+      ],
+      "reason": "Waterfall tier, trigger, and payment priority specification types.",
+      "sha256": "b57720d362f02f8d67b2ca23a43a87c0c72163314bea498371e50078e238152c"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/utils/amortization.rs",
@@ -1096,24 +1387,14 @@
         "VALUATIONS-STRUCTURED-CREDIT-06"
       ],
       "reason": "Stable level-pay annuity and remaining-period convention.",
-      "sha256": "8febce74a0993c4fb7ea5a1053e0c80c43699120127e9a710325a0cf78c77eb5"
+      "sha256": "b74c8fa72323ba4e17c6e721f5bb30fb4bdbce52ca3c2d6fbd55ab18e2999db6"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/utils/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Utility module declarations/re-exports only.",
-      "sha256": "aee96515e09ec92fbbc0b5ccdc5ad29f697a8144cd3b5ddd5980f1df0e092d55"
-    },
-    {
-      "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/recovery.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-STRUCTURED-CREDIT-03",
-        "VALUATIONS-STRUCTURED-CREDIT-14"
-      ],
-      "reason": "Cashflow buffers and timed recovery/loss queue accumulation, maturity settlement and pending claims.",
-      "sha256": "be686aa6c740ccffb87e528233319cc1e7dfb46e1e4e4db340e1b001a3b4a3cd"
+      "sha256": "7758d0e15b5cb0b467206bc6934e5bf69accde1ee5af6e453f9a17aa4d3b105b"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/utils/validation.rs",
@@ -1123,7 +1404,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-11"
       ],
       "reason": "Waterfall structural and recipient financial-input validation, unique priorities and references.",
-      "sha256": "0b2daba09198faabc542a5e7e24264f19079370f446fc97af2becbfbda19dd7b"
+      "sha256": "cc90dc76ba87737538e679cb626e1d079f6a5f6cbd27414228c62a7e0e2bfbd7"
     }
   ]
 }

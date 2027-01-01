@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-08: Contractual instrument collateral, hazards and liquidity
 
 - **Decision status:** Accepted 2026-11-15 — complete typed collateral ledger, collection cuts, credit and recovery authority, liquidity and dependency package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent dated eligibility, principal and credit, floating shock and funded default calculations checked. Production pricing, risk and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -129,7 +129,7 @@ Statistical asset rows are supported when detailed contracts are unavailable. Ex
 ## Implementation and validation evidence
 
 - [structured_credit/types/collateral.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/collateral.rs)
-- [structured_credit/pricing/simulation_engine/instrument_flows.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows.rs)
+- [structured_credit/pricing/simulation_engine/instrument_flows.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/mod.rs)
 - [structured_credit/pricing/simulation_engine/pool_flow_source.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs)
 - [structured_credit/pricing/simulation_engine/simulate_period/cash.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/cash.rs)
 
@@ -144,7 +144,10 @@ This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-
 
 - The asset original term from origination to maturity (`types/instrument.rs`).
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/structured-credit/src/` and Python/WASM bindings to implement the accepted contract above. Rust structured-credit tests, synthetic reference goldens (`goldens/data/valuations/structured_credit_refs.json`), and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

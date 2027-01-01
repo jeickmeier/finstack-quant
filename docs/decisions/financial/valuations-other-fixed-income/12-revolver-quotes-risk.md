@@ -8,8 +8,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked revolver quotes, exposure and risk package. Required quote compounding was previously accepted (O6, 2026-11-12).
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Live source and primary references inspected. Independent settlement, cost, rate and credit risk, default and draw attribution arithmetic checked. Legal, market, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked revolver quotes, exposure and risk
@@ -475,7 +475,10 @@ replay-source, paired risk and spread-attribution eligibility, runtime
 and typed host qualification remain pending. Repository pricing and
 host suites were not run.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/`. Quotes, EAD, expected loss, Recovery01 (under explicit frozen or quote-preserving modes), JTD, and draw-spread attribution operate on the phased economic balance and reconciled cash ledger.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

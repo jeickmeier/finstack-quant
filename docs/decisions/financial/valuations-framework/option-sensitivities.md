@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-11 — Native-model and common-random-number option Greeks, FX01 and surface buckets
 
 - Decision status: **Accepted — complete checked option and FX sensitivities package, 2026-11-13**.
-- Implementation status: **Observed, with reconciliation pending** across shared calculators, selected-model providers, reporting and hosts.
-- Validation status: Source and primary references inspected. Independent bounded stencil, quote-scale, FX direction and bucket examples checked. Runtime, financial accuracy and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked option and FX sensitivities
@@ -243,7 +243,7 @@ FX01 applies a fixed ±1% relative move to instrument-provided quote overrides w
 
 Analytic/pathwise/AAD Greeks are alternatives only where product providers implement them. Matching a production closed form or reusing a seed is useful but does not independently validate the stencils around exercise, barrier and volatility boundaries.
 
-- [fd_greeks.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks.rs), [option_greeks.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/option_greeks.rs), [provider trait](../../../../finstack-quant/valuations/core/src/instruments/traits/option_greeks.rs), [vega.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/vega.rs) and [fx01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/fx01.rs) contain the inspected implementation and inline behavioral/formula tests.
+- [fd_greeks.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks/mod.rs), [option_greeks.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/option_greeks.rs), [provider trait](../../../../finstack-quant/valuations/core/src/instruments/traits/option_greeks.rs), [vega.rs](../../../../finstack-quant/valuations/equity/src/vega.rs) and [fx01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/fx01.rs) contain the inspected implementation and inline behavioral/formula tests.
 - [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) provides common-random-number context; [Hull](../../../REFERENCES.md#hull-options-futures) provides Greek conventions. Neither establishes adoption of these particular grids, shock sizes or fallback thresholds.
 
 ### Independent review evidence
@@ -279,7 +279,10 @@ These are standalone arithmetic examples, including an analytic-versus-FD
 check on a smooth case. They exercise no Rust pricer, calibration, stochastic
 execution, lifecycle state, reporting host or production convergence.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks/` and `finstack-quant/valuations/core/src/metrics/sensitivities/bump_config.rs`. Monte Carlo spot Greeks use paired common-random-number stencils with standard bump controls; native quote-unit vega, sparse surface node vega, directional FX01, and separate local versus dated horizon theta are verified across Rust, Python, WASM, and golden suites.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

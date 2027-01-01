@@ -1,7 +1,9 @@
 {
   "scope": "valuations-framework",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
+  "audit_date": "2027-01-01",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
   "records": [
     {
       "id": "VALUATIONS-FRAMEWORK-01",
@@ -117,25 +119,7 @@
         "VALUATIONS-FRAMEWORK-19"
       ],
       "reason": "Numerical rate/survival/annuity thresholds, annualization and CDS-option quadrature/theta constants; consumer semantics linked separately.",
-      "sha256": "c6436ec6a987ef579a187c48c32ec488403f0e7d4db6e72c2bb720859e877c47"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/contract_specs.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-03"
-      ],
-      "reason": "Listed contract multiplier and tick validation, nearest-tick quote rounding and currency tick-value conversion.",
-      "sha256": "d975a6f0ce17a0f1a52a5e49ee8cc8a3d76e4aac0fb65bfd4665498c97d65862"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/error.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-FRAMEWORK-01"
-      ],
-      "reason": "Valuations diagnostic variants and conversion to core errors; no pricing calculation.",
-      "sha256": "e2bb77c96586988f3d8f7a81f658c0eafca5458e3317425778bc2e585adbfa6d"
+      "sha256": "4a6dea0fce7147751e3470edae33d5681b59c1c4ad3dc8927f76a1d60a67e150"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/breakeven.rs",
@@ -144,7 +128,7 @@
         "VALUATIONS-FRAMEWORK-13"
       ],
       "reason": "Breakeven target/config defaults, target-to-sensitivity mapping and solver-control validation.",
-      "sha256": "b75851016b10f9a8a154c8ca903902358cfa8212222682e41872034ef5b4f4d3"
+      "sha256": "a8538ce31f2e571508a5f1c2202ef3dd1aed7f06031bb4daa8ef971fb9eca58c"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/cashflow_export.rs",
@@ -153,53 +137,7 @@
         "VALUATIONS-FRAMEWORK-15"
       ],
       "reason": "Selected-model gate, per-row discount/survival/FX enrichment, balance metadata, compensated reconciliation and currency ladders.",
-      "sha256": "a37b64bfd7558609df25bdb28a9183c70905f9b537256c6528058c209d3d3388"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/common_impl/parameters/bermudan_call.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Call-date strict ordering, positive percent-of-par validation and exclusive lockout filtering.",
-      "sha256": "9db9d23c0747c017d1a7e1f66e57b6e91570c09aff80dbc0b5c9e990d8a18b2b"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/common_impl/parameters/bond_quote.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Tagged quote vocabulary carrying price/yield/spread values; inversion and conversion kernels live with bonds.",
-      "sha256": "09d190884c3dace991e2987437edfc789cdbd0fae081704f2e0c5ef1273af2d2"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/common_impl/parameters/merton_mc.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Ordered PIK step lookup, structural monitoring/recovery/grid constructor and embedded low-path calibration defaults.",
-      "sha256": "5b8b9b63bc300b6af8f2b53ac0a277e52f5519bd5be4af0ea25fb1bced587092"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/common_impl/parameters/underlying.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Equity/commodity/index routing validation and FX base/quote/curve presets; optional yield/duration defaults.",
-      "sha256": "608a49343cb64b7d44d16bd74a486e74208de8503d1292eb5313bad2b30eea80"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/common_impl/parameters/volatility.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-02",
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Shared Black-versus-normal model selector with Black default and exact canonical parser.",
-      "sha256": "68d4a2f9ff7293c651eb2d4a05b5fa61cdca3c543543cc85df03db5abfd925bf"
+      "sha256": "38080c6329a13d36e3492b558904bf6ee8f765f80e0c0197880f189c7947c89c"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/dependencies.rs",
@@ -210,7 +148,7 @@
         "VALUATIONS-FRAMEWORK-14"
       ],
       "reason": "Insertion-preserving role/descriptor deduplication and present ordinary-surface filtering used to select risk factors.",
-      "sha256": "c43645bf567f94dbaaade5e9d7bf3e5dad77d10cadf52d3b43030e632b3082e0"
+      "sha256": "37626022067d1bd80963e92bc970b66cf72127366493ec6618081fa730ea0753"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/envelope.rs",
@@ -219,7 +157,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Persisted schema marker, byte cap and bounded-loader diagnostic formatting; actual JSON loading/validation runs in core/family owners.",
-      "sha256": "bc907e43ab045bd88876d769cca4fb00238c0891733e1e3af60bdd426b66d03f"
+      "sha256": "c2da726b3e430c67dec683944e7861d8064df61b54fe58f06a9af22ad24df482"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/legs.rs",
@@ -229,7 +167,7 @@
         "VALUATIONS-FRAMEWORK-19"
       ],
       "reason": "Leg signs, fixed/float schedule mapping/validation, protection recovery boundary and TRS constructor-versus-serde compounding selection.",
-      "sha256": "5bed81acd39824c1ea7ea5378df8117b569f854beccc93347a50d073c310f740"
+      "sha256": "e3e33297d05fdf2509b4baa748f306ab79d8d341a1712a79098789a2111aaf6c"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/lifecycle.rs",
@@ -239,7 +177,7 @@
         "VALUATIONS-FRAMEWORK-15"
       ],
       "reason": "Validated pricing lifecycle, scenario adjustment application, and metric-context dispatch.",
-      "sha256": "41be5882a39ae93d9ad49a42baf560adb5f65c7b8249249b31c612086adefd8c"
+      "sha256": "a8e674f05ca910c3a334b92593ec8e6538db5a20ba20facea480a48a1192dbd3"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/listed/future_option/instrument_impl.rs",
@@ -248,7 +186,7 @@
         "VALUATIONS-FRAMEWORK-03"
       ],
       "reason": "Future-option expiry/exercise lifecycle, Black/normal and tree pricing, futures-style versus premium settlement, finite-difference risk.",
-      "sha256": "284c0288c8688d2055156ee038659d5958dd8e60dcf7ec247242cad7b1da2e6f"
+      "sha256": "6bffb09d104023b1c3a864b59e179999a2967e07e84479b53e4ba26c1a7b2a2c"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/listed/future_option/mod.rs",
@@ -257,7 +195,23 @@
         "VALUATIONS-FRAMEWORK-03"
       ],
       "reason": "Module declaration and public re-exports for common future-option types/implementation.",
-      "sha256": "a0d00226bd183c7d6b91e21f868c5e87293d6ffbd08b1503eb4deb3827f7e1a2"
+      "sha256": "fe4e1ade22dec83205a6b2b769ddcc9b772cae4dbac7ffc3e4c01c267228100b"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/listed/future_option/pricing.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-03"
+      ],
+      "reason": "Listed futures option pricing kernel and exercise mechanics.",
+      "sha256": "d57a1ebc36fa86472903d50511338a169d8466c804834e23e38835992897b007"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/listed/future_option/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for shared valuation framework contracts.",
+      "sha256": "56a0b62142e1a3856081acd15bd2923f4e913c1b521e6c86ad0aa570d4b363d6"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/listed/future_option/types.rs",
@@ -266,7 +220,7 @@
         "VALUATIONS-FRAMEWORK-03"
       ],
       "reason": "Option terms with default exercise/model/payment style, constructor presets and lifecycle/reference/settlement validation.",
-      "sha256": "846b2076d36f094c934f3210aae8b8d123d0d59a9b35f0ae1806e7da13d8bb67"
+      "sha256": "a39f6b74d5a2d7851bd35347a1f6b167687819efbc90d20d3e048868e63f8cf5"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/listed/mod.rs",
@@ -284,7 +238,7 @@
         "VALUATIONS-FRAMEWORK-03"
       ],
       "reason": "Listed-future multiplier, contract count, reference quote, position and settlement validation plus mark-to-market formula.",
-      "sha256": "c69dd5b435aba8fd26f6bd3cb094653d95d4ed3531def65dbf9f2e14850e555e"
+      "sha256": "845c25c3f1650a68661a6c29efc31153d9e19b3fd19bd2791ed94f74aaa45c44"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/mod.rs",
@@ -293,16 +247,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Pricing-framework instrument module assembly and public re-exports, with product ownership in family crates.",
-      "sha256": "c91500d9a3fd01ca6ba7a991c0dbc938fd9468c72f1ebf737302bc581935a1cd"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/model_params.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Model-parameter snapshot enums carrying already selected structured-credit/conversion inputs without inference/calculation.",
-      "sha256": "e662f465f63b0b9b460164adc094f8e77f0c9ce9cad48deed25f692d5264920e"
+      "sha256": "eee1590fd2cf475eb7dbf803ef9add508d37824f6b6ffc497118c7f366a58c57"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/parameters/conventions.rs",
@@ -311,7 +256,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Regional bond and commodity presets plus canonical notional-exchange/reset/NDF quote-direction selectors and defaults.",
-      "sha256": "365ca9facadca59651359f5bcc69e098bba3059b8cb24439f136e89cec1805f0"
+      "sha256": "e24582935810429b385a905a52aae4ae81c32bdfeb54abab5072c13a5b5fc75c"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/parameters/market.rs",
@@ -320,7 +265,7 @@
         "VALUATIONS-FRAMEWORK-19"
       ],
       "reason": "Explicit recovery validator and corporate/sovereign recovery presets; settlement enum parsing carries canonical cash/physical meaning.",
-      "sha256": "84fc5551d045e1eee14d9a3dea0aad2d51f2231afe73e351075b560d4871f976"
+      "sha256": "f98b149fd6642a5b3e463cb53bc46679525616d55f1b388e20cea4a8adae1324"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/parameters/mod.rs",
@@ -329,7 +274,7 @@
         "VALUATIONS-FRAMEWORK-19"
       ],
       "reason": "Shared parameter re-exports and unsupported-SimpleAverage error construction; no coupon arithmetic here.",
-      "sha256": "966def6857ce846f75ccd1030b686f353c1585b5a94727774172393eda26c1ba"
+      "sha256": "8781771d312277a444c877907e4e1811b478169269cd5fb3f853e9ee21cebb01"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/parameters/monitoring.rs",
@@ -338,7 +283,7 @@
         "VALUATIONS-FRAMEWORK-07"
       ],
       "reason": "Continuous/discrete barrier observation date-to-time conversion, required knots and step-index tolerance checks.",
-      "sha256": "324bfdafa11bfeff25332ed67f05b3bd2dafbfb5b19075e7ee3014c97d1bad58"
+      "sha256": "8d7f664364ff3930567d2c70c9f7b8870579e391c91156610880a5f8aeff14e3"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/parameters/quanto.rs",
@@ -347,7 +292,7 @@
         "VALUATIONS-FRAMEWORK-19"
       ],
       "reason": "Quanto correlation finite/range validation and quote-direction contract; drift computation is downstream.",
-      "sha256": "3cff2c481f75d99f9a3e7eec276ca21db2e0ba43636c6dded5205e718d483d4f"
+      "sha256": "8b2a375084bdcbf06c1223f5a83a89f6613a61469b869b8fd6a0bc0520cced70"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/parameters/trs_common.rs",
@@ -356,7 +301,7 @@
         "VALUATIONS-FRAMEWORK-06"
       ],
       "reason": "TRS schedule defaults, invariant/calendar validation, period generation, and reset and payment dates moved to the next trading day.",
-      "sha256": "b17fb1f85c53e60e642aebcbcb834218aa5ea2e6974b4f58b57dd0956a766580"
+      "sha256": "19e1cd13ac6e04aa7a1474a52198de048b9c36d1bc17cf991c08728b8743b8f8"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/position.rs",
@@ -366,16 +311,16 @@
         "VALUATIONS-FRAMEWORK-19"
       ],
       "reason": "Canonical long/short default and sign multiplier used in future/forward economics.",
-      "sha256": "c783972e09c31ef5621d2e196f46fadbff180875c4c8090854fe32161b3a9203"
+      "sha256": "5c2328a94ff319de0efee52d6dc34f540456948f960db524024999b04a3729f8"
     },
     {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing/coupon_period.rs",
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/calendars.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-FRAMEWORK-15"
+        "VALUATIONS-FRAMEWORK-16"
       ],
-      "reason": "First future coupon inference of ACT/ACT ICMA quasi-period, month/year domain and end-of-month preservation.",
-      "sha256": "233e41762dc0b1c40f6bc9959591cc504463dd61607bb5a4fef15427c3b3ac95"
+      "reason": "Calendar resolution helpers for valuation schedules and conventions.",
+      "sha256": "28b35aa8f34cca532dd2e62d0ffbbf4e56739ae1bad4ab4b2c46ddff2518abb7"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/discounting.rs",
@@ -385,7 +330,7 @@
         "VALUATIONS-FRAMEWORK-15"
       ],
       "reason": "Discount-factor zero-rate conversion and curve-clock cashflow schedule PV.",
-      "sha256": "f4cf029b50c682e3c12c0ebd6b0988c0df569ad485be374a377eb226b23d7fcb"
+      "sha256": "2b38ea68e49e2258e6f8ad472cf4c15ba0bf437db738f42428b5ae9c63b03502"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/equity_lattice.rs",
@@ -395,16 +340,7 @@
         "VALUATIONS-FRAMEWORK-03"
       ],
       "reason": "Exact dated exercise and cash-event placement on the least admissible uniform clock grid, with a work limit.",
-      "sha256": "9ba3cb9f47a75a88dd678baf0a0bda8cb0a8e45708709a2c23dd9301c7091f09"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing/floating_reset_descriptors.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-05"
-      ],
-      "reason": "Floating reset eligibility, grid alignment and projected node-coupon descriptor construction.",
-      "sha256": "239b3308056f1a77df6ba74ce211b0f1ef1a2fbd0c176d76572b3559e2b71300"
+      "sha256": "bc6857d6069ca1676422d874dc87bead247ae980d14208eba3b5befc042523ae"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/generic.rs",
@@ -413,7 +349,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Typed adapter invokes unshocked base/raw kernels, maps error categories and preserves lifecycle exactly-once scenario treatment.",
-      "sha256": "2571553393046011a1ce14760c21c5d65ed63affe92248caf9e63f58f0b4a7a9"
+      "sha256": "a04d555386907e6db932563a38687d874bb36664288c0493fe29a3a402c92c0b"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/heston_market.rs",
@@ -422,7 +358,7 @@
         "VALUATIONS-FRAMEWORK-02"
       ],
       "reason": "Strict required unitless Heston scalar resolution followed by canonical model parameter validation.",
-      "sha256": "4c934411b856950a783c661804fa51756354475f5c6abbef914617a5d809ae95"
+      "sha256": "e4502f8c4ac6e0c6fb713bc942bc5ed2e7450a7f821ee5a0aef4750f5dae518f"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/hw1f_params.rs",
@@ -431,7 +367,7 @@
         "VALUATIONS-FRAMEWORK-02"
       ],
       "reason": "Complete positive HW pair precedence, partial-input rejection, family-specific scalar keys and scalar-path schedule rejection.",
-      "sha256": "5cce3bd74ba342a42986f5121f2a4e8480618efae8076be04ac8abc077c50553"
+      "sha256": "ba6ce69339237153b2f50d5b6283cedb1187048727aeb9f71af493647d62f4ec"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/inflation.rs",
@@ -440,7 +376,7 @@
         "VALUATIONS-FRAMEWORK-17"
       ],
       "reason": "Inflation observation lag and reference CPI publication/interpolation resolution.",
-      "sha256": "33aae10deb75442ef938e99d766fe6e655f045eb900f1e5b0751d8c893b98ea6"
+      "sha256": "30d4c4c8a2e5e645f3ebec479598a9b8c901cc4445177962a4b4e66ab8f16282"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/market_inputs.rs",
@@ -449,7 +385,7 @@
         "VALUATIONS-FRAMEWORK-02"
       ],
       "reason": "Market-scalar price, unitless scalar, and optional dividend-yield lookups.",
-      "sha256": "a3832da30107d51d4f8207162ad19536df854fc94ead9e47b13abe37983ad93a"
+      "sha256": "195b1198bde9de1b76056cb3a71ccc1e37831a419180bce51579d440b5e14318"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/mod.rs",
@@ -458,7 +394,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Shared pricing-module declarations/re-exports; no additional pricing calculation.",
-      "sha256": "5dac897b61f84ab34c70764922602c78a4d1491c00e5030da946b5c612690113"
+      "sha256": "cd9fdd02c4e4c3d3514e39b27f7ca98ce102760bf8b08127e41ff2270e60052e"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/monte_carlo.rs",
@@ -467,16 +403,39 @@
         "VALUATIONS-FRAMEWORK-02"
       ],
       "reason": "Monte Carlo path-count capping, override merging, and diagnostics attachment.",
-      "sha256": "3ce3d9fd36a09375cbffe37a65af9ab3a40d55cbe153908e2302366d8bec7040"
+      "sha256": "8c0eaf9ef6af4a59ee75826c56883f9480335f4fa3df5cceed821c8d57d6ce21"
     },
     {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing/overnight.rs",
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/observations.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-07"
+      ],
+      "reason": "Shared observation schedule and fixing-date alignment helpers.",
+      "sha256": "48c4b884a1070db60cedf58dc7bbe8073f17cda64060ddad71d849b585d44ca2"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/overnight/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for overnight projection helpers.",
+      "sha256": "121fa00cc6886c3469e823be3b8145dcadc9b8874f3b7b87ab0729e0d7aef390"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/overnight/projection.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FRAMEWORK-04"
       ],
-      "reason": "Historical/future observation splice, lookback/shift/cutoff, daily product/average and derivative recurrences/telescoping branch.",
-      "sha256": "877280a9e223d8ad4ec47e0bd10b65086b565e093176c5d9d0d10019b05935be"
+      "reason": "Overnight realized/projected compounding splice and coupon derivatives.",
+      "sha256": "d32ad7dd15d346b03d0048a70050bc3e98d2120586f8cddfe7792d918bcc277b"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/overnight/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for shared valuation framework contracts.",
+      "sha256": "ae4abf3c2f955469c13437b1e407c9c8422db10f7298fa23e55c49fddf7ed799"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/overnight_conventions.rs",
@@ -486,25 +445,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Explicit versus registry compounding resolution and rejection of simple known-overnight/unsupported arithmetic swap coupons.",
-      "sha256": "35b380dd06938772e2ffcec65130b1e81f0ab8b95eb7150a3ef0614a47140b9a"
-    },
-    {
-      "path": "finstack-quant/valuations/fixed-income/src/rates_credit.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-05"
-      ],
-      "reason": "Date-sampled conditional discount and local integrated-hazard targets, fractional-day log mapping, and interval recovery weights.",
-      "sha256": "139997946c8f3ac63c1aecd13dc0bc5e2b784aeb5fe63b5c64feed7ed09a3226"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing/swap_legs.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-15"
-      ],
-      "reason": "Par-annuity threshold and strictly resolved holiday/weekday payment-delay branches.",
-      "sha256": "c0874502fb6097f25d987779e2f254ba207761c0759e9c04b69b48f93f8b8ea8"
+      "sha256": "bd5c0a5b4ad5d56129b398bd871dd1dea95187e7f83123f1220c8dd46d2b7dfc"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/term_fixings.rs",
@@ -513,16 +454,55 @@
         "VALUATIONS-FRAMEWORK-15"
       ],
       "reason": "Contractual tenor tolerance and signed reset-date projection on the curve clock.",
-      "sha256": "15aa09412da2a8c31786568b77c4643255595d6f20c8850e8b58cb04e1116c5b"
+      "sha256": "02254fcf3a97b749d0d62dec4486a39e3e4dd33966497500afe66ee23f58771e"
     },
     {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing/trs.rs",
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/trs/engine.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FRAMEWORK-06"
       ],
-      "reason": "Runtime TRS period iteration, payment-date eligibility, fixing/projected funding, annuity and par spread; inspected runtime after inline helper/test boundary.",
-      "sha256": "5c457d3cf1399f620a049b1784ab73e2d7f28333fe1d7a371df0188f275f6bcb"
+      "reason": "Total-return swap leg lifecycle, financing accrual, and par-spread engine.",
+      "sha256": "3f64b1b4561a6f18d71cc9a59b5d636ef868a228a7e91dfd0a1f652b64bdf71b"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/trs/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for total-return swap leg helpers.",
+      "sha256": "19e0fe320262e3fdc71fd01f09a501e27da788d427b69d30ca0e2e5f72f05ccf"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/trs/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for shared valuation framework contracts.",
+      "sha256": "3ec88c6da647221ad8cede598668fb3fb94a681b6f4cf65ce3fe790c5930c000"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/variance_observations/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for variance observation schedules.",
+      "sha256": "ca9cd573178b1334404967188320728a52d4c6c3d759591661994f7422af4dd5"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/variance_observations/projection.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-07"
+      ],
+      "reason": "Variance observation schedule projection and publication cutoff gating.",
+      "sha256": "dad1314903ebe3bc087acb5fb87ab0046383dbfdbb28d5c07db81bb1468b2ee3"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/variance_observations/publication.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-07"
+      ],
+      "reason": "Variance observation schedule projection and publication cutoff gating.",
+      "sha256": "5c711aa552fa64b2544c2d632706af1c7edd54e647c3719092180e73e34469eb"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/variance_observations/schedule.rs",
@@ -531,7 +511,7 @@
         "VALUATIONS-FRAMEWORK-07"
       ],
       "reason": "Business-day and periodic observation generation, deduplication, estimator-specific sample fraction and annualization.",
-      "sha256": "3a8eeb3e5e0c62dfb9688e3a8bb5a318be13aa2e1916f56f65379f3413b5cfbe"
+      "sha256": "303f003d0a34ade9e4421444c6bd295870cf825d3dc62aebb79ebaa5dc33e94e"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/volatility.rs",
@@ -540,20 +520,44 @@
         "VALUATIONS-FRAMEWORK-02"
       ],
       "reason": "Scalar/source volatility precedence, normal/shifted Black admissibility, source-displacement consistency and strike-axis guard.",
-      "sha256": "f8d2ab216c58a64fad8042dc966a604921324a8d9d1bb43f09f72f4d77e37e1f"
+      "sha256": "fb1d67cfb94a19a06a02a08083209d47ccdba0b93896ae1fe2739c6853ea299f"
     },
     {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides.rs",
+      "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides/instrument_overrides.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-FRAMEWORK-01",
         "VALUATIONS-FRAMEWORK-02",
-        "VALUATIONS-FRAMEWORK-05",
-        "VALUATIONS-FRAMEWORK-09",
-        "VALUATIONS-FRAMEWORK-13"
+        "VALUATIONS-FRAMEWORK-19"
       ],
-      "reason": "Three override categories, economic/numerical domains, rate-credit control resolution, metric inheritance and scenario/default selection.",
-      "sha256": "59c2900285064dbff0483055dacc2af9a7773f45b715d2eacd59a7195747b3c4"
+      "reason": "Instrument, market-quote, and metric override controls and validation.",
+      "sha256": "7e52f06fab3ca4dbd5de6d660715f7ba1f2ef784e3b080a9d929addafb7f1c7a"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides/market_quotes.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-02",
+        "VALUATIONS-FRAMEWORK-19"
+      ],
+      "reason": "Instrument, market-quote, and metric override controls and validation.",
+      "sha256": "3ca6a106ca60f81f9bea67abc102c87737be060fdd5768cec4a2aeea0e1cdf1e"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides/metric_overrides.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-02",
+        "VALUATIONS-FRAMEWORK-19"
+      ],
+      "reason": "Instrument, market-quote, and metric override controls and validation.",
+      "sha256": "7c546fe8286a1d1535e6ba23f737acfa51006767bbb24b1e844dc78fd7374498"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for pricing override specifications.",
+      "sha256": "8ee16aec57328d12327249a8867d42174c55e8289e9058752f92c81267a4a74b"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides/model_config.rs",
@@ -564,7 +568,14 @@
         "VALUATIONS-FRAMEWORK-05"
       ],
       "reason": "Shared pricing model controls, including the requested lattice resolution and deterministic or dense node budget.",
-      "sha256": "38243df0e65ee1b0dacbeb840dbad888b2c218b2ce8fae28aa8d600d22eedc01"
+      "sha256": "37ef50af05303a7bf9b27a2547e6b7dfd5de18071dd9555dae553c7443425d64"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for shared valuation framework contracts.",
+      "sha256": "b6bc13a108f30a55b1d7dbc779bf821eb621dc26fc41a30c4fe0d3c291c80703"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/traits/instrument.rs",
@@ -575,7 +586,7 @@
         "VALUATIONS-FRAMEWORK-15"
       ],
       "reason": "Default instrument dispatch, validation, equivalent-metric, dependency/export and repricing hook contracts; default fallback behavior affects calculations.",
-      "sha256": "b44228b34c42968a059ae10bb0b00582afcf56555b50e6eddec1073925cfbba1"
+      "sha256": "4341c90e64619780c63a58f4250eff63cf7a3e8b2cf12841fbf2bea8b8f9e4b0"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/traits/macros.rs",
@@ -585,7 +596,7 @@
         "VALUATIONS-FRAMEWORK-15"
       ],
       "reason": "Instrument forwarding plus validation-on-deserialization and intentionally empty schedule generation with default notional/day count.",
-      "sha256": "ebee24558cb38d525ca4cacec96e3a56bf101e4038b4e871c9e41a285e30dae3"
+      "sha256": "1fb13198ca72c88ffabc5fb3fb2c7a26e4fc7203503991c6f6b81dfb3cfc80e5"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/traits/mod.rs",
@@ -594,7 +605,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Trait-module declarations and public re-exports only.",
-      "sha256": "f11e3dd7dd4dd79fe12c568e0383b81ceb83dfb501a356659a8f0976c819a434"
+      "sha256": "a321c2cd1118330c5794907d8445ee16b9f80d357ee4b885a5ec3ead9d2a9beb"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/traits/option_greeks.rs",
@@ -603,7 +614,7 @@
         "VALUATIONS-FRAMEWORK-11"
       ],
       "reason": "Native/selected-model Greek provider semantics, unavailable measures and model-specific higher-order finite differences.",
-      "sha256": "7eaf7cdb93f1f885491184a1799bba8aaec5250db5915c13f806cb1e0bc70616"
+      "sha256": "65f8a20ef2f2184a7bfb6b6b1858c77317e0bc01b7a2295527cc5c72ab0322ec"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/traits/pricing_options.rs",
@@ -612,7 +623,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Per-call model/registry/provider precedence inputs and trusted-validation flag; default choices enter lifecycle.",
-      "sha256": "0dfa4010c6dc8a81f36f0b8fcd20347ca2a80b2919cda174db5dd76725f8200d"
+      "sha256": "14e0c71bb85692e389d391a9fec38b2b476640103aa96dfc1bf554feca6500d1"
     },
     {
       "path": "finstack-quant/valuations/core/src/lib.rs",
@@ -621,7 +632,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Framework module/re-export graph and hidden dependency re-exports for macros; no price kernel.",
-      "sha256": "8420d9c28c39ffcce13546903d1db03194c4ec59fc3be02fd9bbf58d26a9e3f9"
+      "sha256": "69e490b124b84423ecdf6d8e22c41138104ec1cbfd996e0ef6e5a0fb5ee8aa4f"
     },
     {
       "path": "finstack-quant/valuations/core/src/margin.rs",
@@ -630,7 +641,7 @@
         "VALUATIONS-FRAMEWORK-18"
       ],
       "reason": "Metric error-to-absence handling, standard-tenor extraction, ceiling buckets, entity suffix stripping, credit classification and netting IDs.",
-      "sha256": "1713b77585e16aee6c50604bdd7fba55c38c94624418d6ddca327f3868870d5c"
+      "sha256": "d7cb01dd74ec30105cbf21ff92d61a8a748403b598b1b1fd7489548223512e5d"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/defs.rs",
@@ -639,7 +650,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Convention records and CDS family/doc-clause mapping plus IR reference-period interpretation.",
-      "sha256": "756f1a1170f083ec4d824a0af87d965c955c74f5bc6d776a1c0bcfd272443ee1"
+      "sha256": "fe65b3057a461a7deafc4debcc46e04f150f35dca384a1744ff58cd7eda6c295"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/ids.rs",
@@ -648,7 +659,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Typed exact convention identifiers and canonical documentation-clause parsing; regional economic resolution resides in registry.",
-      "sha256": "dd020c66b5080e7dce33c88609edff016409a2d19e7ae09c02bb3b23c8f58322"
+      "sha256": "85ba631f91cd1a8eba972632eeed3c8e168a5ce2f6087148e0791b42d5507ee5"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/loaders/cds.rs",
@@ -657,7 +668,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Regional record/alias parsing, first primary family and ANY fallback table construction with textual duplicate checks.",
-      "sha256": "2ea6f601c1b5d0cc83104e9e1d2e95b80b2f99208d5d7951ab5613f445cbf161"
+      "sha256": "8c55c2ac09d727d6808b00ebbc930a002f6c72ec815c3df96b3576b640576ee6"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/loaders/inflation_swap.rs",
@@ -666,7 +677,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Embedded inflation convention frequency parsing and record transformation preserving index lag/interpolation settings.",
-      "sha256": "f2805ffd8d01c9449a3b5bb921578e5a81e333fc69f4b085e1a228583c359745"
+      "sha256": "288784f1bf53ad6541d26a7d79c59547ceeb5ee353e434727fd02cdb106d3c3d"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/loaders/ir_future.rs",
@@ -675,7 +686,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Future tick/notional/lag validation and delivery-month/reference-period compatibility before alias registration.",
-      "sha256": "8054567b0f46da0e72ee0a7e9434970f21ff25ce4aa206c5188a85d51e78c16f"
+      "sha256": "8e0dc09a5aa37d87df2493b3b7c9eabc4b4fec3b564339452ccfd2e65f766144"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/loaders/json.rs",
@@ -684,7 +695,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Schema/version metadata validation and trimmed alias normalization/duplicate rejection shared by convention loaders.",
-      "sha256": "378c6dbef56f306ef418c08e0e441903b594d099b38e02f7afe6736149f7e633"
+      "sha256": "76e32a04ba76ac80cd6f728a4a346f0126064fa9b6672318e1fa8f8ce9b4cd2f"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/loaders/mod.rs",
@@ -702,7 +713,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Index tenor/frequency parsing, overnight-versus-term compounding constraints and bounded reset-lag validation.",
-      "sha256": "e5d42d16d3c9e4fbdaab91a012330bbc29ed3af32edb3a9a50ca76ae1fa94d36"
+      "sha256": "f65bc487a4619041daa385f288dc5e17857168ee1e54e7676ffb54cdb58f48ef"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/loaders/swaption.rs",
@@ -711,7 +722,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Fixed-frequency parsing and embedded swaption convention transformation controlling schedule construction.",
-      "sha256": "3e72277506b9d1835f46d36c6a112a6b6fe3fbda202f6b7f6af3ef5a3e34a97e"
+      "sha256": "317be4a96803eaa959d3294217153c84a6cfdc2b378e8465c5ffad02f2bd342a"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/loaders/xccy.rs",
@@ -720,7 +731,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Payment-frequency parsing and explicit/default notional-exchange selection for XCCY convention records.",
-      "sha256": "f3c580fdabf10d13df51f78890d38efe7d9e5750f062e6a50c48bde4271fddda"
+      "sha256": "1d7fc9e30209af990bb935192df518ceb61c0f11ac122a4805c25eaee30d821c"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/mod.rs",
@@ -729,7 +740,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Convention-module assembly and public re-exports only.",
-      "sha256": "1ce110da9f6a20b3183e8f6d79e24d6aa79bcb65c023263eea22eedf2225bbf7"
+      "sha256": "5ec4e491ec2405f9299e2d553c59151971ee3bbcb3a2d4ff755a6ddd74692214"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/conventions/registry.rs",
@@ -738,7 +749,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Lazy embedded lookup, strict exact-ID queries and currency/clause-to-region CDS fallback dispatch.",
-      "sha256": "7eef691d938023b86ed8cdef613b497ee1a5064c64c446310fb9b6a88158f3e0"
+      "sha256": "241b8d85121757aff5b07558f1f03b9d0d499ae4a4d58e2b7c410cf0875b70b5"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/listed.rs",
@@ -747,7 +758,7 @@
         "VALUATIONS-FRAMEWORK-03"
       ],
       "reason": "Embedded listed-contract loading, metadata/quote-kind validation and currency-aware contract specification conversion.",
-      "sha256": "c0e5a2a045643e994b59302a7360ad4c2377393558b8f4b260c1a0addecbe2c5"
+      "sha256": "dc93d10fccf8a159c926544fbb2486bb4854a9bcc14260b7082dfe45405d4dd9"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/mod.rs",
@@ -757,7 +768,7 @@
         "VALUATIONS-FRAMEWORK-16"
       ],
       "reason": "Market-module/re-export facade and volatility bridge export only.",
-      "sha256": "1362675bc2d32442a88eab7094af2982e351dd9949916f34d1d08870e0ad7f41"
+      "sha256": "8cd34eef62e9627a4a369b798cb8dd7fa84229b7e5504a3fdf14668be95fc454"
     },
     {
       "path": "finstack-quant/valuations/core/src/market/volatility.rs",
@@ -766,16 +777,7 @@
         "VALUATIONS-FRAMEWORK-02"
       ],
       "reason": "Cube-first then ordinary-surface then FX-delta source precedence and final missing-data error.",
-      "sha256": "b31d292c8dcfd8eab924f0b0407070f2cee12e349147dc07bc38341592274706"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/metrics/aggregation.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-08"
-      ],
-      "reason": "Name-based additive-metric whitelist and factor-qualified Greek requirement for portfolio aggregation.",
-      "sha256": "1f418a8f627097ae593c6ceaceff746a33579c2b88177c9a71e4f10dd7c296fd"
+      "sha256": "1d79b304c600c7f5eff95a88993dfba95de1a94e50c3c1d1e54f88cdb508419c"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/buckets.rs",
@@ -785,16 +787,7 @@
         "VALUATIONS-FRAMEWORK-10"
       ],
       "reason": "Standard tenor grid, strict custom-grid validation and rounded display versus exact storage label parsing.",
-      "sha256": "6aef433efd59a313de0c856b9290d9da6c3d5bb7b5fb80864ac6f356ef02824d"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/metrics/cross_factor_pair.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-12"
-      ],
-      "reason": "Valid ordered factor-pair enumeration/parsing and mapping to cross-sensitivity metric IDs.",
-      "sha256": "7610bfde590c8363329ad4d985f6c325d8aaf09da60782476a5fba050e511a8c"
+      "sha256": "58a803fccfd93e71677acbe7d9f64ff51607b30c12be0770ae6301b0d2d8069d"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/finite_difference.rs",
@@ -804,7 +797,16 @@
         "VALUATIONS-FRAMEWORK-11"
       ],
       "reason": "Central/mixed width formulas, relative scalar bump, active scalar/surface vol bump and boundary/one-sided helpers.",
-      "sha256": "db7d5802f0a25b772595dc2b962b65e54c246585f08386bda94b800c8a31ce43"
+      "sha256": "00d3943500c5e4fb8610ee26f6a0dc7e50531acba12d8caab489ac0d373cad7a"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/ids/basis.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-08"
+      ],
+      "reason": "Canonical metric identifiers, basis metadata, and key formatting.",
+      "sha256": "540ec2ce731472ec817995fc2e0a8908e49322ff3a8a82348ed261476c89f7c0"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/composite.rs",
@@ -813,7 +815,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Canonical component escaping/decoding and decode-reencode validation of qualified metric identities.",
-      "sha256": "5e494aa38eea705752cff0fc97d83ac1fc6e8b5ff2aee3a29ede247e19079675"
+      "sha256": "458f441d5b94b4324900ec83c3bcc3ac526bf8f151a5b7c0683217de506bb393"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/credit.rs",
@@ -823,7 +825,7 @@
         "VALUATIONS-FRAMEWORK-10"
       ],
       "reason": "Canonical credit metric constants and documented units; calculation kernels reside in sensitivities/product modules.",
-      "sha256": "7d1ca07f017172765858b925cb51dc6142dcebd959dbd6daca772243fe208e62"
+      "sha256": "66a4de350362321c3b650ec46445badc4e9f811160f3e2595c74f998bdc7cbe3"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/equity_volatility.rs",
@@ -833,7 +835,7 @@
         "VALUATIONS-FRAMEWORK-11"
       ],
       "reason": "Equity and volatility metric name constants; no Greek computation in this file.",
-      "sha256": "c9c26c4325ec6e60134c5bb2c972a541cc41109f278e91a9caa33f9d28e0cd67"
+      "sha256": "47060bda2c9e40cae304ef9652c524933f4559bc840940167affd5cda4690840"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/group.rs",
@@ -842,7 +844,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Static metric discovery groups and display order; grouping does not alter metric computation.",
-      "sha256": "1f9429aa4258ef7a51e101a7d20c39c97b94936ff4a1237977382c1a224cdda9"
+      "sha256": "56fefb62085e9c68fc3758f7825accec1d325e3a5fc585caabb3f0140ba7240b"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/instrument.rs",
@@ -851,7 +853,16 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Instrument-specific metric identifiers and descriptions, not product formulas.",
-      "sha256": "50f43aac8b94b6bc81b457e0b9678d59c4c89290eed0127667d0d29f89154653"
+      "sha256": "14bc3df9ca4ec49f5b304dcba45739d6df0a5f23110d4a621071b50d460b6192"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/ids/metric_id.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-08"
+      ],
+      "reason": "Canonical metric identifiers, basis metadata, and key formatting.",
+      "sha256": "d17494c2026c650a6b5efc0bf9972f2a1d496df1df73c8ed543c498c50c2cd76"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/mod.rs",
@@ -860,7 +871,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Strict versus permissive metric parsing, canonical custom construction and lookup/cache resolution.",
-      "sha256": "8666aba2489291587544f18488cd679abcc0bdd9bd57e0d53227425c6eb78854"
+      "sha256": "39d3772126ff78f7597b63d53b0f67b0f61d96f8590434678930f5b03abd184d"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/rates.rs",
@@ -870,7 +881,7 @@
         "VALUATIONS-FRAMEWORK-09"
       ],
       "reason": "Rates metric identifier constants and conventions; pricing performed by registered calculators.",
-      "sha256": "d8da7663b53d9f2b1e03f035c0f948ff70f0afdc3381b48918ebd05114bdbf36"
+      "sha256": "0e1982c25b6f0f356e40f3c7e9ee3ef8bff342ebc35cd8f8540a659a5e0695c0"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/risk.rs",
@@ -881,7 +892,7 @@
         "VALUATIONS-FRAMEWORK-14"
       ],
       "reason": "Risk/carry metric identifiers and reporting descriptions only.",
-      "sha256": "4d630b1151519b21e75fa85c3d22b18acf6f5386a156a97dda1e01bbf06f609d"
+      "sha256": "144b3af2ef0e824a138572268f81fe330f35b8363c723cb19b31deb616cfab66"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/standard.rs",
@@ -890,7 +901,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Static canonical standard metric list used for validation/discovery; no numerical routine.",
-      "sha256": "bc7a2a90fcd29d3ee17564446b99f8d935fbc2666a8f639b86fa27910a67d71f"
+      "sha256": "033d97984e2fc0bc54451b356d1ad095ae423feabcb24e9d87a4ac5f07d20928"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/suggest.rs",
@@ -908,7 +919,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Dedicated parsing, standard-list, canonical composite and identifier tests; no production definitions.",
-      "sha256": "bf28cb9bb71ac651f8ab438e7cbb1379bcc1ddc5733de29d21e10271dd7e8ad1"
+      "sha256": "84cea5e9565795bc63f7bc555aa9508bee5e6b534339eff2f4dbee5108f31f0c"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/ids/unit.rs",
@@ -917,7 +928,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Base-key unit classification with explicit overrides and default currency/unknown fallback policy.",
-      "sha256": "bb808367a6b42ed30fd3980f268c2e37919942eb245ae697afdbb281541ce822"
+      "sha256": "2cb13dc77b75f1ebc1c25b94d3c3b7ffb75c3ccbfbc0189ba5e16b5ee1aef92f"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/mod.rs",
@@ -926,7 +937,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Metric module/re-export boundary and type exports, not a calculator.",
-      "sha256": "028a430546715bb0e3aa8a1f9ddfbb39f211602149f827266a033057a7d3fe62"
+      "sha256": "f8c48239d5843ea3f7aa61bf47ffba3587e5488e31d701a3991ab1e059dfdfdb"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/period_cash.rs",
@@ -935,7 +946,16 @@
         "VALUATIONS-FRAMEWORK-13"
       ],
       "reason": "Horizon cash/principal classification, currency conversion and compensated cash carry aggregation.",
-      "sha256": "2e9894ea55b3aaf96542c978934b7a45ce3e585d88b1ed7366dfe61fad282c8d"
+      "sha256": "75d30abc99b255dad95a17f64cb18e32d9b4a7a1e833f0ac266a0feaa3cd5f79"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/price_pct.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-08"
+      ],
+      "reason": "Shared percentage-price and return metric calculation helpers.",
+      "sha256": "5d0555a4cf41e17ff8370ec264609600aa421bde27659b7247852643447fcfb5"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/registration_macro.rs",
@@ -944,25 +964,39 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Macro expands supplied metric registrations in caller order; calculator policies remain with registry/providers.",
-      "sha256": "0b332bf2cdc4e823112e763ebc79a6665fc8f32d574387f9e778b73b90a40bba"
+      "sha256": "30b7b1dea3249e701be9db7bc66d05bfb325069d902d197c0d8a086efab5868a"
     },
     {
-      "path": "finstack-quant/valuations/core/src/metrics/registry.rs",
+      "path": "finstack-quant/valuations/core/src/metrics/registry/engine.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FRAMEWORK-08"
       ],
-      "reason": "Specific/default calculator precedence, static/dynamic dependency topological ordering, cycle and missing-dependency rules.",
-      "sha256": "d666dd43ce55f6da1e81ac65d223ef741f242413b69ae8945d3d551522f0e251"
+      "reason": "Metric dependency resolution, execution ordering, and cache engine.",
+      "sha256": "ee259178ff97f32633714d5f4c6d13c2fe3851775b30c8760abb4e4380df0b5e"
     },
     {
-      "path": "finstack-quant/valuations/core/src/metrics/risk/hvar.rs",
+      "path": "finstack-quant/valuations/core/src/metrics/registry/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for metric dependency registry.",
+      "sha256": "ca66e73b3a0b95d1ee062f4531b4379700e49ad6bf79085d71a3b602fdac2725"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/registry/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for shared valuation framework contracts.",
+      "sha256": "a0ff1aa6c19197ad4f5a7b27d46dd64070f7b5fd7e7aae11d114624d70656a40"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/returns.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-FRAMEWORK-14"
+        "VALUATIONS-FRAMEWORK-08"
       ],
-      "reason": "Historical VaR/ES metric wrappers, defaults, missing-history validation and paired-result cache seeding.",
-      "sha256": "eda75bb6028962f69708e828bf3120a931e055e42fa4c1a45a1696c3ff6cfe59"
+      "reason": "Shared percentage-price and return metric calculation helpers.",
+      "sha256": "03f35028b923aa21f6d1f8716f808197e5ba512d429342d98ac30a9c4547cab6"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/risk/market_history.rs",
@@ -971,7 +1005,7 @@
         "VALUATIONS-FRAMEWORK-14"
       ],
       "reason": "Scenario metadata and ordered market shifts, credit quote replay and exact surface-node shock combination.",
-      "sha256": "10b734efd18ffb39d66acf4a34b0b94a89aac1caca47b758f3de4c2cfce0ec9e"
+      "sha256": "75439bf39b6b470825b5cbe2cd4039e7ef22c588d774107becd25ff28d62c4cb"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/risk/mod.rs",
@@ -980,7 +1014,7 @@
         "VALUATIONS-FRAMEWORK-14"
       ],
       "reason": "Risk module/re-export facade only.",
-      "sha256": "1f338fb69a443169892454cff3ed9d788b723097b497a8248ab4f39a47b9981a"
+      "sha256": "bfebad092352a68736c4b1ad35409b7297917fbf3dffd97528f5a49157a5eea2"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/risk/risk_factors.rs",
@@ -989,7 +1023,7 @@
         "VALUATIONS-FRAMEWORK-14"
       ],
       "reason": "Risk-factor domains, scenario shift scaling and dependency-based filtering for Taylor repricing.",
-      "sha256": "cedd5898cdb0b5118ec2a4ce3c74464f53b46fc7bad1d6ce372ad0109cafe790"
+      "sha256": "8ef4df33bf9d998b599f91f8613902fe63eae5072cff6d9fa30794b90b6d1351"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/risk/var_calculator.rs",
@@ -998,7 +1032,7 @@
         "VALUATIONS-FRAMEWORK-14"
       ],
       "reason": "Full/directional-Taylor scenario P&L, reporting FX, adaptive stencils, interpolated quantile and integrated-tail ES.",
-      "sha256": "6dc286180d67e30e8227b08b226c5f58f57f779bd11990eeea09008d87c30171"
+      "sha256": "45d98ca24b441ea2dccfde6f440a488b6e79d909909320f7bed338fb4d3f405a"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/breakeven.rs",
@@ -1007,7 +1041,26 @@
         "VALUATIONS-FRAMEWORK-13"
       ],
       "reason": "Delta/gamma approximation and iterative shifted-market solve for horizon P&L breakeven targets.",
-      "sha256": "64c2343dad7d680777b6b3951ba0f180dda245dd9858978d3de2715536d37f6f"
+      "sha256": "a731425ae6a26abfa4345f982331bae74f677cfc0a53236b570628afbb88ee09"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/bucket_total.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-09"
+      ],
+      "reason": "Bucketed sensitivity aggregation and total consistency checks.",
+      "sha256": "ea93633e5934c2105f2a7065acfa25af7be0dfd791dcc0238e8a1932a1e78e56"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/bump_config.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-09",
+        "VALUATIONS-FRAMEWORK-11"
+      ],
+      "reason": "Finite-difference bump configuration, standard-config checks, and stencil bounds.",
+      "sha256": "b4c5831eec7b535f316b31a511682be19ebeb2f4b99ce0b86c34034fb42ba10c"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/carry_decomposition.rs",
@@ -1016,16 +1069,7 @@
         "VALUATIONS-FRAMEWORK-13"
       ],
       "reason": "YTM-based coupon/pull-to-par/reinvestment/roll decomposition, repo funding and missing-YTM degenerate branch.",
-      "sha256": "9518fe4b46c270d596a597bbe75c6a9e03b6e0f22fa0cd4ccc23b0c9f8dddbfc"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/config.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-09"
-      ],
-      "reason": "Embedded sensitivity defaults, instrument bump overlay and strict custom tenor/step validation.",
-      "sha256": "c16b711977ed487d91ed20acbf74134e50bd11965a30032fa16a78ba55ff407c"
+      "sha256": "a87a0d60ce12cd8d3c8b4f66314f216780d670da6bc30413ee33806096e3e1e7"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/cross_factor.rs",
@@ -1034,7 +1078,7 @@
         "VALUATIONS-FRAMEWORK-12"
       ],
       "reason": "Four-corner factor-pair repricing, unit normalization and quote-recalibrated credit interaction with applicability fallbacks.",
-      "sha256": "ff8bcb26e98770eee5d6707892c1821c14efa172879d2836997ca338942b0386"
+      "sha256": "e4984eca14da2e403e2acbfa4e7373bba8f7ce1e182dd0428e6ce904a3223763"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs",
@@ -1043,25 +1087,7 @@
         "VALUATIONS-FRAMEWORK-10"
       ],
       "reason": "Calibration-quote parallel/bucket CS01, first-curve resolution and provider replay normalization.",
-      "sha256": "fb24e32ff96832dfefb371485c016734ea64273ad063af64f1ed415e557a2597"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/cs01_direct_hazard.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-10"
-      ],
-      "reason": "LGD-scaled direct-hazard parallel/bucket bumps and one-sided fallback on any downward bump error.",
-      "sha256": "a8f71f32716d4c3418d7b0e7abbf9e6ff08593afe21af87089f4d542a4d41c02"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-10"
-      ],
-      "reason": "Settlement-conditioned cashflow z-spread anchor solve and parallel/disjoint-cashflow-band CS01 with display-label keys.",
-      "sha256": "166529820e7be5a7232d169364559537b7de74c019e617e9846a38396072c06b"
+      "sha256": "8688533580d8bc71bb556934319cdf9e0e788082290953e13f5498692b25d56f"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/dv01.rs",
@@ -1070,16 +1096,48 @@
         "VALUATIONS-FRAMEWORK-09"
       ],
       "reason": "Role-selected combined/per-curve/triangular rate bumps, partial missing-curve collection and selected dispatch rebuild.",
-      "sha256": "3aaae779b1f5e31308cdf767aeed844fbc228c1590b34286a4c42ad9d335c154"
+      "sha256": "d07116456ef81d9bc1860898608ecab632797a51ee60f5a267479ee7bb830178"
     },
     {
-      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks.rs",
+      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks/bump.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FRAMEWORK-11"
       ],
-      "reason": "Generic CRN spot delta/gamma, volatility vanna/volga stencils and lifecycle/boundary handling.",
-      "sha256": "a57385abbb6fef48178d5ec3706e54376bf988a7b8a3bb01fc7d22ce43b085cd"
+      "reason": "Finite-difference bump staging and first-/second-order option Greek stencils.",
+      "sha256": "9397f1432244f09da8c5f3e77437fbd6421f6ca3d9e66c23528656d374a2ff94"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks/first_order.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-11"
+      ],
+      "reason": "Finite-difference bump staging and first-/second-order option Greek stencils.",
+      "sha256": "6f45116a79f00baffbeebfa544e13f64890df0b917f6bf49d1d351e0f08f4734"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for finite-difference option Greek calculators.",
+      "sha256": "be0dbbf6b59465fdb4ae3bd2b8f516b59914b86817bcd487a07595243aaa4646"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks/second_order.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-11"
+      ],
+      "reason": "Finite-difference bump staging and first-/second-order option Greek stencils.",
+      "sha256": "abe19ba41161f04253fd1bd013711867e1f09767b7def4c0202bed69e30b2a06"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/fd_greeks/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for shared valuation framework contracts.",
+      "sha256": "a45921695bd5b1bfbc7ed2cabfbc7bcf462f44ec30e0139ecf6080e53c731bf8"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/fx01.rs",
@@ -1088,7 +1146,7 @@
         "VALUATIONS-FRAMEWORK-11"
       ],
       "reason": "Quote override or declared-pair 1-percent relative FX reprice and PV-per-percent reporting.",
-      "sha256": "40db3a76e94bd347aae90adba0c9c357906f7ffdaa15ef71008da37cbf7eea01"
+      "sha256": "cc22dc0dacc07c80c4185a9948d09a5c4c730e722730c62cb76df860b6a190fd"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/mod.rs",
@@ -1098,7 +1156,7 @@
         "VALUATIONS-FRAMEWORK-10"
       ],
       "reason": "Central sensitivity helper debug assertion/release zero for tiny bumps plus sensitivity module exports.",
-      "sha256": "49530b3b33b4811573d591d1dd29e3b80e79ee7d2debf5ddba4e0be7b920d665"
+      "sha256": "aa0217222b59c328b4af4e5af03be60b54684aa48996a201e20a848ec0108cd3"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/option_greeks.rs",
@@ -1107,7 +1165,7 @@
         "VALUATIONS-FRAMEWORK-11"
       ],
       "reason": "Greek provider/selected-model routing, unavailable result behavior and daily-versus-horizon theta choice.",
-      "sha256": "90a75f629993d15a9840c9a4077526024e97e933668c0462395a153f35084da2"
+      "sha256": "b06a9e19ba66b6ec845a1534e21d69dc74f04b933c0c788a0b35e58bca16bc8e"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/recovery01.rs",
@@ -1116,7 +1174,7 @@
         "VALUATIONS-FRAMEWORK-10"
       ],
       "reason": "Bounded recovery shocks, actual-width derivative, recalibrated versus frozen hazard and trade/curve offset preservation.",
-      "sha256": "e9760b96e2955d607660248022c370e6db256985785abc37cc8e716ede3a4531"
+      "sha256": "012d9bec02ff8069e778d5887b7e34eebf91993544748637c0906f7e0e1c65b7"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/rf_component_dv01.rs",
@@ -1125,7 +1183,7 @@
         "VALUATIONS-FRAMEWORK-10"
       ],
       "reason": "Instrument-defined risk-free component shock adapter normalized to PV per 1bp.",
-      "sha256": "1235390a8753f147fe8ffffa1fb18bea83aa8d9135d04c02ce47d58252a212e5"
+      "sha256": "571e3548a03442297d3c47f1452a66c9ccb0bf3e2f4d752a711318482dbe9f88"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/sensitivities/theta.rs",
@@ -1134,16 +1192,7 @@
         "VALUATIONS-FRAMEWORK-13"
       ],
       "reason": "Fixed-date horizon resolution, projected-fixing materialization, market roll and cash/roll-down total theta.",
-      "sha256": "fb5c5aabde94df190a1fb8b928c2a9793be9aac1727f779784e7c2f68767c472"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/metrics/sensitivities/vega.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-11"
-      ],
-      "reason": "Parallel active-source vega, relevant strike footprint, exact-node bucket matrix and reconciliation residual.",
-      "sha256": "cacb99ac5eebb2f980273a403de80ce36dce84d375d32399bbc16bd6f7ee0e11"
+      "sha256": "cf58a81d0ff712a4307a3afed1bc89681a82e204ed58d9c1dd0150ea20283d05"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/traits.rs",
@@ -1152,7 +1201,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Metric context dispatch/recalibration/cache semantics and typed series/matrix flattening, including duplicate-key behavior.",
-      "sha256": "5a29212b7b1de7023f0a29755a7d8466bfebef8fedbe67fc460ff4c51cf311fd"
+      "sha256": "0c4e8009e07c175a77056738ed586fcaaeb45567185670f945d61bf8c5312966"
     },
     {
       "path": "finstack-quant/valuations/core/src/metrics/universal.rs",
@@ -1161,17 +1210,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Default universal metric registrations, exact request resolution and price/metric assembly helpers.",
-      "sha256": "dfc93dfd6639a89d630300e55cec4d776e8b1edcf65da42d9e17460de611b8fd"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/pricer/defaults.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-02",
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Embedded simulation-default schema/version/count checks and fallible versus panic retrieval.",
-      "sha256": "5cd14d730e7c77957926e93d08c870197dbf510a0271619a423170aca8a768d9"
+      "sha256": "90dec2741984fb2408092e725240e6e7decf24aeda3b33a6b354b6d7c35d9800"
     },
     {
       "path": "finstack-quant/valuations/core/src/pricer/enrichment.rs",
@@ -1181,7 +1220,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Bump/provenance metadata, pricer/instrument seeds, equivalent metric partition, explain trace and final measure precedence.",
-      "sha256": "f3c4c8f28fd067466fe92e65399fad0734bfd317a8840df699dfc3713352ede0"
+      "sha256": "5e67527e3b217afd215d97412467760fec8dd0be5260663a8c485be3303b6f58"
     },
     {
       "path": "finstack-quant/valuations/core/src/pricer/errors.rs",
@@ -1190,7 +1229,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Structured pricing error/context creation, formatting and error-kind mapping; no economic model fallback.",
-      "sha256": "ee9460f4226dac661fe3722a3f3e4afe6227a0864942ec793ba5c5649863bb73"
+      "sha256": "ca254762b0f672d90d3371eb7abc9ebf23b85ed6c3d0686f4e49ff9b983860a4"
     },
     {
       "path": "finstack-quant/valuations/core/src/pricer/family.rs",
@@ -1199,7 +1238,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Lazy family pricer/metric registry construction with family-owned registration callbacks and lookup selection.",
-      "sha256": "5e65cd0ac9666a6905fbe84f93d0596ef0e19284cf5bb3fa6c3cca9b0b1886a3"
+      "sha256": "a897755b136c29e86efac7ab2903d7c019575f42c81e56f504f09cd6d2a5a5b1"
     },
     {
       "path": "finstack-quant/valuations/core/src/pricer/keys.rs",
@@ -1208,7 +1247,14 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Typed instrument/model keys and canonical parsing/display; actual model selection occurs in registry and products.",
-      "sha256": "5366ec95d9357990febc7b4237f925f77bf936b6683fd1347e8e06e12b6df72f"
+      "sha256": "77c142eeef090e681804bad45769e0a6762b4bd71df0c9f7cf6ef7552069d69c"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/pricer/macros.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Declarative pricer registration macros.",
+      "sha256": "6424e0fa223bd73bf5476aa8014bea184ecae07f1a1bdaea18f37be3bbe1e8ac"
     },
     {
       "path": "finstack-quant/valuations/core/src/pricer/mod.rs",
@@ -1217,16 +1263,30 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Pricer trait, forwarding defaults/type checks and exports; generic lifecycle is documented under dispatch.",
-      "sha256": "ad4da02f49f9e8fc3c6f14785263fdccf86840cfcdaa40e6da7fcb58d42a8a25"
+      "sha256": "60f7dcb611e411bcdfe77a48f11be7556505d2ace994a967b11bbbfb500a7178"
     },
     {
-      "path": "finstack-quant/valuations/core/src/pricer/registry.rs",
+      "path": "finstack-quant/valuations/core/src/pricer/registry/dispatch.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FRAMEWORK-01"
       ],
-      "reason": "Registration replacement policy, selected-model lookup, validation/date/scenario lifecycle and raw/metric pricing entry points.",
-      "sha256": "ad519ab60390ed149d37937f808e10596a49f2115c876e67ee96beda2d05e42d"
+      "reason": "Explicit model-keyed pricer dispatch and valuation provenance reporting.",
+      "sha256": "f069a61da5936630b0385a53d9ae69224ad9e552e47490507da7f0ca73411a23"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/pricer/registry/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for pricer dispatch registry.",
+      "sha256": "02d8b9eefaa5ba5ce1635f79c97cc347dfb445a46974f36026a3cf2d63393f7c"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/pricer/registry/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for shared valuation framework contracts.",
+      "sha256": "11c04ffed72655c09d3a0e35f8e1e466d28a9cb3e8cf3567e87f9f3b42a16c26"
     },
     {
       "path": "finstack-quant/valuations/core/src/recalibration.rs",
@@ -1236,7 +1296,7 @@
         "VALUATIONS-FRAMEWORK-14"
       ],
       "reason": "Replay-provider interface and quote-node data contracts; calibration algorithms deliberately owned externally.",
-      "sha256": "e058c77bd915336a346d12ed3f0eb1fbc6069a224f78b6fc772d15c4a0fcd1d7"
+      "sha256": "98ce2ef141a3b0054b5f70e041f714844c0395686e13e96399809458678ff8df"
     },
     {
       "path": "finstack-quant/valuations/core/src/results/composite.rs",
@@ -1246,7 +1306,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Already-computed composite leg/path/net/gross result payloads; runtime instrument references skipped on serialization.",
-      "sha256": "dc8182198084da351368a0b6d6035bbef316ad2e2f58d91d541f682dd804c51a"
+      "sha256": "cdb53477974a1c95ab578a9c3799e397e6fb7ca880000d881021bba28c40bc2d"
     },
     {
       "path": "finstack-quant/valuations/core/src/results/dataframe.rs",
@@ -1255,7 +1315,14 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Flat and long-row projection, composite-coordinate decoding/joining and exact-base series filtering.",
-      "sha256": "247460c697d33d0dcda2757a84a495de86d11db1737c22cac6f1b78aa135520e"
+      "sha256": "d04b76ba988b970a1ac1f0e6568f838e76e79cefa1cd3cd8fd828b522cc25f94"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/results/details.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result detail metadata and provenance fields.",
+      "sha256": "6c318a65926e211ecff7cae54bdf1f722363b7ac9995e0347bda639c20e28148"
     },
     {
       "path": "finstack-quant/valuations/core/src/results/mod.rs",
@@ -1265,7 +1332,7 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Result-module declarations and public re-exports only.",
-      "sha256": "fdbc0567d6e2aa3f15540feb734e8e7d8e2cdcb613782cb394ac30dbd56c4c9a"
+      "sha256": "3e8dba70a22e676c0e8ad8ad2105697513d02a9e5f3fd05f738832bf4e72d80c"
     },
     {
       "path": "finstack-quant/valuations/core/src/results/provenance.rs",
@@ -1274,7 +1341,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Request-control provenance structs with model, dependencies, shocks and bumps; not a market-state/replay engine.",
-      "sha256": "fcaacb2c16392deafedd0cd71fef2f289c777fbe1ade17b4941d8cb1bd6acdef"
+      "sha256": "3001e31a4e0ef0f082ad84be6d1919fa760bb5628c160d4cc63cf8cfa4f7a556"
     },
     {
       "path": "finstack-quant/valuations/core/src/results/structured_credit.rs",
@@ -1283,7 +1350,7 @@
         "VALUATIONS-FRAMEWORK-19"
       ],
       "reason": "Stochastic-mode 5000 default versus minimum-50 helper, placeholder result construction and sampling-unit contracts.",
-      "sha256": "fd39868da59606052743b91f42fd4ba52031e06653d1f698c580ca35eccb7d9d"
+      "sha256": "5710104d400f3582c9d5929acd18dc53a2b9bae3cd8e3b050443383affe5a5f1"
     },
     {
       "path": "finstack-quant/valuations/core/src/results/valuation_result.rs",
@@ -1293,25 +1360,16 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Stamped valuation/detail/measure containers, metadata capture and replacement setters; no product pricing arithmetic.",
-      "sha256": "83426984d7c1ffabf2eed217b76669705976165212dcdd7135047f195e03b938"
+      "sha256": "f57e9f1973011a0f9e2303090c8e40afe907ce468b8bac982610619b005e1293"
     },
     {
-      "path": "finstack-quant/valuations/core/src/schema.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-FRAMEWORK-01"
-      ],
-      "reason": "Assembles shared schema-definition descriptors and delegates externalization to core; no financial computation.",
-      "sha256": "cb695fcdf937f4aa43117c167a66a654756d3daf71431c86ab9a1fc7949bbd9c"
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/serde_defaults.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/rates_credit.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-FRAMEWORK-19"
+        "VALUATIONS-FRAMEWORK-05"
       ],
-      "reason": "Financially material wire defaults for BDC, stub, day count, settlement and multiplier.",
-      "sha256": "4090fb84905ffd07e729f11acc9fb4cb7e46a2ce62ea762be1679fc2ef9603c1"
+      "reason": "Date-sampled conditional discount and local integrated-hazard targets, fractional-day log mapping, and interval recovery weights.",
+      "sha256": "853e68b89439752d69074eec32097000c008f92796c45a33cc806f9f77ab9294"
     },
     {
       "path": "finstack-quant/valuations/macros/src/financial_builder.rs",
@@ -1320,7 +1378,7 @@
         "VALUATIONS-FRAMEWORK-20"
       ],
       "reason": "Generated required/optional classification, field-default evaluation and custom-versus-instrument invariant validation ordering materially control constructed financial inputs.",
-      "sha256": "4c03f0c55bae666c4273f59fd5d339401499939cd6d1ab205feb2ade848444ba"
+      "sha256": "68c11c11b5f52e34bdf5a583a060c3bd41afbd5df1b740fb7bbcd454f21d149b"
     },
     {
       "path": "finstack-quant/valuations/macros/src/lib.rs",
@@ -1339,8 +1397,153 @@
         "VALUATIONS-FRAMEWORK-08"
       ],
       "reason": "Generate/check the registered pricer and metric snapshot by enumerating the canonical registry; no pricing or financial selection logic. Ownership added on 2026-11-08 without extending the original numerical audit.",
-      "sha256": "e6a8e2989066918a81b6e91ccc9926cfde1cdadc0fe255660f549be8f0127ac1",
+      "sha256": "c502380583520b5ffaba10c2bc7978cf507138dda37c8834b8b4c535e1f1fb0f",
       "inspection_date": "2026-11-08"
+    },
+    {
+      "path": "finstack-quant/valuations/src/metrics/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for umbrella metrics and risk engines.",
+      "sha256": "f1d294b3d47e571c6653e6a0d352fd5c3cdf9e49fd286c0b82fa651966702397"
+    },
+    {
+      "path": "finstack-quant/valuations/src/metrics/risk/hvar.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-14"
+      ],
+      "reason": "Historical market history, scenario repricing, Taylor risk, and VaR/ES engine.",
+      "sha256": "16634694f98f49a11736b97f2e6257ee00e834bee856166c6c2e16cf80438e66"
+    },
+    {
+      "path": "finstack-quant/valuations/src/metrics/risk/market_history.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-14"
+      ],
+      "reason": "Historical market history, scenario repricing, Taylor risk, and VaR/ES engine.",
+      "sha256": "a4c7ee8befdf7424ecc7245a6bb9ab87b75a39286678488ad613771df2a6edaa"
+    },
+    {
+      "path": "finstack-quant/valuations/src/metrics/risk/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for umbrella metrics and risk engines.",
+      "sha256": "182b2ac5cd61894dae83d2facd2fe8c8f0cf61ef667c40571ce491beca901f59"
+    },
+    {
+      "path": "finstack-quant/valuations/src/metrics/risk/var_calculator/engine.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-14"
+      ],
+      "reason": "Historical market history, scenario repricing, Taylor risk, and VaR/ES engine.",
+      "sha256": "395d9c6297f2ce062e36b2d46b398fed07e1ce0d4b80612e8b86d1cf456816d2"
+    },
+    {
+      "path": "finstack-quant/valuations/src/metrics/risk/var_calculator/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports for umbrella metrics and risk engines.",
+      "sha256": "c3d9ab164b56790e0144d9e518bd6be940e49196706ddc9e756f7a76785bed6b"
+    },
+    {
+      "path": "finstack-quant/valuations/src/metrics/risk/var_calculator/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for historical risk and VaR calculations.",
+      "sha256": "0244aab3bdfcfd56a4da3c25bda9bd474426f68e24c02d4f784bdd1296c864da"
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/ladder.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-13"
+      ],
+      "reason": "Scenario and breakeven ladder evaluation helpers.",
+      "sha256": "5dc56024f3f39ff3c579c002e907790122c28c003a61141c2321f77753eb880b"
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/standard.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-01"
+      ],
+      "reason": "Standard pricer registry wiring across instrument crates.",
+      "sha256": "7cfa195946a09a108bc5c078f99d38f3eaa356bb356eeef9911e7b6852096c6e"
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for standard pricer registry and ladder helpers.",
+      "sha256": "7752e8cfeba460a2b5ad5551373a70f111faa763da899c9cb1bdb3c747f28396"
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/var.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-14"
+      ],
+      "reason": "Pricer-backed historical VaR evaluation facade.",
+      "sha256": "c9e549fb4a3372c18eefd165d15a47780a6e8ecf99312e7e2e935177140ad4b6"
+    },
+    {
+      "path": "finstack-quant/valuations/src/results/field_units.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result field-unit metadata and JSON schema assembly/validation.",
+      "sha256": "34b1ef9285f90822e418505e8a33ff53451d45c2368121f544b400eb6ca25bf4"
+    },
+    {
+      "path": "finstack-quant/valuations/src/results/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result field-unit metadata and JSON schema assembly/validation.",
+      "sha256": "5d80edd115ef3c662ee619ac79e3a629ec84ced59fdaa782b527b51f39197c07"
+    },
+    {
+      "path": "finstack-quant/valuations/src/schema/common_examples.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result field-unit metadata and JSON schema assembly/validation.",
+      "sha256": "b1653ccb13e076f49ebe6aed54dbe205cd0e40dbdc5d8da0ab0bc3acf216a2c6"
+    },
+    {
+      "path": "finstack-quant/valuations/src/schema/instrument_types.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result field-unit metadata and JSON schema assembly/validation.",
+      "sha256": "ad6baf28b05fdbb2e0efd1b5e11753449289ec467558b9f78ad8463144f8a570"
+    },
+    {
+      "path": "finstack-quant/valuations/src/schema/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result field-unit metadata and JSON schema assembly/validation.",
+      "sha256": "6c641271f9dcc2f9519aae6cd6a3850f1e294d76a8582251de6079a4543d81f3"
+    },
+    {
+      "path": "finstack-quant/valuations/src/schema/registry.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result field-unit metadata and JSON schema assembly/validation.",
+      "sha256": "f46806b08aad9dba508eaac4ad73db2cd038a1e285cbb36f20fe705f39a8a8f6"
+    },
+    {
+      "path": "finstack-quant/valuations/src/schema/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for valuation schema generation and validation.",
+      "sha256": "cca806a3a5583a09be82eb008e460abf389fe9347b90f83c7a3b82418499adcd"
+    },
+    {
+      "path": "finstack-quant/valuations/src/schema/validate.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Valuation result field-unit metadata and JSON schema assembly/validation.",
+      "sha256": "ead6126232b34ab2d539bcf1f44a1773ba608a0063277e35939af967101571c7"
     }
   ]
 }

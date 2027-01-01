@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS
 - Decision status: **Accepted — complete checked European swaption pricing and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, model, calibration and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -260,16 +260,16 @@ ImpliedVol solves quoted nonnegative premium divided by notional with Brent tole
 
 ## Evidence
 
-Cash-settlement annuities are materially distinct supported branches; equality of IsdaParPar and curve-annuity behavior is observed and must not be inferred to cover all possible market settlement definitions. Full cash-annuity stochastic expectation is not implemented by the closed-form multiplier. [Implementation](../../../../finstack-quant/valuations/rates/src/swaption/types/swaption.rs), [settlement definitions](../../../../finstack-quant/valuations/rates/src/swaption/types/definitions.rs), [model dispatch](../../../../finstack-quant/valuations/rates/src/swaption/pricing/black.rs), [Delta](../../../../finstack-quant/valuations/rates/src/swaption/metrics/delta.rs), [Gamma](../../../../finstack-quant/valuations/rates/src/swaption/metrics/gamma.rs), [Vega](../../../../finstack-quant/valuations/rates/src/swaption/metrics/vega.rs), [implied vol](../../../../finstack-quant/valuations/rates/src/swaption/metrics/implied_vol.rs), [metric registration](../../../../finstack-quant/valuations/rates/src/swaption/metrics/mod.rs).
+Cash-settlement annuities are materially distinct supported branches; equality of IsdaParPar and curve-annuity behavior is observed and must not be inferred to cover all possible market settlement definitions. Full cash-annuity stochastic expectation is not implemented by the closed-form multiplier. [Implementation](../../../../finstack-quant/valuations/rates/src/swaption/types/swaption.rs), [settlement definitions](../../../../finstack-quant/valuations/rates/src/swaption/types/definitions.rs), [model dispatch](../../../../finstack-quant/valuations/rates/src/swaption/pricing/black.rs), [Delta](../../../../finstack-quant/valuations/rates/src/swaption/metrics/delta.rs), [Gamma](../../../../finstack-quant/valuations/rates/src/swaption/metrics/gamma.rs), [Vega](../../../../finstack-quant/valuations/rates/src/swaption/metrics/vega.rs), [implied vol](../../../../finstack-quant/valuations/rates/src/swaption/metrics/mod.rs), [metric registration](../../../../finstack-quant/valuations/rates/src/swaption/metrics/mod.rs).
 
 [Forward/annuity tests](../../../../finstack-quant/valuations/rates/tests/swaption/pricing/forward_annuity.rs), [QuantLib parity](../../../../finstack-quant/valuations/rates/tests/swaption/integration/quantlib_parity.rs), [implied-vol tests](../../../../finstack-quant/valuations/rates/tests/swaption/metrics/implied_vol.rs) are located formula/fixture/roundtrip evidence, not executed. The test file labelled QuantLib parity constructs a local Black expectation with production annuity/CDF helpers; its name does not establish independent vendor agreement. Inline analytic registry tests in `pricer.rs` compare default/explicit PV and raw-value paths, including SABR. References: [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900), [SABR](../../../REFERENCES.md#hagan-2002-sabr), [ISDA 2021](../../../REFERENCES.md#isda-2021-interest-rate-derivatives-definitions).
 
-The existing [registry](../../../../finstack-quant/valuations/core/src/pricer/registry.rs)
+The existing [registry](../../../../finstack-quant/valuations/core/src/pricer/registry/mod.rs)
 prices a base PV before running the inversion metric. The
 [shared quote resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs)
 can probe a same-ID source even with a scalar override. Existing
-adapters include the [typed Python swaption](../../../../finstack-quant-py/src/bindings/valuations/typed_rates.rs)
-and [typed WASM swaption](../../../../finstack-quant-wasm/src/api/valuations/typed/rates.rs).
+adapters include the [typed Python swaption](../../../../finstack-quant-py/src/bindings/valuations/instruments/mod.rs)
+and [typed WASM swaption](../../../../finstack-quant-wasm/src/api/valuations/typed/mod.rs).
 
 ### Independent review evidence
 
@@ -323,7 +323,10 @@ unused same-ID cubes. Record 16 was accepted on **2026-11-08**, with reconciliat
 pending. The accepted product decision above owns settlement, pricing, Greek
 availability and the selected smile policy.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/rates/src/` and Python/WASM bindings to implement the accepted contract above. Rust rates unit/integration tests, QuantLib/vendor goldens, and cross-host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

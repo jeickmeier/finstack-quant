@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked revolver contractual cashflows package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Live source and primary references inspected. Independent arithmetic checked elapsed accrual, phase admission, overnight growth, fees and modeled funding. Contract, model, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked revolver contractual cashflows
@@ -280,13 +280,13 @@
    portfolio and statement consumers. Hosts transport canonical
    values, identities and errors.
    [Cashflow export and owner boundaries](../valuations-framework/cashflow-export.md),
-   [current Rust engine](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine.rs).
+   [current Rust engine](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/mod.rs).
 
 ## Observed behavior
 
 ### Choice and rationale
 
-[CashflowEngine](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine.rs) shares fee and coupon machinery between deterministic event replay and simulated utilization paths. The current drawn balance represents state at `max(issue_date,as_of)` and also supplies elapsed balance in an unpaid period where earlier movements are unavailable. [Types](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/types.rs), [validation](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/validation.rs) and [utilities](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/utils.rs) define material input and timing behavior.
+[CashflowEngine](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/mod.rs) shares fee and coupon machinery between deterministic event replay and simulated utilization paths. The current drawn balance represents state at `max(issue_date,as_of)` and also supplies elapsed balance in an unpaid period where earlier movements are unavailable. [Types](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/types/mod.rs), [validation](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/validation.rs) and [utilities](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/schedule_projection/mod.rs) define material input and timing behavior.
 
 ### Algorithm
 
@@ -349,7 +349,10 @@ exact fixing and parent-dependent fee checks, paired model refinement,
 and native and host agreement. Repository pricing and host suites
 were not run.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/` and `schedule_projection/`. Deterministic and stochastic draw engines share phased capacity, fee accrual, and weekly inner stepping grids with reconciled cashflow export.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

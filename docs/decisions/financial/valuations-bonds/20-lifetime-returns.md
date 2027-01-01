@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-20: Issue-cost MOIC/XIRR and worst-exit lifetime returns
 
 **Decision status:** Accepted — complete checked issue-to-exit return package, including signed-net MOIC and the complete issuer-call minimum, 2026-11-14. Amended 2026-12-21: `xirr` and `xirr_to_worst` measure [a purchase at the settlement date](#amendment-2026-12-21-xirr-from-settlement); the issue basis stays for MOIC.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, contractual path, historical coverage and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked bond issue-to-exit returns
@@ -235,7 +235,7 @@ Worst-exit metrics first lower any floor into effective call rights, build lifet
 
 The full schedule is a current contractual projection; retaining past rows does not turn it into a verified realized cash ledger. The maturity path is unfloored; a floor target above natural maturity return can coexist with a lower `to_worst`. Treating voluntary put exits as worst cases follows enumeration semantics and differs from optimal holder action. Skipped candidates limit the coverage of the reported worst return. A current-purchase return, signed-net MOIC, or per-candidate validity result would be different methods.
 
-Owning code: [cost basis, lifetime flows and MOIC](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/moic.rs), [XIRR paths and skip](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/xirr.rs), [exit redemption](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price.rs), [floor construction](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/return_floor.rs). Inline floor property/mutation tests locate early-exit floor checks, while metric tests in these modules inspect lifetime versus remaining-cash semantics. Core solver validation does not prove economically unique IRRs for arbitrary signed streams. Reference: [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is general background; exact lifetime/worst-exit convention provenance remains unestablished.
+Owning code: [cost basis, lifetime flows and MOIC](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/moic.rs), [XIRR paths and skip](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/xirr.rs), [exit redemption](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/mod.rs), [floor construction](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/return_floor.rs). Inline floor property/mutation tests locate early-exit floor checks, while metric tests in these modules inspect lifetime versus remaining-cash semantics. Core solver validation does not prove economically unique IRRs for arbitrary signed streams. Reference: [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is general background; exact lifetime/worst-exit convention provenance remains unestablished.
 
 Consumer evidence includes the [static metric definitions](../../../../finstack-quant/valuations/core/src/metrics/ids/instrument.rs),
 [metric units](../../../../finstack-quant/valuations/core/src/metrics/ids/unit.rs)
@@ -282,7 +282,10 @@ candidate validity and reporting, signed-loss multiples and host
 parity. Independent arithmetic does not qualify the live entitlement
 rules, calibration or solver paths.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

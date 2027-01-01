@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-13: Step-down, shifting-interest and early-amortization regimes
 
 - **Decision status:** Accepted 2026-11-15 — complete principal allocation, targeted OC, controlled accumulation, dated triggers and early-amortization package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent shifting allocation, target OC, accumulation, and dated trigger calculations checked. Production pricing, transaction terms and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -127,7 +127,10 @@ This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-
 
 The months since closing used by shifting-interest lock-out schedules (`pricing/simulation_engine/simulate_period/period_waterfall.rs`) are the deal's model-month age since closing ([03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28)), so the lock-out steps advance with the payment schedule.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/` and `pricing/resolve.rs`. Named principal regimes, exact two-branch `target_oc_required_paydown`, controlled accumulation, and calendar-month early amortization triggers with explicit `early_amortization_reason` diagnostics are implemented and verified.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

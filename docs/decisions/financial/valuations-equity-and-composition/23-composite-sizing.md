@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-23`.
 - **Decision status:** Accepted 2026-11-14 — complete composite sizing, resolved state and rebalance date package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent examples cover gross weighting, matched metric contributions, cross-currency unit-P&L volatility and calendar dates. Runtime sizing, historical data and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked composite sizing and rebalance dates
 
@@ -163,13 +163,10 @@ The [composite tests](../../../../finstack-quant/valuations/src/instruments/comp
   February 28 query. Following rolls February 1 and 2
   onto one February 3 event.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/src/instruments/composite/`. `CompositeSettledCashflow` carries explicit settled-cash records for volatility sizing and fixed-capital P&L history, with exact adjusted rebalance dates, strict lot/metric sizing, and frozen-state validation.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [spec.rs](../../../../finstack-quant/valuations/src/instruments/composite/spec.rs)
-- [spec_support.rs](../../../../finstack-quant/valuations/src/instruments/composite/spec_support.rs)
-- [instrument.rs](../../../../finstack-quant/valuations/src/instruments/composite/instrument.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

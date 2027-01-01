@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-20`.
 - **Decision status:** Accepted 2026-11-14 — complete property appraisal, valuation, unlevered return and rate risk package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent capitalization, DCF, investment return and rate-risk checks completed. Production pricing, appraisal qualification and host validation remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked property valuation and unlevered returns
 
@@ -130,16 +130,10 @@ The [property tests](../../../../finstack-quant/valuations/tests/instruments/equ
 Production pricing, appraisal qualification, rate risk and host
 validation remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/equity/src/`, `finstack-quant/valuations/src/instruments/`, and Python/WASM bindings to implement the accepted contract above. Rust equity/composition tests, QuantLib goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/src/instruments/equity/real_estate/types.rs)
-- [pricer.rs](../../../../finstack-quant/valuations/src/instruments/equity/real_estate/pricer.rs)
-- [cap_rates.rs](../../../../finstack-quant/valuations/src/instruments/equity/real_estate/metrics/cap_rates.rs)
-- [returns.rs](../../../../finstack-quant/valuations/src/instruments/equity/real_estate/metrics/returns.rs)
-- [sensitivities.rs](../../../../finstack-quant/valuations/src/instruments/equity/real_estate/metrics/sensitivities.rs)
-- [mod.rs](../../../../finstack-quant/valuations/src/instruments/equity/real_estate/metrics/mod.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

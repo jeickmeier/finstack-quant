@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-15: Monte Carlo factors, finite names and loss estimation
 
 - **Decision status:** Accepted 2026-11-15 — complete stochastic waterfall, factor and collateral laws, reproducible sampling and path estimation package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent factor, finite-name loss, draw alignment, PV uncertainty, tail-mass and WAL examples checked. Production calibration, convergence, nonlinear tail accuracy and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -182,7 +182,7 @@ Month-based frequency and contiguous attachment bands are required. The validato
 
 ## Implementation and validation evidence
 
-- [structured_credit/pricing/stochastic/pricer/engine.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine.rs)
+- [structured_credit/pricing/stochastic/pricer/engine.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/mod.rs)
 - [structured_credit/pricing/stochastic/pricer/config.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/config.rs)
 - [structured_credit/types/pricing_methods.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs)
 - [structured_credit/pricing/simulation_engine/pool_flow_source.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs)
@@ -201,7 +201,10 @@ This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-
 - The rate-shift path index of a payment date (`pricing/simulation_engine/pool_flow_source.rs`).
 - The scenario-tree depth from valuation to maturity (`types/pricing_methods.rs`), at least one month.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/structured-credit/src/` and Python/WASM bindings to implement the accepted contract above. Rust structured-credit tests, synthetic reference goldens (`goldens/data/valuations/structured_credit_refs.json`), and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

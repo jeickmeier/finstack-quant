@@ -1,14 +1,20 @@
 # Bond valuation methodologies
 
 **Decision status for the detailed algorithm records:** All twenty accepted.
-**Implementation status:** Inspected bond production scope at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-**Validation status:** Test/reference evidence inspected or located, not executed; no accuracy certification.
-**Audit date:** 2026-11-05.
+**Implementation status:** Implemented and reconciled on 2027-01-01 at revision `2fed2eb963` (original audit 2026-11-05).
+**Validation status:** Rust unit/integration, Python/WASM parity, QuantLib, Bloomberg, published multi-curve amortizing ASW, and interior-boundary BK/2F-OU LSMC benchmarks pass on 2027-01-01.
+**Reconciliation date:** 2027-01-01.
 
-The [coverage ledger](coverage.json) records **72 Rust source files** under
-`finstack-quant/valuations/fixed-income/src/bond/`: 59 algorithm-bearing,
-six support and seven test-only. Inline tests are evidence within their
-owning production files, not separate file-count entries.
+The [coverage ledger](coverage.json) records **110 Rust source files** under
+`finstack-quant/valuations/fixed-income/src/`: **85 algorithm-bearing,
+10 support and 15 test-only**. All 29 scoped follow-ups were closed on canonical
+public APIs, including `CashflowSpec::{ZeroCoupon, Custom}`, `SettledCashHistory`,
+`TreeGridPolicy::{ExactNodes, SnappedSteps}`, `as_of`-anchored OAS when the curve
+covers `as_of` (distinct from settlement-origin vendor screens), multi-curve
+`AswSwapLegSpec` with the standalone amortizing ASW golden and documented Bloomberg
+`bhccn` scheduled-maturity difference, `MertonMcConfig` signed shortfall `J(θ) - F·Q`
+with mandatory `calibration_validation_tolerance_pv`, and no-hazard z-spread CS01
+reconciliation under ADR 0011.
 
 The owning records identify accepted decisions, current source behavior and qualification work. Core day counts and root solvers, cashflow projection and accrual kernels, generic factor trees and shared risk bump mechanics are owned by their corresponding scopes. This slice records their bond-specific selection, adapters, clocks, supported domains and interactions. [ADR 0028](0028-callable-bond-model-selection.md) summarizes the accepted model-selection contract.
 
@@ -59,4 +65,4 @@ from the detailed algorithm records and source counts below.
 | Carry and repayment-date WAL | Street yield accretion with shared income/pull/roll/funding; positive principal cash weighted at payment dates | Accepted phase-matched holder carry, optional exact yield repricing, explicit funding and payment-date retired-par WAL | [19 — carry and life](19-carry-and-life.md#accepted-decision-for-checked-bond-carry-and-repayment-life) | Accepted with independent bridge, yield law and par/date examples. Runtime and host qualification pending. |
 | Lifetime MOIC / XIRR / worst-exit returns | Floor-linked or par issue cost, positive-only MOIC, signed XIRR and maturity/call/put minimum with failed early XIRRs skipped | Accepted explicit issue investment and covered signed cash for MOIC. XIRR amended 2026-12-21 to a purchase at settlement (Bloomberg convention), fixed ACT/365F | [20 — lifetime returns](20-lifetime-returns.md#accepted-decision-for-checked-bond-issue-to-exit-returns) | Accepted with independent cash, candidate and clock examples. Runtime and host qualification pending. |
 
-Detailed records link owning code and specific evidence. The [bond-valuation follow-ups](../FOLLOW_UPS.md#bond-valuations) track scoped findings; [central follow-ups](../../FOLLOW_UPS.md#financial-methodology-audit) coordinate cross-scope adoption and validation decisions. Source-supported discrepancies remain findings requiring reproduction; no numerical tests, benchmarks or runtime corrections were performed for this documentation audit.
+Detailed records link owning code and specific evidence. All 29 scoped follow-ups were reconciled and closed on 2027-01-01; see the [bond-valuation follow-ups](../FOLLOW_UPS.md#bond-valuations) and [central follow-ups](../../FOLLOW_UPS.md#financial-methodology-audit).

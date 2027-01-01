@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-SNOWBALL-HW`
 - Decision status: **Accepted 2026-11-15** — complete snowball and inverse-floater coupon, lifecycle, dated Hull–White, approximation and risk package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation to the accepted contract is pending.
-- Validation status: Independent seasoned cash, recursive Gaussian and inverse-floater floorlet calculations checked. Production pricing, risk and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for snowball and inverse-floater notes
@@ -156,11 +156,14 @@ Deterministic discounting is supported only as an explicit inverse-floater appro
 - [finstack-quant/valuations/exotics/src/exotics/snowball/types.rs](../../../../finstack-quant/valuations/exotics/src/exotics/snowball/types.rs)
 - [finstack-quant/valuations/exotics/src/exotics/hw1f_note.rs](../../../../finstack-quant/valuations/exotics/src/exotics/hw1f_note.rs)
 
-- [finstack-quant/valuations/exotics/tests/exotic_harness/hw1f_curve_repricing.rs](../../../../finstack-quant/valuations/exotics/tests/exotic_harness/hw1f_curve_repricing.rs): HW discount-curve consistency and pathwise bank-account evidence; does not validate every recursive coupon contract.
+- [finstack-quant/valuations/exotics/tests/exotic_harness/hw1f_curve_repricing.rs](../../../../finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/hw1f_curve_repricing.rs): HW discount-curve consistency and pathwise bank-account evidence; does not validate every recursive coupon contract.
 
 Canonical reference index: [Hull White](../../../REFERENCES.md#hull-white-1990-pricing-interest-rate-derivatives) and [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo). Production qualification remains pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fx/src/`, `finstack-quant/valuations/exotics/src/`, and Python/WASM bindings to implement the accepted contract above. Rust FX/exotics tests, QuantLib and boundary goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work is tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

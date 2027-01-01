@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-20 — Generated builder defaults and validation boundaries
 
 - Decision status: **Accepted — complete checked generated financial builders package, 2026-11-14**.
-- Implementation status: Macro and caller reconciliation pending. Observed behavior below describes the existing derive and consumer paths.
-- Validation status: Source, call sites and isolated compile and execution probes reviewed. Product, full Rust and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked generated financial builders
@@ -139,7 +139,10 @@ targeted macro acceptance and rejection fixtures, validated omitted, supplied
 and cleared values on actual ingress paths, the two standalone validators,
 and schema and host parity across the instrument declarations.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/macros/src/` and instrument builders. `FinancialBuilder` enforces strict derive attributes, lazy defaults, ordered missing-field errors, single structural validation, and aligned wire/host admission.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

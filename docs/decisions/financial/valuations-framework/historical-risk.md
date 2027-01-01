@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-14 — Historical scenario repricing, directional Taylor risk, VaR and expected shortfall
 
 - Decision status: **Accepted — complete checked historical scenario risk package, 2026-11-14**.
-- Implementation status: **Observed, with reconciliation pending** across history, scenario application, pricing, replay, tail estimators and hosts.
-- Validation status: Source and primary references inspected. Independent bounded tail, scenario FX, stencil and aggregation examples checked. Runtime, replay, financial accuracy and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked historical scenario risk
@@ -227,7 +227,7 @@ Sort finite scenario P&Ls ascending. With confidence `c` strictly in `(0,1)`, us
 
 Taylor accuracy depends on smoothness, scenario size, dependency completeness, model noise and exact source quote semantics. It still performs scenario-direction repricing per instrument and can require full credit recalibration at stencil points. Full repricing is the implemented alternative. Weighted historical estimators, discrete empirical-tail ES and filtered historical simulation are unimplemented alternatives needing an explicit method decision.
 
-- [var_calculator.rs](../../../../finstack-quant/valuations/core/src/metrics/risk/var_calculator.rs), [market_history.rs](../../../../finstack-quant/valuations/core/src/metrics/risk/market_history.rs), [hvar.rs](../../../../finstack-quant/valuations/core/src/metrics/risk/hvar.rs), and [risk_factors.rs](../../../../finstack-quant/valuations/core/src/metrics/risk/risk_factors.rs) own these algorithms and units. Inline tests cover distribution/formula and market-shift behavior; they were inspected/located, not executed.
+- [var_calculator.rs](../../../../finstack-quant/valuations/core/src/metrics/risk/var_calculator.rs), [market_history.rs](../../../../finstack-quant/valuations/core/src/metrics/risk/market_history.rs), [hvar.rs](../../../../finstack-quant/valuations/src/metrics/risk/hvar.rs), and [risk_factors.rs](../../../../finstack-quant/valuations/core/src/metrics/risk/risk_factors.rs) own these algorithms and units. Inline tests cover distribution/formula and market-shift behavior; they were inspected/located, not executed.
 - [McNeil–Frey–Embrechts](../../../REFERENCES.md#mcneil-frey-embrechts-qrm) supplies risk-model context; the particular interpolated-tail estimator and directional stencil remain repository choices awaiting approval.
 
 The inspected full method prices Money with default pricing controls,
@@ -265,7 +265,10 @@ These are standalone exact arithmetic checks. They do not run any
 production pricer, source replay, simulation, schema consumer or
 accuracy benchmark.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/src/metrics/risk/hvar.rs`, `market_history.rs`, and `var_calculator/engine.rs`. Directional Taylor VaR, strict historical scenario admission, explicit `VarConfig` validation, signed R-7 VaR, and fractional empirical ES are implemented and covered by Rust and host tests.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

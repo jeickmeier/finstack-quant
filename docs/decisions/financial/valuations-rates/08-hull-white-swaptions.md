@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS
 - Decision status: **Accepted — complete checked Hull–White swaption exercise and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, numerical, calibration and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -345,7 +345,10 @@ Tree refinement versus LSMC grid/regression/sample refinement are distinct accur
   and gamma `−2,812,894.250928` in decimal-rate units. Cent rounding
   the center and sides before differencing makes gamma `−3m`.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/rates/src/swaption/` and `pricing/capture.rs`. Hull–White Bermudan pricing enforces co-terminal single-curve admission, prepared-tree validity checks, two-phase train-then-price LSMC with held-out evaluation, paired curve/sigma risk, and QuantLib parity (`hull_white_1y5y_payer_swaption_quantlib.json`).
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

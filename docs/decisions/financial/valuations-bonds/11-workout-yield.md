@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-11: Workout enumeration, yield to worst and inverse workout pricing
 
 **Decision status:** Accepted — complete checked workout package, including the issuer-controlled YTW minimum and fixed-path-only I-spread inversion, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, contractual, market-quote and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked bond workouts and yield to worst
@@ -218,12 +218,12 @@ Inverse YTW computes each candidate path's price at requested yield and returns 
 
 Exercise windows are discretized differently from model exercise; workout ordering can include voluntary put paths and ignores call friction. Make-whole/redemption depend on today's curves rather than future conditional rates. Infinity handling and fallback are implemented quote behavior, not accepted market standards. Optimal call/put game valuation is available in trees/LSMC and should not be conflated with this ladder.
 
-Owning code: [workout algorithms](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price.rs), [ladder/target](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/workout_ladder.rs), [quoted-workout cache selection](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/spread_price.rs), [YTW metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytw.rs). Inline tests and [workout tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/metrics/workout_ladder.rs) locate amortization, same-day exercise and row invariants; not rerun. [Fixed-income reference](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is general background.
+Owning code: [workout algorithms](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/mod.rs), [ladder/target](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/workout_ladder.rs), [quoted-workout cache selection](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/spread_price.rs), [YTW metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytw.rs). Inline tests and [workout tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/metrics/workout_ladder.rs) locate amortization, same-day exercise and row invariants; not rerun. [Fixed-income reference](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is general background.
 
 Consumer evidence includes the [quote engine](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/compute.rs),
 [ladder result schema](../../../../finstack-quant/valuations/schemas/results/1/bond_workout_ladder.schema.json),
 [Python ladder](../../../../finstack-quant-py/finstack_quant/valuations/instruments/_bond_workout.pyi)
-and [WASM fixed income](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs).
+and [WASM fixed income](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/mod.rs).
 
 ## Independent arithmetic and qualification
 
@@ -266,7 +266,10 @@ benchmarks that fail independently, and Rust/host/table agreement.
 The arithmetic establishes the examples' price and selection
 properties. Runtime and venue-specific quoting remain unqualified.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

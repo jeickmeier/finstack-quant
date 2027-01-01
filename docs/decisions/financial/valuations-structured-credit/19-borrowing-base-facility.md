@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-19: Borrowing base and asset-backed facility synthesis
 
 - **Decision status:** Accepted 2026-11-15 — complete facility, borrowing-base, draws, fees, reporting and risk package, including the previously accepted O6 quote compounding.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent concentration, draw, cure, fee and lender-return calculations checked. Production facility terms, pricing, risk and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -171,7 +171,10 @@ all read that one field. It is never derived from the payment frequency or
 any other tenor, and it has no default: a convention preset may state it
 explicitly, but no value is computed from the preset's frequency.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/structured-credit/src/` and Python/WASM bindings to implement the accepted contract above. Rust structured-credit tests, synthetic reference goldens (`goldens/data/valuations/structured_credit_refs.json`), and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

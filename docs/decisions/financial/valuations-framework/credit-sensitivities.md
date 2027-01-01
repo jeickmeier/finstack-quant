@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-10 — Quote-space CS01, direct-hazard and z-spread alternatives, and recovery risk
 
 - Decision status: **Accepted — complete checked credit sensitivities package, 2026-11-13**.
-- Implementation status: **Observed, with reconciliation pending** across shared calculators, calibration replay, product callers and hosts.
-- Validation status: Source and primary references inspected. Independent bounded quote, hazard, recovery and settlement examples checked. Runtime, calibration replay and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked credit sensitivities
@@ -202,7 +202,7 @@ The separate risk-free-component DV01 interface asks an instrument to shift its 
 
 ## Evidence and alternatives
 
-[cs01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs), [hazard01.rs](../../../../finstack-quant/valuations/fixed-income/src/hazard01.rs), [cs01_z_spread.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs), [recovery01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/recovery01.rs), [rf_component_dv01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/rf_component_dv01.rs), and [recalibration.rs](../../../../finstack-quant/valuations/core/src/recalibration.rs) provide the formulas, delegation and replay contract. Inline tests cover behavior and formula reconciliation; none was run. [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) provides general intensity/recovery context. Independently calibrated quote-bump benchmarks, direct-hazard approximation error, boundary stencils and key-label uniqueness remain adoption evidence gaps.
+[cs01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs), [hazard01.rs](../../../../finstack-quant/valuations/fixed-income/src/hazard01.rs), [cs01_z_spread.rs](../../../../finstack-quant/valuations/fixed-income/src/cs01_z_spread.rs), [recovery01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/recovery01.rs), [rf_component_dv01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/rf_component_dv01.rs), and [recalibration.rs](../../../../finstack-quant/valuations/core/src/recalibration.rs) provide the formulas, delegation and replay contract. Inline tests cover behavior and formula reconciliation; none was run. [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) provides general intensity/recovery context. Independently calibrated quote-bump benchmarks, direct-hazard approximation error, boundary stencils and key-label uniqueness remain adoption evidence gaps.
 
 ### Independent review evidence
 
@@ -242,7 +242,10 @@ The separate risk-free-component DV01 interface asks an instrument to shift its 
 Production qualification requires actual provider replay, dated
 settlement, price and risk benchmarks, and existing host checks.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

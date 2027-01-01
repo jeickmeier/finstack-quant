@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-05 — Rates-credit calibration targets, recovery weights, and floating node coupons
 
 - Decision status: **Accepted — complete checked dated rates-credit valuation package, 2026-11-13**.
-- Implementation status: **Observed; reconciliation pending** across dated preparation, product pricing, risk and hosts.
-- Validation status: Source and primary references inspected; independent bounded date, arithmetic and finite-state examples checked. Runtime, product-price, risk and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked dated rates-credit valuation
@@ -202,8 +202,8 @@ A date-aligned irregular lattice, analytic discount-survival integration, or fin
 - [rates_credit.rs](../../../../finstack-quant/valuations/fixed-income/src/rates_credit.rs):
   date-grid targets use local integrated hazard, including after cumulative
   survival underflow. Inline tests cover dated target and recovery invariants.
-- [floating_reset_descriptors.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/floating_reset_descriptors.rs): node coupon construction and grid failure.
-- [pricing_overrides.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides.rs): rates-credit configuration and incompatible-input checks.
+- [floating_reset_descriptors.rs](../../../../finstack-quant/valuations/fixed-income/src/floating_reset_descriptors.rs): node coupon construction and grid failure.
+- [pricing_overrides.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides/mod.rs): rates-credit configuration and incompatible-input checks.
 - [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) and [Hull–White numerical procedures](../../../REFERENCES.md#hull-white-1994-numerical-procedures) provide general model context; they do not validate this adapter's interpolation or zero-parameter defaults.
 - [Bond tree preparation](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs), [deterministic hazard bond](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/hazard.rs), [term-loan tree](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/tree_engine.rs) and [convertible valuation](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs) are live preparation, rollback and recovery routes. The [bond replay record](../valuations-bonds/06-joint-coupon-replay.md) and [term-loan pricing record](../valuations-other-fixed-income/08-term-loan-pricing.md) retain their product questions.
 
@@ -257,7 +257,10 @@ replay, dated fixing and lagged-settlement fixtures, product recovery
 and event timing checks, feasible-grid price and risk comparisons, and
 runtime and host evidence.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

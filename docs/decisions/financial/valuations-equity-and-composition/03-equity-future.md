@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-03`.
 - **Decision status:** Accepted 2026-11-14 — complete equity futures carry, quanto, clearing and risk package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Source and primary references inspected. Independent fixing-horizon, quanto, clearing and smile-sensitive risk arithmetic checked. Market, venue, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked equity futures carry, quanto and clearing
 
@@ -158,12 +158,10 @@ Qualify actual venue specifications, clock and FX-basis bindings, market
 dividend and smile data, clearing cash, risk and existing host consumers.
 Repository runtime suites and independent venue-price benchmarks remain open.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/equity/src/equity_future/`. `EquityFuture` prices forward carry strictly to `settlement_date` (distinct from delivery/last-trade metadata), applies explicit quanto FX orientation and clearing references, and passes QuantLib parity.
+
 ## Follow-up tracking
 
-Pending decisions, implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/equity/src/equity_future/types.rs)
-- [metrics.rs](../../../../finstack-quant/valuations/equity/src/equity_future/metrics.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

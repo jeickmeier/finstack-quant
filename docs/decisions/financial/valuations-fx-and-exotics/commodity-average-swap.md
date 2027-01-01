@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-COMMODITY-AVERAGE-SWAP`
 - Decision status: **Accepted 2026-11-14** — complete commodity averaging swap schedule, fixing, net settlement and risk package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation to the accepted contract is pending.
-- Validation status: Independent schedule, publication, cash and curve-risk calculations checked. Runtime, fixing and market data, settlement and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for commodity averaging swap pricing and settlement
@@ -136,7 +136,10 @@ The original audit inspected source and inline assertions. The independent calcu
 
 Canonical reference index. [Hull](../../../REFERENCES.md#hull-options-futures).
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/exotics/src/commodity/commodity_swap/` and `averaging.rs`. `CommoditySwap` requires a mandatory observation calendar (no implicit weekday fallback), separates observation and payment schedules with publication-aware fixings, and propagates prepared schedules to swaption and host callers.
+
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

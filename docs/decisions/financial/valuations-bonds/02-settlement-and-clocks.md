@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-02: Settlement carry, ex-coupon entitlement and model clocks
 
 **Decision status:** Accepted — complete checked bond settlement, quote carry and clocks package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-**Validation status:** Source, published references and independent arithmetic reviewed. Runtime, market, model and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked bond settlement, quote carry and clocks
@@ -222,7 +222,7 @@ Rates-only tree time follows the selected discount curve; joint rates-credit use
 
 Cash-date recovery balance replay clears principal-date overrides on amortization, prepayment, notional and revolving rows, while retaining economic PIK/default dates; see [hazard pricing](03-pv-models.md). This is separate from coupon principal replay.
 
-Owning code: [settlement/carry](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/settlement.rs), [clock helpers](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/time_basis.rs), [ACT/365L quote timing](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price.rs), [quote accrued metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/accrued.rs). Inline settlement/time-basis tests and [settlement convention tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/settlement_conventions.rs) locate carry/clock invariants; not rerun. [ISDA](../../../REFERENCES.md#isda-2006-definitions) and [ICMA](../../../REFERENCES.md#icma-rule-book) provide general convention provenance, not security-specific agreement. Using one clock everywhere is simpler but would change implemented economics.
+Owning code: [settlement/carry](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/settlement.rs), [clock helpers](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/time_basis.rs), [ACT/365L quote timing](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/mod.rs), [quote accrued metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/accrued.rs). Inline settlement/time-basis tests and [settlement convention tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/settlement_conventions.rs) locate carry/clock invariants; not rerun. [ISDA](../../../REFERENCES.md#isda-2006-definitions) and [ICMA](../../../REFERENCES.md#icma-rule-book) provide general convention provenance, not security-specific agreement. Using one clock everywhere is simpler but would change implemented economics.
 
 ### Reconciliation evidence
 
@@ -282,7 +282,10 @@ and [Merton engine](../../../../finstack-quant/valuations/fixed-income/src/bond/
   interior coordinate `37/730` or its event grid. The numerical
   grid and the factors must use the same prepared coordinates.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

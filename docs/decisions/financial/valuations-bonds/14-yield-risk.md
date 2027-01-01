@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-14: Quoted-yield duration, convexity and signed yield DV01
 
 **Decision status:** Accepted — complete checked quoted-yield bond risk package, including unscaled convexity, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary reference and independent arithmetic reviewed. Runtime, market and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked quoted-yield bond risk
@@ -170,7 +170,7 @@ Owning code: [shared risk basis/cache](../../../../finstack-quant/valuations/fix
 Consumer evidence includes the [metric keys](../../../../finstack-quant/valuations/core/src/metrics/ids/instrument.rs),
 [unit catalog](../../../../finstack-quant/valuations/core/src/metrics/ids/unit.rs),
 [legacy convexity scale assertion](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/market_benchmarks.rs),
-[Python override mapping](../../../../finstack-quant-py/src/bindings/valuations/pricing.rs),
+[Python override mapping](../../../../finstack-quant-py/src/bindings/valuations/mod.rs),
 [duration portfolio weighting](../../../../finstack-quant/valuations/src/instruments/composite/spec_support.rs) and
 [fixed-income attribution](../../../../finstack-quant/portfolio/src/fi_attribution.rs).
 
@@ -219,7 +219,10 @@ selection. Compare standalone and batched metrics and existing host
 surfaces. Arithmetic references do not establish vendor agreement
 or certify runtime or host results.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

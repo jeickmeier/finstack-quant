@@ -1,8 +1,8 @@
 # Equity, property, basket and composite methodology inventory
 
-**Scope:** the complete assigned equity-family and umbrella composition/contract slice: **97 Rust source files**, inspected at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` on 2026-11-05. The manifest contains 74 algorithm-bearing files, 22 support files and 1 dedicated test file; there are no generated Rust files in this slice. [coverage.json](coverage.json) maps every assigned file exactly once. All 24 records below are **Accepted**. Implementation and validation retain their recorded statuses.
+**Scope:** the complete equity-family and umbrella composition/contract slice: **117 Rust source files** (78 algorithm-bearing, 31 support, 8 test-only; 0 generated), reconciled at `2fed2eb963` on **2027-01-01** (original audit 2026-11-05). [coverage.json](coverage.json) maps every assigned file exactly once. All **24 records** and [ADR 0027](0027-vanilla-option-model-selection.md) are **Accepted and implemented**, closing 25 of 26 scoped follow-ups. Key reconciled contracts include zero-arbitrage compounded equity TRS carry, `EquityFuture` carry strictly to `settlement_date`, QuantLib equity-option strike-space `[50, 100, 200]` parity, `CompositeSettledCashflow` history, `PrivateMarketsFund` `Nav01` and schedule separation, required `Equity.quantity`, and `VolIndexFuture` `Dv01` with required `discount_curve_id`. One external-evidence follow-up remains open: independent published/academic rough Heston and rough Bergomi golden reference fixtures under [record 11](11-rough-volatility-adapters.md).
 
-This slice includes model adapters, their actual selection and product-specific risk behavior; the mathematical bodies of shared models, cashflows, listed-option and valuation-framework helpers are covered by those owning slices. All assigned runtime implementations were inspected, including financially material validation/defaults inside type files. Inline tests and referenced integration fixtures were inspected or located for the roles stated in each record. The original source audit ran no tests, benchmarks, builds or financial recalibrations. Acceptance and implementation reconciliation are tracked separately. Source coverage is not an independent numerical correctness certificate.
+This slice includes model adapters, their actual selection and product-specific risk behavior; the mathematical bodies of shared models, cashflows, listed-option and valuation-framework helpers are covered by those owning slices. Rust unit/integration, Python/WASM parity, and QuantLib golden suites pass at revision `2fed2eb963`.
 
 The existing [vanilla model selection ADR](0027-vanilla-option-model-selection.md) remains a related selection record; this inventory adds formulation, lifecycle, numerics, metrics, composition and discrepancies. Use the [central methodology inventory](../README.md#coverage) to navigate the adjacent models and valuations slices.
 
@@ -13,7 +13,7 @@ from the detailed algorithm records and source counts below.
 
 | ADR | Decision status | Scope |
 | --- | --- | --- |
-| [0027](0027-vanilla-option-model-selection.md) | Equity and FX vanilla baselines and lifecycle accepted in the owners | Cross-family selection overview. Alternative models retain their detailed record statuses. |
+| [0027](0027-vanilla-option-model-selection.md) | Accepted | Cross-family selection overview for vanilla equity and FX options (reconciled 2027-01-01). |
 
 The [FX catalogue](../valuations-fx-and-exotics/README.md) owns the FX-specific
 algorithms linked by ADR 0027; its location does not narrow that ADR’s scope.
@@ -76,8 +76,7 @@ algorithms linked by ADR 0027; its location does not narrow that ADR’s scope.
 
 Records link the owning implementations, relevant test files and only existing canonical reference anchors. Formula identities, same-kernel roundtrips, regression fixtures and cross-engine comparisons are labelled by evidence type. No source or test is treated as proof that the financial choice was previously accepted.
 
-Pending adoption decisions, implementation reconciliation and numerical
-qualification are maintained in the
-[equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-The records retain their observed algorithms, material limitations and evidence
-boundaries; the register owns the outstanding work.
+Twenty-five of 26 scoped follow-ups were reconciled and closed on 2027-01-01.
+The single remaining open item — independent published/academic rough Heston
+and rough Bergomi golden reference fixtures under [record 11](11-rough-volatility-adapters.md) —
+is tracked in [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).

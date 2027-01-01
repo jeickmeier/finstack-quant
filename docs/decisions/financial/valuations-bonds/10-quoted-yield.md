@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-10: Street, Moosmüller and Japanese yield pricing and inversion
 
 **Decision status:** Accepted — complete checked settlement yield and price inversion package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary market and numerical references, and independent arithmetic reviewed. Runtime, market-specific quote, risk and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked settlement yield and price inversion
@@ -223,10 +223,10 @@ Japanese simple yield is fixed-spec-only and uses ACT/365F remaining life `n`, p
 
 Zero-price yield is undefined; no positive future time or mixed-sign flows can undermine uniqueness. The one-flow shortcut counts supplied rows, so an extra zero or expired row changes algorithm selection. ACT/365L has explicit coupon-period constraints rather than generic date-only fallback. Numerical tolerance is not independent quote accuracy.
 
-Owning code: [yield/price kernels](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price.rs), [solver](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/ytm_solver.rs), [YTM metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs), [Japanese metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/mod.rs), [quote type](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/types.rs). Inline tests include scalar formulas and round trips; [market benchmarks](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/market_benchmarks.rs) include broad expected ranges and self-repricing, which must not be described as vendor certification. [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) and [ICMA](../../../REFERENCES.md#icma-rule-book) are general references; exact market/security applicability and Moosmüller irregular-schedule provenance remain open. Continuous, periodic and simple alternatives are implemented explicitly; selecting one changes the quote meaning.
+Owning code: [yield/price kernels](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price/mod.rs), [solver](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/ytm_solver.rs), [YTM metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs), [Japanese metric](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/mod.rs), [quote type](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/types.rs). Inline tests include scalar formulas and round trips; [market benchmarks](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/market_benchmarks.rs) include broad expected ranges and self-repricing, which must not be described as vendor certification. [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) and [ICMA](../../../REFERENCES.md#icma-rule-book) are general references; exact market/security applicability and Moosmüller irregular-schedule provenance remain open. Continuous, periodic and simple alternatives are implemented explicitly; selecting one changes the quote meaning.
 
-The [Python quote set](../../../../finstack-quant-py/src/bindings/valuations/bond_quotes.rs)
-and [WASM quote routes](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs)
+The [Python quote set](../../../../finstack-quant-py/src/bindings/valuations/instruments/bond_quotes.rs)
+and [WASM quote routes](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/mod.rs)
 consume these results. The [yield risk dispatcher](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/mod.rs)
 and existing carry callers require explicit reconciliation with
 the selected settlement yield law.
@@ -260,7 +260,10 @@ large and small signed rates and actual returned-value residuals,
 the named market profiles and their unsupported geometries,
 dependent yield-risk and carry, and Rust and host parity.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

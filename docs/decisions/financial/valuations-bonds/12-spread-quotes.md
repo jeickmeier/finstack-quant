@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-12: Z-spread, discount margin, I/G spreads and OAS inversions
 
 **Decision status:** Accepted — complete checked bond spread package, 2026-11-14. Required quote compounding was previously accepted under O6 on 2026-11-12.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, market, risk and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 > **Amended 2026-12-22 (owner: OAS is the whole spread).** A bond's `oas` and
@@ -339,7 +339,10 @@ fixed workout paths, contingent settlement and selected-model
 forward/inverse replay. Independently qualify residual controls,
 discontinuity and work failures, risk and host routes.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/oas_solve.rs` and `bond/pricing/quote_conversions/`. Clarified convention: OAS is anchored at `as_of` when the discount curve covers `as_of` (matching continuous-origin tree/hazard valuation), distinct from settlement-origin vendor screens; fixed-workout Z-spread, DM, I-spread, G-spread, and OAS inversions pass QuantLib and Bloomberg reference suites (`usd_fixed_callable_8y_oas_quantlib.json`).
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

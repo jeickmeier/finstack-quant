@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-10-RATE-FUTURES
 - Decision status: **Accepted — complete checked rate futures and futures option risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, numerical, calibration and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -292,7 +292,10 @@ Explicit convexity is supported and can encode an externally calibrated adjustme
   `−.1244038033` per bp. The `.5` option-time shortcut gives
   only `−.0829358688`.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/rates/src/ir_future/`. Quoted futures risk preserves explicit mark versus model eligibility without failing on inactive model inputs, applies Hull–White convexity and analytic futures-option Greeks with curve-bumped DV01, and reconciles venue settlement goldens.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

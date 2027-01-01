@@ -1,13 +1,18 @@
 # ADR 0027: Vanilla equity and FX option model selection
 
-**Decision status:** Equity and FX vanilla baselines and lifecycle accepted
-in their detailed owner records. Alternative models retain their recorded
-statuses.
+**Decision status:** Accepted 2027-01-01 as the vanilla equity and FX option
+model-selection contract, matching the accepted detailed owner records.
 
-**Implementation status:** Observed for vanilla `EquityOption` and `FxOption`
-entry points and registered alternatives; not a completeness assessment.
+**Implementation status:** Implemented and reconciled on 2027-01-01 across
+`EquityOption` (`black_scholes` for European, `tree` for American/Bermudan,
+with registered PDE, Heston, and rough-volatility alternatives) and `FxOption`
+(`black76` on the delivery forward).
 
-**Validation status:** Evidence located and inspected; not rerun in this audit.
+**Validation status:** Rust unit/integration, Python/WASM parity, and QuantLib
+equity-option strike-space `[50, 100, 200]` and FX vanilla golden suites pass
+at revision `2fed2eb963`. Independent published/academic rough-volatility
+golden fixtures remain the single open external-evidence item under
+[record 11](11-rough-volatility-adapters.md).
 
 **Audit date:** 2026-11-05
 
@@ -112,10 +117,12 @@ whose generation was not requalified.
 
 ## Follow-up tracking
 
-Pending adoption and numerical qualification are tracked in the
-[equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition),
-with product-specific FX work in the
-[FX follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Vanilla equity and FX model selection, lifecycle, and implementation
+reconciliation were closed on 2027-01-01. Independent published/academic
+rough-volatility reference fixtures remain tracked in
+[equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition);
+[FX follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics) have no remaining
+open items.
 
 [instrument]: ../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs
 [json]: ../../../../finstack-quant/valuations/src/pricer/json/dispatch.rs

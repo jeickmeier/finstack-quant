@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-06-CAP-FLOOR-RISK
 - Decision status: **Accepted — complete checked cap and floor risk and implied volatility package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, model, calibration and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -227,11 +227,11 @@ Local analytic Greeks hold quote inputs/discount weights fixed except the specif
 
 ## Evidence
 
-[Metric selection and chain rule](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/mod.rs), [shared aggregation](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/common.rs), [vegas](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/vega.rs), [DV01](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/dv01.rs), [theta](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/theta.rs), [inverse solve](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/implied_vol.rs). [Implied-vol tests](../../../../finstack-quant/valuations/rates/tests/cap_floor/metrics/implied_vol.rs), [normal Greeks](../../../../finstack-quant/valuations/rates/tests/cap_floor/validation/normal_greeks.rs), [forward PV01](../../../../finstack-quant/valuations/rates/tests/cap_floor/metrics/forward_pv01.rs) provide roundtrip/finite-difference evidence. [Brent](../../../REFERENCES.md#brent-1973) supplies solver provenance.
+[Metric selection and chain rule](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/mod.rs), [shared aggregation](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/caplet.rs), [vegas](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/vega.rs), [DV01](../../../../finstack-quant/valuations/rates/src/rate_bucketed_dv01.rs), [theta](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/theta.rs), [inverse solve](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/caplet.rs). [Implied-vol tests](../../../../finstack-quant/valuations/rates/tests/cap_floor/metrics/implied_vol.rs), [normal Greeks](../../../../finstack-quant/valuations/rates/tests/cap_floor/validation/normal_greeks.rs), [forward PV01](../../../../finstack-quant/valuations/rates/tests/cap_floor/metrics/forward_pv01.rs) provide roundtrip/finite-difference evidence. [Brent](../../../REFERENCES.md#brent-1973) supplies solver provenance.
 
-[Hull–White Greek dispatch](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/option_greeks.rs)
+[Hull–White Greek dispatch](../../../../finstack-quant/valuations/rates/src/cap_floor/metrics/caplet.rs)
 currently delegates to the shared rate-Greek helper. The
-[generic registry](../../../../finstack-quant/valuations/core/src/pricer/registry.rs)
+[generic registry](../../../../finstack-quant/valuations/core/src/pricer/registry/mod.rs)
 builds a center PV before computing metrics, which currently couples the
 inverse request to a baseline pricing sigma. The existing
 [vega](../../../../finstack-quant/valuations/rates/tests/cap_floor/metrics/vega.rs),
@@ -267,7 +267,10 @@ suites were located, not executed.
   the time-value gate against the exact target `128`. A rounded lower
   equality cannot authorize zero IV.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/rates/src/` and Python/WASM bindings to implement the accepted contract above. Rust rates unit/integration tests, QuantLib/vendor goldens, and cross-host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

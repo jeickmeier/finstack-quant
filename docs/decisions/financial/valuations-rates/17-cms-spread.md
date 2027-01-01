@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-17-CMS-SPREAD
 - Decision status: **Accepted — complete checked CMS spread cashflows, model and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, market and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -209,7 +209,7 @@
    large/small variance and holder risk independently.
    [Rate risk](../valuations-framework/finite-difference-rates.md),
    [CMS spread wire](../../../../finstack-quant/valuations/schemas/instruments/1/rates/cms_spread_option.schema.json)
-   and [WASM pricing caller](../../../../finstack-quant-wasm/src/api/valuations/pricing.rs).
+   and [WASM pricing caller](../../../../finstack-quant-wasm/src/api/valuations/pricing/mod.rs).
 
 ## Observed behavior
 
@@ -285,7 +285,10 @@ and [dependency and export declarations](../../../../finstack-quant/valuations/r
   checks qualify arithmetic under the specified distribution.
   Market fit and production numerical qualification remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/rates/src/` and Python/WASM bindings to implement the accepted contract above. Rust rates unit/integration tests, QuantLib/vendor goldens, and cross-host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

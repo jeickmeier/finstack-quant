@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-16`.
 - **Decision status:** Accepted 2026-11-14 — complete dated equity total-return swap projection, dividends, financing, risk and margin package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent equity carry, dividend-payment, financing, par-spread and spot-risk checks completed. Production pricing, risk, agreement, margin and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 > **Amended 2026-12-21 (owner: "Yes, move to next trading day").** A reset on
 > a non-business day moves to the next trading day, whether or not
@@ -194,14 +194,10 @@ Continuous dividend income is simple, not reinvested compounded total return. Th
 Production pricing, portfolio and margin reconciliation, market
 risk and host qualification remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/equity/src/equity_trs/`. Equity TRS return-leg projection enforces zero-arbitrage compounded carry across reset periods, separates manufactured dividend settlement from financing cashflows, replaces the SIMM notional proxy with qualified spot repricing, and aligns Rust and host interfaces.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/equity/src/equity_trs/types.rs)
-- [pricer.rs](../../../../finstack-quant/valuations/equity/src/equity_trs/pricer.rs)
-- [metrics.rs](../../../../finstack-quant/valuations/equity/src/equity_trs/metrics.rs)
-- [marginable.rs](../../../../finstack-quant/valuations/equity/src/equity_trs/marginable.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

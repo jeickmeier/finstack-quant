@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED`
 - Decision status: **Accepted 2026-11-14** — complete commodity forward, futures and listed option package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation to the accepted contract is pending.
-- Validation status: Independent forward, physical invoice, variation and option calculations checked. Runtime, clearing, delivery, market data, risk and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for commodity delivery and listed contracts
@@ -161,7 +161,10 @@ Delegated implementation dependencies:
 
 Canonical reference index. [Hull](../../../REFERENCES.md#hull-options-futures), [Black 1976](../../../REFERENCES.md#black-1976).
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/exotics/src/commodity/conventions.rs`, `underlying.rs`, `commodity_forward/`, and `commodity_future/`. `CommodityFuture` exports undiscounted contractual cashflows consistent with daily variation-margin clearing, and physical/invoice dates and active curve risks are verified across Rust, Python, and WASM.
+
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-16 — Embedded convention resolution, regional fallback and construction presets
 
 - Decision status: **Accepted — complete checked convention selection and dated sources package, 2026-11-14**.
-- Implementation status: **Observed, with reconciliation pending** across registry editions, dated selection, product construction, calibration replay and hosts.
-- Validation status: Source and selected primary evidence inspected. Bounded independent metadata, selection, date and tick checks executed. Full row, product, calibration and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked convention selection and dated sources
@@ -296,7 +296,10 @@ An explicit per-contract convention is the supported way to depart from a preset
 These bounded checks do not validate the full dataset, exact market
 availability, or production construction, calibration, runtime or hosts.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/core/src/instruments/pricing/calendars.rs` and embedded convention registries. Broad implicit regional fallbacks were removed in favor of exact dated registry editions, explicit CDS elections, FX quote orientation, and principal-exchange terms.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

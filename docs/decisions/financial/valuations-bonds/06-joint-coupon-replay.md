@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-06: Joint rates-credit pathwise coupon, principal and recovery replay
 
 **Decision status:** Accepted — complete checked joint bond payoff and recovery replay package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, stochastic calibration, market, risk and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked joint bond payoff and recovery replay
@@ -285,7 +285,7 @@ The deterministic-basis conditional-forward model is cheaper than separate rate-
 
 ## Evidence and qualification
 
-Owning code: [routing](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs), [template/replay](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay.rs), [observation compilation](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/build.rs), [conditional rates/intervals](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/state.rs). [LSMC tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/tests.rs) explicitly inspect lagged/early PIK, economic-date amortization, conditional-forward clocks, segmented-overnight rejection and block replay. These establish code contracts, not independent stochastic pricing accuracy. General references: [interest-rate modeling](../../../REFERENCES.md#andersen-piterbarg-interest-rate-modeling), [credit intensity](../../../REFERENCES.md#jarrow-lando-turnbull-1997).
+Owning code: [routing](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs), [template/replay](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/mod.rs), [observation compilation](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/build.rs), [conditional rates/intervals](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/state.rs). [LSMC tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/tests.rs) explicitly inspect lagged/early PIK, economic-date amortization, conditional-forward clocks, segmented-overnight rejection and block replay. These establish code contracts, not independent stochastic pricing accuracy. General references: [interest-rate modeling](../../../REFERENCES.md#andersen-piterbarg-interest-rate-modeling), [credit intensity](../../../REFERENCES.md#jarrow-lando-turnbull-1997).
 
 - With equally weighted time-zero state-price masses `.45,.45`
   at fixing/effective date and achieved end bonds `.80,1.00`,
@@ -324,7 +324,10 @@ sources across admitted subdivisions, deterministic and sampled
 replay, checkpoint and cache identity, and OAS, risk and host
 reconciliation.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

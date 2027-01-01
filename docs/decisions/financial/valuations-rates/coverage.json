@@ -1,7 +1,9 @@
 {
   "scope": "valuations-rates",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
+  "audit_date": "2027-01-01",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
   "records": [
     {
       "id": "VALUATIONS-RATES-01-DEPOSITS",
@@ -25,7 +27,7 @@
     },
     {
       "id": "VALUATIONS-RATES-05-CAP-FLOOR-PRICING",
-      "title": "Cap/floor projection, volatility conventions and Hull–White approximation",
+      "title": "Cap/floor projection, volatility conventions and Hull\u2013White approximation",
       "path": "05-cap-floor-pricing.md"
     },
     {
@@ -40,7 +42,7 @@
     },
     {
       "id": "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS",
-      "title": "Hull–White swaption exercise, tree reuse and regression policy",
+      "title": "Hull\u2013White swaption exercise, tree reuse and regression policy",
       "path": "08-hull-white-swaptions.md"
     },
     {
@@ -97,7 +99,7 @@
         "VALUATIONS-RATES-04-BASIS-SWAPS"
       ],
       "reason": "Absolute/incremental primary-leg par spread, leg PV/annuity outputs, notional/annuity inversion guards and per-curve/key-rate risk selection.",
-      "sha256": "9063458a0e67ff1054d2f7165405f2ceb5faaefdae6556ee90233b1a725ef096"
+      "sha256": "bfb64f549a4e25fa8e66a4d644728f2383d50e5b17e058091198f94abe3c0ab7"
     },
     {
       "path": "finstack-quant/valuations/rates/src/basis_swap/mod.rs",
@@ -106,7 +108,14 @@
         "VALUATIONS-RATES-04-BASIS-SWAPS"
       ],
       "reason": "Module wiring and public reexports for basis_swap; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "60008ea8e4526f014690bf464c4db3f520d306e530fb8921a34a3db7e7771dee"
+      "sha256": "5d34dfdd07f61b20adba41953c5b5efa2233d7c2eea869d7e6b0cca2382ec89f"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/basis_swap/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "ea2ff68cbbaed293f6fff50a13b321531a30ff127ec31ec4181b7ca4833ecb90"
     },
     {
       "path": "finstack-quant/valuations/rates/src/basis_swap/types.rs",
@@ -115,44 +124,39 @@
         "VALUATIONS-RATES-04-BASIS-SWAPS"
       ],
       "reason": "Validated distinct/same-curve opt-in legs, term/overnight projection, leg accrual annuity, signed discounted cashflows and curve/fixing dependencies.",
-      "sha256": "a439155aec7e04eeaabf10235f22f951f86921801b7de3db3a567cd0b083d197"
+      "sha256": "de84c89b46bedf1757d4d397b2667feb44493a0f243843859f7668ab3c3dce79"
     },
     {
-      "path": "finstack-quant/valuations/rates/src/cap_floor/hw_pricer.rs",
+      "path": "finstack-quant/valuations/rates/src/cap_floor/hw_pricer/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric calculator registration for rates instruments.",
+      "sha256": "fea5782fd82e2a870d0504bd9243b4fd9eb1ceb03ecb2c867ab901bf6ae88f0b"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/cap_floor/hw_pricer/pricer.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-RATES-05-CAP-FLOOR-PRICING",
-        "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
+        "VALUATIONS-RATES-05-CAP-FLOOR-PRICING"
       ],
-      "reason": "Scalar/piecewise HW parameter precedence, term-caplet model inputs, overnight Gaussian covariance linearization and normal moment matching, premium handling and inline invariant tests.",
-      "sha256": "85a657245e3c3ec87a015284587596210049fadbd463b6eb4cecf971760fc1c0"
+      "reason": "Hull-White analytical and tree cap/floor optionlet pricer.",
+      "sha256": "b39e877b61866c94aad8fae42a079c863b896ef02388cf84081b9158e7c52d3a"
     },
     {
-      "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/common.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
-      ],
-      "reason": "Resolve common optionlet inputs, quote convention, fixedness, discount weighting and compound-coupon chain-rule state for analytic metric aggregation.",
-      "sha256": "75ee3856795aa2c59b163eb7d70faaa0aa16f994690df33f13a17197264d3b4b"
+      "path": "finstack-quant/valuations/rates/src/cap_floor/hw_pricer/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "cb9899e39bfe3965abb0ab1082d4169f818703bf0d365eff91096b8a3d1890f7"
     },
     {
-      "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/dv01.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
-      ],
-      "reason": "Calibration quote-replay eligibility, discount-only OIS selection, central replay and combined direct-curve fallback.",
-      "sha256": "c21e2817fdcf2efc0e4b0dd34299bf96af7d5f7423f73e07ed8fb858f70a9d63"
-    },
-    {
-      "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/implied_vol.rs",
+      "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/caplet.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
-      "reason": "Single-optionlet premium inversion with convention-specific Brent brackets/tolerance, fixed-option zero and objective error conversion.",
-      "sha256": "3f8512180fe75d1e9b13cc301a8d85c1541d5e6bfd15905db4c5bf7bc4f1af69"
+      "reason": "Optionlet-level cap/floor sensitivity and implied-volatility helpers.",
+      "sha256": "3a00ef38648daf96b7de4f83844f3ab29878737aacc78b8017ad59e24dd51a83"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/mod.rs",
@@ -161,7 +165,14 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Analytic delta/gamma chain rule, HW repricing substitution, forward-only PV01 and registered risk variants.",
-      "sha256": "e5fd95d0e3cc089196833ac6a42ac64ee3bba64ae6f74716e3384443b4ab80e4"
+      "sha256": "c127ce476ee28273a960b663adf4758f1413c64f5e0efe5f6fbea123b2f30506"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric calculator registration for rates instruments.",
+      "sha256": "b19cf012d63ea80cd11b9d7a6e2a437519dcfee58b30d62c73e2a33283aa6f76"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/theta.rs",
@@ -170,7 +181,7 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Date-roll theta bounded by next unfixed reset or final payment and unchanged-market repricing.",
-      "sha256": "7f349534209d00e9016823f7f3add150e3aeec297c40c01e47aab4dc11dfd95e"
+      "sha256": "d329fe41078e1fd7ccf01818232cfd087a71c5881c8a83fc96cb2dc50f9a6b47"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/metrics/vega.rs",
@@ -179,7 +190,7 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Analytic quote vega, HW normal-surface bump/reprice and separate scalar/schedule HW sigma vega with one-sided boundary policy.",
-      "sha256": "38785a4487ec7c2643dc1f79cd71b5ffc3db208b322054154333f1e95cdfb1e3"
+      "sha256": "ec0e6bd1cc839b2a84920e2f20111784bafd574df2d5a97fa3c64a54b5e2ae19"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/mod.rs",
@@ -189,7 +200,7 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Module wiring and public reexports for cap_floor; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "b02dde126190a5120efb0d7f218a632b6c7f9e486fcedde424cb8abe674166f9"
+      "sha256": "0416e3c2639b529b25ef248606354568efab35573a234d17a3c92af0a320dc30"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/pricing/black.rs",
@@ -199,7 +210,16 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Black optionlet price/domain validation, intrinsic edge behavior and delta wrapper with monetary/accrual/discount scaling.",
-      "sha256": "09093c59f70a4f1c11466b3ec6d9900862ec3301ffa44573f488905da59e5e25"
+      "sha256": "9db7c28f7a8c37246c3219b67d251e63e3cc0ccfa5e648d616cb8afa003479ac"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/cap_floor/pricing/inputs.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-05-CAP-FLOOR-PRICING"
+      ],
+      "reason": "Cap/floor optionlet market input preparation and settlement timing.",
+      "sha256": "d73474cd778f03e0593f69ee130cac4df4e8bd4f5b5b6119901e97d216a2290a"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/pricing/mod.rs",
@@ -208,7 +228,7 @@
         "VALUATIONS-RATES-05-CAP-FLOOR-PRICING"
       ],
       "reason": "Pricing module wiring and plain optionlet input value structure; calculation is in separately mapped kernels.",
-      "sha256": "9d60e0a8bf208657087883a04bc2e56fecc38c5c9794fe840630e70e4e8e2c70"
+      "sha256": "e701945333bfcfa0e1070b92aff0277798fb547dcfb3596d88498a8613413283"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/pricing/normal.rs",
@@ -218,7 +238,7 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Bachelier optionlet price and delta with low-vol intrinsic branch and product cashflow scaling.",
-      "sha256": "b0bcafb5aae81f566afaad1232070ae372c54aebf4f72a074a5398e73077209c"
+      "sha256": "56bac9909ca556f11346598ab22b4d5029ac8c22b152f6ef0f9c2700b3622864"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/pricing/pricer.rs",
@@ -227,7 +247,7 @@
         "VALUATIONS-RATES-05-CAP-FLOOR-PRICING"
       ],
       "reason": "Term/overnight optionlet iteration, volatility convention dispatch/clamping, expiry/payment filtering, fixed intrinsic route and holder-premium subtraction; runtime adapters continue after inline tests.",
-      "sha256": "fa989aa591c503434670d7794b7eca911696cac5e9ca6aca054cd46246fd11e9"
+      "sha256": "ead461af58f19e5b6ef3b9601206e996203e68e1053ae40626bae8c585090f8f"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/pricing/projection.rs",
@@ -237,7 +257,23 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Historical versus projected term coupons, same-ID overnight curve selection, daily observation exposures and first/second parallel-forward derivatives.",
-      "sha256": "dbaee8045474660e965b4f357b47ca36306f0a12ba90f08f1fc8e8ce98cad0cc"
+      "sha256": "9f1966001e6ab60e2091911638cf2518adf68aa43abcc421265613ebb1c7cacf"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/cap_floor/pricing/settlement.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-05-CAP-FLOOR-PRICING"
+      ],
+      "reason": "Cap/floor optionlet market input preparation and settlement timing.",
+      "sha256": "4c9dd457348963cfcd46432b3edb6affd93f25cd795f1394614f08f62c9b9b6d"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/cap_floor/tests/types.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "5e7544eafd0f52e6ad2977ab8d71995ea2c2383f2da8a9b6432ef8d65c509548"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cap_floor/types.rs",
@@ -247,7 +283,7 @@
         "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
       ],
       "reason": "Cap/floor option domain, schedule/calendar/fixing/payment conventions, overnight coupon settings, quote-model defaults, premium handling, dependency reporting and public valuation inputs.",
-      "sha256": "6b3c5e6eff9492801e8fed64f73a4868b4056fe3f6d312b6919e741c7c66a3e8"
+      "sha256": "1d61106e619027e4ff8144602eaefca27dfc924be5b890bf46aec8a89f2469e4"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_common.rs",
@@ -258,7 +294,7 @@
         "VALUATIONS-RATES-17-CMS-SPREAD"
       ],
       "reason": "CMS reference-swap specification/conventions, reference schedules, annuity-weight derivatives, convexity-baseline metric and exact historical fixing resolution; inline tests are interleaved with runtime helpers.",
-      "sha256": "48a81d2af1819ce8abaf2dbbf3a78c26bec5a12887b6119dfb238a1d9da16bb2"
+      "sha256": "b4059fa1814f0a5b06bbc73e90a638bad86d80ed4a0dcf2b375ab5a63e53732e"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_option/metrics.rs",
@@ -268,7 +304,7 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "Finite-difference CMS local-forward Greeks, surface vega, convexity-value baseline difference and generic curve-risk selection.",
-      "sha256": "d408e226f56808b417e50161871b952cbd54ca213006bda939c26d685ee901ba"
+      "sha256": "84dcaf283b994783ef2907d16922761345ae057a780889d8b8038c0aec7faef7"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_option/mod.rs",
@@ -278,7 +314,7 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "Module wiring and public reexports for cms_option; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "270a20d1b4ebfbfeec415aa923429024675feeb4741f38813d93b7fe4b56b05e"
+      "sha256": "8057cbfac98e30097bc12707ed1d19d955a800303247fadfae57cadb05465ff0"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_option/pricer.rs",
@@ -287,7 +323,7 @@
         "VALUATIONS-RATES-11-CMS-CONVEXITY"
       ],
       "reason": "Adjusted-forward Black CMS option using annuity-weight convexity kernel and fixed-fixing intrinsic route.",
-      "sha256": "5377a91a0a25b671441dd52616ee8f9eb2116f5b30b5304b85ef760226c0f346"
+      "sha256": "3ccdd66951423e0e651798aefea266f604680fbc5fada6e899f4a0b14505526d"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_option/replication_pricer.rs",
@@ -296,7 +332,7 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "Adaptive strike integration of normalized inverse-annuity-weighted smile claims, integration bounds/error controls and separate expectation/payoff normalization.",
-      "sha256": "63708ef37258ec12625f191600eee71dd33b26264959516d35052b212dbaaa6b"
+      "sha256": "a381d986bc60ddf3832cf1609033b1ca5c4678a2dc1fdd0ce1e98967ee467760"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_option/types.rs",
@@ -306,7 +342,7 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "CMS option fixing/reference-swap defaults, domain validation, convexity/replication selection, quote inputs and dependency state.",
-      "sha256": "36ccef2e6e6eed708ddc0723597c7f485ce2dfd235249df17ce364d77d5e282d"
+      "sha256": "36a0f595025c963c010b11a0d9243c1d838e839af6b1b0ed5fbcf36b6815d374"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_spread_option/metrics.rs",
@@ -315,7 +351,7 @@
         "VALUATIONS-RATES-17-CMS-SPREAD"
       ],
       "reason": "Registers combined parallel and triangular key-rate DV01 for the CMS spread option; no local vega/correlation-risk calculator.",
-      "sha256": "77cbcf96de043fbffd60dab9b738d6e3d68c1f8ab1e29bc2748894a115d697cd"
+      "sha256": "839d7432ac4b15f89a1f109e46d906b2d2b302bae5000938ba5ef5ebf37b7900"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_spread_option/mod.rs",
@@ -324,7 +360,7 @@
         "VALUATIONS-RATES-17-CMS-SPREAD"
       ],
       "reason": "Module wiring and public reexports for cms_spread_option; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "df33562a7f904cf7640afd31a75d361e29e47b46d7d373bbd2403b7131054c00"
+      "sha256": "c7a54b8302bd73f6a253a4bd7a0263f07b5f3188ec65a891747fe6d5413c6c41"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_spread_option/pricer.rs",
@@ -333,7 +369,7 @@
         "VALUATIONS-RATES-17-CMS-SPREAD"
       ],
       "reason": "Two adjusted CMS marginals, fixed20-node Gauss-Hermite conditional-lognormal spread payoff, correlation endpoints and deterministic/degenerate branches.",
-      "sha256": "b8f03963ae5e45a0f761cda2ba8807af689eb60616c965d3fbaf095d5666207f"
+      "sha256": "3e8a85191c1e3ec6c9ae4a2b1b17ca41a1cd15275deb6ad8f3f9e466b5804b33"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_spread_option/types.rs",
@@ -342,7 +378,7 @@
         "VALUATIONS-RATES-17-CMS-SPREAD"
       ],
       "reason": "Two reference-swap definitions, historical fixing keys, bounded correlation and option-domain validation/dependencies.",
-      "sha256": "22cb454540bc6a229394f0a2682782beaac4603e88c7b2774c22e896c6725b4e"
+      "sha256": "1ad53437ac70ae48af6c86370fe35cc7a63ad5daeca3d46a8ec0e8d90ee757d6"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_swap/metrics.rs",
@@ -352,7 +388,7 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "Generic combined/key-rate curve-risk registration and convexity premium relative to the zero-convexity Black baseline.",
-      "sha256": "25ebf6b1d46c12ce4bcedca710c53eb4eb22cc5db59a2c27f4cf0d92ad219967"
+      "sha256": "e6381c869663729094f5d015b84df58a405466f2e99fd582d9f4e624ca608549"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_swap/mod.rs",
@@ -362,7 +398,7 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "Module wiring and public reexports for cms_swap; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "5c5401ecd1e97f97a09c26f8225b04ab318ac69f4c4109abd7fc6ce9b1f44e1f"
+      "sha256": "aea2b2c17561de959638b6a87c16aab0e94a711bc523d0e6593a539353a76968"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_swap/pricer.rs",
@@ -372,7 +408,14 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "Period CMS forward/convexity or replication expected coupon, embedded cap/floor corrections, funding PV and signed summed net value; runtime follows tests.",
-      "sha256": "71457777520c6800600a53251ca578292cd027c1214c7b5e9f1f649f4f59a68a"
+      "sha256": "379919f0bbd89bda083d1ad7f79c13a79dedb4fd95f598319ea206517fa39fd8"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/cms_swap/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "12221c41fd4f2ce6b3c51c39da3c90bba7d142dad530403f2c15456148138cbb"
     },
     {
       "path": "finstack-quant/valuations/rates/src/cms_swap/types.rs",
@@ -382,7 +425,7 @@
         "VALUATIONS-RATES-12-CMS-REPLICATION"
       ],
       "reason": "CMS/fixed-or-floating funding schedules, payment/fixing conventions, clipped coupon feature, funding period construction, dependency declaration and projection inputs.",
-      "sha256": "c9fac92486eb946d5820ffe9661114f2da036103f4510191b20a3b0ea1343bc0"
+      "sha256": "03a60c52d82acd70f478c6c5b53f03a30f10ba7a48b4f45668a05b88bd2d6956"
     },
     {
       "path": "finstack-quant/valuations/rates/src/deposit/metrics/df.rs",
@@ -391,7 +434,7 @@
         "VALUATIONS-RATES-01-DEPOSITS"
       ],
       "reason": "Discount-factor metrics resolve first declared discount dependency and valuation-relative adjusted start/end factors.",
-      "sha256": "5c76ff57929639e19a3bcedc7339ebc3359dd69e0d514b93a02469ce5319cef5"
+      "sha256": "8f57576b9a422e932a29e23d86dc5aabad9211dc8e9095d628e684ddae422085"
     },
     {
       "path": "finstack-quant/valuations/rates/src/deposit/metrics/df_end_from_quote.rs",
@@ -400,7 +443,7 @@
         "VALUATIONS-RATES-01-DEPOSITS"
       ],
       "reason": "Quote inversion D_end=D_start/(1+r*alpha) with positive denominator and input metric dependencies.",
-      "sha256": "519b5667a852d6df7527733887be68517e5502462f3189345f2b6efae8bc687f"
+      "sha256": "1e5a3b0bcc9653ab66ade14212cab3676773cee0df4a6a833d6522a8b7e8956c"
     },
     {
       "path": "finstack-quant/valuations/rates/src/deposit/metrics/mod.rs",
@@ -409,7 +452,7 @@
         "VALUATIONS-RATES-01-DEPOSITS"
       ],
       "reason": "Metric dispatch, contractual quote output and adjusted-date year fraction; selects generic curve risk.",
-      "sha256": "592378aae0d54c11e1d62cf02a9487d6069f12a9612404b556038b31b99e9d8c"
+      "sha256": "019e6509bed9b77a20edc4cdd2121bea2a85ff3060d3507eb506111a7f15834e"
     },
     {
       "path": "finstack-quant/valuations/rates/src/deposit/metrics/par_rate.rs",
@@ -418,7 +461,14 @@
         "VALUATIONS-RATES-01-DEPOSITS"
       ],
       "reason": "Simple deposit par rate from start/end discount ratio with accrual and terminal-DF guards.",
-      "sha256": "bb36a0970c473035d9958b75476ad3db977663e703e6dfbc12cd97ed1c98c431"
+      "sha256": "56d97fb2d7edf04c7881ea02ee2c51add83a1d71c1ca4bf73e18458c37b7c08b"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/deposit/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric calculator registration for rates instruments.",
+      "sha256": "410a4611d07b799e113f9a4502812797c692c7a4d0ec246732b9afbeb6e049d3"
     },
     {
       "path": "finstack-quant/valuations/rates/src/deposit/mod.rs",
@@ -427,7 +477,7 @@
         "VALUATIONS-RATES-01-DEPOSITS"
       ],
       "reason": "Module wiring and public reexports for deposit; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "b0841ba62e44d3b6ccecc12ec83b395d5692b54eb513c6eb5390bba3d2f198ba"
+      "sha256": "2558227ee88df81e8d932f41d7236ef1f2c2d20a06fa74087b31fe878bfdae6d"
     },
     {
       "path": "finstack-quant/valuations/rates/src/deposit/types.rs",
@@ -436,7 +486,7 @@
         "VALUATIONS-RATES-01-DEPOSITS"
       ],
       "reason": "Optional-quote deposit contract, calendar-adjusted endpoint dates, simple-interest principal/coupon cashflows and schedule-PV valuation.",
-      "sha256": "d7669312fbe883875f1fce22a9b22f9791b1dd7eca58f12c27d653970452c010"
+      "sha256": "eff2eb014427407b95951e00b4751e2b28f29b86e97571db03076bff50ef32cb"
     },
     {
       "path": "finstack-quant/valuations/rates/src/family.rs",
@@ -461,7 +511,7 @@
         "VALUATIONS-RATES-17-CMS-SPREAD"
       ],
       "reason": "Material model registration: deterministic, Black/Normal/HW, tree/LSMC/LMM and CMS replication dispatch plus all product metric families.",
-      "sha256": "cbb2fa90b1a648f159e491dbdbc0757116549a0f665658c60153a10acdde6f8c"
+      "sha256": "c1cf73c00f5397878940314c53407cddd44a5656a0720086f579119ad8af5d78"
     },
     {
       "path": "finstack-quant/valuations/rates/src/forward_swap_rate.rs",
@@ -472,7 +522,7 @@
         "VALUATIONS-RATES-17-CMS-SPREAD"
       ],
       "reason": "Build fixed/float reference schedules, discount annuity, select equal-ID discount ratios versus explicit forward curve, enforce tenor and divide floating PV by annuity.",
-      "sha256": "f3bf076568f02b9379f42302638840f0283c0a86facee1ffda30e6d5f7084ddd"
+      "sha256": "300651784512d080b6153f25e13929bdd019f144f06418d96799cef54ee4a54e"
     },
     {
       "path": "finstack-quant/valuations/rates/src/fra/metrics.rs",
@@ -481,7 +531,7 @@
         "VALUATIONS-RATES-02-FRA"
       ],
       "reason": "Par/forward rate outputs, forward-only PV01, recipe eligibility for central quote-replay DV01 and direct curve-bump fallback.",
-      "sha256": "213dd53416e313c1caa9d862ad466212c0abc90b53a52bcebe633b2eec152017"
+      "sha256": "fe2250ffe251bf8573a3c2ea47908f586f9235ead68c7354090dd545ea6605da"
     },
     {
       "path": "finstack-quant/valuations/rates/src/fra/mod.rs",
@@ -490,7 +540,7 @@
         "VALUATIONS-RATES-02-FRA"
       ],
       "reason": "Module wiring and public reexports for fra; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "ef4728e6bf3f71113ca4f09e26e6b73aae03b2710b90a717f1b91aca0f5e2517"
+      "sha256": "2a78c65b6217cf077ac7330943af6dd436d539c97491fd83455108162ef1d099"
     },
     {
       "path": "finstack-quant/valuations/rates/src/fra/types.rs",
@@ -499,16 +549,7 @@
         "VALUATIONS-RATES-02-FRA"
       ],
       "reason": "Fixing date/calendar resolution, explicit versus historical/projected rate precedence, early-settlement denominator and lifecycle cutoff, signed cashflow and dependency contract.",
-      "sha256": "74079c86376cac97f6035f8cc2f9aa1d94dbadf8b70eede51b9690315d20bdf5"
-    },
-    {
-      "path": "finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/inflation01.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-14-INFLATION-OPTIONS"
-      ],
-      "reason": "Active-pricer inflation01 via shared central inflation-curve bump and explicit 1bp units.",
-      "sha256": "3915779a7aa2452d9545c00e5b870dce38e476077ff0521652c2c04a62892335"
+      "sha256": "8f885ce648ae225a0d0989abb1ee7b7d9d0066c46fe8f9f46b90d48a8d78d72b"
     },
     {
       "path": "finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/mod.rs",
@@ -517,7 +558,14 @@
         "VALUATIONS-RATES-14-INFLATION-OPTIONS"
       ],
       "reason": "Central surface vega per volatility point, inflation and nominal curve-risk metric registration.",
-      "sha256": "4ffa039290f73986e7f21c515a7c132cb4184169639fae295968af2a5488be0b"
+      "sha256": "cac9ef400fe13007131fee73a871394cea99ed171a0502d70ba0157943dcff6b"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric calculator registration for rates instruments.",
+      "sha256": "d67f79aeac9ae10f88d749a03f1aa3ee8c04e8277bd20019358c3d61b852a7fb"
     },
     {
       "path": "finstack-quant/valuations/rates/src/inflation_cap_floor/mod.rs",
@@ -535,7 +583,7 @@
         "VALUATIONS-RATES-14-INFLATION-OPTIONS"
       ],
       "reason": "Explicit Black76 versus Normal inflation-option model adapter and requested-convention dispatch.",
-      "sha256": "a81dcf4dfb41fd6adffcaa3f39da518c24d46745462bb2cb782fd3e54f691d6d"
+      "sha256": "d1db6057ee64cd0675dfd1405c8dd0a8be8c4d8885f8d723514061fc182dcac9"
     },
     {
       "path": "finstack-quant/valuations/rates/src/inflation_cap_floor/types.rs",
@@ -544,7 +592,7 @@
         "VALUATIONS-RATES-14-INFLATION-OPTIONS"
       ],
       "reason": "CPI-reference knownness, reference/publication expiry, deterministic annualized-ratio forward, normal/lognormal quote resolution and discounted optionlet sum.",
-      "sha256": "d1c4d5a4c4267b497ad8767cf106ee5d9341b4c2665e1a46f26da065f3589bcd"
+      "sha256": "3a2a6b726791a86cfefccdd0a174df1e236fade6175b100826ba78ea2d04f59a"
     },
     {
       "path": "finstack-quant/valuations/rates/src/inflation_fd.rs",
@@ -554,16 +602,16 @@
         "VALUATIONS-RATES-14-INFLATION-OPTIONS"
       ],
       "reason": "Central inflation01 and second-difference inflation convexity with explicit curve percentage-point conversion, active-repricer selection and inline tests.",
-      "sha256": "b6e44971fc27c054eab69840a013bb5bf6ba0982fe29a0aec8f9a6f9509fb30d"
+      "sha256": "fa1ed3cc1e24eb2d73a31c0770ad563d7037091ce1643656a3f3ec1125d9cad9"
     },
     {
-      "path": "finstack-quant/valuations/rates/src/inflation_swap/metrics/mod.rs",
+      "path": "finstack-quant/valuations/rates/src/inflation_swap/metrics.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-RATES-13-INFLATION-SWAPS"
       ],
-      "reason": "ZC/YoY inflation01, ZC convexity and nominal-curve risk selection plus fixed/inflation leg PV and par-rate outputs; inline test modules interleave declarations.",
-      "sha256": "a31581071794f44fd6fa498927104158c539b3cefacbddf38e1cb47d6b723b47"
+      "reason": "Inflation swap par-rate, CPI sensitivity, and nominal rate risk metrics.",
+      "sha256": "bd7a023138fc33f826865cf2ae60c70bc6167446df4d1f1bd5079ddc34a10b57"
     },
     {
       "path": "finstack-quant/valuations/rates/src/inflation_swap/mod.rs",
@@ -572,16 +620,32 @@
         "VALUATIONS-RATES-13-INFLATION-SWAPS"
       ],
       "reason": "Module wiring and public reexports for inflation_swap; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "c32eb3bb9429f5f98ae959919f52ebc209a706dfb45e9cac6333340d44f8e2d8"
+      "sha256": "59eb4aff05bb2610b04e839b03b2c21e359ebb211d04692a8b7af5665b47cf8a"
     },
     {
-      "path": "finstack-quant/valuations/rates/src/inflation_swap/types.rs",
+      "path": "finstack-quant/valuations/rates/src/inflation_swap/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "2b3810b411f8de0b7f35d1a1e85f73cdb8bf60d17fcfb312d4d0c0800580c3e8"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/inflation_swap/yoy.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-RATES-13-INFLATION-SWAPS"
       ],
-      "reason": "Publication-aware CPI references, zero-coupon compounded fixed growth/OneOne year fractions, YoY ratio coupons, par rates, discount and payment filtering.",
-      "sha256": "43102978ec652827a04df052e7d7f6f617ec1557ef07f8d9ab77ae867e3c21dd"
+      "reason": "Zero-coupon and year-on-year inflation swap specifications and cashflow valuation.",
+      "sha256": "12561a15e2cf8f2634130a65a7d5597d11fb72185e5509f3a76c9beb0fc4d9ae"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/inflation_swap/zero_coupon.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-13-INFLATION-SWAPS"
+      ],
+      "reason": "Zero-coupon and year-on-year inflation swap specifications and cashflow valuation.",
+      "sha256": "3c3ad05571a3cb27b1b0e0304db5f2b9d1f1a0ff153e6f4693a2e518e2c17457"
     },
     {
       "path": "finstack-quant/valuations/rates/src/ir_future/metrics.rs",
@@ -590,7 +654,7 @@
         "VALUATIONS-RATES-10-RATE-FUTURES"
       ],
       "reason": "Quoted-value versus model-repriced curve-risk selection, model price/implied forward/convexity outputs and generic listed metric dispatch.",
-      "sha256": "69ff91a85421d1a25a4f77867fbaf8f2131be1020d542cd72c467e2f20f6f709"
+      "sha256": "f2bd9cf755519165ad1ad3269f6034168a0207988b7f070eeba3f3555059d4a5"
     },
     {
       "path": "finstack-quant/valuations/rates/src/ir_future/mod.rs",
@@ -599,7 +663,14 @@
         "VALUATIONS-RATES-10-RATE-FUTURES"
       ],
       "reason": "Module wiring and public reexports for ir_future; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "e93db9aae3ba379841903237e7c8c4ac5501063587c32310653d5d8a3d5a18c4"
+      "sha256": "d1c739320b9b60951c098626ca8cd2dad34acd6a0b2820d05bbcbb8c6e17aa3a"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/ir_future/tests/types.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "b2eda01e9913a4d3d981775e3711011f32e4485bfce42079a580ca7a5b12617a"
     },
     {
       "path": "finstack-quant/valuations/rates/src/ir_future/types.rs",
@@ -608,7 +679,7 @@
         "VALUATIONS-RATES-10-RATE-FUTURES"
       ],
       "reason": "Term/daily average/compounded reference rate, history-sensitive forward sensitivity, explicit/Normal-surface/HW Gaussian convexity and listed price/mark integration.",
-      "sha256": "307ae07bccada3bb404b7cc9bbfdb32f497a894c107a9bebdb39812c61dffd49"
+      "sha256": "09ccb54792fca836bd2dc2aeed0844fb0f77fb50dd988559ae6bc6af438aa4d8"
     },
     {
       "path": "finstack-quant/valuations/rates/src/ir_future_option/metrics.rs",
@@ -617,7 +688,7 @@
         "VALUATIONS-RATES-10-RATE-FUTURES"
       ],
       "reason": "Listed future-option common metric registration with the IR-specific rate-DV01 calculation.",
-      "sha256": "265345a822966e2e5571288c09051d74dd2adf9b2766fd85a8e58f5b05340678"
+      "sha256": "c85bfd1bbe3f7905cbe8561cc25a567d7ac4a2c8540e6157da795acf9ed69273"
     },
     {
       "path": "finstack-quant/valuations/rates/src/ir_future_option/mod.rs",
@@ -626,7 +697,7 @@
         "VALUATIONS-RATES-10-RATE-FUTURES"
       ],
       "reason": "Module wiring and public reexports for ir_future_option; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "675be9d36ef7f3991e82b1775bcd26edd17b897fcb5be178ffbcd87834a36981"
+      "sha256": "ab3194b2648cbc09b0dc3270649bb483c60067ac0d3ea08b9be3548b99721ee7"
     },
     {
       "path": "finstack-quant/valuations/rates/src/ir_future_option/types.rs",
@@ -635,7 +706,7 @@
         "VALUATIONS-RATES-10-RATE-FUTURES"
       ],
       "reason": "IR-future option validation and shared future-option delegation; mandatory underlying price-per-bp conversion plus premium-discount correction for rate DV01.",
-      "sha256": "81f88679474d5b84fdfbb0d03b922efebcc5dac97f554d447e36598d2a02163e"
+      "sha256": "4d9b2b5413c89a803eee7d6bbf92adb2e71c8fbbf32c2c347b7ec3a974bd3bc4"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/cashflow.rs",
@@ -644,7 +715,7 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "CouponSpec selection, irregular ICMA reference periods, term reset/fixing schedules, compounded observation shift/lockout bounds, cashflow metadata/signing and discounted fixed annuity; runtime continues after inline tests.",
-      "sha256": "594576dd837bafe77308792afd8dca8adf7a0e1911bb2897cd41e123f803fc63"
+      "sha256": "178a1b68e940d5568ab8c8ff6f23ecff058044fc8e14df9ceb653d725f858080"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/marginable.rs",
@@ -653,7 +724,7 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "Margin sensitivity resolution from market curve-risk buckets, failure behavior and automatic time/notional proxy with tenor concentration; VM value and netting identity.",
-      "sha256": "26b9a3413c71b3cc43e33c81e53080e9d551e97866967c2a5edb2b1f40007c57"
+      "sha256": "4907c721bb0b16ce860a76a23aa6a7d726334b9cccbaa9b22210e3b9c632a501"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/metrics/annuity.rs",
@@ -662,16 +733,7 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "Resolved fixed schedule annuity discounted on unpaid coupons with valuation-date semantics.",
-      "sha256": "2e432444d1145863cc10e2d38c5706bb90dccc705c599c765691a9ab0eb22819"
-    },
-    {
-      "path": "finstack-quant/valuations/rates/src/irs/metrics/dv01.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
-      ],
-      "reason": "Calibration-recipe replay eligibility and bump/rebuild paths, single-curve OIS special case and combined direct-curve fallback.",
-      "sha256": "23fe4a9fc3ac2523302b17f5526eb7b9d248fe03f95ddd9ecd376769ae9e5ae0"
+      "sha256": "3ac0526494e0513cff805ad2e456d5688040a22ccffb923d4fd579501b0dd530"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/metrics/ir_convexity.rs",
@@ -680,7 +742,7 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "Parallel second derivative and discount/forward mixed cross-gamma finite differences with model-aware repricing.",
-      "sha256": "e1ea45cdd9969a857dec3070139b52ae878aa9e27c926408a553ef03b04f9e79"
+      "sha256": "22db76565fd5355994484dd04e0f05df46fcd95dd9189638e5efa81f4c834d16"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/metrics/mod.rs",
@@ -689,7 +751,14 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "Par rate from floating PV/notional/annuity, leg PV calculators and parallel/per-curve/key-rate/convexity metric dispatch.",
-      "sha256": "68a03bd4bdd5c68b5d7423f4b02dd79599560f1056d35c6bac2504392796dc76"
+      "sha256": "55ca8ced2186fc1f2881b52faf42ad9009b4e1b63df3199b915ae5ab15c0cd1b"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/irs/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric calculator registration for rates instruments.",
+      "sha256": "44535722f79ac39169bd574ce9078f4a53db860c10deb9962a7460267cc67146"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/mod.rs",
@@ -698,7 +767,7 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "Module wiring and public reexports for irs; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "940d523cb71090594d4ec6320b5d184775435857812f0a80f5aaccec93378af8"
+      "sha256": "ee801753a3abfa21038b3e4bf75aaf933c3e155269d5b99c718ea8da2209f665"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/pricer.rs",
@@ -707,7 +776,21 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "Single-curve OIS eligibility and deterministic fixed/float leg PV with future-payment filtering and signed total calculation.",
-      "sha256": "38ed8fd9f170d97fb0dbdcd2f9f3df88baca42cf2869e6e9436af15b08f57af9"
+      "sha256": "0c06a11f068db6131db394702a1e1012f4f74bd2baadf701d22cbaf66dcc54f0"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/irs/tests/cashflow.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "8596f555ef3c624440395aa1590f22952971ea62454086b5836490fa678a71ff"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/irs/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "b8809760da6182f614234d76e2874da4345e055af035d9ef3b1b06bab64e8ccd"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/types.rs",
@@ -716,14 +799,44 @@
         "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS"
       ],
       "reason": "Fixed/float sentinel and EOM resolution, leg compatibility validation, IRS constructors/market conventions, projection accessors and dependency reporting.",
-      "sha256": "d3c56182c9381b303c9677fa76246101cb52f33b5677ca44e9e56f8702b5601f"
+      "sha256": "4973404bf4009e034c49c52821c3af790de540f9ca8502d3d08a3682e9c2764a"
     },
     {
       "path": "finstack-quant/valuations/rates/src/lib.rs",
       "classification": "support",
       "records": [],
       "reason": "Crate lint policy, module exports and README doctest wiring; no runtime financial calculation.",
-      "sha256": "5e0af3c682bf987ffe8eb1f42242e6abb73d5ba9a6bddb04058ada6167fc252b"
+      "sha256": "d7b28e557d60e37b9bc27a895541453fa1e45cc0ad3d0059a1f3658d33a0dac1"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/overnight.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS",
+        "VALUATIONS-RATES-04-BASIS-SWAPS"
+      ],
+      "reason": "Rates-crate overnight compounding and observation-block projection adapter.",
+      "sha256": "c1e01158a7fa9cb40fe694ec8814888cf29d9e069c13099ea740e5bd2c104079"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/rate_bucketed_dv01.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS",
+        "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
+      ],
+      "reason": "Shared rates key-rate DV01 and quote-recalibration sensitivity helpers.",
+      "sha256": "14669ae93ca8696583ac157eef80fbb6014c1b00a00c848372077b5933347301"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/rate_recalibration.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS",
+        "VALUATIONS-RATES-06-CAP-FLOOR-RISK"
+      ],
+      "reason": "Shared rates key-rate DV01 and quote-recalibration sensitivity helpers.",
+      "sha256": "bad69ad0ae2dab98af2139992fc864db72b5a7b1493672fbc9679c4da7bf0ef7"
     },
     {
       "path": "finstack-quant/valuations/rates/src/rate_validation.rs",
@@ -736,7 +849,7 @@
         "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
       ],
       "reason": "Finite/rate-magnitude guards, unit-aware messages and warning-range predicate used by product domain validation.",
-      "sha256": "f838623e80f4bd63f349bcab2d89ff86f2441e9101810f958529a14a17370710"
+      "sha256": "5642db0cba216ad39623feb50d6db55e2101b6e32a8093fe2ace641a6fe693ec"
     },
     {
       "path": "finstack-quant/valuations/rates/src/repo/marginable.rs",
@@ -745,7 +858,7 @@
         "VALUATIONS-RATES-15-REPO"
       ],
       "reason": "Bilateral margin identity, duration/notional IR delta proxy assigned to3M/6M and variation-margin PV.",
-      "sha256": "517081573e3316bc325e5ae2afc8fe2efe04fcfb98c70098bf33f83549cbf5b9"
+      "sha256": "a75f475b25d94d2919d179d87a0ec82ef74eabdd23d32349c97fed96e26d3c43"
     },
     {
       "path": "finstack-quant/valuations/rates/src/repo/metrics/accrued_interest.rs",
@@ -757,22 +870,20 @@
       "sha256": "4fe69a0083bd62ce09965a05578e57eb26e35016fe149af8b84bc60940d03d2e"
     },
     {
-      "path": "finstack-quant/valuations/rates/src/repo/metrics/implied_collateral_return.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-15-REPO"
-      ],
-      "reason": "Annualized excess collateral ratio, currency-erasing amount comparison and nonpositive-time/required-value zero policy.",
-      "sha256": "29c2f8991a16bcad1773fc72b8029c0d3d6c3d90aa6319fed781bea4a8b5d20e"
-    },
-    {
       "path": "finstack-quant/valuations/rates/src/repo/metrics/mod.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-RATES-15-REPO"
       ],
       "reason": "Collateral amount/required amount/coverage, contractual rate funding-risk bump, effective rate, interest/time metrics and generic curve DV01; runtime follows test module declaration.",
-      "sha256": "012afc3e775fec0443eacaa9c60f511d66f9383495a7739a99bde30c0a7997bc"
+      "sha256": "6a1cc59329c74820e9bea506d0f0fa7dc6c952ed9f4ff6c6d54e840066a468f7"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/repo/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric calculator registration for rates instruments.",
+      "sha256": "6846aa165000914310ba93a439f8fa795d1af398c9fa5a013a750a68574ac2ea"
     },
     {
       "path": "finstack-quant/valuations/rates/src/repo/metrics/tests.rs",
@@ -781,7 +892,7 @@
         "VALUATIONS-RATES-15-REPO"
       ],
       "reason": "Dedicated unit-test cases for metric registration, accrued interest and collateral-return behavior; no production calculation.",
-      "sha256": "2455c4f134900551bbcbda84952dceea57dae0d4bb67f2353907723696159136"
+      "sha256": "818171a87f7bdd797addbcc218b1ab02283786cf5de2c2f5475d6cca501fc4e7"
     },
     {
       "path": "finstack-quant/valuations/rates/src/repo/mod.rs",
@@ -790,7 +901,7 @@
         "VALUATIONS-RATES-15-REPO"
       ],
       "reason": "Module wiring and public reexports for repo; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "fb548d99373ea3245aaccd47783a1c6bafe350a7778afd6a5243176e2e1f1d61"
+      "sha256": "3f51bff07f0c84812c74497b9341b70b145f5a00bc5742b92712e3f7ad099b6a"
     },
     {
       "path": "finstack-quant/valuations/rates/src/repo/types.rs",
@@ -799,34 +910,27 @@
         "VALUATIONS-RATES-15-REPO"
       ],
       "reason": "Cash-lender repo cashflows, general/special effective rate, calendar-adjusted dates, simple interest, haircut/collateral market value and open/overnight effective maturity.",
-      "sha256": "58fb4aeb5f38d816e531e2fb4e8ac5905bf89f6ec90daad0a252f01d146bc443"
+      "sha256": "7e8370586f0aa83fa68dcc5b8950e6c6e2b15fdd0b54cdf5819aa81a20253efa"
     },
     {
-      "path": "finstack-quant/valuations/rates/src/swaption/pricing/bermudan.rs",
+      "path": "finstack-quant/valuations/rates/src/swap_legs.rs",
       "classification": "algorithm",
       "records": [
+        "VALUATIONS-RATES-03-INTEREST-RATE-SWAPS",
+        "VALUATIONS-RATES-04-BASIS-SWAPS"
+      ],
+      "reason": "Shared fixed and floating swap-leg cashflow and schedule helpers.",
+      "sha256": "dfb70a99198523cd395a8df9a61a2954ae98c9d7ba3e99ef2b63ad7cad90e75e"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/metric_reuse.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS",
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
-      "reason": "Prepared-tree snapshot/reuse checks, tree/LSMC selection/config defaults, event-grid theta calibration, exercise-today PV maximum, cached-grid risk repricing and diagnostics.",
-      "sha256": "180e1ff8bef4753041b0082d3b6488c4f5c2cd72ad8c785507f2ecab58a62f71"
-    },
-    {
-      "path": "finstack-quant/valuations/rates/src/swaption/pricing/hull_white.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
-      ],
-      "reason": "European single-curve HW tree setup, scalar-parameter resolution, mandatory expiry and cashflow-based exercise in backward induction.",
-      "sha256": "e2ca7f5510627ad07c553791789fa5337405b570f064e9b3be9bc1c546a53e54"
-    },
-    {
-      "path": "finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-09-LMM-BERMUDANS"
-      ],
-      "reason": "Strict single-curve physical matching-schedule gate, explicit base-vol requirement, curve-derived forwards, 1% shifted-rate floor, constant two-factor loading shape and LMM dispatch defaults.",
-      "sha256": "5f11c1899c7f097ee0a298c217ca4ed0097ae5aa46a89453006fc2bb71598b4c"
+      "reason": "Swaption tenor mapping, prepared metric reuse, and sensitivity configuration.",
+      "sha256": "b97c592643e891209d03f3f89d70f445265c737a9808ee5970d7be13824ed5fb"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/metrics/bermudan_greeks.rs",
@@ -836,7 +940,26 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "Discount-curve delta, 10bp gamma, HW sigma finite differences and conditional expected exercise time from tree probabilities.",
-      "sha256": "d0122b0ccfc2e70f82a57146d0fe81ef14f7c4662a45f584d962a22f28796212"
+      "sha256": "39ee8245f0daf0f7da3fbeac53b1aac9f7fcf74684b89d809591990afe9adaf3"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/metrics/cash_greeks.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
+      ],
+      "reason": "Cash-settled swaption annuity-chain Greeks and quote sensitivities.",
+      "sha256": "a7d02e5efc94e7da9071bbc696e92a660b52ddb1749210e36e50f5ed62b58b73"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/metrics/config.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS",
+        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
+      ],
+      "reason": "Swaption tenor mapping, prepared metric reuse, and sensitivity configuration.",
+      "sha256": "4fdeb2970af5a41b65295bde2047a9eedeac46e45cb76870d1a1d3103b160f8d"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/metrics/delta.rs",
@@ -846,7 +969,7 @@
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
       "reason": "European fixed-annuity quote delta or HW full-repricing rate Greek dispatch.",
-      "sha256": "9271fdd9275b5cb3a01ae9b96c679788f5d09de6c7e42a771d7c26b6c22de882"
+      "sha256": "94c389dff4fe7544c644e37202eaf2ab11b4eed9e12363d40d9bf40b0fb5653b"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/metrics/gamma.rs",
@@ -856,16 +979,7 @@
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
       "reason": "European fixed-annuity quote gamma or HW full-repricing rate Greek dispatch.",
-      "sha256": "d2645e1de5ac106881e4f6ca0cc6d6ff7527386ae81f08fcb5a7e7a7be2d01e3"
-    },
-    {
-      "path": "finstack-quant/valuations/rates/src/swaption/metrics/implied_vol.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
-      ],
-      "reason": "Quoted-premium inverse volatility API with terminal short circuit, delegated Brent solve and residual guard.",
-      "sha256": "651905b334b53b68091128570e4f9ba8434e8d41b73b6f07eac299dadfe206c6"
+      "sha256": "cf188f2bd5351d0dbe21d8663521489466f94b8f7a00f4736fc9337006075416"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/metrics/mod.rs",
@@ -876,7 +990,14 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "European quote/curve/model-sigma metrics and Bermudan delta/gamma/HW sigma/expected-time registration; model-specific publication limits.",
-      "sha256": "84fff9732483625e7226a7b565db1f3bbd255976de2e0b150dd080a871cd4a5d"
+      "sha256": "3d75965b7e70bef1fbf6349fa545d91b019bcd3b77fbe4b7e4ab5d9a6504075b"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric calculator registration for rates instruments.",
+      "sha256": "95c8faffd0716bbfe341ecd45d34f4ae31290300d4873ae8ac83feda6f818da3"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/metrics/vega.rs",
@@ -886,7 +1007,7 @@
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
       "reason": "European quote vega, explicit rejection of HW quote-vega and separate central HW sigma sensitivity with bounded bump.",
-      "sha256": "7fd884df3eac8fb97fd119affebfcfe9ed218d05a1219d5e01d1038455441020"
+      "sha256": "07a34f88f60fe444318e6b247f4b2838abf5cce50f22e02759a06ceedc39a2c6"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/mod.rs",
@@ -895,7 +1016,16 @@
         "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
       ],
       "reason": "Exports plus financially material contractual tenor helper: positive calendar-month difference divided by12, disregarding day-of-month.",
-      "sha256": "92cfe4602c6fbf2410ddc9e78d09a8931d779bae9caaf512548842151c86345b"
+      "sha256": "0affbc815521c283e9dff52a118aa34aa3ae8245f6acfd4501ecb4bbc2977942"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/pricing/bermudan.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
+      ],
+      "reason": "Prepared-tree snapshot/reuse checks, tree/LSMC selection/config defaults, event-grid theta calibration, exercise-today PV maximum, cached-grid risk repricing and diagnostics.",
+      "sha256": "25bd8ac7cfdf022e5fce1eaa8923f9221456c965eccb03cfdd9673be9f93f409"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/pricing/black.rs",
@@ -904,7 +1034,26 @@
         "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
       ],
       "reason": "Black versus Normal explicit model compatibility and registry adapters to European raw pricing.",
-      "sha256": "492996897b25463e29af8ec1d13435d830878ab5f9564cb5da88a33b51356d7b"
+      "sha256": "bd81f47f60db5f52fc135d64623acfdb990456c6f71b422de087241805f2d419"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/pricing/capture.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS",
+        "VALUATIONS-RATES-09-LMM-BERMUDANS"
+      ],
+      "reason": "Bermudan swaption path and exercise diagnostic capture.",
+      "sha256": "e9da3c84fe0b59b25ed8c9d5d521caafa4741ee3c9ef1d3869e537af67741065"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/pricing/hull_white.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
+      ],
+      "reason": "European single-curve HW tree setup, scalar-parameter resolution, mandatory expiry and cashflow-based exercise in backward induction.",
+      "sha256": "5c5b48240d29f65768b0d5439b14e1c47559a13eab42c3385f38b2bbed238c09"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/pricing/hw_cashflows.rs",
@@ -913,7 +1062,16 @@
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
       "reason": "Remaining fixed/floating cashflow projection at exercise with clipped accrual, delayed-coupon adjustment, settlement annuity choices and deterministic exercise-today comparison.",
-      "sha256": "98aaab6ca11b2c95c228f6be12dd67bbd2912d50e944afdad6c2b1cccf269de6"
+      "sha256": "33315bf7c09693932c9c152539b1935b239aa6d5f3deed0781811ddbc22af327"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-09-LMM-BERMUDANS"
+      ],
+      "reason": "Strict single-curve physical matching-schedule gate, explicit base-vol requirement, curve-derived forwards, 1% shifted-rate floor, constant two-factor loading shape and LMM dispatch defaults.",
+      "sha256": "74de7a82d9b05d3ed9d2a2c7361291cce2070478cb72ee53bc182458059bcb96"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/pricing/lmm_bermudan.rs",
@@ -922,7 +1080,7 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "Predictor-corrector forward paths, exercise/event grid validation, terminal-bond deflation, rate/annuity regression basis and low-ITM realized-future fallback.",
-      "sha256": "478e2899a8afb165b8d3e9783ce1ae7c6b419559e5975c315675bf5a5e8522dc"
+      "sha256": "bc044d21924a8890fa6fc7d3e0688afb6e920481ead6d05ad27b27ddefb46e59"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/pricing/mod.rs",
@@ -932,7 +1090,7 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "Module/test wiring and tree-valuator reexport; no numerical or financial selection logic.",
-      "sha256": "faa8395bda24593e3fd9fa673ffbcf2b4a93723a14b141ab266f9f56ab34dfeb"
+      "sha256": "18fae021968556c6365338e716310c0b252d115b759a0d901cdb3297860bd797"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/pricing/monte_carlo_lsmc.rs",
@@ -941,7 +1099,23 @@
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
       "reason": "Exact rate-step Philox/antithetic paths, trapezoidal bank accounts, ITM continuation regression and insufficient-sample skip-exercise policy.",
-      "sha256": "fa6354cfa6eb5b9b1dc11ca4b19396acf614a6b124e8281bdddf319094ef9ff9"
+      "sha256": "45721b558dfb69bae8a3438ad619002d7ef74fb7d8b90af00a2a99bf5f363b1e"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/pricing/swap_rate_utils.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
+      ],
+      "reason": "Affine HW conditional bond reconstruction exp(lnA-B*r) with finite short-rate/positive-price validation.",
+      "sha256": "9224929d41476c29ffd9fceaf31e3b8e25c55e57f92a53c0a8f90a6093b01ea7"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/pricing/tests/lmm_bermudan.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "88d45e7e3675ab0a101663e3a36c675a76bc6f65e5d1cbacff84dbf026cdd740"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/pricing/tests/numeraire.rs",
@@ -951,16 +1125,7 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "Dedicated reference-estimator and invariant tests for HW bank-account/LMM terminal-measure discounting; no production path.",
-      "sha256": "d21c4d477f138d51103d7bd1119ba5094639adacbf44c03db1ce2cb8d9e75d91"
-    },
-    {
-      "path": "finstack-quant/valuations/rates/src/swaption/pricing/swap_rate_utils.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
-      ],
-      "reason": "Affine HW conditional bond reconstruction exp(lnA-B*r) with finite short-rate/positive-price validation.",
-      "sha256": "d18b3a036910d11ee9d2653805463ea9e6d337da36ecf8f4c9612b8e30283a74"
+      "sha256": "eb224be4010cb85765a684b2ff4ea9f85aff45b867d01ed0d01ce07f8647fe15"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/pricing/tree_valuator.rs",
@@ -969,7 +1134,17 @@
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
       "reason": "Tree max-exercise backward induction, mandatory-date mapping and forward survival-mass exercise probabilities.",
-      "sha256": "669540a9e175f51ac0b3f05868eb14b319676f6fba68994a3f0c29399e6324ab"
+      "sha256": "1992936ff0f4a27432509cc1a5f32ff321989ab4ac20679a42c4126b6cb61866"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/swaption/tenor.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS",
+        "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
+      ],
+      "reason": "Swaption tenor mapping, prepared metric reuse, and sensitivity configuration.",
+      "sha256": "81f0c920186d309e90f0fe01df5541679f9b3115426fd38adf6e0f607056b9c5"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/types/bermudan.rs",
@@ -979,7 +1154,7 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "Bermudan contract/exercise validation, default HW model, remaining cashflow horizon, live exercise times, common-maturity underlier conversion and market dependencies.",
-      "sha256": "be60f62a582d000b6e709e99499899f7e82c5007b9841d227cf329b2c107eb1d"
+      "sha256": "4af018c65c7255c4caf632f8a6acfe7d1e0536e7d45893c304b076971e4b48a9"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/types/definitions.rs",
@@ -990,7 +1165,7 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "Cash-settlement defaults, Bermudan exercise-date sorting/construction, strict lockout cutoff and future-only exercise-time selection.",
-      "sha256": "ef26826ee5857da7d39fd69d4529af594283c33cfabbb18a40728fa2c8c67094"
+      "sha256": "532ceb55a7df6a3db9838a1a6dea50c166cb9a43a43f5722b3232c1c80a04981"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/types/mod.rs",
@@ -1001,7 +1176,7 @@
         "VALUATIONS-RATES-09-LMM-BERMUDANS"
       ],
       "reason": "Type-module wiring and public exports only.",
-      "sha256": "42d03d7b282585af0a4159a4626f40bf9946b785cbd81fee3831795adeeed44e"
+      "sha256": "f29245c75b175baad306c3ffd508763bdde2d8c2a87d92d662ab40398f5eeb97"
     },
     {
       "path": "finstack-quant/valuations/rates/src/swaption/types/swaption.rs",
@@ -1010,7 +1185,27 @@
         "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
       ],
       "reason": "European contract validation/default underlier, par forward/annuity variants, cash settlement multipliers, SABR/override/surface quote selection, expiry intrinsic and post-expiry zero, quote Greeks and inverse solve.",
-      "sha256": "6ca89cab5c35b3833cbec74315fa261f95c15bad725368496135622dcf5af66b"
+      "sha256": "adc02c910d4706eba4873550998deac74af90b1738297233382927cec0edd2f9"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/vol_model.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-05-CAP-FLOOR-PRICING",
+        "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
+      ],
+      "reason": "Rate option volatility-model dispatch and strict surface quote resolution.",
+      "sha256": "1de0137b1095a4a6269222a27bba02b70a70c3700b6105507adc54075cf22215"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/vol_resolution.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-RATES-05-CAP-FLOOR-PRICING",
+        "VALUATIONS-RATES-07-EUROPEAN-SWAPTIONS"
+      ],
+      "reason": "Rate option volatility-model dispatch and strict surface quote resolution.",
+      "sha256": "967d885e8a5a3ef74979d72040b5cde57adf2f8ccea728c82635ec71c9c6fbb4"
     },
     {
       "path": "finstack-quant/valuations/rates/src/xccy_swap/metrics.rs",
@@ -1019,7 +1214,7 @@
         "VALUATIONS-RATES-16-CROSS-CURRENCY-SWAPS"
       ],
       "reason": "FX01, combined/per-curve/key-rate interest risk and FX/IR mixed-gamma metric dispatch.",
-      "sha256": "d17573a5e380ca217cd9986b740061f08affa6e2bc7ad7b814968850908a94d4"
+      "sha256": "2b727d21aeb869d4eb10e9d0f9c1c072a65de46d0249707c43e5571997062760"
     },
     {
       "path": "finstack-quant/valuations/rates/src/xccy_swap/mod.rs",
@@ -1028,7 +1223,7 @@
         "VALUATIONS-RATES-16-CROSS-CURRENCY-SWAPS"
       ],
       "reason": "Module wiring and public reexports for xccy_swap; calculations/defaults live in the separately mapped implementation files.",
-      "sha256": "e129a2b05cd996906f4a086c0cf4d22d1444f501029885b1a93d042fead8a90c"
+      "sha256": "8fb7ad08b7ea42abd865f0e5d88d36906b94839466ddc00e874b2260612f98c7"
     },
     {
       "path": "finstack-quant/valuations/rates/src/xccy_swap/pricing_mtm.rs",
@@ -1037,7 +1232,14 @@
         "VALUATIONS-RATES-16-CROSS-CURRENCY-SWAPS"
       ],
       "reason": "CIP future FX resets, exact historical reset requirements, supplied-notional today/settled branches, principal rebalancing/terminal exchange and native-PV aggregation.",
-      "sha256": "849caaec9f666e051295befd4c515e97c95db3bfb2b6c1884f55566cdcbd23e6"
+      "sha256": "bfe1b72296dd973ca5d7921480c57548ec31969dba91b5726d5a48de8fb77f31"
+    },
+    {
+      "path": "finstack-quant/valuations/rates/src/xccy_swap/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for rates instrument pricing and metrics.",
+      "sha256": "e7d1a705c3fbaef1f7db0d7560dd6971b449aff77225d5b62a3cb2678e3e985a"
     },
     {
       "path": "finstack-quant/valuations/rates/src/xccy_swap/types.rs",
@@ -1046,7 +1248,7 @@
         "VALUATIONS-RATES-16-CROSS-CURRENCY-SWAPS"
       ],
       "reason": "Native-currency floating coupon projection and signs, cashflow schedule, principal exchanges, calendar/fixing validation and spot-converted discounted leg PV.",
-      "sha256": "9da7fea2a293d007bf603f37cb72f949135a6c651d07dcd8663f98bb7c9d1447"
+      "sha256": "a0820e0e1c9c252a3fb236bcbb274026a61de0dbf3b4e858ca0d997d29d7f736"
     }
   ]
 }

@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-11`.
 - **Decision status:** Accepted 2026-11-14 — complete equity rough Heston and rough Bergomi adapter package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent strip, parity-estimator and finite-grid variance and payoff checks completed. Production pricing, replay, risk and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and internal reference suites pass on 2027-01-01; external benchmark evidence remains open as noted below.
 
 ## Accepted decision for checked equity rough-volatility adapters
 
@@ -170,14 +170,10 @@ ATM strip construction is not calibration of rough parameters, and a positive to
 The calculations exercise the stated finite-grid and payoff laws.
 Repository pricing, host, risk and replay qualification remain open.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_fourier.rs`, `rough_heston_mc.rs`, `rough_bergomi_mc.rs`, `rough_heston_market.rs`, and `rough_mc.rs`, along with Python and WASM bindings. All Rust, Python, and WASM contract requirements, variance-strip alignment, bounded parity-call estimators, and selected-model risk are implemented and pass unit and parity tests. Independent published/academic rough Heston and rough Bergomi golden reference fixtures remain the single open external-evidence item in this scope.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [rough_heston_market.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_market.rs)
-- [rough_heston_fourier.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_fourier.rs)
-- [rough_heston_mc.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_mc.rs)
-- [rough_bergomi_mc.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_bergomi_mc.rs)
+Implementation reconciliation is complete across Rust, Python, and WASM as of 2027-01-01. Independent published/academic rough Heston and rough Bergomi golden fixtures remain tracked in [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).

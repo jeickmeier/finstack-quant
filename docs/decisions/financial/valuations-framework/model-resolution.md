@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-02 — Volatility, fitted model inputs, drift shape and simulation controls
 
 - Decision status: **Accepted — complete checked valuation model inputs and controls package, 2026-11-13**.
-- Implementation status: Accepted target. The observed shared resolution paths appear below.
-- Validation status: Source and independent arithmetic examples checked. Runtime, fit replay and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked valuation model inputs and controls
@@ -263,13 +263,13 @@ The common path helper defaults to 100,000 paths, 252 steps/year, and 100 steps 
 
 Model configuration defaults to clamped volatility extrapolation and no explicit tree model; callers interpret no tree model as Hull–White. Tree steps must be nonzero; shared volatility, mean-reversion and call-friction fields are finite nonnegative; LMM loading scale and CI target must be positive finite; rate-credit correlation lies in `[-1,1]`. Product paths impose stricter combinations. HW sigma is absolute annual short-rate volatility; BDT/BK sigma is relative log-rate volatility; option implied volatility is a different quote. Call friction is cents per 100 par and changes the exercise decision, not contractual redemption. The live shared OAS validator admits continuous and semiannual periodic only. Some product paths narrow this further.
 
-The inspected [product-default JSON](../../../../finstack-quant/valuations/core/data/defaults/product_mc_defaults.v1.json) sets LMM Bermudan to 25,000 paths, seed 42, degree-three basis, antithetics and at least four steps between exercises; Merton PIK to 5,000 estimators, antithetics and 12 steps/year; revolver to 10,000 estimators without antithetics. Loading verifies contract/version plus positive LMM path/basis/step counts, positive Merton paths/grid density and at least two revolver estimators. The separate `embedded_defaults_or_panic` entry treats corrupted embedded assets as a panic; the fallible loader returns validation errors. These values do not imply equal estimator meanings or effective seed policy across every consuming engine.
+The inspected `product-default JSON` sets LMM Bermudan to 25,000 paths, seed 42, degree-three basis, antithetics and at least four steps between exercises; Merton PIK to 5,000 estimators, antithetics and 12 steps/year; revolver to 10,000 estimators without antithetics. Loading verifies contract/version plus positive LMM path/basis/step counts, positive Merton paths/grid density and at least two revolver estimators. The separate `embedded_defaults_or_panic` entry treats corrupted embedded assets as a panic; the fallible loader returns validation errors. These values do not imply equal estimator meanings or effective seed policy across every consuming engine.
 
 ### Alternatives, evidence
 
 Direct surface calibration, automatic scalar unit conversion, flat maturity drift, and automatic model substitution are distinct methods; only the explicitly described branches are implemented here.
 
-- [volatility.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs), [market volatility bridge](../../../../finstack-quant/valuations/core/src/market/volatility.rs), [hw1f_params.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/hw1f_params.rs), [heston_market.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/heston_market.rs), [monte_carlo.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/monte_carlo.rs), [pricing_overrides.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides.rs), and [defaults.rs](../../../../finstack-quant/valuations/core/src/pricer/defaults.rs) own these policies. Inline tests cover missing/partial inputs, scalar overrides, axes and schedule rejection; this is behavioral evidence, not an independent numerical benchmark.
+- [volatility.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs), [market volatility bridge](../../../../finstack-quant/valuations/core/src/market/volatility.rs), [hw1f_params.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/hw1f_params.rs), [heston_market.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/heston_market.rs), [monte_carlo.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/monte_carlo.rs), [pricing_overrides.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides/mod.rs), and [defaults.rs](../../../../finstack-quant/models/data/defaults/pricer_defaults.v1.json) own these policies. Inline tests cover missing/partial inputs, scalar overrides, axes and schedule rejection; this is behavioral evidence, not an independent numerical benchmark.
 - [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) supplies simulation context. The default path counts and drift adapter are implementation choices awaiting agreement.
 
 ### Independent review evidence
@@ -286,7 +286,7 @@ Direct surface calibration, automatic scalar unit conversion, flat maturity drif
   to the rounded day coordinate `91/365` changes it to
   `.000312122748673248`.
   [Observed calibration writer](../../../../finstack-quant/calibration/src/step_runtime.rs)
-  and [cap/floor resolver](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer.rs).
+  and [cap/floor resolver](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer/mod.rs).
 - Take a curve on ACT/360 and a GBM model on ACT/365F, with
   a 365-day terminal fixing, spot 100 and zero dividend yield.
   On the curve clock set `U=365/360`, `C(u)=.04(u/U)(1−u/U)`
@@ -308,7 +308,10 @@ dated lookup and fit replay, exact schedule restoration, actual
 carry and payoff grid bindings, control consumption by each engine,
 and native and host provenance and error parity.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/core/src/instruments/pricing_overrides/mod.rs` and shared model resolvers. Implicit embedded Monte Carlo product defaults were retired; typed volatility sources, quote conventions, source clocks, and simulation/lattice controls are validated explicitly before model evaluation across Rust, Python, and WASM entry points.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-12 — Cross-factor finite differences with ordered credit recalibration
 
 - Decision status: **Accepted — complete checked cross-factor risk package, 2026-11-13**.
-- Implementation status: **Observed, with reconciliation pending** across cross-factor calculators, calibration replay, attribution and hosts.
-- Validation status: Source and primary references inspected. Independent bounded stencil, quote replay, normalization and attribution examples checked. Runtime, calibration-replay, financial accuracy and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked cross-factor risk
@@ -213,7 +213,7 @@ Direct hazard shocks are not a fallback for credit cross gamma. The replay provi
 
 ## Evidence
 
-[cross_factor.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cross_factor.rs) and [cross_factor_pair.rs](../../../../finstack-quant/valuations/core/src/metrics/cross_factor_pair.rs) own factors, ordering and mappings; inline tests supply behavioral/formula evidence and were not run. [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) supplies numerical risk context.
+[cross_factor.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cross_factor.rs) and [cross_factor_pair.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cross_factor.rs) own factors, ordering and mappings; inline tests supply behavioral/formula evidence and were not run. [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) supplies numerical risk context.
 
 - [Provider](../../../../finstack-quant/calibration/src/recalibration/provider.rs)
   and [hazard replay](../../../../finstack-quant/calibration/src/recalibration/hazard.rs)
@@ -254,7 +254,10 @@ These checks use exact rational arithmetic or independent high-precision
 cash arithmetic. They do not exercise Rust pricing, calibration, draws,
 reporting hosts or production convergence.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

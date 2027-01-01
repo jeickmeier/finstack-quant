@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-04: Rates-only lattice valuation, event mapping and exercise
 
 **Decision status:** Accepted — complete checked rates-only bond tree and exercise package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, fit, convergence, market and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked bond rates trees and exercise
@@ -260,7 +260,7 @@ Public bond trees use `model_config.tree_model`, defaulting to `hull_white`, wit
 
 Discrete candidate grids and cash allocation approximate continuous exercise. Rights whose distinct dates collide on a uniform node can interact; only same-date incompatible barriers are explicitly rejected. Make-whole reference cash is deterministic in rates-only trees, unlike stochastic rates-credit conditional valuation. Daily exercise, explicit notice dates, stochastic index projection and state-dependent reference-curve dynamics would be distinct additional methods.
 
-Owning code: [resolver](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/config.rs), [preparation/route](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs), [valuation and exercise](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator.rs). [Tree tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tests.rs) include missing HW parameters, market-scalar resolution, explicit BDT selection, window versus endpoint exercise, accrued redemption, deterministic FRNs and OAS round trips; [tree calibration tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/tree_calibration.rs) locate curve-fit/convergence evidence; [exercise-grid tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/exercise_grid.rs) compare candidate approximations with daily grids in selected fixtures; [BK tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/black_karasinski_tree.rs) include limiting comparisons. Evidence is not a blanket error bound. References: [HW 1990](../../../REFERENCES.md#hull-white-1990-pricing-ird), [HW numerical procedures](../../../REFERENCES.md#hull-white-1994-numerical-procedures).
+Owning code: [resolver](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/config.rs), [preparation/route](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs), [valuation and exercise](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/mod.rs). [Tree tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tests.rs) include missing HW parameters, market-scalar resolution, explicit BDT selection, window versus endpoint exercise, accrued redemption, deterministic FRNs and OAS round trips; [tree calibration tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/tree_calibration.rs) locate curve-fit/convergence evidence; [exercise-grid tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/exercise_grid.rs) compare candidate approximations with daily grids in selected fixtures; [BK tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/black_karasinski_tree.rs) include limiting comparisons. Evidence is not a blanket error bound. References: [HW 1990](../../../REFERENCES.md#hull-white-1990-pricing-ird), [HW numerical procedures](../../../REFERENCES.md#hull-white-1994-numerical-procedures).
 
 ## Independent arithmetic and qualification
 
@@ -301,7 +301,10 @@ spread and friction boundaries, and convergence across exact
 admissible grids. Verify selected-model risk, exports and
 host/state restoration on the same prepared contract.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/` and `tree_pricer.rs`. Explicit `TreeGridPolicy::{ExactNodes, SnappedSteps}` governs dated event placement on Hull–White, BDT, and Black–Karasinski lattices, with interior-boundary BK benchmarks and a 1% tree gamma bump convention verified across golden suites.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

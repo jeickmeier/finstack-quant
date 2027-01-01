@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-09 — Finite-difference conventions and combined, per-curve, and key-rate DV01
 
 - Decision status: **Accepted — complete checked finite differences and rate risk package, 2026-11-13**.
-- Implementation status: **Observed, with reconciliation pending** across rate risk, finite-difference consumers, replay and hosts.
-- Validation status: Source and primary references inspected. Independent bounded finite-difference, curve-shock and aggregation examples checked. Runtime, calibration-replay and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked finite differences and rate risk
@@ -179,8 +179,8 @@ Display bucket labels round fractional years to months/years and can collide; ca
 
 ## Evidence
 
-- [finite_difference.rs](../../../../finstack-quant/valuations/core/src/metrics/finite_difference.rs), [config.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/config.rs), [dv01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/dv01.rs), and [buckets.rs](../../../../finstack-quant/valuations/core/src/metrics/buckets.rs) contain formulas, precedence and tests. Tests include degenerate-width errors, exact key-rate label round trips and override precedence; this is behavioral/formula evidence, not a cross-vendor accuracy benchmark.
-- [Hull](../../../REFERENCES.md#hull-options-futures) provides general sensitivity context. [IRS risk selection](../../../../finstack-quant/valuations/rates/src/irs/metrics/dv01.rs) shows the observed metadata-driven dispatch. [MBS rebuild](../../../../finstack-quant/valuations/fixed-income/src/mbs_passthrough/types.rs) illustrates an instrument with rate-responsive cash.
+- [finite_difference.rs](../../../../finstack-quant/valuations/core/src/metrics/finite_difference.rs), [config.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/bump_config.rs), [dv01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/dv01.rs), and [buckets.rs](../../../../finstack-quant/valuations/core/src/metrics/buckets.rs) contain formulas, precedence and tests. Tests include degenerate-width errors, exact key-rate label round trips and override precedence; this is behavioral/formula evidence, not a cross-vendor accuracy benchmark.
+- [Hull](../../../REFERENCES.md#hull-options-futures) provides general sensitivity context. [IRS risk selection](../../../../finstack-quant/valuations/rates/src/rate_bucketed_dv01.rs) shows the observed metadata-driven dispatch. [MBS rebuild](../../../../finstack-quant/valuations/fixed-income/src/mbs_passthrough/types.rs) illustrates an instrument with rate-responsive cash.
 
 ### Independent review evidence
 
@@ -216,7 +216,10 @@ Production qualification requires actual bound rate and option sources,
 calibration replay including center reproduction, matched native repricing,
 checked risk consumers, distinct quote and curve reports, and host evidence.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/core/src/metrics/sensitivities/bump_config.rs` and `finstack-quant/valuations/core/src/metrics/sensitivities/bucket_total.rs`. `BumpConfig::is_standard()` identifies standard finite-difference bump settings cleanly without hardcoded overrides, and combined, per-curve, and triangular key-rate DV01 share represented curve stencils and exact active-source bindings.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

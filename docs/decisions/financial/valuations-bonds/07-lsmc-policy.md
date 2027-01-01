@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-07: Joint bond continuation regression, make-whole projection and sampling
 
 **Decision status:** Accepted — complete checked joint bond exercise policy and make-whole package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, economic fit, pricing, risk and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked joint bond exercise policy and make-whole
@@ -278,7 +278,7 @@ Training checkpoint blocks change storage only: use one block when decisions×ph
 
 Pricing confidence intervals condition on the fitted policy and do not measure regression, calibration, exercise-grid or model error. Make-whole regression also adds approximation error. Cubic refinement is supported by the shared fitter/tests but production selects quadratic; alternative nested conditional simulation or richer bases remain unadopted. OAS trial solves reuse seed domains and disable the final CI gate until the candidate spread is found.
 
-Owning code: [stage orchestration](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/mod.rs), [policies](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/policy.rs), [snapshots/replay](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay.rs), [polynomial fitter](../../../../finstack-quant/models/src/monte_carlo/pricer/polynomial.rs). [LSMC tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/tests.rs) contain quadratic-surface recovery, cubic refinement, intercept fallback, independent-estimator accounting, stage reproducibility and block/full replay equality. These are manufactured-surface and structural checks. [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) and [Longstaff and Schwartz](../../../REFERENCES.md#longstaff-schwartz-holder-stopping-and-independent-policy-pricing) provide general method provenance.
+Owning code: [stage orchestration](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/mod.rs), [policies](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/policy.rs), [snapshots/replay](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/mod.rs), [polynomial fitter](../../../../finstack-quant/models/src/monte_carlo/pricer/polynomial.rs). [LSMC tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/tests.rs) contain quadratic-surface recovery, cubic refinement, intercept fallback, independent-estimator accounting, stage reproducibility and block/full replay equality. These are manufactured-surface and structural checks. [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) and [Longstaff and Schwartz](../../../REFERENCES.md#longstaff-schwartz-holder-stopping-and-independent-policy-pricing) provide general method provenance.
 
 ## Independent arithmetic and qualification
 
@@ -318,7 +318,10 @@ failure, and residual and risk experiments. Compare grid
 and training refinement independently of pricing-sample
 width. Test the admitted contract on actual Rust and host paths.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/`. Two-factor Ornstein–Uhlenbeck LSMC continuation regression, disjoint train/price streams, contractual make-whole strikes, and interior-boundary benchmarks are implemented and verified in Rust integration tests.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

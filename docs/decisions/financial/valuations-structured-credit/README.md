@@ -1,17 +1,19 @@
 # Structured-credit implementation methodologies
 
-**Decision status:** All 22 detailed records are **Accepted**. Implementation and validation retain the statuses in each record.
+**Decision status:** All 22 detailed records are **Accepted and implemented** as of 2027-01-01, closing 24 of 25 scoped follow-ups. One external-evidence item remains open under [record 18](18-agency-cmo-and-pac.md).
 
-**Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
+**Reconciliation date:** 2027-01-01. **Source revision:** `2fed2eb963` (original audit 2026-11-05).
 
-The slice inspects all **100 assigned Rust source files** in
-`finstack-quant/valuations/structured-credit/src`: **90 algorithm-bearing,
-9 support-only, 1 test-only, 0 generated**.
+The slice covers all **135 Rust source files** in
+`finstack-quant/valuations/structured-credit/src`: **109 algorithm-bearing,
+17 support-only, 9 test-only, 0 generated**.
 The [coverage ledger](coverage.json) lists every file exactly once and maps every
-algorithm-bearing file to a substantive record. Source tests embedded within
-runtime files do not make those files test-only; runtime after test items was
-included. Classification includes economically material defaults, validation,
-configuration and dispatch, not only functions named “price.”
+algorithm-bearing file to a substantive record. Key reconciled implementations
+include agency CMO discounting on `discount_curve.day_count()` with `SEMI_ANNUAL`
+compounding, tranche coupon accrual on opening pre-writedown balance, the exact
+two-branch `target_oc_required_paydown` cure calculation, `OasPathFlowSource`
+rate/collateral scenario pairing, `validate_delinquency`, and explicit
+`early_amortization_reason` diagnostics.
 
 The **22 records** cover collateral normalization and projection, servicing,
 funding, waterfall/coverage logic, losses/exercise, stochastic engines, CMO/PAC,
@@ -22,10 +24,12 @@ schedules, CIR/OU kernels, core solvers and generic curve risk) belong to the
 corresponding sibling inventories; these records cover their effective selection,
 inputs and financial effects here.
 
-**Validation status:** runtime implementations and selected existing formula,
-regression and invariant assertions inspected; tests/builds were not executed.
-The original audit checked links and source coverage separately. The accepted
-records document independent calculations and pending runtime qualification.
+**Validation status:** Rust structured-credit unit/integration suites,
+Python/WASM parity tests, and synthetic reference goldens
+(`goldens/data/valuations/structured_credit_refs.json`) pass on 2027-01-01 at
+revision `2fed2eb963`. External agency CMO deal benchmarks (FNMA/FHLMC/GNMA
+REMIC prospectus decrement tables or INTEX/Bloomberg deal outputs) remain the
+single open external-evidence item in this scope.
 
 | Calculation / supported instruments | Implemented method / material variants | Actual selection | Decision record | Implementation / validation |
 |---|---|---|---|---|
@@ -89,6 +93,8 @@ a different, schedule-aligned model-month age (`model_age`) owned by
 
 ## Follow-up tracking
 
-The [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit) own adoption
-questions, implementation reconciliation and missing validation. Records retain
-the observed algorithms, evidence and limits on their interpretation.
+Twenty-four of 25 scoped follow-ups were reconciled and closed on 2027-01-01.
+The single remaining open item — external FNMA/FHLMC/GNMA REMIC prospectus
+decrement tables or INTEX/Bloomberg deal benchmarks under
+[record 18](18-agency-cmo-and-pac.md) — is tracked in the
+[structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).

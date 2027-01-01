@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-11-CMS-CONVEXITY
 - Decision status: **Accepted — complete checked CMS convexity pricing and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation. The unregistered `cross_gamma_rates_vol` metric id was removed 2026-12-10; implementing this decision re-adds it with its calculator.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, model and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -308,7 +308,10 @@ implicit source-origin roll is selected. The accepted CMS product decision above
 Record 14's complete source/shock package was accepted on **2026-11-08**,
 with reconciliation and independent qualification pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/rates/src/cms_option/` and `cms_swap/`. Amended contract: `CmsOption` and `CmsSwap` retain `default_model() -> Black76` with strict surface convention validation. Risk and cashflow exports stay method-consistent with the selected pricer without mixing zero-correction Black and replication bases.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

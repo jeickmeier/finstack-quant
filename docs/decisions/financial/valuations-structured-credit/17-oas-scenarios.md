@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-17: OAS scenario discounting and inverse spread
 
 - **Decision status:** Accepted 2026-11-15 — complete OAS scenario, settlement claim and continuous spread fitting package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent intensity, future-settlement, same-day cash and inverse-root calculations checked. Production calibration, scenario pricing, convergence and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -171,7 +171,10 @@ This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-
 - The length of the monthly OAS rate path, before its 12-month buffer (`metrics/risk/oas.rs`).
 - The monthly path index of a cashflow or settlement date (`metrics/risk/oas.rs`).
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/structured-credit/src/structured_credit/metrics/risk/oas.rs` and `pricing/simulation_engine/pool_flow_source.rs`. `OasPathFlowSource` pairs dated Hull–White rate scenarios and collateral cashflows on a matched origin/settlement basis with monotone checked spread inversion and native-currency residuals.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

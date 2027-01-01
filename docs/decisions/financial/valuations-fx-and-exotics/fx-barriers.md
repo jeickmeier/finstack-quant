@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-FX-BARRIERS`
 - Decision status: **Accepted 2026-11-14** — complete FX single-barrier monitoring, pricing, rebate and risk package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation remains pending.
-- Validation status: Independent checks cover exact eligible observations, retained rebate, path carry, deterministic first passage and continuous in/out parity. Production valuation, observations, simulation and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked FX barrier monitoring and settlement
@@ -115,7 +115,7 @@ Continuous analytic pricing is fast within its domain; discrete MC is supported 
 ### Evidence
 
 - [finstack-quant/valuations/fx/src/fx_barrier_option/metrics.rs](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/metrics.rs)
-- [finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs)
+- [finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer/mod.rs)
 - [finstack-quant/valuations/fx/src/fx_barrier_option/types.rs](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/types.rs)
 
 - [finstack-quant/valuations/fx/tests/fx_barrier_option/lifecycle.rs](../../../../finstack-quant/valuations/fx/tests/fx_barrier_option/lifecycle.rs): Observed-state, timing and expired-claim regressions.
@@ -152,7 +152,10 @@ References for the original audit are [Reiner and Rubinstein](../../../REFERENCE
   and 62,349.463866. Their sum USD 71,123.243497
   matches the corresponding delivery-date vanilla.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fx/src/`, `finstack-quant/valuations/exotics/src/`, and Python/WASM bindings to implement the accepted contract above. Rust FX/exotics tests, QuantLib and boundary goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work is tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

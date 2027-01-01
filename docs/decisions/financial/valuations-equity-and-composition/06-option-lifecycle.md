@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-06`.
 - **Decision status:** Accepted 2026-11-14 — complete equity option exercise, expiry and settlement package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Source and primary clearing rules inspected. Independent signed cash, physical delivery, residual risk and horizon arithmetic checked. Venue, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked equity option exercise and settlement
 
@@ -144,13 +144,10 @@ Qualify venue exercise and publication states, exact signed clearing
 amounts and delivery entitlements, selected risk and horizon scenarios,
 and typed and JSON host behavior. Repository runtime suites were unrun.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/equity/src/`, `finstack-quant/valuations/src/instruments/`, and Python/WASM bindings to implement the accepted contract above. Rust equity/composition tests, QuantLib goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Pending decisions, implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/equity/src/equity_option/types.rs)
-- [parameters.rs](../../../../finstack-quant/valuations/equity/src/equity_option/parameters.rs)
-- [inputs.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/inputs.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

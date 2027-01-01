@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-14: Loss recognition, deal calls and terminal recovery treatment
 
 - **Decision status:** Accepted 2026-11-15 — complete loss recognition, note principal effects, deal calls and terminal cash package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent loss, cleanup funding and dated terminal cash calculations checked. Production pricing, transaction terms and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -127,7 +127,10 @@ The delayed-loss recognition tests establish booking behavior, not the legal or 
 
 The pool seasoning that selects a recovery rate at a redemption or liquidation date (`pricing/simulation_engine/orchestration.rs`) is the closing seasoning plus the deal's model-month age since closing. The closing seasoning is the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month pool age of [02](02-pool-normalization-and-statistics.md#month-count-measure-2026-12-28); the model-month age is the schedule-aligned measure of [03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28).
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/structured-credit/src/` and Python/WASM bindings to implement the accepted contract above. Rust structured-credit tests, synthetic reference goldens (`goldens/data/valuations/structured_credit_refs.json`), and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

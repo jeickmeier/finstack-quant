@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full TBA settlement, delivery and dollar-roll package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Live source and primary references inspected. Independent invoice, forward, roll lifecycle and financing arithmetic checked. Delivery operations, market, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked TBA settlement and dollar rolls
@@ -177,7 +177,7 @@
 ### TBA algorithm and selection
 
 1. Use the explicit settlement-date override when supplied. The live `AgencyTba` type otherwise requires the explicit SIFMA year, month and class. Pricing propagates a missing date, while expiry can suppress the date error and validation can skip the chronology check on failed lookup. [TBA type](../../../../finstack-quant/valuations/fixed-income/src/tba/types.rs).
-2. Without explicit pool, create one at the first of settlement month with current face equal to trade notional, original face `notional/factor`, maturity after contract term and WAC equal pass-through coupon plus servicing and guarantee fees. [Embedded defaults](../../../../finstack-quant/valuations/fixed-income/data/assumptions/tba_assumptions.v1.json) are factor 1, servicing 25 bp, agency guarantee 25 bp or GNMA 6 bp, PSA multiplier 1. An explicit prepayment model overrides PSA. Generic accrual is 30/360.
+2. Without explicit pool, create one at the first of settlement month with current face equal to trade notional, original face `notional/factor`, maturity after contract term and WAC equal pass-through coupon plus servicing and guarantee fees. `Embedded defaults` are factor 1, servicing 25 bp, agency guarantee 25 bp or GNMA 6 bp, PSA multiplier 1. An explicit prepayment model overrides PSA. Generic accrual is 30/360.
 3. Explicit pool must match trade currency, coupon, optional supplied factor and delivery agency. FNMA/FHLMC are interchangeable in the implemented agency predicate; GNMA I/II remain separate. Rebase pool to settlement-month ownership and scale to the purchased current face. Earlier month's accrued P&I stays with the seller even if its agency payment is later.
 4. Before settlement, value is `DF(as_of,settlement) × [MBS_PV_at_settlement − notional×trade_clean_points/100 − settlement_accrued]`. MBS cashflows follow [record 13](13-mbs-projection.md). At and after settlement, forward PV is zero; delivered collateral must be a separate position.
 5. Parallel/bucketed DV01 reprice with the MBS refinancing adjustment from [record 14](14-mbs-risk-oas.md). Explicit pools are rebuilt directly; generic pools get the adjusted prepayment specification. TBA's cashflow exporter rejects physical delivery as lacking a standalone money-only schedule.
@@ -228,7 +228,10 @@ The arithmetic and primary references establish the selected convention.
 Repository pricing and host suites and independent market reconciliation
 remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/dollar_roll/carry.rs`, `metrics.rs`, and `tba/`. Dollar-roll implied financing uses `surviving_face_financing_rate` with timed P&I and ACT/360 convention, and the published dollar-roll reference golden (`goldens/data/pricing/published/dollar_roll/fnma_30y_4pct_roll_ref.json`) was updated and verified.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

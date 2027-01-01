@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-02`.
 - **Decision status:** Accepted 2026-11-14 — full cash-equity and dividend-adjusted carry package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Source and primary references inspected. Independent share, FX, continuous carry and dated cash-dividend arithmetic checked. Market, entitlement, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked cash-equity valuation and dividend carry
 
@@ -142,12 +142,10 @@ delivery boundaries, distinct dividend dates and actual holder cash with
 the dependent runtime, schema, portfolio and host routes. Independent
 market and holder-entitlement reconciliation and runtime suites remain open.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/equity/src/spot/` and `underlying.rs`. `Equity.quantity` is required explicitly (no implicit unit-share fallback), spot delta binds to the exact quote source, and dividend carry separates discrete ex/pay-date escrow from continuous dividend yield.
+
 ## Follow-up tracking
 
-Pending decisions, implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/equity/src/spot/types.rs)
-- [metrics.rs](../../../../finstack-quant/valuations/equity/src/spot/metrics.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

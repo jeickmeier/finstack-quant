@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-13: Asset-swap annuities, projection and market/par spread conventions
 
 **Decision status:** Accepted — complete checked bond asset-swap package, 2026-11-14; clause 2's exclusion of amortizing and PIK bonds confirmed 2026-12-22 ([note](#note-2026-12-22-amortizing-and-pik-bonds)).
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Market, runtime and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Note 2026-12-22: amortizing and PIK bonds
@@ -228,7 +228,7 @@ Several schedule conventions differ between plain, workout and custom paths; cus
 
 Owning code: [ASW calculators](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/asw.rs), [annuity/projection/settlement components](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/annuity.rs), [inverse domain](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/spread_price.rs). [Quote tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/tests.rs) inspect forward-DF implied rates; inline annuity tests locate actual formula checks. General references: [Tuckman–Serrat](../../../REFERENCES.md#tuckman-serrat-fixed-income), [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook). Independent market-convention benchmarks for these distinct paths were not established.
 
-Current routing and public shape evidence includes the [quote engine](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/compute.rs), [quote result](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/types.rs), [metric keys](../../../../finstack-quant/valuations/core/src/metrics/ids/instrument.rs), [Python quote wrapper](../../../../finstack-quant-py/src/bindings/valuations/bond_quotes.rs) and [WASM fixed-income wrapper](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs).
+Current routing and public shape evidence includes the [quote engine](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/compute.rs), [quote result](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/types.rs), [metric keys](../../../../finstack-quant/valuations/core/src/metrics/ids/instrument.rs), [Python quote wrapper](../../../../finstack-quant-py/src/bindings/valuations/instruments/bond_quotes.rs) and [WASM fixed-income wrapper](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/mod.rs).
 
 ## Independent arithmetic and qualification
 
@@ -275,7 +275,10 @@ The arithmetic examples establish the accepted cash identities.
 Implementation, market data, runtime and host qualification remain
 pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/annuity.rs` and `bond/metrics/`. Multi-curve `AswSwapLegSpec` supports par and market asset swaps on both bullet and amortizing schedules (verified by the standalone multi-curve amortizing ASW golden `goldens/data/pricing/published/bond/usd_amortizing_multicurve_asw_ref.json`). The scheduled-maturity discrepancy against Bloomberg `bhccn` ASW screens (which evaluate par ASW to scheduled maturity rather than a workout call date) is documented and preserved in the Bloomberg reference tests.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

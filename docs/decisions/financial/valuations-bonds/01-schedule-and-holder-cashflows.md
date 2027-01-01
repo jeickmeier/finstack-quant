@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-01: Schedule construction, balance events and holder cashflows
 
 **Decision status:** Accepted — complete checked bond schedules and holder cash package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-**Validation status:** Source, published references and independent arithmetic reviewed. Runtime, market and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked bond schedules and holder cash
@@ -170,7 +170,7 @@
    coupons, PIK and write-downs, and actual market entitlement
    boundaries independently.
    [Bond schema](../../../../finstack-quant/valuations/schemas/instruments/1/fixed_income/bond.schema.json)
-   and [existing Rust bond schedule ingress](../../../../finstack-quant/valuations/src/instruments/fixed_income/bond_json.rs).
+   and [existing Rust bond schedule ingress](../../../../finstack-quant/valuations/fixed-income/src/bond/mod.rs).
 
 ## Observed behavior
 
@@ -193,7 +193,7 @@ Public pricing validates positive notional, maturity after issue, nonnegative fi
 
 ## Evidence
 
-Owning code: [cashflow specification](../../../../finstack-quant/valuations/fixed-income/src/bond/cashflow_spec.rs), [construction and custom-frequency inference](../../../../finstack-quant/valuations/fixed-income/src/bond/types/construction.rs), [definitions and option validation](../../../../finstack-quant/valuations/fixed-income/src/bond/types/definitions.rs), [holder filter](../../../../finstack-quant/valuations/fixed-income/src/bond/types/pricing.rs), [trait/export behavior](../../../../finstack-quant/valuations/fixed-income/src/bond/types/traits.rs). [Construction tests](../../../../finstack-quant/valuations/fixed-income/src/bond/types/tests.rs) inspect custom schedule preservation; [step-up/serde tests](../../../../finstack-quant/valuations/fixed-income/src/bond/types/tests/stepup.rs) inspect missing-issue handling and floating row signs. These are behavior/invariant tests, not external valuation benchmarks. [ICMA](../../../REFERENCES.md#icma-rule-book) is a convention reference, not proof these defaults fit every security.
+Owning code: [cashflow specification](../../../../finstack-quant/valuations/fixed-income/src/bond/cashflow_spec.rs), [construction and custom-frequency inference](../../../../finstack-quant/valuations/fixed-income/src/bond/types/construction.rs), [definitions and option validation](../../../../finstack-quant/valuations/fixed-income/src/bond/types/definitions.rs), [holder filter](../../../../finstack-quant/valuations/fixed-income/src/bond/types/pricing.rs), [trait/export behavior](../../../../finstack-quant/valuations/fixed-income/src/bond/types/traits.rs). [Construction tests](../../../../finstack-quant/valuations/fixed-income/src/bond/types/tests/mod.rs) inspect custom schedule preservation; [step-up/serde tests](../../../../finstack-quant/valuations/fixed-income/src/bond/types/tests/stepup.rs) inspect missing-issue handling and floating row signs. These are behavior/invariant tests, not external valuation benchmarks. [ICMA](../../../REFERENCES.md#icma-rule-book) is a convention reference, not proof these defaults fit every security.
 
 ### Reconciliation evidence
 
@@ -205,8 +205,8 @@ market-dependent schedule. Existing typed and tagged host callers
 need the same admission and capability checks.
 [Schedule construction](../../../../finstack-quant/valuations/fixed-income/src/bond/types/construction.rs),
 [provider and metrics traits](../../../../finstack-quant/valuations/fixed-income/src/bond/types/traits.rs),
-[typed Python ingress](../../../../finstack-quant-py/src/bindings/valuations/instruments.rs)
-and [typed WASM ingress](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs).
+[typed Python ingress](../../../../finstack-quant-py/src/bindings/valuations/instruments/mod.rs)
+and [typed WASM ingress](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/mod.rs).
 
 ### Independent review evidence
 
@@ -243,7 +243,10 @@ and [typed WASM ingress](../../../../finstack-quant-wasm/src/api/valuations/type
   refusal of the unsupported purchase.
   [DMO gilt entitlement example](https://www.dmo.gov.uk/responsibilities/gilt-market/about-gilts/).
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/bond/cashflow_spec.rs`, `types/definitions.rs`, and `redemption.rs`. `CashflowSpec::{ZeroCoupon, Custom}` preserve explicit schedule semantics without synthetic placeholder coupons, and `SettledCashHistory` carries historical settled cashflows for lifetime return and floor calculations.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

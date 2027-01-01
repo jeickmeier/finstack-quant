@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked inflation-bond yields, breakeven and risk package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
-- **Validation status:** Live source and primary references inspected. Independent quote, duration, breakeven and CPI-risk arithmetic checked. Runtime, issue, market and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked inflation-bond yields, breakeven and risk
@@ -277,7 +277,10 @@ nominal benchmark evidence, stable raw price/risk and held-source
 fixtures, and native/registry and host agreement. Repository
 pricing and host suites were not run for this review.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/` and Python/WASM bindings to implement the accepted contract above. Rust fixed-income tests, QuantLib and published reference goldens, and cross-host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

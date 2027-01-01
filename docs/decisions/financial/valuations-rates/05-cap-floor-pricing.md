@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-05-CAP-FLOOR-PRICING
 - Decision status: **Accepted — complete checked cap and floor optionlet pricing package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, model, calibration and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -185,7 +185,7 @@ Non-European exercise and physical cap/floor requests error. Rates/strikes are d
 
 ## Evidence
 
-[Types/schedules](../../../../finstack-quant/valuations/rates/src/cap_floor/types.rs), [projection](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/projection.rs), [convention dispatch](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/pricer.rs), [Black kernel](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/black.rs), [Normal kernel](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/normal.rs), [HW adapter/moment match](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer.rs) establish these branches. [QuantLib parity](../../../../finstack-quant/valuations/rates/tests/cap_floor/integration/quantlib_parity.rs), [convention tests](../../../../finstack-quant/valuations/rates/tests/cap_floor/validation/auto_vol_type.rs) and inline HW tests provide scoped formula/invariant evidence, not executed. The cap/floor file labelled QuantLib parity includes broad range checks; its name alone does not establish independent vendor agreement. Canonical entries are [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900), [Hull–White](../../../REFERENCES.md#hull-white-1990-pricing-interest-rate-derivatives).
+[Types/schedules](../../../../finstack-quant/valuations/rates/src/cap_floor/types.rs), [projection](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/projection.rs), [convention dispatch](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/pricer.rs), [Black kernel](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/black.rs), [Normal kernel](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/normal.rs), [HW adapter/moment match](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer/mod.rs) establish these branches. [QuantLib parity](../../../../finstack-quant/valuations/rates/tests/cap_floor/integration/quantlib_parity.rs), `convention tests` and inline HW tests provide scoped formula/invariant evidence, not executed. The cap/floor file labelled QuantLib parity includes broad range checks; its name alone does not establish independent vendor agreement. Canonical entries are [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900), [Hull–White](../../../REFERENCES.md#hull-white-1990-pricing-interest-rate-derivatives).
 
 The Auto variant prose and test introduction describe negative-rate conversion, while executable convention resolution preserves quote units and rejects invalid Black coordinates. This is a documentation discrepancy, not an adopted conversion fallback.
 
@@ -237,7 +237,10 @@ inline and Monte Carlo fixtures are qualification entry points. The
 overnight approximation needs matched independent coverage across its
 intended product and market regimes.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/rates/src/cap_floor/`, `vol_model.rs`, and `vol_resolution.rs`. Automatic quote-family switching was retired in favor of explicit Normal, unshifted/shifted Black76, or Hull–White selection with strict surface convention validation.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

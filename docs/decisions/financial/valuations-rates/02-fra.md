@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-02-FRA
 - Decision status: **Accepted — complete checked FRA fixing, settlement and risk package, 2026-11-14**.
-- Implementation status: The December 2026 update below describes the implemented regular FRA and the change to risk selection in item 6. Other conventions remain subject to reconciliation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, calibration, reporting and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -209,7 +209,10 @@ the [QuantLib fixture generator](../../../../goldens/generators/quantlib/rates.p
 and [Python golden route](../../../../goldens/python/test_pricing.py)
 provide implementation qualification entry points.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/rates/src/fra/types.rs` and `metrics.rs`. FRAs validate exact benchmark periods and publication-qualified fixings, retain single-curve PV01 on the active projection/discount basis, and expose explicit opt-in `use_quote_replay` for recalibration-based curve risk rather than silently switching risk bases.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

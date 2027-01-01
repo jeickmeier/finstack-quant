@@ -46,12 +46,11 @@ inventing a credit curve or substituting interest-rate risk.
 
 ## Implementation notes and references
 
-The vanilla-bond implementation and settlement-anchored regression use
-z-spread repricing. The [accepted BONDS-16 scope](16-spread-credit-risk.md#accepted-decision-for-checked-bond-spread-and-credit-risk)
-requires a qualified fixed Z cash path for a supported option-bearing bond
-and removes the implicit OAS and parallel-as-bucket substitutes. Runtime
-reconciliation and independent qualification are tracked in the
-[central follow-up register](../../FOLLOW_UPS.md#reconciliation-items).
+The vanilla-bond and supported option-bearing bond implementations use
+instrument-keyed settlement z-spread repricing under the
+[accepted BONDS-16 scope](16-spread-credit-risk.md#accepted-decision-for-checked-bond-spread-and-credit-risk),
+removing the legacy implicit OAS and parallel-as-bucket substitutes.
+Reconciliation and independent regression checks were completed on 2027-01-01.
 
 - [Existing project convention](../../../../AGENTS.md).
 - [Bond CS01 calculation and model selection](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/cs01.rs).

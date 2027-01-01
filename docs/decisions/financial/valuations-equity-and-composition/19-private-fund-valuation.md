@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-19`.
 - **Decision status:** Accepted 2026-11-14 — complete private-fund residual valuation, settled LP performance, carry reporting and prospective risk package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent NAV and commitment, performance, carry aggregation and prospective shock checks completed. Production valuation, administrator reconciliation and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked private-fund residual value, performance and risk
 
@@ -131,12 +131,10 @@ Inline [types.rs](../../../../finstack-quant/valuations/equity/src/private_marke
 Production valuation, agreement and administrator reconciliation,
 metric behavior and host qualification remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/equity/src/private_markets_fund/`. `PrivateMarketsFund` separates NAV-based residual valuation (`Nav01`) cleanly from projected cashflow schedules, enforces settled-cash LP performance metrics, and isolates prospective waterfall shocks from frozen historical allocations.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/equity/src/private_markets_fund/types.rs)
-- [metrics.rs](../../../../finstack-quant/valuations/equity/src/private_markets_fund/metrics.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

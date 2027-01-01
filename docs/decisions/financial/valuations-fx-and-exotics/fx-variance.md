@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-FX-VARIANCE`
 - Decision status: **Accepted 2026-11-14** — complete FX variance swap observation, forecasting, settlement and risk package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation to the accepted contract is pending.
-- Validation status: Independent strip identity, interval forecast, fixing, settlement and sensitivity calculations checked. Production data, smile, risk and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked FX variance swap pricing and risk
@@ -161,14 +161,17 @@ ATM variance is simpler but discards smile exposure and is rejected here. A mode
 ### Implementation evidence
 
 - [finstack-quant/valuations/fx/src/fx_variance_swap/metrics.rs](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/metrics.rs)
-- [finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs)
+- [finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/pricer/mod.rs)
 - [finstack-quant/valuations/fx/src/fx_variance_swap/types.rs](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/types.rs)
 
 The original audit inspected source and inline assertions. The independent calculations above cover the stated examples. Production qualification is pending.
 
 Canonical reference index. [Demeterfi](../../../REFERENCES.md#demeterfi-1999-volatility-swaps), [Carr Madan](../../../REFERENCES.md#carr-madan-1999-fft).
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fx/src/`, `finstack-quant/valuations/exotics/src/`, and Python/WASM bindings to implement the accepted contract above. Rust FX/exotics tests, QuantLib and boundary goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

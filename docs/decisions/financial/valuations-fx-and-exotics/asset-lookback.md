@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK`
 - Decision status: **Accepted 2026-11-15** — complete asset lookback terms, observation, pricing, settlement and risk package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation to the accepted contract is pending.
-- Validation status: Independent seasoned analytic, discrete payoff, retained cash and conditional bridge calculations checked. Runtime, market data, numerical and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for asset lookback pricing and settlement
@@ -146,7 +146,10 @@ The analytic formulas avoid time-grid bias in their domain; discrete MC represen
 
 Canonical reference index. [Conze Viswanathan](../../../REFERENCES.md#conze-viswanathan-1991), [Goldman Sosin Gatto](../../../REFERENCES.md#goldman-sosin-gatto-1979), [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo).
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fx/src/`, `finstack-quant/valuations/exotics/src/`, and Python/WASM bindings to implement the accepted contract above. Rust FX/exotics tests, QuantLib and boundary goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

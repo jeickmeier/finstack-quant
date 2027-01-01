@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-12: Coverage collateral values, ratios and cure diversion
 
 - **Decision status:** Accepted 2026-11-15 — complete dated coverage, collateral and claim calculations, breach state and cure allocation package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent OC, IC, borrowing-base, hysteresis and executable cure calculations checked. Production pricing, transaction terms and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -119,8 +119,8 @@ Ratios are multiples (1.2 = 120%); haircut fractions differ from pct thresholds.
 
 ## Implementation and validation evidence
 
-- [structured_credit/pricing/coverage.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage.rs)
-- [structured_credit/pricing/waterfall.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall.rs)
+- [structured_credit/pricing/coverage.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage/mod.rs)
+- [structured_credit/pricing/waterfall.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/mod.rs)
 - [structured_credit/pricing/simulation_engine/triggers.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/triggers.rs)
 - [structured_credit/pricing/simulation_engine/simulate_period/losses.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/losses.rs)
 - [structured_credit/types/waterfall/coverage.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/coverage.rs)
@@ -128,7 +128,10 @@ Ratios are multiples (1.2 = 120%); haircut fractions differ from pct thresholds.
 
 Existing evidence: [structured_credit/unit/coverage_rules_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/coverage_rules_tests.rs); [structured_credit/unit/coverage_position_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/coverage_position_tests.rs); [structured_credit/unit/trigger_consistency_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/trigger_consistency_tests.rs); [structured_credit/unit/components/coverage_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/components/coverage_tests.rs). These are behavior/formula/invariant tests; no test was rerun for this audit. Where only a test location was inspected, no independent reference validation is claimed.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage/` and `pricing/resolve.rs`. `target_oc_required_paydown` implements the exact two-branch formula for overcollateralization cure diversion, preserving dated eligible collateral balances and pro forma ratio diagnostics.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-03 — Listed futures and options: pricing, exercise, and settlement
 
 - Decision status: **Accepted — complete checked listed futures and options package, 2026-11-13**.
-- Implementation status: **Observed; reconciliation pending** across shared terms, instrument owners, clearing inputs and hosts.
-- Validation status: Source and clearing references inspected. Independent arithmetic and lattice examples checked. Production pricing, venue settlement and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked listed futures and options
@@ -333,7 +333,10 @@ marks and clearing cash, payoff timing and model admission,
 price and Greek convergence over representative grids and steps,
 and shared native, registry and host lifecycle checks.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

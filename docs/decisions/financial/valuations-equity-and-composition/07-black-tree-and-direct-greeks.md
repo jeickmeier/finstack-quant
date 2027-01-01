@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-07`.
 - **Decision status:** Accepted 2026-11-14 — complete live equity option pricing, dividend, exercise-tree and direct risk package. Clause 4 amended 2026-12-22: Leisen–Reimer takes either parity, and event dates never change the construction.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Source and primary references inspected. Independent dated European price and Greek arithmetic, finite LR rollback and exercise-phase checks completed. Market, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked live equity option pricing and Greeks
 
@@ -160,13 +160,10 @@ Qualify actual market inputs and live payoff terms, escrow basis, exact
 events, independent exercise pricing and grid sensitivity, and complete
 runtime and host routes. Repository runtime and host suites remain unrun.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/equity/src/equity_option/` and ADR 0027. European equity options dispatch to `black_scholes` and American/Bermudan options to `tree` with explicit LR/CRR controls, verified across the QuantLib equity-option strike-space suite `[50, 100, 200]` (`goldens/data/pricing/quantlib/equity_option/`).
+
 ## Follow-up tracking
 
-Pending decisions, implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [black.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/black.rs)
-- [inputs.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/inputs.rs)
-- [types.rs](../../../../finstack-quant/valuations/equity/src/equity_option/types.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

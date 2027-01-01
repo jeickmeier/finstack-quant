@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-11: Waterfall claims, fee priority, PIK and integer rounding
 
 - **Decision status:** Accepted 2026-11-15 — complete waterfall priority, dated claims, shortfall and PIK, exact capped allocation, settlement and incentive package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent claim, monetary quota, and dated hurdle calculations checked. Production pricing, transaction terms and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -107,7 +107,7 @@ Custom waterfalls reject duplicate priorities, invalid references, duplicate int
 
 ## Implementation and validation evidence
 
-- [structured_credit/pricing/waterfall.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall.rs)
+- [structured_credit/pricing/waterfall.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/mod.rs)
 - [structured_credit/types/waterfall/mod.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/mod.rs)
 - [structured_credit/types/waterfall/builder.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/builder.rs)
 - [structured_credit/types/structured_credit_impl.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/structured_credit_impl.rs)
@@ -119,7 +119,10 @@ Existing evidence: [structured_credit/waterfall_scenarios.rs](../../../../finsta
 
 Hand-built golden waterfalls are not external legal-document validation.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall/` and `metrics/pricing/accrued.rs`. Tranche coupon claims accrue on the opening pre-writedown balance consistently with quote accrued interest, while integer-unit rounding, PIK/carryover tracking, and dated equity hurdles conserve cash across every waterfall tier.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

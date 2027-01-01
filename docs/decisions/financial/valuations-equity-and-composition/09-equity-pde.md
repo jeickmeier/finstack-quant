@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-09`.
 - **Decision status:** Accepted 2026-11-14 — complete equity Black–Scholes and Heston PDE package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** American and Heston numerical profiles amended on 2026-12-30. The original observations describe the audit revision.
-- **Validation status:** Independent deterministic, 1D grid and Heston Fourier reference checks completed. Scoped Rust price and risk checks passed in isolation. Cross-host qualification is tracked separately.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 > **Amended 2026-12-22 (owner: read PDE delta and gamma from the solved grid).**
 > In item 6, delta and gamma are derivatives of the prepared valuation, taken from
@@ -273,12 +273,10 @@ retains the December 5 reference and tolerance. Neither pricing key
 changed. These checks cover Rust and leave host execution to the host
 suites.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/equity/src/`, `finstack-quant/valuations/src/instruments/`, and Python/WASM bindings to implement the accepted contract above. Rust equity/composition tests, QuantLib goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [pde.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/pde.rs)
-- [pde2d.rs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/pde2d.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked bond-futures package, including the fixed-deliverable proxy and separate physical invoice. Amended 2026-12-21: the future [finds its cheapest-to-deliver bond](#amendment-2026-12-21-cheapest-to-deliver-and-implied-repo), which replaces the fixed deliverable of items 2 and 7.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
-- **Validation status:** Source, primary venue references and independent arithmetic reviewed. Contract, delivery, runtime, market and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked bond-futures carry, factors and listed marks
@@ -328,7 +328,10 @@ same-day cash and ex-coupon cuts, selected mark versus proxy risk, and
 Rust/host and result-metadata agreement. Arithmetic checks establish
 these examples and do not qualify live market values or venue coverage.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/` and Python/WASM bindings to implement the accepted contract above. Rust fixed-income tests, QuantLib and published reference goldens, and cross-host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

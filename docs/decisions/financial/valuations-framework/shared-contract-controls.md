@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-19 — Shared exercise, conversion, PIK and stochastic-result controls
 
 - Decision status: **Accepted — complete checked shared contract and stochastic controls package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current shared types and selectors.
-- Validation status: Source, selected references and independent arithmetic reviewed. Runtime, model and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked shared contract and stochastic controls
@@ -206,7 +206,7 @@ Shared serde helpers explicitly return ModifiedFollowing, ShortFront, ACT/365F, 
 
 The accepted decision requires checked construction, explicit estimator admission, and qualified observation state or an explicitly selected approximation. Product records carry their own model and feature qualification.
 
-[parameter defaults](../../../../finstack-quant/valuations/core/src/serde_defaults.rs), [numerical constants](../../../../finstack-quant/valuations/core/src/constants.rs), [market parameters](../../../../finstack-quant/valuations/core/src/instruments/parameters/market.rs), [underlying parameters](../../../../finstack-quant/valuations/core/src/instruments/common_impl/parameters/underlying.rs), [bermudan_call.rs](../../../../finstack-quant/valuations/core/src/instruments/common_impl/parameters/bermudan_call.rs), [convertible terms](../../../../finstack-quant/valuations/fixed-income/src/convertible/spec.rs), [quanto.rs](../../../../finstack-quant/valuations/core/src/instruments/parameters/quanto.rs), [merton_mc.rs](../../../../finstack-quant/valuations/core/src/instruments/common_impl/parameters/merton_mc.rs), and [structured_credit.rs](../../../../finstack-quant/valuations/core/src/results/structured_credit.rs) own these contracts and selected inline tests. Test evidence concerns constructors, explicit classification, lockout and valid/invalid inputs; it does not independently validate downstream option/default pricing. No independent source establishes the numerical defaults or their adoption.
+`parameter defaults`, [numerical constants](../../../../finstack-quant/valuations/core/src/constants.rs), [market parameters](../../../../finstack-quant/valuations/core/src/instruments/parameters/market.rs), [underlying parameters](../../../../finstack-quant/valuations/equity/src/underlying.rs), [bermudan_call.rs](../../../../finstack-quant/valuations/exotics/src/exotics/bermudan_call.rs), [convertible terms](../../../../finstack-quant/valuations/fixed-income/src/convertible/spec.rs), [quanto.rs](../../../../finstack-quant/valuations/core/src/instruments/parameters/quanto.rs), [merton_mc.rs](../../../../finstack-quant/valuations/fixed-income/src/bond/merton_mc_config.rs), and [structured_credit.rs](../../../../finstack-quant/valuations/core/src/results/structured_credit.rs) own these contracts and selected inline tests. Test evidence concerns constructors, explicit classification, lockout and valid/invalid inputs; it does not independently validate downstream option/default pricing. No independent source establishes the numerical defaults or their adoption.
 
 ## Independent review evidence
 
@@ -242,9 +242,12 @@ needs isolated product fixtures, exact calendar and source authority, dated
 exercise and PIK events, matched model and calibration runs, resource and
 failure cases and complete host round trips.
 [Merton registry pricer](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/pricer.rs),
-[structured-credit engine](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine.rs).
+[structured-credit engine](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/mod.rs).
+
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
 
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

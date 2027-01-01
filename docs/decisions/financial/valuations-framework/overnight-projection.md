@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-04 — Overnight realized/projected splice and coupon derivatives
 
 - Decision status: **Accepted — complete checked overnight projection and quote risk package, 2026-11-13; the observation-shift rule in clause 3 superseded, and the cash rule for shifted coupons in clause 6 selected, by the owner decision of 2026-12-22 ([amendment](#amendment-2026-12-22-isda-observation-shift))**.
-- Implementation status: **Observed; reconciliation pending** across the overnight engines, product consumers, exports and hosts.
-- Validation status: Source, administrator and convention references inspected. Independent bounded examples checked; runtime, dated market and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Amendment 2026-12-22: ISDA observation shift
@@ -254,10 +254,10 @@ A representable cutoff can span the entire coupon: the adapter subtracts cutoff 
 
 ## Alternatives, evidence
 
-- [overnight.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/overnight.rs): formulas, splice, fast path, derivative recurrence, validation and inline tests.
+- [overnight.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/overnight/mod.rs): formulas, splice, fast path, derivative recurrence, validation and inline tests.
 - [overnight_conventions.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/overnight_conventions.rs): explicit/registry selection and unsupported arithmetic swap coupons.
 - [ARRC SOFR guide](../../../REFERENCES.md#arrc-sofr-users-guide), [ISDA 2021](../../../REFERENCES.md#isda-2021-definitions), and [Ametrano–Bianchetti](../../../REFERENCES.md#ametrano-bianchetti-2013) are canonical convention/multicurve context, not evidence that every configured index uses the correct settings.
-- [Cap/floor projection](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/projection.rs), [Hull–White cap/floor adapter](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer.rs), [rate futures](../../../../finstack-quant/valuations/rates/src/ir_future/types.rs) and [IRS projected-fixing export](../../../../finstack-quant/valuations/rates/src/irs/cashflow.rs) show distinct spread, stochastic-time, convexity and export consumers.
+- [Cap/floor projection](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/projection.rs), [Hull–White cap/floor adapter](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer/mod.rs), [rate futures](../../../../finstack-quant/valuations/rates/src/ir_future/types.rs) and [IRS projected-fixing export](../../../../finstack-quant/valuations/rates/src/irs/cashflow.rs) show distinct spread, stochastic-time, convexity and export consumers.
 
 ### Independent review evidence
 
@@ -318,7 +318,10 @@ cutoff. Record12 was accepted on **2026-11-08**, and this record's full
 overnight package was accepted on **2026-11-13**. Reconciliation and
 qualification remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

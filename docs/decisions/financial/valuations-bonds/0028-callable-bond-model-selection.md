@@ -2,10 +2,14 @@
 
 **Decision status:** Accepted 2026-11-17 as the callable-bond model-selection overview. The linked detailed decisions govern their respective routes.
 
-**Implementation status:** Native and registry dispatch, rates-only model resolution, and joint rates-credit routing were inspected. Reconciliation to the accepted contracts remains pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 across
+native and registry dispatch, explicit rates-only `HullWhite`, `BDT`, and
+`BlackKarasinski` tree profiles (`TreeGridPolicy::{ExactNodes, SnappedSteps}`),
+joint rates-credit LSMC, and quote-derived marks.
 
-**Validation status:** Evidence located and inspected; not rerun. Independent
-accuracy and coverage qualification remain incomplete.
+**Validation status:** Rust unit/integration, Python/WASM parity, QuantLib,
+Bloomberg, and interior-boundary BK/2F-OU LSMC benchmarks pass on 2027-01-01
+at revision `2fed2eb963`.
 
 **Audit date:** 2026-11-05
 
@@ -91,5 +95,6 @@ The accepted z-spread CS01 direction retains its scope under
 
 ## Follow-up tracking
 
-Implementation reconciliation and independent qualification are tracked in the
+Callable-bond model selection, rates-tree/joint-LSMC reconciliation, and
+no-hazard CS01 checks were closed on 2027-01-01; see the
 [scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).

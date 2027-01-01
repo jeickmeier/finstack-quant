@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-15-REPO
 - Decision status: **Accepted — complete checked repo cashflows, collateral and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, market, margin and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -171,7 +171,7 @@
    and zero interest, cash rounding, foreign and per-face quotes,
    role-separated risk and absent margin authority independently.
    [Repo wire](../../../../finstack-quant/valuations/schemas/instruments/1/rates/repo.schema.json)
-   and [real-estate financing consumer](../../../../finstack-quant/valuations/src/instruments/equity/real_estate/levered.rs).
+   and [real-estate financing consumer](../../../../finstack-quant/valuations/src/instruments/levered_real_estate/levered.rs).
 
 ## Observed behavior
 
@@ -198,7 +198,7 @@ A cashflow-derived curve sensitivity could replace the margin duration proxy; co
 
 ## Evidence
 
-- [Repo implementation](../../../../finstack-quant/valuations/rates/src/repo/types.rs), [metrics](../../../../finstack-quant/valuations/rates/src/repo/metrics/mod.rs), [accrued interest](../../../../finstack-quant/valuations/rates/src/repo/metrics/accrued_interest.rs), [collateral return](../../../../finstack-quant/valuations/rates/src/repo/metrics/implied_collateral_return.rs), [margin proxy](../../../../finstack-quant/valuations/rates/src/repo/marginable.rs).
+- [Repo implementation](../../../../finstack-quant/valuations/rates/src/repo/types.rs), [metrics](../../../../finstack-quant/valuations/rates/src/repo/metrics/mod.rs), [accrued interest](../../../../finstack-quant/valuations/rates/src/repo/metrics/accrued_interest.rs), `collateral return`, [margin proxy](../../../../finstack-quant/valuations/rates/src/repo/marginable.rs).
 - [Repo pricing](../../../../finstack-quant/valuations/rates/tests/repo/pricing.rs), [collateral tests](../../../../finstack-quant/valuations/rates/tests/repo/collateral.rs), [margin tests](../../../../finstack-quant/valuations/rates/tests/repo/margin.rs): formula, convention and proxy behavior evidence.
 - [Hull](../../../REFERENCES.md#hull-options-futures) provides general financing context. A specific adopted repo margin-proxy validation reference was not established; the existence of [SIMM](../../../REFERENCES.md#isda-simm) does not validate this approximation.
 
@@ -235,7 +235,10 @@ Collateral and required collateral metrics discard currency before division; no 
   `2,916.67` versus `2,925.00` after the contractual bump.
   The actual funding-risk reprice is then `+8.2467`.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/rates/src/repo/`. Collateral coverage enforces equal-currency dirty quote units, the legacy annualized excess metric (`implied_collateral_return`) and 3M/6M margin duration proxy were retired, and funding and discount risks operate on raw rate and typed discount reprices.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

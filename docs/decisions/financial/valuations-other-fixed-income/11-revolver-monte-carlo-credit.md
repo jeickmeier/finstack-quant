@@ -3,8 +3,8 @@
 - **Decision status:** Accepted 2026-11-14 — full checked revolver simulation and default valuation package.
 - **Capture amendment, 2026-12-12.** [Record 28](../models-monte-carlo/28-capture-and-simulation-contracts.md) governs paired capture, sampling and full export.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Live source and primary references inspected. Independent process, mean fit, credit, and estimator arithmetic checked. Contract, market, model, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked revolver simulation and default valuation
@@ -466,7 +466,10 @@ survival comparisons, discount and default-time convergence at
 funding/capacity and pending-pay boundaries, capture replay and
 typed host results. Repository pricing and host suites were not run.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/stochastic.rs` and `pricing/`. Stochastic revolver valuation enforces explicit credit authority, weekly inner grids, exact bank-account discounting at cash dates, paired Philox sampling, and guarded path capture.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

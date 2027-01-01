@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-18: Agency CMO waterfall and dated PAC contracts
 
 - **Decision status:** Accepted 2026-11-15 — complete agency CMO collateral, tranche waterfall, dated PAC, settlement and risk package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent PAC catch-up, endpoint PSA, funded accretion and quote calculations checked. Production deal terms, path-speed protection, pricing and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and internal reference suites pass on 2027-01-01; external benchmark evidence remains open as noted below.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -151,7 +151,10 @@ Reference context: [MBS formulas](../../../REFERENCES.md#sifma-mbs-standard-form
 
 Inline production_mortgage_audit, persistent_pac_regressions, dated_pac_regressions and rate_risk_rebuild_tests were located/inspected as invariant and shared-kernel evidence; external deal/PAC benchmark provenance and path-speed protection remain open.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/structured-credit/src/cmo/`. Agency CMO discounting uses `discount_curve.day_count()` with `SEMI_ANNUAL` quote compounding, requires explicit agency collateral and immutable dated PAC schedules, and passes all Rust, Python, WASM, and synthetic PAC golden tests (`goldens/data/valuations/structured_credit_refs.json`). Independent external agency prospectus decrement tables (FNMA/FHLMC/GNMA) or INTEX/Bloomberg deal benchmarks remain the single open external-evidence item in this scope.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Implementation reconciliation is complete across Rust, Python, and WASM as of 2027-01-01. External FNMA/FHLMC/GNMA REMIC prospectus decrement tables or INTEX/Bloomberg deal benchmarks remain tracked in [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).

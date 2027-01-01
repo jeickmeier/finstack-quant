@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-18 — Repriced risk extraction, tenor allocation and margin identity
 
 - Decision status: **Accepted — complete checked margin repricing and identity package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the shared bridge and its consumers.
-- Validation status: Source, published factor definitions and independent arithmetic reviewed. Runtime, replay, reporting and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked margin repricing and identity
@@ -161,7 +161,10 @@ incomplete requests, separate netting scopes and host round trips.
 [netting types](../../../../finstack-quant/margin/src/types/netting.rs),
 [portfolio aggregator](../../../../finstack-quant/portfolio/src/margin/aggregator.rs).
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/core/src/margin/` and instrument SIMM providers. Margin risk extraction uses prepared repricing on typed factor and vertex coordinates (including IRS subcurve deltas) with explicit credit classification and qualified netting scopes.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

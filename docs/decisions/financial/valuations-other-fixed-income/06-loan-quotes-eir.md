@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked loan quotes, cash cost and effective-interest package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
-- **Validation status:** Live source and primary references inspected. Independent quote, cash-cost and effective-interest arithmetic checked. Runtime, market and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked loan quotes, cash cost and effective interest
@@ -344,7 +344,10 @@ context and quote-market vectors, origination snapshot and payoff
 reconciliation, and runtime and consumer agreement. Repository
 pricing and host suites were not run for this review.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/loan_quotes.rs` and `loan_terms.rs`. Explicit `OidEirSpec` captures origination ledger, upfront fees, OID, and carrying-value EIR amortization alongside settlement discount margin and annual-effective XIRR.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

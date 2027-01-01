@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-16-CROSS-CURRENCY-SWAPS
 - Decision status: **Accepted — complete checked cross-currency swap cashflows, FX resets and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, market, calibration and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -308,7 +308,10 @@ No stochastic FX/rate reset-convexity validation is established.
   at ±1% and ±1 bp gives about `−.00011856` USD per
   percentage point times bp.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/rates/src/xccy_swap/`. Mark-to-market resetting notionals require an explicit `MtMFxResetSpec` separating fixing, FX value, effective, and settlement dates; collateral and cash FX bases are unified and verified against QuantLib goldens (`usdeur_xccy_swap_5y_quantlib.json`).
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

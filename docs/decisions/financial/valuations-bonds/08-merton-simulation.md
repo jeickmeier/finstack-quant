@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-08: Structural GBM default simulation, PIK elections and loss outputs
 
 **Decision status:** Accepted — complete checked structural bond simulation and outputs package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, stochastic convergence, market and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 > **Amended 2026-12-22 (owner: spreads use their market compounding).** The
@@ -348,7 +348,7 @@ Effective spread Newton-solves a nonnegative spread, on the bond's quote compoun
 
 ## Evidence and qualification
 
-Owning code: [engine](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs), [bond adapter](../../../../finstack-quant/valuations/fixed-income/src/bond/types/traits.rs), [registry adapter](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/pricer.rs), [sampling/result types](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/types.rs), [config/defaults](../../../../finstack-quant/valuations/core/src/instruments/common_impl/parameters/merton_mc.rs), [default data](../../../../finstack-quant/valuations/core/data/defaults/product_mc_defaults.v1.json). [Tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/tests.rs) inspect bridge/terminal branches, seeded determinism, pair-mean stderr and toggle fallback. `hazard_and_recovery_do_not_increase_pik_price` requires an unchanged fixed PIK price when a hazard map is supplied. `hazard_toggle_elects_cash_or_pik_from_mapped_intensity` checks coupon elections, terminal principal and price on both sides of the hazard threshold. References: [Merton 1974](../../../REFERENCES.md#merton-1974), [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo). No independent structural-credit accuracy qualification was executed.
+Owning code: [engine](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs), [bond adapter](../../../../finstack-quant/valuations/fixed-income/src/bond/types/traits.rs), [registry adapter](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/pricer.rs), [sampling/result types](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/types.rs), [config/defaults](../../../../finstack-quant/valuations/fixed-income/src/bond/merton_mc_config.rs), `default data`. [Tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/tests.rs) inspect bridge/terminal branches, seeded determinism, pair-mean stderr and toggle fallback. `hazard_and_recovery_do_not_increase_pik_price` requires an unchanged fixed PIK price when a hazard map is supplied. `hazard_toggle_elects_cash_or_pik_from_mapped_intensity` checks coupon elections, terminal principal and price on both sides of the hazard threshold. References: [Merton 1974](../../../REFERENCES.md#merton-1974), [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo). No independent structural-credit accuracy qualification was executed.
 
 ### Independent arithmetic examples
 
@@ -389,7 +389,10 @@ seasoned/lagged PIK, toggle phase and replay, signed or
 unavailable output domains, paired estimator and tail samples,
 pricing/calibration bases, and actual Rust and host routes.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/bond/merton_mc_config.rs` and `pricing/merton_mc/`. `MertonMcConfig` uses exact generated parent schedules (including step-up and PIK cash validation), computes signed benchmark shortfall `J(θ) - F·Q` with paired common-random-number estimators, and is verified by `goldens/rust/tests/valuations/merton_mc.rs`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-08`.
 - **Decision status:** Accepted 2026-11-14 — complete selected-model Greeks, dividend sensitivity and European implied-volatility package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Source and primary references inspected. Independent signed-yield, higher-derivative and gross-premium inversion checks completed. Market, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked selected-model equity risk and implied volatility
 
@@ -156,16 +156,10 @@ dated dividend and horizon effects, market-premium normalization and
 inverse error behavior across native and existing host paths. Repository
 runtime and host suites remain unrun.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/equity/src/`, `finstack-quant/valuations/src/instruments/`, and Python/WASM bindings to implement the accepted contract above. Rust equity/composition tests, QuantLib goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Pending decisions, implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [mod.rs](../../../../finstack-quant/valuations/equity/src/equity_option/metrics/mod.rs)
-- [selected_model.rs](../../../../finstack-quant/valuations/equity/src/equity_option/metrics/selected_model.rs)
-- [spot_greek_decay.rs](../../../../finstack-quant/valuations/equity/src/equity_option/metrics/spot_greek_decay.rs)
-- [dividend_risk.rs](../../../../finstack-quant/valuations/equity/src/equity_option/metrics/dividend_risk.rs)
-- [types.rs](../../../../finstack-quant/valuations/equity/src/equity_option/types.rs)
-- [dividend01.rs](../../../../finstack-quant/valuations/equity/src/dividend01.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

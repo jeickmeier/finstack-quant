@@ -1,7 +1,9 @@
 {
   "scope": "valuations-equity-and-composition",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
+  "audit_date": "2027-01-01",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
   "records": [
     {
       "id": "VALUATIONS-EQUITY-AND-COMPOSITION-01",
@@ -45,7 +47,7 @@
     },
     {
       "id": "VALUATIONS-EQUITY-AND-COMPOSITION-09",
-      "title": "Equity Black–Scholes and Heston PDE adapters",
+      "title": "Equity Black\u2013Scholes and Heston PDE adapters",
       "path": "09-equity-pde.md"
     },
     {
@@ -126,13 +128,22 @@
   ],
   "files": [
     {
+      "path": "finstack-quant/valuations/core/src/results/field_units.rs",
+      "classification": "support",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
+      ],
+      "reason": "Metric field-unit tables split from pricer/json.rs (the metadata units of its record); depend only on Currency.",
+      "sha256": "fc406d6e6fcf9d455a9a012568708e5c5eda2c624bf9a7a479a0c3f1e6b752cb"
+    },
+    {
       "path": "finstack-quant/valuations/equity/src/autocallable/metrics.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-EQUITY-AND-COMPOSITION-13"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for autocallable seasoning, coupon memory and redemption.",
-      "sha256": "1a49808c1e7e348651e22c60460220ed5a0d66f0c941fb6279c86c2fa2278b52"
+      "sha256": "7747c3534af15494ba805981b8e7fe9bc925b2e3a127de3efd8f320baeac16a4"
     },
     {
       "path": "finstack-quant/valuations/equity/src/autocallable/mod.rs",
@@ -141,7 +152,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-13"
       ],
       "reason": "Module declarations and public re-exports for autocallable seasoning, coupon memory and redemption; no additional financial calculation or dispatch.",
-      "sha256": "ee82868ac2a717504b40191e1b58b92ff218b69199859a6e9a695d3018a0bfcb"
+      "sha256": "e604f27e90b27814e67330f597ba25a6853a7132b1989c39616bac5faca4a9d1"
     },
     {
       "path": "finstack-quant/valuations/equity/src/autocallable/pricer.rs",
@@ -150,7 +161,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-13"
       ],
       "reason": "Valuation/projection stages and method-specific branch dispatch for autocallable seasoning, coupon memory and redemption.",
-      "sha256": "a053c36b2f25aa8aab99ff527f49ccd621e64435ce9cb3ba3f1422888ef109af"
+      "sha256": "40891b49e931d90ba83fd1186c3261fcce9aa70d35dca66cb7f7d6c591c3b93a"
     },
     {
       "path": "finstack-quant/valuations/equity/src/autocallable/types.rs",
@@ -159,7 +170,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-13"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for autocallable seasoning, coupon memory and redemption.",
-      "sha256": "54caf4dafd4f6bce724db12ab0f1da37296b4a38068f2f9497f10752791ad0ff"
+      "sha256": "2a09aedea7a15256142de925602e8fe1a4a8b441a6e321b251bbad842acf2976"
     },
     {
       "path": "finstack-quant/valuations/equity/src/cliquet_option/metrics.rs",
@@ -168,7 +179,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-14"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for cliquet locked returns, reset anchoring and settlement.",
-      "sha256": "eab8877519e23bbb7391dd316dc850f52115d583caa5b211814712066daa1b8f"
+      "sha256": "6ac610393b41722f6295a4b7ebb952ac85ce925fb0ac563d91bfa1c16799ed32"
     },
     {
       "path": "finstack-quant/valuations/equity/src/cliquet_option/mod.rs",
@@ -177,7 +188,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-14"
       ],
       "reason": "Module declarations and public re-exports for cliquet locked returns, reset anchoring and settlement; no additional financial calculation or dispatch.",
-      "sha256": "8518d9781c30f97c636230afd116fb3cc0b2991e1aacf38950445bdd8b49040f"
+      "sha256": "2806d101116ee5b39febe2da143e739efc6bf116054ac267511eb7aba9276ce1"
     },
     {
       "path": "finstack-quant/valuations/equity/src/cliquet_option/pricer.rs",
@@ -186,7 +197,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-14"
       ],
       "reason": "Valuation/projection stages and method-specific branch dispatch for cliquet locked returns, reset anchoring and settlement.",
-      "sha256": "63eb4e2904788ccb2b0b1d493348c455e11a1d440be465193cf56dd9914c3d7c"
+      "sha256": "da28f9c5e4b26b34ff9630611df2394e0d3eac27af4f39afba8352a58e67c2c9"
     },
     {
       "path": "finstack-quant/valuations/equity/src/cliquet_option/types.rs",
@@ -195,7 +206,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-14"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for cliquet locked returns, reset anchoring and settlement.",
-      "sha256": "9aade0707bd0c5fe12d5e8e625a6f61131acc7157114e681ae594a0adc758618"
+      "sha256": "64a0e22cb01cea85c915c3fc31761a928a16f7b42a450bbe53119f8d3a7c1d35"
     },
     {
       "path": "finstack-quant/valuations/equity/src/dcf_equity/metrics.rs",
@@ -204,7 +215,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-17"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for corporate dcf terminal value, equity bridge and dilution.",
-      "sha256": "5665e822287f4f2acb6088ca59210d727e6bf5d37dd51f40693fb924e9d5722f"
+      "sha256": "136b780dc5eedd155bd3c2749dbffe42984fe8983e51877abb998e744e53c5c4"
     },
     {
       "path": "finstack-quant/valuations/equity/src/dcf_equity/mod.rs",
@@ -213,7 +224,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-17"
       ],
       "reason": "Module declarations and public re-exports for corporate dcf terminal value, equity bridge and dilution; no additional financial calculation or dispatch.",
-      "sha256": "c6019fcd928c5c2530fb8e7cbcff1d8e4fb739a8599e16572698df0a8ec705d8"
+      "sha256": "992788ca9e054c1ae2c0b78eaeb6f2da8914bfb80fe89b6b7894de7030d18f1c"
     },
     {
       "path": "finstack-quant/valuations/equity/src/dcf_equity/pricer.rs",
@@ -222,7 +233,14 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-17"
       ],
       "reason": "Valuation/projection stages and method-specific branch dispatch for corporate dcf terminal value, equity bridge and dilution.",
-      "sha256": "631e932036e1d5986ee252a6902ffd01db6c81b6d3c0f9b8402a78bfcc163266"
+      "sha256": "da120499f2f105b0e6d9e785f7fd786fc2e56cfb1b27f3519b256855b0238f02"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/dcf_equity/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for equity, property, and composition valuation.",
+      "sha256": "c7f731772d835ddd075d11d9f95443e53db7972cc8e5ef7e3dbd03b363679e95"
     },
     {
       "path": "finstack-quant/valuations/equity/src/dcf_equity/types.rs",
@@ -231,7 +249,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-17"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for corporate dcf terminal value, equity bridge and dilution.",
-      "sha256": "f042413875add53d07bcd31c8ca45d954537b98f87441455b39361f2d4254f56"
+      "sha256": "424dcb77cd1619e0f6adb352102879e80c4ab0f8e034014b42aa389f0d19ed52"
     },
     {
       "path": "finstack-quant/valuations/equity/src/dividend01.rs",
@@ -240,7 +258,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-08"
       ],
       "reason": "Continuous dividend-yield finite-difference risk with lower-side zero bound and native Instrument.value repricing.",
-      "sha256": "a557dbf574e8213024171f319fe563b65dade26ca5f4a0591be5b96e4fbe141c"
+      "sha256": "d428dee75a22c64e540e65401ff6ad9ea4d6ccf28ad4febed1a658d53b0afdf6"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_future/metrics.rs",
@@ -249,7 +267,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-03"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for equity futures carry, quanto adjustment and risk.",
-      "sha256": "11b4c7c5642e288776cad3a3ad9b0c822e7bb79c5708df901325ed0bfecb059e"
+      "sha256": "882fa6ab99a4d96ea2039d8e8680c784aba912fd10383bcea4c98347b1a4e683"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_future/mod.rs",
@@ -258,7 +276,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-03"
       ],
       "reason": "Module declarations and public re-exports for equity futures carry, quanto adjustment and risk; no additional financial calculation or dispatch.",
-      "sha256": "1d290483fae2b7c4145cbd45bfa29b6a251d4387f12a51205e6104e6073e3c18"
+      "sha256": "86813b65eecc961b8f1cd24f6f0686adb05281bb9c8a630889db028851d6ec91"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_future/types.rs",
@@ -267,7 +285,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-03"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for equity futures carry, quanto adjustment and risk.",
-      "sha256": "38dad5d54d0584c3793e2b37405395b517125edc7b137e42c75030b4900e5ad0"
+      "sha256": "42aed0caba60f1baf871f73148f4a581a954800ae383ce71e93b56754a6f026c"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_future_option.rs",
@@ -276,16 +294,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-05"
       ],
       "reason": "Instantiates the shared listed-future option contract, validation, model dispatch and example conventions for equity futures options.",
-      "sha256": "c7b78d39ae91e4a2e09c294437fec44e6d2a0f8d5ccc3d7151e2e74c52c1805e"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/heston_mc.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-10"
-      ],
-      "reason": "Heston QE Monte Carlo adapter, path/time budget, Philox stream, signed payoff and stderr reporting.",
-      "sha256": "3dc688cf944d0c976f86a9c6727f6e7d12cfcd5615d922ffedf489e17f378031"
+      "sha256": "62dcade4f7d532ab8c83e5bf50df5509a11a253cb57a421e8860fcedc7612cda"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/metrics/dividend_risk.rs",
@@ -294,7 +303,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-08"
       ],
       "reason": "Discrete-cash-dividend equivalent-yield shocks and selected-context repricing, contrasted with the continuous-yield path.",
-      "sha256": "87b104b7d001a72e11667241aba2f29380d24f58206b46815b10381421f8ca82"
+      "sha256": "6bda2f87da18566205e65decc9d7000a576feb380ff7dd8fd6bce27e31277953"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/metrics/mod.rs",
@@ -303,7 +312,23 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-08"
       ],
       "reason": "Registers selected-model Greek calculators, vanna/volga implementations and native quote-equivalent implied-volatility metric.",
-      "sha256": "170323d4fb04c638640776ad859280d5b438a9fef3c8577ff83d8e0def617887"
+      "sha256": "807f4cdc61dc21517e68f18167b8f1fc8e34a1f280bc92fd11d1b15a5910953a"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/equity_option/metrics/pde_grid.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-09"
+      ],
+      "reason": "Equity option PDE grid configuration and Greek extraction.",
+      "sha256": "ee46be3a8b8f8672de520ed319d87548421bcbe81f8e24b15eef264d59ea11dd"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/equity_option/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "31752aca07c9ddd14bd114f39f16cd700be9c79b2b2bea78a6a1753574af4238"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/metrics/selected_model.rs",
@@ -312,7 +337,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-08"
       ],
       "reason": "Preserves selected model for repriced Greeks and applies lifecycle/near-expiry theta branches.",
-      "sha256": "7b4b4b94eaccf3f3afff7953fd2154025dc30093ed7475b0fab646d4302ecd35"
+      "sha256": "8d3ef02d7a43781944392ec031b48b8917695ae3d416c8d87451100766e6ca66"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/metrics/spot_greek_decay.rs",
@@ -321,7 +346,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-08"
       ],
       "reason": "Charm, color and speed stencils with time/spot boundary and adaptive-bump conventions.",
-      "sha256": "d3c1299460bff7fe25e3bc829869b57d90670c022410a09e11bc05382c93719f"
+      "sha256": "85080de75165e96595e20549e6123b741b07b2d25ecf96609940d854abec3f63"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/mod.rs",
@@ -330,34 +355,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-06"
       ],
       "reason": "Module declarations and public re-exports for equity option exercise, expiry and settlement state; no additional financial calculation or dispatch.",
-      "sha256": "2bcf1945fcae19fcb19c41315a8d13ab0e81c2299b7acb09a32ab4932367720c"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/equity_option/parameters.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-06"
-      ],
-      "reason": "Equity-option parameter/market structures consumed by model input collection; controls economic/time and market-field interpretation.",
-      "sha256": "9e40482a30e67de47b75379d207228f242c1bc84851d40ff528b8aac6c93b1fe"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/pde2d.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-09"
-      ],
-      "reason": "Two-dimensional Heston ADI adapter, variance/spot grid heuristics and European arbitrage-bound validation.",
-      "sha256": "2cf4e275b4364b622a1694c1db298e2e21966336e07e41496b3d80964a44925c"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/pde.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-09"
-      ],
-      "reason": "One-dimensional Black Crank-Nicolson adapter with fixed grid/domain heuristics and American exercise route.",
-      "sha256": "318488bd997ffaede99c29a85057ed2660b311c33ef38e562de3b49ab257e90f"
+      "sha256": "09a0bf28d38e1399f68c9d5c7990f49d5712bfb51b6d48873a390e05d408747f"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/black.rs",
@@ -366,7 +364,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-07"
       ],
       "reason": "European spot-Black formula and analytical Greeks, LR exercise-tree route and product-specific finite-difference Greek stencils.",
-      "sha256": "c7a79c10318549d19eebf8711ae1d2e05ecf4c34048b85d06623e7983b3b607e"
+      "sha256": "f92b6fa70a459cce1e35612dfd2d18b6290998ef65b16c9fb811bb9b743359e5"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/heston_fourier.rs",
@@ -375,7 +373,16 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-10"
       ],
       "reason": "Heston Fourier semi-analytical adapter and discrete-dividend rejection.",
-      "sha256": "90342e59dea511c87494adee16cc0fcc317806a88e6bd0db40428651e10f4cac"
+      "sha256": "2e3225cfd3dfff5c3e6e58f7242b471bb656bdbb08659d5f0ad23bcbd50a432e"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/heston_mc.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-10"
+      ],
+      "reason": "Heston QE Monte Carlo adapter, path/time budget, Philox stream, signed payoff and stderr reporting.",
+      "sha256": "1d64c9a4596a5fe5fffbbb2b75621dad71c0cd15124045d8a752e05753d58a92"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/inputs.rs",
@@ -385,21 +392,32 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-07"
       ],
       "reason": "Resolves pricing/lifecycle inputs, discount and dividend curves, volatility overrides/surfaces and cash-dividend escrow.",
-      "sha256": "f08d5a543301334fec2b17581787bfe18292c166abf63c250ce1f20887729e70"
+      "sha256": "feeb8b732c7c91a5a10a14d1abe228c38dc22d2700b3e316f4f8465617dfca02"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Equity-option pricing module declarations and crate-internal re-exports only.",
-      "sha256": "a9c0f0a99fb6d5cbc8eac4a64a96c7568cc12a7543883a4caef570e672bf86e6"
+      "sha256": "5f3b97ce3cb2f873b2aa0975563572e7d8ac22f39be1b81444ff326fb17a5262"
     },
     {
-      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/tests.rs",
-      "classification": "test",
-      "records": [],
-      "reason": "Unit tests for Black-Scholes, tree, lifecycle, and discrete-dividend equity-option pricing.",
-      "sha256": "d804a11a71e8235901dbf64bef5d09fe0ddc47d99a7857df6a29ca4e45d9c689"
+      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/pde.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-09"
+      ],
+      "reason": "One-dimensional Black Crank-Nicolson adapter with fixed grid/domain heuristics and American exercise route.",
+      "sha256": "7e2fd2e6c3c110cc0a337ba04df191f17bc2f0669d8c274d1e420286efb9192c"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/pde2d.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-09"
+      ],
+      "reason": "Two-dimensional Heston ADI adapter, variance/spot grid heuristics and European arbitrage-bound validation.",
+      "sha256": "54fed55aa205bf94a4d95fc50ec6f3b926c87b0811a139517a8e776f155d5e74"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/rough_bergomi_mc.rs",
@@ -408,7 +426,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-11"
       ],
       "reason": "ATM-forward variance-strip construction and serial Volterra-driven rough-Bergomi simulation adapter.",
-      "sha256": "790d203bfefd4ff6ba6a1209ab80d186dfe102690d1c97d171f1b39bbe0a62c3"
+      "sha256": "4e05b111e4fd68c852a80e2dd3b7e285a51a64314bd64422895294fe94f5d7ef"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_fourier.rs",
@@ -417,7 +435,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-11"
       ],
       "reason": "European rough-Heston transform adapter with lifecycle and unsupported-feature gates.",
-      "sha256": "e26bf5c5f93fefa8a1036a1245e94c4b028553052f7cf9599cb9ecb5ed679f49"
+      "sha256": "3e59411ceb4cc4c986c7ce3ab5f59e4a3d2f643a84dd9336d121555fafab8cf3"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_market.rs",
@@ -426,7 +444,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-11"
       ],
       "reason": "Strict rough-Heston parameter scalar lookup and unit/domain requirements.",
-      "sha256": "f8dec2714d02f64338d4982b1544578c50e0d0a81e5e7d3e4b7fed647566f835"
+      "sha256": "35a38b197a17264730dba61664834657414628a365c68d93c6719356e5723e73"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_mc.rs",
@@ -435,7 +453,30 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-11"
       ],
       "reason": "European rough-Heston hybrid Monte Carlo adapter, uniform grid and mean/stderr handling.",
-      "sha256": "49e4b0b8635450cc896c31bc554215fb415cd87b22e3c0640d9a84f2c0587490"
+      "sha256": "94a3c25d4194be14d12da31b526854ce8d719050cbf03c0b2c64fdbe70cbe267"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/rough_mc.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-11"
+      ],
+      "reason": "Shared rough-volatility Monte Carlo adapter helpers for equity options.",
+      "sha256": "6cf6aec82d499316f23a96d6e7883a85167abb6dbbf17ee277eed89f0694843d"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/equity_option/pricing/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for Black-Scholes, tree, lifecycle, and discrete-dividend equity-option pricing.",
+      "sha256": "733cfc9dc60cb3cbe69e768edfe6630945b7237ddabb6079035f289181f4ab53"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/equity_option/tests/types.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for equity, property, and composition valuation.",
+      "sha256": "e55d33d7457b78d642f4deef094d57c15e551221b2c114c43f2b89d86f646a1f"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/types.rs",
@@ -446,7 +487,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-08"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for equity option exercise, expiry and settlement state; black equity pricing, discrete dividends and exercise-tree greeks; selected-model greeks, higher derivatives, dividend01 and implied volatility.",
-      "sha256": "51baadc111952c072980a8b494edf0b67b78ea5d2925d39722abebe555413117"
+      "sha256": "957380bdd2543d14441588a2d851934c72bd767e7a1666544f71392aa189bffd"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_total_return_future/metrics.rs",
@@ -455,7 +496,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-04"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for equity total-return futures projection.",
-      "sha256": "61ace05ce49874fd574500ab639eee12721f7f67711f7b0efd8bb7a8b02d8385"
+      "sha256": "5fcd7bf403bea0971fe511ec1550729c92f34c2a80bd7f7003fb5fe22d70c51e"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_total_return_future/mod.rs",
@@ -464,7 +505,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-04"
       ],
       "reason": "Module declarations and public re-exports for equity total-return futures projection; no additional financial calculation or dispatch.",
-      "sha256": "6912ce3540c8069dce833d6cb2b9d855e97854ec6b309ca6dcbddf74a92a0527"
+      "sha256": "f336e3c6651bcf8d53ad91d6cf18c7f01afd9b4db75338820eaedf728401e635"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_total_return_future/types.rs",
@@ -473,7 +514,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-04"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for equity total-return futures projection.",
-      "sha256": "e6192362296dd12bc31ca4bb003a186c9146dd1f1c7b2101190b3f0c97516683"
+      "sha256": "73d29dec396b5c23b02e373e098f80a1c5c1fe3536b13fe80726b370d11f8ecc"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_trs/marginable.rs",
@@ -482,7 +523,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-16"
       ],
       "reason": "Margin exposure mapping and proxy sensitivity convention for equity total-return swap projection, dividends and margin exposure.",
-      "sha256": "9cc9eae49ae09c0c2f247b27af3297ddaefb934f3d94f599abde9eea78b1c974"
+      "sha256": "fb7b320a4b1cbcaeee9589ebac5703cebdb6a6f13b1924855df2d838954b1197"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_trs/metrics.rs",
@@ -491,7 +532,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-16"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for equity total-return swap projection, dividends and margin exposure.",
-      "sha256": "d1842d4c3425af2d080d2f3b647c53e964baf39a87b6828b208a3a4dc73ba7f9"
+      "sha256": "656f2ee6cc555f589c536fcd035a0aa611a2b1c2cd54156d2d3968a919303834"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_trs/mod.rs",
@@ -500,7 +541,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-16"
       ],
       "reason": "Module declarations and public re-exports for equity total-return swap projection, dividends and margin exposure; no additional financial calculation or dispatch.",
-      "sha256": "659b827217f6de5ea75173c4123c618cbfb38c4fe383a8430d6fdfabf7304931"
+      "sha256": "9daf6eb5dc7f051028283faa6515cdfe667cbe033820b030302474a55ca41a61"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_trs/pricer.rs",
@@ -509,7 +550,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-16"
       ],
       "reason": "Valuation/projection stages and method-specific branch dispatch for equity total-return swap projection, dividends and margin exposure.",
-      "sha256": "fad9b2234b92ab17210ec69fcb8eac45a008af5745a639350c74980533d3b310"
+      "sha256": "759bcd2623a0a6d2b028dbf9b47d64589d679e95e1a3cb1740bbe97cf22ffc2f"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_trs/types.rs",
@@ -518,7 +559,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-16"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for equity total-return swap projection, dividends and margin exposure.",
-      "sha256": "2e2362c328df641ffbeee1681ffe78c00d8001c185250236c11b5cc18ece88a5"
+      "sha256": "fbed5c1f4fa6d2a3ee8e038a2350b9a0ff939eba87d66cd435b1c241cedb233e"
     },
     {
       "path": "finstack-quant/valuations/equity/src/family.rs",
@@ -527,7 +568,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
       "reason": "Registers concrete equity pricers and metric calculators; determines the availability of Black, Heston, rough-volatility, PDE, path-GBM and DCF engines.",
-      "sha256": "87ab16f82a72d6e98492e17a3ea45cf3c5e2b310a746daf67a16b4ed324af639"
+      "sha256": "5b468b227fe3f24fae727b1821635429e2fe7a0980e52ba2fed2a4cd93306843"
     },
     {
       "path": "finstack-quant/valuations/equity/src/lib.rs",
@@ -537,7 +578,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-12"
       ],
       "reason": "Declares spot/discount/volatility/dividend market dependencies used by equity risk and pricing.",
-      "sha256": "b1ec4f20723be0a44b232311bbfb8695d172bf4e33cc52cf45e4a3a8b100478f"
+      "sha256": "adf14d223274fbec60b718667be37d47d9fe0f985fc538303402d8961e7abdad"
     },
     {
       "path": "finstack-quant/valuations/equity/src/past_fixings.rs",
@@ -546,43 +587,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-12"
       ],
       "reason": "Validates positive finite recorded fixings and exact-date first-match lookup for seasoned path-dependent contracts.",
-      "sha256": "8a2c48e7ac21b647da38c6db8873d2ffd9f63c3e39243dfe14654124e09f9e7f"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/private_markets_fund/metrics.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-19"
-      ],
-      "reason": "Product metric formulas, risk delegation and calculation registration for private-fund residual valuation, lp performance and parameter shocks.",
-      "sha256": "9af8bf62a0961df7356f0d7500d4ab99edf1bc81c33f2df0a843a6b5515b35c3"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/private_markets_fund/mod.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-18"
-      ],
-      "reason": "Module declarations and public re-exports for private-fund dated hurdles, catch-up, promote and clawback; no additional financial calculation or dispatch.",
-      "sha256": "59e39aeb51065c061fc754323d2c48f8b45e8615d6d2f2ca2747b9d2ea323693"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/private_markets_fund/types.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-19"
-      ],
-      "reason": "Contract validation, lifecycle and native value/input methods for private-fund residual valuation, lp performance and parameter shocks.",
-      "sha256": "f805d03c93e222d61bdeb0ded11e9e38ff9c273cf18e7c42f36a654ac7af76c9"
-    },
-    {
-      "path": "finstack-quant/valuations/equity/src/private_markets_fund/waterfall.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-18"
-      ],
-      "reason": "Chronological European/American LP/GP allocation, dated hurdle balances, full/partial catch-up, promote tiers, holdback and clawback replay.",
-      "sha256": "321d36b97fa6fc979b862eb5b29eebc444efad863158aa5620e00d91d0911fe9"
+      "sha256": "9c8c14f5c3e8dcecb8055df73e750b88a3261494c082bbeedcf2281f75bc760f"
     },
     {
       "path": "finstack-quant/valuations/equity/src/piecewise_gbm.rs",
@@ -591,7 +596,150 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-12"
       ],
       "reason": "Bootstraps interval rate/forward-variance GBM parameters and simulation configuration from ATM checkpoints, with negative-forward-variance rejection.",
-      "sha256": "87bd35fe6b16d15e34dca2553cdc127d7569efe85f12c5e105e2b19d0c0768eb"
+      "sha256": "5b98201e0fe36f929c77b64985ca07aa843084ccc9ba67bb9732e3bff88da132"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/metrics.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-19"
+      ],
+      "reason": "Product metric formulas, risk delegation and calculation registration for private-fund residual valuation, lp performance and parameter shocks.",
+      "sha256": "1c87e73104415ac0427317a84e79195b81b2b2aeb4387332b7f45f6c363048b1"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/mod.rs",
+      "classification": "support",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-18"
+      ],
+      "reason": "Module declarations and public re-exports for private-fund dated hurdles, catch-up, promote and clawback; no additional financial calculation or dispatch.",
+      "sha256": "2b602393f862ff1f0a5b57b2d616fbf5c26df055bc75f14473bf2786fd67e88a"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/types.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-19"
+      ],
+      "reason": "Contract validation, lifecycle and native value/input methods for private-fund residual valuation, lp performance and parameter shocks.",
+      "sha256": "3813147567e991c3456f51754d442b11d316b6681d8c98d135fde15c0863ec28"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/waterfall/engine.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-18"
+      ],
+      "reason": "Private-markets fund distribution waterfall, ledger, clawback, and reconciliation.",
+      "sha256": "b29ca1f7966de08d5c59f107a7039fd3fa6983f71000a2502074a7c0baab15fa"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/waterfall/ledger.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-18"
+      ],
+      "reason": "Private-markets fund distribution waterfall, ledger, clawback, and reconciliation.",
+      "sha256": "39e841ff9147cd4e2823a3ea43395ef34eb86394db59727726cfb0f8c0fe6fe0"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/waterfall/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "29ce44f1ff66789b3cade849ed8f9c0eb0874a060df729f6c86adbc1a5feb351"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/waterfall/reconciliation.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-18"
+      ],
+      "reason": "Private-markets fund distribution waterfall, ledger, clawback, and reconciliation.",
+      "sha256": "2affe28d70d0b8995544a2b112b5b47f1e3cf52051dbdad3929e20e4697f98fe"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/waterfall/spec.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-18"
+      ],
+      "reason": "Private-markets fund distribution waterfall, ledger, clawback, and reconciliation.",
+      "sha256": "db9229aa476dbaa2b833866f8d38f16e4f1f8456202b179dcf012c2f9ca1f239"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/private_markets_fund/waterfall/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for equity, property, and composition valuation.",
+      "sha256": "a567504fcbbfec4f4a1c1ff9c2164bf5de2f900d5f4d75a077db87086b5a1bd5"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/metrics/cap_rates.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
+      ],
+      "reason": "Unlevered real-estate valuation, cap-rate, return, and sensitivity calculations.",
+      "sha256": "15598c016f758c78e2ffb6f27f2566e10ea7f9c6feb75ef4509b994f4af0db80"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/metrics/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "eff60af2144fcd0a5752fce80e308f2146edfe44a709199eea8845d631e92bf4"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "cf16216f3125616280ff2eaf6e9be28a33728d22138b26ba530500472ebb1dd6"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/metrics/returns.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
+      ],
+      "reason": "Unlevered real-estate valuation, cap-rate, return, and sensitivity calculations.",
+      "sha256": "aca747f4252e788e097b2d8e06564478ccc3d9c880f330f48182d4ac2dc49545"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/metrics/sensitivities.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
+      ],
+      "reason": "Unlevered real-estate valuation, cap-rate, return, and sensitivity calculations.",
+      "sha256": "e7275164bfeaa3e612d9f94835e636766e1fbdb1e1bf8ab7b74960e5b833757e"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "0aed8fe2aa5100b6ad32769634dff058db555c76a2c6ec2467db1278814ee039"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
+      ],
+      "reason": "Unlevered real-estate valuation, cap-rate, return, and sensitivity calculations.",
+      "sha256": "4aee682ab09ba00867ea83dd14b8dd63ab257665c70861154f71c033bc5ca8ef"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/real_estate/types.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
+      ],
+      "reason": "Unlevered real-estate valuation, cap-rate, return, and sensitivity calculations.",
+      "sha256": "6d207742d5f37d6118e33d6aea98fe4f5279b84c174ff7f5c82649b50ca3f170"
     },
     {
       "path": "finstack-quant/valuations/equity/src/spot/metrics.rs",
@@ -600,7 +748,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-02"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for cash equity valuation and dividend-adjusted carry.",
-      "sha256": "c642ef7820edfc6a897eff04c4597370a8b9b5685f107ad8ac40ec2dbc1c4c44"
+      "sha256": "ed67e141b7c9b1ccb29671272f23aeebfdacee4d15be9ff67310f7ee5f111cb4"
     },
     {
       "path": "finstack-quant/valuations/equity/src/spot/mod.rs",
@@ -609,7 +757,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-02"
       ],
       "reason": "Module declarations and public re-exports for cash equity valuation and dividend-adjusted carry; no additional financial calculation or dispatch.",
-      "sha256": "d6386140c6456152abb23f784b9402898fa5c95b2d7b477f158f30590bcf57d1"
+      "sha256": "32a513dfdab8f745fa20fc7c770f4fa74e64e4dc03354d3ee1fb6088e870b7ae"
     },
     {
       "path": "finstack-quant/valuations/equity/src/spot/types.rs",
@@ -618,7 +766,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-02"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for cash equity valuation and dividend-adjusted carry.",
-      "sha256": "48a6aa35358646bbc02d914e2a86eb18bd84c16028854a943b470d3da4f9fbc7"
+      "sha256": "d1776d43f4c5f3bab15d6d4e1d55d7dd096e29e99799367ef076217d4f0c6a92"
     },
     {
       "path": "finstack-quant/valuations/equity/src/spot_pinned.rs",
@@ -627,7 +775,16 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-12"
       ],
       "reason": "Pins omitted contractual initial levels or same-day cliquet reset levels before spot delta/gamma/vanna scenarios.",
-      "sha256": "965796f3ae5e292417c6ab97de3d0b28e4916722edf2f969e2707509733079c2"
+      "sha256": "e0f20d929d1d1a1afc9f4a1fd11bf5590104a0c70cfbdffdec3def5bc02127ab"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/underlying.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-02"
+      ],
+      "reason": "Equity underlying spot, dividend-carry, and currency resolution.",
+      "sha256": "ffa43ed2171bdc73404df833806d8ef439240abcd686879180bc5d4accef49de"
     },
     {
       "path": "finstack-quant/valuations/equity/src/variance_swap/metrics.rs",
@@ -636,7 +793,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-15"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for equity variance swap replication, seasoning and variance risk.",
-      "sha256": "5f877ae2f887c1fb85546ee3eb1cb66a6d9bb492c763a730c2cd46226d0ab100"
+      "sha256": "8d44503907a08318704e52dc54f7d2119ccd1fcce1a6ad00a439a5128c5d2401"
     },
     {
       "path": "finstack-quant/valuations/equity/src/variance_swap/mod.rs",
@@ -645,7 +802,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-15"
       ],
       "reason": "Module declarations and public re-exports for equity variance swap replication, seasoning and variance risk; no additional financial calculation or dispatch.",
-      "sha256": "52c62afb01eb1fb97a8461171dc709ef4fce66f6151c1c49cc1d298ab2953100"
+      "sha256": "a9ff8b80013e7cde05e3d20288343e35360f2bc789a8ac63e1a97787d1c48fcc"
     },
     {
       "path": "finstack-quant/valuations/equity/src/variance_swap/pricer.rs",
@@ -654,7 +811,14 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-15"
       ],
       "reason": "Valuation/projection stages and method-specific branch dispatch for equity variance swap replication, seasoning and variance risk.",
-      "sha256": "0f7f535c64f15f696d1792670c5821a4d412ad314d2792465025aa123cfdc4fb"
+      "sha256": "0d60123db3d12c54ed556f1c03852f749d935fb3b0a72333b1d60faa158a0444"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/variance_swap/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for equity, property, and composition valuation.",
+      "sha256": "09280c60973cd5c262ac8378995350e51032ead67bb28db01ea5220ed2dcced5"
     },
     {
       "path": "finstack-quant/valuations/equity/src/variance_swap/types.rs",
@@ -663,7 +827,16 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-15"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for equity variance swap replication, seasoning and variance risk.",
-      "sha256": "b5e98b2ca8edc1633d283d24c21b4d3e4815b5ac4fb83f89deab8e4b5397414f"
+      "sha256": "ed4da6c29dcada3fc142cd19d42b1b039af0fa0a895f55beb81d6ab4361d3e97"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/vega.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-08"
+      ],
+      "reason": "Shared equity volatility-surface and scalar-override vega helpers.",
+      "sha256": "5e667f62aae251e8a6c2a98165431cbac4367ea559b51da78ba115a6440ce265"
     },
     {
       "path": "finstack-quant/valuations/equity/src/vol_index_future/metrics.rs",
@@ -672,7 +845,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-05"
       ],
       "reason": "Product metric formulas, risk delegation and calculation registration for volatility-index futures and listed equity-option adapters.",
-      "sha256": "3c51cd3dafa9c39670770d1936281376f653128d281db736fc5694e67c5f4dc1"
+      "sha256": "6e4408d9764e83c7aeff662bee80d0977e46cede26a6510c392d26f6b2e3005f"
     },
     {
       "path": "finstack-quant/valuations/equity/src/vol_index_future/mod.rs",
@@ -681,7 +854,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-05"
       ],
       "reason": "Module declarations and public re-exports for volatility-index futures and listed equity-option adapters; no additional financial calculation or dispatch.",
-      "sha256": "e24051cd371e20beb4cbe09d86cf27241a078d601ca8e3bc25368c2b9cd7efc0"
+      "sha256": "cdf75056a6b7e99fc7de33e84ac10cfc21445fa77962c04c5db0e1b5b9fef0fc"
     },
     {
       "path": "finstack-quant/valuations/equity/src/vol_index_future/types.rs",
@@ -690,7 +863,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-05"
       ],
       "reason": "Contract validation, lifecycle and native value/input methods for volatility-index futures and listed equity-option adapters.",
-      "sha256": "882160ee30f595c264122159c04b0ad5024c054ae3f2d7e4173c5c584e8cf262"
+      "sha256": "beddf273bb438439cdddbfe85b22b6157158238c764b0e6f20aabd5e3facbe5c"
     },
     {
       "path": "finstack-quant/valuations/equity/src/vol_index_future_option.rs",
@@ -699,7 +872,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-05"
       ],
       "reason": "Instantiates the shared listed-future option contract and vol-index example conventions, including futures-style premium and delivery into a future.",
-      "sha256": "a641c3a12b75d898de2f60a12af53489bdcaa638830c40c5b494ffc50d7268f8"
+      "sha256": "983f7404117b46fce8028fa72faf79916534bb3f9e9277f5ae77df397808c72a"
     },
     {
       "path": "finstack-quant/valuations/src/bin/gen_schemas.rs",
@@ -708,7 +881,64 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
       "reason": "Schema/fixture generation orchestration; enforces one canonical fixture per instrument and deterministic output, delegating all financial calculations to instrument owners.",
-      "sha256": "4305f487955e5755f746981c1bffd6a502e3e45d40409ed04466630169bdb1ce"
+      "sha256": "55a920b0ef463bed2feaf68a82fd0a726a96c1142bdd8bc572cd205bfebf61b7"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/metrics/basket_mark_shock.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
+      ],
+      "reason": "Basket valuation, constituent mark shocks, accrued expense, and weight-risk metrics.",
+      "sha256": "21a936852974dff8f39d6d6fda4f034c0b2f8118bde24afc01b151c3f672eb12"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/metrics/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "6c6395f1a8ea008b4c222b118bf8b7ded24a03d2f63da14069388a92248d5c31"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "6bc943702c290517bf28045ee90a109d8ae7be3d661c70321adfea65e01f9365"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/metrics/weight_risk.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
+      ],
+      "reason": "Basket valuation, constituent mark shocks, accrued expense, and weight-risk metrics.",
+      "sha256": "22298242e908e8bdfc3f47fd5c7fe9993513304efc9d8081b6d45882f867d1f4"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "f7d637ccedb5ecd16735b92d46524dc3ea1e9e77ef83ade76e20d92645a2497d"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
+      ],
+      "reason": "Basket valuation, constituent mark shocks, accrued expense, and weight-risk metrics.",
+      "sha256": "4dbcddf96c5c99e922c9dc1341b7aa9cf3f39ad1e4c827afc22c90d371c0a467"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/types.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
+      ],
+      "reason": "Basket valuation, constituent mark shocks, accrued expense, and weight-risk metrics.",
+      "sha256": "c43bcad08743fd81400a54b1b8cbe2997cd6dc7b09ddcb4bbe5cec8d8f3f3d58"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/composite/history.rs",
@@ -717,7 +947,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-24"
       ],
       "reason": "Endpoint cashflow/P&L history, fixed-capital return index and close-effective rebalance financing reset.",
-      "sha256": "acca7d6a46d75a6eb45a3b46096b50c3649a9ee037aeb548358bed0f4689c362"
+      "sha256": "9bcd1a3f8a8898375403d788ef62bc277290a389987ceb2e6418f1233c79baf5"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/composite/instrument.rs",
@@ -727,7 +957,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-24"
       ],
       "reason": "Held-quantity composite PV, additive risk filtering/cache/default propagation and primitive execution quantity deltas.",
-      "sha256": "448cc229bbcb836a878fb724a9588701fe8eaaae8b5566313d961bda49a24946"
+      "sha256": "a311cacd128260460859efc824d420332f9075d912e5a014d1f9e2a989505099"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/composite/mod.rs",
@@ -736,7 +966,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-23"
       ],
       "reason": "Composite module declarations, test-module wiring and re-exports for sizing/history/reporting; algorithm bodies are in the mapped sibling modules.",
-      "sha256": "c5a5b87e976f760c9a1f19277ca804a37a8e5bbf16e4798853c3bc3642b61b1a"
+      "sha256": "d0c93f8591c06b2e0dd768a984bfeb09fbbbfb7572cd785864b12ae50fdf68c4"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/composite/reporting.rs",
@@ -745,7 +975,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-24"
       ],
       "reason": "Nested quantity/default flattening, definition conflict checks and net/gross primitive exposure aggregation.",
-      "sha256": "1c5b261f808aa1440834a8c05a66596bb1a7e7df2512c9fb4cee64b3f8ad41ed"
+      "sha256": "3881d62c51c18f4636cde2558da92b65255e533734ca4d19f298b3657e0ee721"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/composite/spec.rs",
@@ -754,7 +984,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-23"
       ],
       "reason": "Validates composite trees and computes fixed, notional, metric, volatility or expression quantities at initialization/rebalance.",
-      "sha256": "aef8c7b84b7be616bfd953a76e335708320ce25970273fc91b62b5d288840835"
+      "sha256": "74d22b2e660b1fe716d8b22fcaa07ad18345889890c2cdf9a845573f19c1bbe5"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/composite/spec_support.rs",
@@ -764,7 +994,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-24"
       ],
       "reason": "Rebalance cadence, score normalization, FX conversion and dated unit-total-P&L volatility inputs.",
-      "sha256": "56eab46326131431a47ff5ae5e929ebe4a9cdf4a52d86bf0ea9b2ee25784a483"
+      "sha256": "32fd1e0733a28020277a76fe7b43f3a7e8ec24ff8c5f385067a82cee8c2e375b"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/composite/tests.rs",
@@ -774,189 +1004,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-24"
       ],
       "reason": "Dedicated composite behavioral tests: sizing formulas, nested exposure accounting, FX, execution identity and override/state invariants.",
-      "sha256": "c8511ef5799dcb98fa41ca40392105a9560c6998957368193327733ae030a568"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/mod.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
-      ],
-      "reason": "Re-exports the equity family and mounts property instruments without an additional financial formula.",
-      "sha256": "fc888226180b75b2b0ee19ce8272546669e4b5c46c831cb4f7b018a0bbff9901"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/levered.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
-      ],
-      "reason": "Supported financing union, property/financing invariant checks and levered-equity cashflow delegation.",
-      "sha256": "18ea9c021609e169a3e750fb2d1108b732091ac78c675a47c74b62b1a2af7e3b"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/levered_pricer.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
-      ],
-      "reason": "Property-minus-debt PV, equity cashflows and pre-exit outstanding-principal payoff.",
-      "sha256": "a5ce40366ff68c19d95c5cc34bdeed5a23a020da43ac22231add319a1948455b"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/metrics/cap_rates.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
-      ],
-      "reason": "Going-in NOI/price cap rate and supplied terminal cap-rate reporting.",
-      "sha256": "6cad1a26432fb94aec554859b795e3dead27b6b1c2ba19d87783eeb59a20c8ed"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/metrics/levered.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
-      ],
-      "reason": "Levered IRR/multiple, market-value/origination LTV, interval DSCR and exit payoff metrics.",
-      "sha256": "7b2325810f1946331a07824fe77a0f96bd59cccee2e5ca7343e7d31311c7e8a8"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/metrics/mod.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-20",
-        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
-      ],
-      "reason": "Property/levered-property metric selection, scalar discount-component bump adapters and net-flow MOIC.",
-      "sha256": "d09d60aa2e4599ca3851dd275a721b784e8e95af8fcd8ab126671ee8d6d86562"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/metrics/returns.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
-      ],
-      "reason": "Unlevered purchase/operations/sale cashflow series, XIRR, MOIC and first-period cash-on-cash.",
-      "sha256": "3fe320924492f633779419bfd01022e99c675e0af10e09633d7a3cebab447738"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/metrics/sensitivities.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-20",
-        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
-      ],
-      "reason": "Central cap-rate shocks, method-specific applicability gates and currency-per-bp normalization.",
-      "sha256": "8d5a59ca150a8656dc56a9d9c51245963e31613e6162fa23496c35a40a050f92"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/mod.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
-      ],
-      "reason": "Property/levered-property module declarations and public type re-exports only.",
-      "sha256": "fcfabd7c084cc670c32db9f008ff220bf64b4616e4e3ca4ab34fe940fc78c2c1"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/pricer.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
-      ],
-      "reason": "Appraisal precedence, scalar DCF/direct capitalization, flow truncation, transaction costs and terminal-sale formula.",
-      "sha256": "4e7cc3e726b7784d8a630ea42b57516297f64a9d128bcc5b2740793c73fefe44"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/equity/real_estate/types.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-20"
-      ],
-      "reason": "Property cashflow/rate/cost domains, method requirements and projected cashflow export.",
-      "sha256": "196437609ac498341cf43ba1c3dea375cc3c1a054222a0f7846f3e3f6a78524c"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/exotics/basket/metrics/constituent_delta.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
-      ],
-      "reason": "One-percent constituent quote-value P&L, synthetic embedded-instrument mark substitution and shared price-ID shocks.",
-      "sha256": "61597976ab968d57a5ddbfd623d74e7cf2879c134623d73c8a10ef9392fe8e4b"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/exotics/basket/metrics/mod.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
-      ],
-      "reason": "Basket metric registration and reported constituent-count/expense fields.",
-      "sha256": "66888a058f98bfdc07ae9d588267078cafdc62cad88ae8a5a90d3fbe88f81b75"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/exotics/basket/metrics/weight_risk.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
-      ],
-      "reason": "One-bp financed weight reallocation preserving the original net budget and rejecting unit holdings.",
-      "sha256": "7c1b54f5580609b9619298f801a84320cd6a73cee9b7e017e8159de6878942e3"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/exotics/basket/mod.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
-      ],
-      "reason": "Basket module declarations and type re-exports only.",
-      "sha256": "ca128d61549e976ee367bbe28bf7783713cca4b080d86a6824101ba84bf27e15"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/exotics/basket/pricer.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
-      ],
-      "reason": "Constituent value/price lookup, FX conversion, units-versus-weights NAV and one-day expense drag.",
-      "sha256": "08f311b593468b9fecf9b1eddb15039d43743e4bb4507dbd110c5d3dc5c0e068"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/exotics/basket/types.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-22"
-      ],
-      "reason": "Basket scaling, signed weight/unit domain, FX/day-basis defaults, market dependencies and placeholder cashflow contract.",
-      "sha256": "a04925e97c158333e8e8a2ce5fc3233bcc9c2e9a770a26f98e33f72e40158186"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/exotics/mod.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
-      ],
-      "reason": "Re-exports exotics-family instruments and mounts the umbrella basket module.",
-      "sha256": "ad6553868559cee1e531fac42aac04ed323f3c77e5c78a09de232f739531c9a3"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/fixed_income/bond_json.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
-      ],
-      "reason": "Builds bonds from validated JSON cashflow schedules with explicit curve, currency and clean-price conventions.",
-      "sha256": "5141cc4a4088d15ea3299e3025a550b16f0f829f0bd1f6ef938e5de56d4ad8ef"
-    },
-    {
-      "path": "finstack-quant/valuations/src/instruments/fixed_income/mod.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
-      ],
-      "reason": "Re-exports fixed-income and structured-credit families and the bond JSON adapter; no additional financial calculation.",
-      "sha256": "86d14cb3b97f812494f21a2f585f2c2c2500f5854214be702925df1870066bc6"
+      "sha256": "963af51a64ce48f2940f0e8b4ab2813b561defa4f2335a17c63ee5b777395bdd"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/json_loader.rs",
@@ -965,7 +1013,55 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
       "reason": "Closed tagged instrument registry, validated envelope/spec loading, strict type lookup and instrument conversion.",
-      "sha256": "8faed5549cae0f4582687ec445db1ba5642f3218294e5ffd81aefd09dbd0314e"
+      "sha256": "0f30771c56a21f9df80486ba8fc98b8e810c7484ee5f3ea347932bf48d858f5b"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/levered_real_estate/levered.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
+      ],
+      "reason": "Levered real-estate valuation, debt payoff, LTV/coverage, and risk decomposition.",
+      "sha256": "2895b1e86b361e0dc34f0ec3e295920a31bcfc5059ebf953334bf7e2c05e5c4b"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/levered_real_estate/levered_pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
+      ],
+      "reason": "Levered real-estate valuation, debt payoff, LTV/coverage, and risk decomposition.",
+      "sha256": "295c37f378554fbafc92d72ce4aebd41a5ddfaa3f418cf73f2104f185036611a"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/levered_real_estate/metrics/levered.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-21"
+      ],
+      "reason": "Levered real-estate valuation, debt payoff, LTV/coverage, and risk decomposition.",
+      "sha256": "a599caba5c0d7da781b34c1ba83cf69c167a8a3f3e77a262834b5da189e21b45"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/levered_real_estate/metrics/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "d65af7d98e2be98aad424f0070ad4d94697e09ac02e5a20ac21c199739c880c6"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/levered_real_estate/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "483e5435b3280cfe974896945116889991737201c3c9b8d6ec247d52a142fa54"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/levered_real_estate/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for equity, property, or composition instruments.",
+      "sha256": "a16e65aca180e7575d45efa4d2c9fcba024cf09b7321d2599651dc594c8c10cc"
     },
     {
       "path": "finstack-quant/valuations/src/instruments/mod.rs",
@@ -974,7 +1070,14 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
       "reason": "Umbrella domain assembly/re-exports and JSON/composite module wiring.",
-      "sha256": "0719ad98b66571d0de5fdc90d2d4423495bf9812463a31cd2a77927cfc4229fa"
+      "sha256": "ca9aec883c0a1d933fdcf366da7704476b7e6105c8addea33e22d5cd4d9e7125"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/tests/json_loader.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for umbrella instrument JSON loader.",
+      "sha256": "5d3dc46987a3a65c48015eb54a717e56adf8de3dba2f43120f9fb7825fb0e1d3"
     },
     {
       "path": "finstack-quant/valuations/src/lib.rs",
@@ -983,7 +1086,16 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
       "reason": "Crate-level safety/lint policy, framework re-exports and public module assembly; no financial calculation.",
-      "sha256": "e841d28f2822cfb7795cff4cec24aedb940f63301d41f0df8d447aeb37b07b03"
+      "sha256": "516c628487cea940b93cf3cfb1edf4bc36a87afa1245e772060b35cc1c2028ca"
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/catalog.rs",
+      "classification": "support",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
+      ],
+      "reason": "Registry listing split from pricer/json.rs: standard metric and model catalogues, metric metadata, coordinates and display groups.",
+      "sha256": "6a691a414f7f3758aee64c287dedfc14a9068c5d601ab8b9e48e01dbad8ee2ae"
     },
     {
       "path": "finstack-quant/valuations/src/pricer/json/dispatch.rs",
@@ -991,7 +1103,8 @@
       "records": [
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
-      "reason": "Split from pricer/json.rs: tagged-instrument JSON parsing and validation, model-key resolution, pricing dispatch and the standard option Greek list."
+      "reason": "Split from pricer/json.rs: tagged-instrument JSON parsing and validation, model-key resolution, pricing dispatch and the standard option Greek list.",
+      "sha256": "278ee3b4cbac0f4912987b62b48d3b3615000220905b00cd1bd43adbf9b10c38"
     },
     {
       "path": "finstack-quant/valuations/src/pricer/json/mod.rs",
@@ -999,7 +1112,8 @@
       "records": [
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
-      "reason": "Module declarations for the JSON pricing helpers split from pricer/json.rs; no calculation."
+      "reason": "Module declarations for the JSON pricing helpers split from pricer/json.rs; no calculation.",
+      "sha256": "913be40128d1838c61f5eb977ef6a23b36e4265fae7d8a5559b8a38ecb8e3747"
     },
     {
       "path": "finstack-quant/valuations/src/pricer/json/overrides.rs",
@@ -1007,7 +1121,8 @@
       "records": [
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
-      "reason": "Split from pricer/json.rs: pricing-override patch validation, metric-override merging and envelope decoding with overrides."
+      "reason": "Split from pricer/json.rs: pricing-override patch validation, metric-override merging and envelope decoding with overrides.",
+      "sha256": "97904118ec5f9e83b6b0a78b496746e7b17538bfdbf7d4e482ff541b74d6e628"
     },
     {
       "path": "finstack-quant/valuations/src/pricer/json/tests.rs",
@@ -1015,7 +1130,8 @@
       "records": [
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
-      "reason": "Tests split from pricer/json.rs: default-model resolution, override merging, envelope and typed-input errors, domain-invariant validation and JSON pricing routes."
+      "reason": "Tests split from pricer/json.rs: default-model resolution, override merging, envelope and typed-input errors, domain-invariant validation and JSON pricing routes.",
+      "sha256": "9d115147e93627b80695cbb1cd7ab7da7716ba964ef3a51c6c97c4c8c22fd025"
     },
     {
       "path": "finstack-quant/valuations/src/pricer/mod.rs",
@@ -1024,7 +1140,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
       "reason": "Builds the merged STANDARD family and registers native umbrella basket/composite/property behavior alongside family pricers.",
-      "sha256": "bccc17d5f187db3f8a7676da021af00277a100736c7e530069511bb4d65a452f"
+      "sha256": "b3a686fd555890f2f86b17644abae8d62dae819855bbb1bec497d2a62080f477"
     },
     {
       "path": "finstack-quant/valuations/src/schema/examples.rs",
@@ -1033,32 +1149,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
       "reason": "Schema examples and demonstration inputs/results, including delegated calculation examples; not independent financial implementations or accuracy benchmarks.",
-      "sha256": "dd3e18f9c148a1849c8d6e4782af12111f6127c72756de0c4f25b7596be6d94e"
-    },
-    {
-      "path": "finstack-quant/valuations/src/schema.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
-      ],
-      "reason": "Schema registry/artifact generation, cached compiled schema validators and schema examples; shape validation is separate from runtime pricing invariants.",
-      "sha256": "c321e5499b847dd82bf6f2822204389f0027a1073a71c321849b42a42dcf0001"
-    },
-    {
-      "path": "finstack-quant/valuations/src/pricer/catalog.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
-      ],
-      "reason": "Registry listing split from pricer/json.rs: standard metric and model catalogues, metric metadata, coordinates and display groups."
-    },
-    {
-      "path": "finstack-quant/valuations/core/src/results/field_units.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
-      ],
-      "reason": "Metric field-unit tables split from pricer/json.rs (the metadata units of its record); depend only on Currency."
+      "sha256": "0d711873a489c3a83c522dc89917a04fdb6f9fbdb8ec7b408249b09340c56384"
     }
   ]
 }

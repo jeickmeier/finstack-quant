@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-08 — Metric dependency resolution, qualified identities, storage and aggregation contracts
 
 - Decision status: **Accepted — complete checked metric orchestration and reporting package, 2026-11-13**.
-- Implementation status: **Observed, with reconciliation pending** across producers, registry, aggregation, reports and hosts.
-- Validation status: Source and primary references inspected. Independent bounded graph, identity, reporting and aggregation examples checked. Runtime and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked metric orchestration and reporting
@@ -178,14 +178,14 @@ Flat result export preserves measure insertion order. Long rows decode the first
 
 ## Evidence, alternatives
 
-[registry.rs](../../../../finstack-quant/valuations/core/src/metrics/registry.rs), [traits.rs](../../../../finstack-quant/valuations/core/src/metrics/traits.rs), [universal.rs](../../../../finstack-quant/valuations/core/src/metrics/universal.rs), [IDs](../../../../finstack-quant/valuations/core/src/metrics/ids/mod.rs), [unit mapping](../../../../finstack-quant/valuations/core/src/metrics/ids/unit.rs), [aggregation.rs](../../../../finstack-quant/valuations/core/src/metrics/aggregation.rs), and [lifecycle.rs](../../../../finstack-quant/valuations/core/src/instruments/lifecycle.rs) own the inspected behavior. Tests cover dependency order/cycles, registration, parsing, unit mappings and series/matrix shape; they are behavioral evidence, not executed.
+[registry.rs](../../../../finstack-quant/valuations/core/src/metrics/registry/mod.rs), [traits.rs](../../../../finstack-quant/valuations/core/src/metrics/traits.rs), [universal.rs](../../../../finstack-quant/valuations/core/src/metrics/universal.rs), [IDs](../../../../finstack-quant/valuations/core/src/metrics/ids/mod.rs), [unit mapping](../../../../finstack-quant/valuations/core/src/metrics/ids/unit.rs), [aggregation.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/bucket_total.rs), and [lifecycle.rs](../../../../finstack-quant/valuations/core/src/instruments/lifecycle.rs) own the inspected behavior. Tests cover dependency order/cycles, registration, parsing, unit mappings and series/matrix shape; they are behavioral evidence, not executed.
 
 The observed code uses name, unit family and caller policy in places where
 the proposed package requires resolved ownership or basis. The external
 references illustrate dependency checks, sensitivity compatibility and
 interchange behavior.
 
-- [Result projections](../../../../finstack-quant/valuations/core/src/results/dataframe.rs), [metric catalog](../../../../finstack-quant/valuations/src/pricer/catalog.rs), [bucket labels](../../../../finstack-quant/valuations/core/src/metrics/buckets.rs), [vega storage](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/vega.rs), [theta](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/theta.rs) and [carry](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/carry_decomposition.rs) show the live reporting and producer boundaries.
+- [Result projections](../../../../finstack-quant/valuations/core/src/results/dataframe.rs), [metric catalog](../../../../finstack-quant/valuations/src/pricer/catalog.rs), [bucket labels](../../../../finstack-quant/valuations/core/src/metrics/buckets.rs), [vega storage](../../../../finstack-quant/valuations/equity/src/vega.rs), [theta](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/theta.rs) and [carry](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/carry_decomposition.rs) show the live reporting and producer boundaries.
 
 ### Independent review evidence
 
@@ -216,7 +216,10 @@ Production qualification requires actual metric owner and seed tests,
 shape and wire round trips, producer reconciliation, mixed-currency
 aggregation and existing host and reporting evidence.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

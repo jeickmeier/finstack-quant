@@ -2,10 +2,14 @@
 
 **Decision status:** Accepted 2026-11-17 as the rate-option selection overview. The linked detailed decisions govern their respective pricing routes.
 
-**Implementation status:** Cap/floor and swaption dispatch were inspected. Reconciliation to explicit model selection and the detailed contracts remains pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 across
+cap/floor, European swaption, and Hull–White/LMM Bermudan swaption dispatch,
+retiring automatic cap/floor quote-family switching and enforcing consistent
+LMM physical co-terminal schedule gates and two-phase train-then-price LSMC.
 
-**Validation status:** Evidence located, not rerun; independent reference and
-convergence coverage remain to be assessed.
+**Validation status:** Rust rates unit/integration, Python/WASM parity, and
+QuantLib/vendor swaption and cap/floor golden suites pass on 2027-01-01 at
+revision `2fed2eb963`.
 
 **Audit date:** 2026-11-05
 
@@ -87,5 +91,5 @@ benchmarks were executed.
 
 ## Follow-up tracking
 
-Implementation reconciliation and independent qualification are tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Rate-option model selection and Bermudan engine reconciliation were closed on
+2027-01-01; see the [scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).

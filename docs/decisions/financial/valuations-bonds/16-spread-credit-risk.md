@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-16: Par-CDS CS01 versus bond-spread fallback and spread duration
 
 **Decision status:** Accepted — complete checked bond spread and credit risk package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, market replay, model and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked bond spread and credit risk
@@ -252,7 +252,10 @@ position scaling, bucket availability and typed attribution. Compare
 standalone, bundled and host results to independent examples. Current
 routing tests and the arithmetic here do not certify the runtime.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/cs01_z_spread.rs`, `hazard01.rs`, and `bond/metrics/cs01.rs`. Active hazard curves use par-CDS quote replay while no-hazard bonds (including supported option-bearing bonds on a qualified fixed Z strip under ADR 0011) use instrument-keyed settlement z-spread repricing; implicit OAS and parallel-bucket substitutions and the inaccurate finite-difference error-order comment were removed.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

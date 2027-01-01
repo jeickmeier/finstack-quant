@@ -1,7 +1,9 @@
 {
   "scope": "valuations-fx-and-exotics",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
+  "audit_date": "2027-01-01",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
   "records": [
     {
       "id": "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP",
@@ -122,7 +124,27 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-AVERAGE-SWAP"
       ],
       "reason": "Implements Commodity business-day averaging and fixed-for-floating swaps, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "626a4f124e7de9ce0bb4c21dec03b886f770db453fab57fc9dae1aa15946644f"
+      "sha256": "70e9d6ced8e125a6b2073ddd31b14984cb852af95fbd718fc0f0a6ac9b5ccac2"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/black76_greeks.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION",
+        "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SWAPTION"
+      ],
+      "reason": "Commodity Black-76 analytical Greeks and curve/volatility bump helpers.",
+      "sha256": "97251b5a0fc147fe08278bdff9b7a71c79b17a214232e1070d2b99d98822eb16"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/bumps.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION",
+        "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SWAPTION"
+      ],
+      "reason": "Commodity Black-76 analytical Greeks and curve/volatility bump helpers.",
+      "sha256": "1780f5c5db90e1dfa604db638ebacb624674d541ff194a92c856baccbebd5cea"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/metrics/greeks.rs",
@@ -131,7 +153,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-ASIAN"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity Asian exact geometric and arithmetic moment matching.",
-      "sha256": "e4e87c7664f4ecabdefaa54607555f6dbf1dff7936704f33d4ee1ba740bef5a0"
+      "sha256": "1cd6afae1c5cf607b34a2ab0673d96a5077cc2918dde46881e2b16d3db10e19b"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/metrics/mod.rs",
@@ -140,7 +162,14 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-ASIAN"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity Asian exact geometric and arithmetic moment matching.",
-      "sha256": "257f8fdf725bbb4e883972ffbc80f095049d880a3e82893dcd97e7dcf02f4fd9"
+      "sha256": "09f57ab364a9cd04f3347c6143a0888c17aa92d276f2e1f74e378975e31f7c77"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "c80747220ec8f26818a11af9ee892dc3bcf6b7f4d3f92855b7f21779bf298103"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/mod.rs",
@@ -149,7 +178,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-ASIAN"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity Asian exact geometric and arithmetic moment matching.",
-      "sha256": "d60697dee2c294dcf68be15430a2233d2f0d5cf8bc0820317e1967d08cb30c4d"
+      "sha256": "453b4cfea56c0110a7dc309983327a019cedaecab1304c5e4922b9d3ed6e45e2"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/pricer.rs",
@@ -158,7 +187,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-ASIAN"
       ],
       "reason": "Implements Commodity Asian exact geometric and arithmetic moment matching, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "adab60aa113bcc9132d16a8ec281193c92fdb22f7dca9dffab20de1390f5ebe4"
+      "sha256": "d618120d151ba814dc1f4e62bbd3f5385421332a12769f76b27cdb1c2a21e3eb"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/types.rs",
@@ -167,7 +196,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-ASIAN"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity Asian exact geometric and arithmetic moment matching.",
-      "sha256": "589dacb8f09ade9e5b173ab808a97c216a46060cc0165dcc85519e1af1fa0794"
+      "sha256": "cd8c61cb0017f77d925b0733ffe1426c3b61ae35e16f103bf5095cd4b02c42cd"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_forward/metrics.rs",
@@ -176,7 +205,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity forwards, listed futures and delivery/fixing state.",
-      "sha256": "9c486aca56d392b20b5ae09bfdf110102a8d07e145cfe73d9062d908d88c2276"
+      "sha256": "25e44677f9f3d471870fc9f97745bd7a529de24b6f27f6b8d9386c5bd1b140aa"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_forward/mod.rs",
@@ -185,7 +214,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity forwards, listed futures and delivery/fixing state.",
-      "sha256": "acfe2449eb9ec98dc9e9f2b73cab2a571bfc108c4eab7a69ac3831eae9706e21"
+      "sha256": "e34e97f5b64960ead1c2cd73fbc57042704f5510a15b8508665ce1f9db53e483"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_forward/types.rs",
@@ -194,7 +223,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity forwards, listed futures and delivery/fixing state.",
-      "sha256": "ecb23b195fa48158d748faefa449481e911dfabf09e02a3b2a5326a9c3eded34"
+      "sha256": "b998d6109ad4f6ca0128f32ff36a574ed6e5fa7065595fcc36acb17f78944129"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_future/metrics.rs",
@@ -203,7 +232,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity forwards, listed futures and delivery/fixing state.",
-      "sha256": "c8509817a22c135d287b014f5a1163377b0ff41ac1b7146fe2837dec46123ca2"
+      "sha256": "cc17658ea2d9a9e175ca7e8e5b69430604e68e17924aa9968a3247563e4eca10"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_future/mod.rs",
@@ -212,7 +241,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity forwards, listed futures and delivery/fixing state.",
-      "sha256": "7180863eb07834d5b6bda535df88ea66038e3a648580e8682aa22f48c5b78f44"
+      "sha256": "96eb3e5259232dab1c1b7f113138645a65e69d3ffbdf545a4db7b2df6b9b24a6"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_future/types.rs",
@@ -221,7 +250,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity forwards, listed futures and delivery/fixing state.",
-      "sha256": "190246e93d9a1c7a5f1cc2b0cb33d9f3dc63a1c2621b402e2f1f9c1cc8852b1f"
+      "sha256": "a185a4e8fd0dbbb9f7909f2277424834db379585e1f811e9fd0f973ab2e4e569"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_future_option.rs",
@@ -230,7 +259,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Instantiates the shared listed futures-option macro, selecting its contract/pricing/risk semantics for this family; not generated output.",
-      "sha256": "c716239bf4cabae4a9c2b095642dc466a70ebb0f9fe18e8870fbfffacf4d017a"
+      "sha256": "02b9178838127d61afd8283f6b11312fceacd659ca00c49cd8a1c1c405481e1c"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/metrics/mod.rs",
@@ -239,7 +268,14 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity spot-option Black pricing, exercise trees and Schwartz\u2013Smith simulation.",
-      "sha256": "d5a2c47aab0a6dbb277d57a632b4deaaa705022d4cb6c3cd14ad1809dcb93b36"
+      "sha256": "6751f7d22a9d6069ecec5e605de0ff4a2d873de135bc428a82657d08ef445a08"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "dd27aab428beff87d8bedfe055eb0ec31c1fc2b3720898e056bad1a44aa151e1"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/metrics/selected_model.rs",
@@ -248,7 +284,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity spot-option Black pricing, exercise trees and Schwartz\u2013Smith simulation.",
-      "sha256": "30c1f2c499f8310d77e16e028445794173d22a784243c91523bbd91846c414c8"
+      "sha256": "42db3980d13a60592ed2899e24ae5b8435291332d2c77ccfe8c9a795597cbbfb"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/mod.rs",
@@ -257,7 +293,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity spot-option Black pricing, exercise trees and Schwartz\u2013Smith simulation.",
-      "sha256": "0d4b8e27b25eb5cae39bc826884ded23389f965c75c336a97d300b04314e634c"
+      "sha256": "e2d3687736f616adc42551f9cbb5559ef2c758dc35b8251e33999e6ad182552a"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/pricer.rs",
@@ -266,7 +302,14 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION"
       ],
       "reason": "Implements Commodity spot-option Black pricing, exercise trees and Schwartz\u2013Smith simulation, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "678539dbf402426f93e6c7f73f26c19ae220b318da5bebabd8e62dd5f06fc83c"
+      "sha256": "9dfd64c1547f3ea25e54b57b69d6e7838f1cfa1552f359b0dc37d06766afbe27"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "504d92e2d7c96744a0cc930244e67a76f5ea7cec6bec521e562a887e79aaa2e7"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/types.rs",
@@ -275,7 +318,16 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity spot-option Black pricing, exercise trees and Schwartz\u2013Smith simulation.",
-      "sha256": "76bfbeac4909a21b22303d9ee065396871fe310b86a0b4e7b7d9823caf8710e3"
+      "sha256": "46bf813f6a9843046b7856d8ab6ffd20995db5f323dcd8c85a90c65059228847"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/valuation.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPOT-OPTION"
+      ],
+      "reason": "Commodity spot-option Black, lattice, and Schwartz-Smith valuation engine.",
+      "sha256": "915b8e8d5deed78c2a961439842362296c2141f7c22c519df1acf265b4be3355"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spread_option/metrics.rs",
@@ -284,7 +336,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPREAD"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity spread option Kirk approximation and leg risk.",
-      "sha256": "f172b6b21eaaa419bd045bc6a9682ce31ed15b2b604c112c216ab60ba2122338"
+      "sha256": "b6a6e3d1aac94c682ced0662c4dfd074984b023ec62276f2175670ffd77502fa"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spread_option/mod.rs",
@@ -293,7 +345,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPREAD"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity spread option Kirk approximation and leg risk.",
-      "sha256": "56359b8eba81dab15b2001b2655d4702a062c39bbf1fdb829e750eaa71b7d49b"
+      "sha256": "e30ca20a8e2f2c7d6f96d70de1db59c99a1d94fd25ab5c682bf110aadce1ace6"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spread_option/pricer.rs",
@@ -302,7 +354,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPREAD"
       ],
       "reason": "Implements Commodity spread option Kirk approximation and leg risk, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "56fa0989e05c19caf8f6c92ada56e585867e9415128528fda4101ccc264838aa"
+      "sha256": "c8cf2018f5ebe027d1c2e786aab34b40a3bdd57deab16d5b919568bc72734f08"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_spread_option/types.rs",
@@ -311,7 +363,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SPREAD"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity spread option Kirk approximation and leg risk.",
-      "sha256": "87053c326728b6435f6d3f63f92f37f8e00d0c520bfb860264d4bb35f9460f02"
+      "sha256": "9175db0921e3442ea5d765a135ab4c44e800c153685949aca6aeb891ccc7c9d1"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_swap/metrics.rs",
@@ -320,7 +372,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-AVERAGE-SWAP"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity business-day averaging and fixed-for-floating swaps.",
-      "sha256": "940c181fb85dbae317fe3bfba7fb6355366f77344e40e93a73c3e915facf5af8"
+      "sha256": "1726f62498342ecb0ac91738d45d7bee24f64fc22e7d99aadabc8bdbb9354df9"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_swap/mod.rs",
@@ -329,7 +381,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-AVERAGE-SWAP"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity business-day averaging and fixed-for-floating swaps.",
-      "sha256": "640a4ce75a2896f944f107e95550026cff8e29493df1702d9c64f74a4cbbdd2b"
+      "sha256": "e2b9d369731f2458901672be70644a9853c22d5e707e786e7841a478bfa70bed"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_swap/types.rs",
@@ -338,7 +390,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-AVERAGE-SWAP"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity business-day averaging and fixed-for-floating swaps.",
-      "sha256": "83caf6a9c548247f75872bfa44635120745f85468151a3372248215d891d7293"
+      "sha256": "4ff47a820ca3a15d942e71f85cf2aeaf4b2b235b6d49b08f8ac302b8afa0e5de"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_swaption/metrics.rs",
@@ -347,7 +399,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SWAPTION"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Commodity swaption discounted-forward averaging and annuity Black-76.",
-      "sha256": "af9425ccdc7add45154c1c74d5e9a49eb57c0708a0eb6502ac069cbd54a702d4"
+      "sha256": "b36bf3fa3d2e6bd8c092556eb80d8d1ebce31fe7e3caa1a511237ce72a54a621"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_swaption/mod.rs",
@@ -356,7 +408,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SWAPTION"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity swaption discounted-forward averaging and annuity Black-76.",
-      "sha256": "e587c92f0ee5575409a3e4a48686d4493a9da5cb8cbbb416eeb062f06c90e173"
+      "sha256": "68c6e11f073841b3d474d3e7984d1f8d51dcdcafe5823cb66d8bc1715c6b0704"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_swaption/types.rs",
@@ -365,7 +417,16 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-SWAPTION"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity swaption discounted-forward averaging and annuity Black-76.",
-      "sha256": "c45371c2ac97bde542aa5b3cbcc1de6f8c55bd08c3f67bb41d52747e0f04cd62"
+      "sha256": "5fe525f187694db99d310af6a7538cc85d17e6114a7c3c134bf1a7eb69a747c0"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/conventions.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
+      ],
+      "reason": "Commodity contract conventions, calendar requirements, and forward-curve underlying resolution.",
+      "sha256": "2b626a117f6cfc96f5a6729a4e9601e68ae1f25215c15af6371c7408b2aa0697"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/mod.rs",
@@ -374,7 +435,16 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-AVERAGE-SWAP"
       ],
       "reason": "Implements Commodity business-day averaging and fixed-for-floating swaps, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "d124daa1fa451a0603294ce88f85b1bc2e3095a18b13dda5b5c365f8565959a5"
+      "sha256": "5eed6f01973a6cba99ace98d0b7e9e1fc3e84381911ba280875ff37c1259b342"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/commodity/underlying.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
+      ],
+      "reason": "Commodity contract conventions, calendar requirements, and forward-curve underlying resolution.",
+      "sha256": "767e072a14dfc42b9c201123e84b0aca81bd809bb034ffd141714b26e77fbf5f"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/heston_mc_pricer.rs",
@@ -383,7 +453,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
       ],
       "reason": "Implements Asset Asian seasoning, exact geometric control and GBM/Heston alternatives, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "473cf3db6039f4c4dce11cf57b841ac20aece369aea04c5d5918f9e722430ef7"
+      "sha256": "76639e1fa80f721483b7db39ef2a7a9372d110a804524c04df9a6893ff3689db"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/metrics.rs",
@@ -392,7 +462,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Asset Asian seasoning, exact geometric control and GBM/Heston alternatives.",
-      "sha256": "8544113ed94bf4cf1fe0eb24138b796189558810a369b2c9dc7c7e2b10114b0e"
+      "sha256": "e4a70b1b93582685b9151857833abb8ce387f0aeccaa10fdf8e9f682cc04035f"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/mod.rs",
@@ -401,16 +471,57 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Asset Asian seasoning, exact geometric control and GBM/Heston alternatives.",
-      "sha256": "91dc37d84b673b4177712d9409a9e66efc3a66fa6ee5679af939c08c82c2c649"
+      "sha256": "b1739d1d73c434c6f32b2b9ff61f1bada3f2dab8fa81b8680917f24da750d58d"
     },
     {
-      "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs",
+      "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/analytic.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
       ],
-      "reason": "Implements Asset Asian seasoning, exact geometric control and GBM/Heston alternatives, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "62c0ee6e1cdcb73f6eddfdfd94f60aa280e2a9f12e92fcc06ce3bbade565ba48"
+      "reason": "Asset Asian option schedule, analytic moment-matching, and controlled Monte Carlo pricer.",
+      "sha256": "47808581db1a4e247bdb5fd7ad6ab6806979f69b2f79bc5e14530defa277a932"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/inputs.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
+      ],
+      "reason": "Asset Asian option schedule, analytic moment-matching, and controlled Monte Carlo pricer.",
+      "sha256": "6bf19e4e4d3fd25ee68a9509bf87dbd0a9f66d24df30ec66b247aa82f4b432a6"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/mc.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
+      ],
+      "reason": "Asset Asian option schedule, analytic moment-matching, and controlled Monte Carlo pricer.",
+      "sha256": "baea941b23232decf49df448ca09f23c59b1088c632efae3cef36f73435f617f"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "801f7e83e49af640bcec0910bea0d538dbd310b2717fd9a23cc1a70a7f04ce24"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/schedule.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
+      ],
+      "reason": "Asset Asian option schedule, analytic moment-matching, and controlled Monte Carlo pricer.",
+      "sha256": "3941e27e1b59248d787c060b94459ee4a6b62f36aaa7b6de060d790286d8257f"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "b1923c5941375942bc594510104388dca2ce99d42ce62a7551ffc96cf1d33376"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/asian_option/types.rs",
@@ -419,7 +530,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Asset Asian seasoning, exact geometric control and GBM/Heston alternatives.",
-      "sha256": "85cdb54c5b66e6fabedc841e25ece5bc7de3e7fdd09e64a96983e319d651401b"
+      "sha256": "ec7edafdc7c8d4048dc1bfe52359a53c70750491134e31454e45c92ec24cf143"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/heston_mc_pricer.rs",
@@ -428,7 +539,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER"
       ],
       "reason": "Implements Asset barrier analytic, Monte Carlo and log-space PDE algorithms, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "d3d15127be1f14a22a6bbc1da18e76076f80e81a0411970073c51e5730d7d53d"
+      "sha256": "ea1e87e589ec92f5a4f0157c28c4275e7df12018b4c241e2ce9991da69736dfd"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/metrics.rs",
@@ -437,7 +548,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Asset barrier analytic, Monte Carlo and log-space PDE algorithms.",
-      "sha256": "2f2411e0f84b5665a31b290d091b6f21ded0513097975c1bf8204468047af0bd"
+      "sha256": "9a8fb55cf11e8431e3058258c548110ddde42e4bd1630cceeb1d2d0f9c7b2e5e"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/mod.rs",
@@ -446,7 +557,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Asset barrier analytic, Monte Carlo and log-space PDE algorithms.",
-      "sha256": "6dd664721cb2b73b9dec8f8055d467eac304d0bf12f85f61d79071e340852bb4"
+      "sha256": "364a27c212cefd7c8c9ce4617e87e6a52c160e482fc7459140e036f54d193c63"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/pde_pricer.rs",
@@ -455,7 +566,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER"
       ],
       "reason": "Implements Asset barrier analytic, Monte Carlo and log-space PDE algorithms, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "4c9483c2ff50c7385c7a3ea17bfcc228822f3d76349663c4f8cc141bdb78e170"
+      "sha256": "a657c5cd2eb6f5d049b4d43d0ed0c529f1bd97d3c5b627052e6e49e26fe24455"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/pricer.rs",
@@ -464,7 +575,21 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER"
       ],
       "reason": "Implements Asset barrier analytic, Monte Carlo and log-space PDE algorithms, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "ed35cc34e7630181fccfe368b9331a4696a3b804c698304e688dfd09f6ef0993"
+      "sha256": "05b1f405b5dcf4e39e94bc7e26cfa0ba8a436b23d827948b900441f1cb47dd82"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/tests/pde_pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "8d8066e32d485ae465ee6d13911cd72f59901a4177e65feb9960d88793231e6c"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "16f736e6f3b134c514e1726db37ab77c52c1e9e5b981151a4f67c7e04fce67e2"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/barrier_option/types.rs",
@@ -473,7 +598,27 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Asset barrier analytic, Monte Carlo and log-space PDE algorithms.",
-      "sha256": "7be20660284cf81acd40fbdc8293c175e6c2c0dcc9f7c79a4443e360cb5b03ad"
+      "sha256": "1e52a7d14c4846c9a64c1c6d8927efa9c4387f776353f0510cee24be6a1ab99f"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/bermudan_call.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-CALLABLE-RANGE-HW"
+      ],
+      "reason": "Shared Bermudan call exercise schedule helpers for structured rate exotics.",
+      "sha256": "7d7fce9a50d240b8bd68677b0079a433677fa2c71e242dcfbd41929492179b71"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/bs_gbm.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN",
+        "VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER",
+        "VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK"
+      ],
+      "reason": "Shared dated Black-Scholes/GBM market-input preparation for asset exotics.",
+      "sha256": "f655d27d6a9480476f44a4c7694687ef318deee9895329686d0816de2b073199"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/metrics.rs",
@@ -482,7 +627,7 @@
         "VALUATIONS-FX-AND-EXOTICS-CALLABLE-RANGE-HW"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Callable rate range-accrual HW1F projection and issuer LSMC.",
-      "sha256": "f1bd25d2a626f94b049e2bc68e4494320f2638590c0759249f3de48fa93830c4"
+      "sha256": "8b63f67df942c4bbfe1eee4c2e26b18949ff0f2dd2a0ef5043cf2a8dbdb05a5b"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/mod.rs",
@@ -491,7 +636,7 @@
         "VALUATIONS-FX-AND-EXOTICS-CALLABLE-RANGE-HW"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Callable rate range-accrual HW1F projection and issuer LSMC.",
-      "sha256": "17db586e5635ed812d5ac51ab0403930f0065f8010206ffc3df3555b0451f5f7"
+      "sha256": "b0435e15c9c2e4bfc647289037bbfaac3da084ad99cafc1b3935cc80c57853d7"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/pricer.rs",
@@ -500,7 +645,35 @@
         "VALUATIONS-FX-AND-EXOTICS-CALLABLE-RANGE-HW"
       ],
       "reason": "Implements Callable rate range-accrual HW1F projection and issuer LSMC, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "c99bc877fa55ca5bdb7df5adb01efdade6e68c1761de4e7b260247b90b3c081e"
+      "sha256": "30370eee603e2fc4f32861fbdd565e11d128f601544fa44df7bd341881dcb427"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/hw1f_curve_repricing.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "6648dec406feacce33ab5e72342e1f88da98d94d84c90f8ecc47fef12a1d1650"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/hw1f_drivers.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "883257738559ccc7534db5af371bd3ac3297573313cf98a5735e8aa01a224d45"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/issuer_exercise.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "362711a43cefd293324b92f6a8aab234b23ecdac12a5e6b489a0d1a3b0c323a3"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "c6c6e9567c649e8c9c877b134db13586bb28c2af7aef8443bdf04f6414787e6b"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/types.rs",
@@ -509,7 +682,7 @@
         "VALUATIONS-FX-AND-EXOTICS-CALLABLE-RANGE-HW"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Callable rate range-accrual HW1F projection and issuer LSMC.",
-      "sha256": "c41e0cef0acde1408e2313ac84d2999b6d35f981a06aaccf021de98629120b80"
+      "sha256": "e979d94d0c6e4e8eed2c401e260de7316ebc16e19fcf265345f1e068fadd0502"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/hw1f_note.rs",
@@ -520,7 +693,7 @@
         "VALUATIONS-FX-AND-EXOTICS-TARN-TARGET"
       ],
       "reason": "Implements Callable rate range-accrual HW1F projection and issuer LSMC, Snowball and inverse-floater coupon recursion and HW1F discounting, TARN target truncation, early redemption and HW1F term rates, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "3715e7f3d3fa9b9f03726d3fdd84c7ac677b06557fc2941df2398012f2d7cb4b"
+      "sha256": "7de7e8f1ac2886180c72045c8e7ed3f7dae4a51dea9e6e97f3ebff7406a9a84a"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/lookback_option/metrics.rs",
@@ -529,7 +702,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Lookback extrema, continuous formulas and monitored GBM paths.",
-      "sha256": "10b5c8bfb1cfd763f6da2ae8b1ef7d035d642b26e1fc9817c27cf34fd77e8e9c"
+      "sha256": "ffa5ff791351e29d23839a3b5eda175fe4793ab4bd62e4ba5f7123c6b58f4b21"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/lookback_option/mod.rs",
@@ -538,7 +711,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Lookback extrema, continuous formulas and monitored GBM paths.",
-      "sha256": "6204f55e60041bb519ae0623916950a2db9735196053b7e672bd4349d30ebb0f"
+      "sha256": "90b94c061dedf2a3c016234a6b6dfd5ba60d9b743460d64df7fa9d95a13c9c94"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/lookback_option/pricer.rs",
@@ -547,7 +720,14 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK"
       ],
       "reason": "Implements Lookback extrema, continuous formulas and monitored GBM paths, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "a862b18047371cd574544da1c53cb98c193fce23eeb8da97be29ae7e3cb21b94"
+      "sha256": "8fb497eeda6db9d8dd877dcd8a9a3d08eb4b87bf8fd8ac0b42e6f6a63d23b0e4"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/lookback_option/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "5eda92dff1a0f3cf28fab3341b150d379357d648cc581a9e4194e4148ebce7f6"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/lookback_option/types.rs",
@@ -556,7 +736,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Lookback extrema, continuous formulas and monitored GBM paths.",
-      "sha256": "8150fab16933178202cbc2281e5ce35178f0cbd239beb1edbb9424fa7e0c5b8b"
+      "sha256": "ff5d510065eb3154123580d101b7fe53ac8f7a2f13fa302e0209200105751ac8"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/mod.rs",
@@ -577,7 +757,7 @@
         "VALUATIONS-FX-AND-EXOTICS-TARN-TARGET"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Commodity forwards, listed futures and delivery/fixing state, Commodity spot-option Black pricing, exercise trees and Schwartz\u2013Smith simulation, Commodity business-day averaging and fixed-for-floating swaps, Commodity swaption discounted-forward averaging and annuity Black-76, Commodity Asian exact geometric and arithmetic moment matching, Commodity spread option Kirk approximation and leg risk, Asset Asian seasoning, exact geometric control and GBM/Heston alternatives, Asset barrier analytic, Monte Carlo and log-space PDE algorithms, Lookback extrema, continuous formulas and monitored GBM paths, Asset range-accrual digital-spread replication, GBM and quanto carry, Callable rate range-accrual HW1F projection and issuer LSMC, Snowball and inverse-floater coupon recursion and HW1F discounting, TARN target truncation, early redemption and HW1F term rates.",
-      "sha256": "c1b165643c0b973a68a7524fe5a29741a0ec5954e7098adcd855775408f5dd93"
+      "sha256": "72503f97486502cc1b9931158b1b00142fcbaa49f5a8033f92389d299b4b4434"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/range_accrual/metrics.rs",
@@ -586,7 +766,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-RANGE-ACCRUAL"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Asset range-accrual digital-spread replication, GBM and quanto carry.",
-      "sha256": "94403f5c34e8de1fd0f5959aa2219a04cc20402ffd500ec899bdcce7ba1478de"
+      "sha256": "e97d59810040232896076369ab5daf13d9b84efd4d20ec383bbcbe4f46f0d439"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/range_accrual/mod.rs",
@@ -595,7 +775,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-RANGE-ACCRUAL"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Asset range-accrual digital-spread replication, GBM and quanto carry.",
-      "sha256": "3e35d6632305673b15aa0c2be9ab978f6ea90a2a7b0424f5c24a8d2e5c208976"
+      "sha256": "534c3314ac04b246a7f3cf5156895326ae1306c87927a5cc3a8bfc79aa6d2620"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/range_accrual/pricer.rs",
@@ -604,7 +784,14 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-RANGE-ACCRUAL"
       ],
       "reason": "Implements Asset range-accrual digital-spread replication, GBM and quanto carry, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "978b83d8f8f48f3b2ccdc5651ab933e93d4fabfaa026435b8cf4df7d254c1c8f"
+      "sha256": "48b8fa4d09dc35ebd10238a25c1bb56a46e93dcfe7d3dcff5f8f498712ce08bd"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/range_accrual/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "6d8961be469abc3389ba6433776b0ad82ec4e762581407774569c117b49e83aa"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/range_accrual/types.rs",
@@ -613,7 +800,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-RANGE-ACCRUAL"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Asset range-accrual digital-spread replication, GBM and quanto carry.",
-      "sha256": "59b06f2d5d90368574b98cbe4749f907191c7e61c0978588411bae0df25647a1"
+      "sha256": "033e3cb826782381ddb4f58edd326f2cf0385d8bd8c85c72dc738a6c6da4d35b"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/snowball/metrics.rs",
@@ -622,7 +809,7 @@
         "VALUATIONS-FX-AND-EXOTICS-SNOWBALL-HW"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Snowball and inverse-floater coupon recursion and HW1F discounting.",
-      "sha256": "946f9e3a0c7762544c0f2439e3f52abf03f26331bace198f82fe0f96c67e1c88"
+      "sha256": "b1e3352629f043e4b7692b847d11229cdf03617972eeda1e3ae967d0191879d6"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/snowball/mod.rs",
@@ -631,7 +818,7 @@
         "VALUATIONS-FX-AND-EXOTICS-SNOWBALL-HW"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Snowball and inverse-floater coupon recursion and HW1F discounting.",
-      "sha256": "47bb21422c9cadd5c7ada896ecd9969cd2c128dddd3f9d13080cb6ca27def9bc"
+      "sha256": "3270cd2febcf63675ff1d31b6d1a211a774729b738c878667b0c8c9c70016143"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/snowball/pricer.rs",
@@ -640,7 +827,14 @@
         "VALUATIONS-FX-AND-EXOTICS-SNOWBALL-HW"
       ],
       "reason": "Implements Snowball and inverse-floater coupon recursion and HW1F discounting, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "e45253a4ef28abad3812124089ecefcd73faf5521b0885e6be7e33e02e352393"
+      "sha256": "cb4c19286b0ba2185a0245afcace595a6f93bb46a94cc0497cdb7ef20de8e3f6"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/snowball/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "97eb0314a3b21e70c0355b959f27307693eb4578d6e7abb97e3372857c11b989"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/snowball/types.rs",
@@ -649,7 +843,7 @@
         "VALUATIONS-FX-AND-EXOTICS-SNOWBALL-HW"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Snowball and inverse-floater coupon recursion and HW1F discounting.",
-      "sha256": "0017fc61b9a58c3ffbe60118ff8c9ec7f175f0e07c37ae889a4352c93ad3308b"
+      "sha256": "7ef3490ba78b0cbe5e9d1eed2bcda2fd4ae64b9f7750e8cfca9b59be2c548f43"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/tarn/metrics.rs",
@@ -658,7 +852,7 @@
         "VALUATIONS-FX-AND-EXOTICS-TARN-TARGET"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for TARN target truncation, early redemption and HW1F term rates.",
-      "sha256": "0cf5aefd2fb46d7a890e1bafe40f5784e1d5eba8a8ecd16b6c53251f9f92e3a6"
+      "sha256": "3a5df044fa6c36cf298297bb6f6ea943b2d577c4f66c5bde2a2293448f0799ef"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/tarn/mod.rs",
@@ -667,7 +861,7 @@
         "VALUATIONS-FX-AND-EXOTICS-TARN-TARGET"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in TARN target truncation, early redemption and HW1F term rates.",
-      "sha256": "c63d110f6e44da471f7b0145a213a1ab1e47be17a6642a989c1a0e78db041dec"
+      "sha256": "7856d982a017064f0013c33d5862d0c114c23269ca06b81c43d86d0c741844e2"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/tarn/pricer.rs",
@@ -676,7 +870,14 @@
         "VALUATIONS-FX-AND-EXOTICS-TARN-TARGET"
       ],
       "reason": "Implements TARN target truncation, early redemption and HW1F term rates, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "75ae993e0d8e44f839cc8fcabec6501fa8c22dc666090239bfde3367513cdf39"
+      "sha256": "f89a63e35ed3e637b1851c9a1953fce77d57c32bc5c197f1cd7c4380616a3549"
+    },
+    {
+      "path": "finstack-quant/valuations/exotics/src/exotics/tarn/tests/pricer.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "e2599b1505838e2240dd8a8d3e9152d852e70c471a82f36d3c8282ad38c8a50e"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/tarn/types.rs",
@@ -685,7 +886,7 @@
         "VALUATIONS-FX-AND-EXOTICS-TARN-TARGET"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for TARN target truncation, early redemption and HW1F term rates.",
-      "sha256": "412ef448088dc1df35d4251f9cafc58f20bcdb37125ead5ebb84fe920e29f532"
+      "sha256": "bd23baf7181c2635893b5169f5793f2cc3693ac924265b600ea441ec48f94645"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/family.rs",
@@ -706,7 +907,7 @@
         "VALUATIONS-FX-AND-EXOTICS-TARN-TARGET"
       ],
       "reason": "Registers concrete pricing engines, generic model keys, default MC constructor parameters and metric calculators; materially controls reachable methodologies.",
-      "sha256": "0c23664b7287b9b5fc9e3e6108897a72f79e2a9a6cb375faea5b5b8e566bb638"
+      "sha256": "d5082a4c0095521318a0bfb60155cd47755fc667578087a1d663680976874cb9"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/lib.rs",
@@ -744,7 +945,7 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Registers concrete pricing engines, generic model keys, default MC constructor parameters and metric calculators; materially controls reachable methodologies.",
-      "sha256": "7b0bb378f1dee0e867508ad43fa97e828ac9ca36d0eb8e99a1c8720c0cbc2b6b"
+      "sha256": "f34b699ed8b8d20ce43518783b35dd9ea2bbb300aa6e0073ea2c7d59d8a840c8"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_barrier_option/metrics.rs",
@@ -753,7 +954,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-BARRIERS"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX barrier monitoring, rebate state and analytic/Monte Carlo pricing.",
-      "sha256": "9c6f77f5e2b4852b507cb687ab37f3cf479e368a4c80ddc807738e26fa198cf7"
+      "sha256": "f2383f84a0fef5b6d8f6ddb545cbeceab8ac263c1d16ecb557bc4803e444dad2"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_barrier_option/mod.rs",
@@ -762,16 +963,48 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-BARRIERS"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX barrier monitoring, rebate state and analytic/Monte Carlo pricing.",
-      "sha256": "e1abc48eef256a4af655a3fb8f342dc1ad6de833df16dba45b695e8b5e26d11a"
+      "sha256": "270833c9fae88aea0ca4e9ee0727b8007011efe00607fcc34f8358702e8f8013"
     },
     {
-      "path": "finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs",
+      "path": "finstack-quant/valuations/fx/src/fx_barrier_option/pricer/analytical.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FX-AND-EXOTICS-FX-BARRIERS"
       ],
-      "reason": "Implements FX barrier monitoring, rebate state and analytic/Monte Carlo pricing, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "005224b1eac2ddbb8aa69a18a91eed974049b39870fcf7e117c18251f6ebf074"
+      "reason": "FX barrier option monitoring state, analytic reflection, and Monte Carlo pricer.",
+      "sha256": "e17d3199b525dbfd7be5ec29ff439ad11c239b98a40cb58a1e0184e13b7cade0"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_barrier_option/pricer/mc.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-FX-BARRIERS"
+      ],
+      "reason": "FX barrier option monitoring state, analytic reflection, and Monte Carlo pricer.",
+      "sha256": "d9ece194924879556ddc6bea2e40d3378c6f1cc14d509f42b27d3fcc581e017b"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_barrier_option/pricer/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "0b4f40b00f029d88e76ae347f83e1362b8d60a42f05d87de1a91cf324f9e2322"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_barrier_option/pricer/state.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-FX-BARRIERS"
+      ],
+      "reason": "FX barrier option monitoring state, analytic reflection, and Monte Carlo pricer.",
+      "sha256": "2e0056eeb53318652e69a1043c21e41319c97c61c7a04a018c339a4509268322"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_barrier_option/pricer/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "bcc4ab2ee878f44d92bf9ebac076d75cc6c038855bb5e6ae45409877017b915f"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_barrier_option/types.rs",
@@ -780,7 +1013,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-BARRIERS"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX barrier monitoring, rebate state and analytic/Monte Carlo pricing.",
-      "sha256": "d2d9a0b4df59261a61f5d0fa15ae60e1727493a7c776d1000956e50c6689eeb1"
+      "sha256": "d31eb22d8aed6fdadcd33b8a5c8336e08bbbfb62931f32dcd0aa9ce55a1fb8f8"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_digital_option/metrics.rs",
@@ -789,7 +1022,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DIGITAL"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX cash-or-nothing and asset-or-nothing digitals.",
-      "sha256": "a83116c369dfe973c50d1c84e7f8589effd95581e5aedc99379e00be0e0ca2e8"
+      "sha256": "02e11312f2e5da54573f4ab1a953fc29f7260c1e2d489c0c1c15fc53b00d31d0"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_digital_option/mod.rs",
@@ -798,7 +1031,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DIGITAL"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX cash-or-nothing and asset-or-nothing digitals.",
-      "sha256": "4eeca23fc7e5232100626a7b9d3ea005823053521b3612baad24976d7ca232a6"
+      "sha256": "96da95a108b947fc1ed09be02801e147d3c0d31c7e2c89ade36c45c00181c330"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_digital_option/pricer.rs",
@@ -807,7 +1040,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DIGITAL"
       ],
       "reason": "Implements FX cash-or-nothing and asset-or-nothing digitals, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "d9b19ce11741569e6224b20b6a8efac18092b1167e438fef42da30fb71b92bda"
+      "sha256": "261916032ac5f006571e6138a5c64143abc3b3c76446dfb588e545ade9442c10"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_digital_option/types.rs",
@@ -816,7 +1049,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DIGITAL"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX cash-or-nothing and asset-or-nothing digitals.",
-      "sha256": "a92858a28e94acaa3dd874bfc69c0a0b868165a7e0e43de92970ab609f8feb74"
+      "sha256": "029215f610906ba90dfad44f26aae22ddbb084a09b194168bd310d4a26e4a2b2"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_forward/metrics.rs",
@@ -825,7 +1058,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "6133d2a05074ad181ce298a8e4db3e21e72c109fc90d30d95c1d88cb1d75c7e8"
+      "sha256": "1de9b7c87e68d7929868754cd8d9f5da0a61f350d362e90bc3ddcc428d674085"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_forward/mod.rs",
@@ -834,7 +1067,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "4ee18af95788e90ef6e04692bc30dd6ae3a6d803618d1baab69582038dc7f748"
+      "sha256": "a1ba000918a3f18ea994d191be59ebe1ee51bd12a36db8efa22d9c1414b32d3a"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_forward/types.rs",
@@ -843,7 +1076,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "dedc048e62be193569bbc7bf51ae442a6bf0d6fa8913491f9651c3aa24f17ec6"
+      "sha256": "9ae78a2a76f7f784b4fcdde411713f52c3bf9c3cac2b57a729b208cc0809d255"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_future/metrics.rs",
@@ -852,7 +1085,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-LISTED-CONTRACTS"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX listed futures and futures-option delegation.",
-      "sha256": "55da2600ef46038a18fd711cad2f5f1b2a38fb4c4843cb9b64a4e9300a2f2fe4"
+      "sha256": "ae87391476a7a242daf9d0c7b0b1f7d1bb6920db9aa3be098cbaee5a9504c222"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_future/mod.rs",
@@ -861,7 +1094,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-LISTED-CONTRACTS"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX listed futures and futures-option delegation.",
-      "sha256": "3dfda8a556d069a32bd8122f01e06596b9515cbd0b59301aa061164c3603adfb"
+      "sha256": "e886655b1e7ba22d1dfd99618e3e42c78d41602e98b80ceb43aea27d69d979e5"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_future/types.rs",
@@ -870,7 +1103,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-LISTED-CONTRACTS"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX listed futures and futures-option delegation.",
-      "sha256": "3616149507f252a812d6d384fd558dba2cb270804e825facca9de6f19e881496"
+      "sha256": "a6488be0b5bdaa211687b67c98d1a7edd428745cc6181024924626cbe137253e"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_future_option.rs",
@@ -879,7 +1112,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-LISTED-CONTRACTS"
       ],
       "reason": "Instantiates the shared listed futures-option macro, selecting its contract/pricing/risk semantics for this family; not generated output.",
-      "sha256": "4a04ecf82deb55c8a3dec166386d30678606077a8950083970fa794a107a4f29"
+      "sha256": "39bf125eabf5ab7a369a9cc15476d259266e0d7bf1abd548d031d269f3fe8efa"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_option/metrics/delta_conventions.rs",
@@ -888,7 +1121,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX European option valuation, implied volatility and delta conventions.",
-      "sha256": "f93d7fb03fea7312c8c1b96000cc397208a059ff503c9a90f9ef9eb712b61579"
+      "sha256": "fec3f25418c080a3e0abad4c286069c30864ed631d1705364e510fd38432b63c"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_option/metrics/mod.rs",
@@ -897,7 +1130,21 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX European option valuation, implied volatility and delta conventions.",
-      "sha256": "c0bb307b0789a96c5d2a4368cd5921a7d5a3a7df15bae59b22fd5473d7034e34"
+      "sha256": "8836f6223b3b2349c8e75f5a186a77c0a7b6c919d5302c20dd605ffc156626e4"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_option/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "cd8a43c770db061b60cb50dfafab40ee6337469f611a922c20b9ac7fafe87a54"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_option/metrics/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "f8b1c6be23b8116d0fcf5d93be1d97513042125d976675571b7887971b7b975a"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_option/mod.rs",
@@ -906,7 +1153,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX European option valuation, implied volatility and delta conventions.",
-      "sha256": "151a3d82f5ff5b0b1b6c6e90645c070be92299f8de2c4fd4deb0da53e8feb522"
+      "sha256": "2c8817415c6d9829b4c78ba6bc75380d5defe520cffa45b8a103a074ac2001be"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_option/pricer.rs",
@@ -915,7 +1162,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
       ],
       "reason": "Implements FX European option valuation, implied volatility and delta conventions, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "e726ca6d0d6346f339b5b21de5c2c85c2837178fc51dbccca9b0077a727b1fff"
+      "sha256": "d9a6077196fa34a260f6be6f19fa648714c78c1dae78ae388481af38020a16bf"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_option/types.rs",
@@ -924,7 +1171,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX European option valuation, implied volatility and delta conventions.",
-      "sha256": "86abc2003fd5c4dd636ce8af605177e5733bff5f8c9226d7aad472c9b4421f46"
+      "sha256": "f9abb0ace7b8afcb27beb57d5940883f20caa4dbaf7981aab39372f504c12702"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_spot/metrics.rs",
@@ -933,7 +1180,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "fccba168ba566f383340be30d4b56c54ce8acd059f4018ffaf0faff1c9864887"
+      "sha256": "ec601a2955345e79ce00239f3ee851eb2fe0b2f8f331a76e8bca7de90e36337c"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_spot/mod.rs",
@@ -942,7 +1189,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "c9b0cf2712da8952d442a60181399bcaa3d3feaab93b8a99595a7b3140f20825"
+      "sha256": "7b727563a3ad5293643dc5958345132f81061ad25fc962a8dd32279345c4dded"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_spot/types.rs",
@@ -951,7 +1198,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "40614d691b0587430dfae2b2bc5dfefcfa907ea55f7e157c913c888572ddbd0c"
+      "sha256": "94a9be40219f17acc140495db2c9c38a2990c7ad8eded0f7ad370c49cff37399"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_swap/metrics/ir01.rs",
@@ -960,7 +1207,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "6a917225723366bc9262ad26483c49a425f27a086332c1c4b8a147ef63f17cc3"
+      "sha256": "502daa8a841a3668a8a1bb189f566d53cce839e8e239c0e5d58c42b796ec6c86"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_swap/metrics/mod.rs",
@@ -969,7 +1216,14 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "a08c1f6b4b02451dd81240a946fb1bb6720b8e302a0f106dbb33b2e7227cb4a3"
+      "sha256": "74e00e6397adb4c0420348036d4efb08e2477ca0bf7ac6a62aee33413dc2a045"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_swap/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "8e81ed11bae5f8f75ce4405940ffba8c2a251446310dc7f5c2d98290956bce83"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_swap/mod.rs",
@@ -978,7 +1232,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "103b7ca36189dae405cd07b6a51e7366d3a612dfbd216948ae2fa07b6062017d"
+      "sha256": "ccad9be2b654f939fd319ce9daddd3b68ad17b64b90c30f91c0f03ca714e0a07"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_swap/pricing_helper.rs",
@@ -987,7 +1241,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Implements FX cash positions, covered-interest-parity forwards and two-leg swaps, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "3c0a76ee68e8d11d731984c19e2d2276e483c354930859873ff6e95c31dd5dd5"
+      "sha256": "46d6051a6a397574e9e806586850f2b7c15d1a8b401ec8612ca15f9455e4510b"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_swap/types.rs",
@@ -996,7 +1250,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX cash positions, covered-interest-parity forwards and two-leg swaps.",
-      "sha256": "7a068e181d9a991ebcdb67c3a0164602b453cfe7199c1bd35915a2cebfb39ba5"
+      "sha256": "07be0109230d5ad84bcff812a1cc997f2873bbbadc38672fac46c39dd814d48a"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_touch_option/metrics.rs",
@@ -1005,7 +1259,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-TOUCH"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX one-touch/no-touch probabilities and payout timing.",
-      "sha256": "02005f950e0ec7d0f747e343357d583e699f0906b2c8e6ff3d50bb2dcdeca657"
+      "sha256": "26c2db10462a616696cd8332667dc72a05fa2803e787e2a6b4e2b5fec09927f5"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_touch_option/mod.rs",
@@ -1014,7 +1268,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-TOUCH"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX one-touch/no-touch probabilities and payout timing.",
-      "sha256": "a3724f10bb2e5b0e3a636b54ed4fc83bfbf724cedeabc7f980915512b697e2a7"
+      "sha256": "8f704549fd0afb9ed4cf11662f75ee2effc101ee97788677e7b1b622e247a419"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_touch_option/pricer.rs",
@@ -1023,7 +1277,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-TOUCH"
       ],
       "reason": "Implements FX one-touch/no-touch probabilities and payout timing, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "d285a2b6493efcb021d557d4f715d14d79ee3fb8eeff2c642461e3edb1e7d50c"
+      "sha256": "d3e90f5baa7fffbff3e601dd03097438db6ba00a55be7427c70949123fd81333"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_touch_option/types.rs",
@@ -1032,7 +1286,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-TOUCH"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX one-touch/no-touch probabilities and payout timing.",
-      "sha256": "4c9a7b95996e5f60bec49012315fc0deba2888e556e66668f755c1a61c139f3d"
+      "sha256": "446c41c64b3628313a4d4c3b98b34371dc96ca7347a8f559d0d350492d4b3976"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_variance_swap/metrics.rs",
@@ -1041,7 +1295,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VARIANCE"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for FX variance swap observation estimator and smile-based forecast.",
-      "sha256": "f628a591dc88b9993d1c68f861292db1d8cbdeb134a05519e4e0429a4bb4ab18"
+      "sha256": "5ae2d638389be7d71741218e9312cb95d9c771586da643264bc02ff5da03ccad"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_variance_swap/mod.rs",
@@ -1050,16 +1304,39 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VARIANCE"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX variance swap observation estimator and smile-based forecast.",
-      "sha256": "ec65d550b4fba55719198ef33104b8e1cc500a2140c765347f75b209bb6ab388"
+      "sha256": "a8fa95d633e7d00861a0e5a152b3cb98f1303cc85f78252b97d1b17510519e71"
     },
     {
-      "path": "finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs",
+      "path": "finstack-quant/valuations/fx/src/fx_variance_swap/pricer/engine.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FX-AND-EXOTICS-FX-VARIANCE"
       ],
-      "reason": "Implements FX variance swap observation estimator and smile-based forecast, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "c1c84a3a1ace110f65b9defdb5f6dec2a912428c4b3d056f3a40d1dcfa8de70b"
+      "reason": "FX variance swap observation engine and smile-strip variance replication.",
+      "sha256": "d6b5d4bc8e23436f51c941224c92b5806a396ec8f28aea63df3b554450cf68a3"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_variance_swap/pricer/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "78a505d8921222a91d5b24410a9e75705b0c6712efc1fe56a5e3824718895fe7"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_variance_swap/pricer/replication.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-FX-VARIANCE"
+      ],
+      "reason": "FX variance swap observation engine and smile-strip variance replication.",
+      "sha256": "0e73de57cf0db2dab2a5d7ee56e76cc481b2009e4fb6cc2dd9e9177db996ec83"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/fx_variance_swap/pricer/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "f2ec14e46f07141e6c592e8ccb8b2a725e23333a8f7d05083ea42cea16615d9c"
     },
     {
       "path": "finstack-quant/valuations/fx/src/fx_variance_swap/types.rs",
@@ -1068,7 +1345,7 @@
         "VALUATIONS-FX-AND-EXOTICS-FX-VARIANCE"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for FX variance swap observation estimator and smile-based forecast.",
-      "sha256": "f3c02f85e530470f8d99e54c420f10f8f0b28f8a7f16037a0663a2f4e3cbfc2e"
+      "sha256": "4468b2e00ff419427a9ab0f4c0d23e0bbe6435a916efb5298f8aa2321514681b"
     },
     {
       "path": "finstack-quant/valuations/fx/src/lib.rs",
@@ -1085,7 +1362,60 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in FX cash positions, covered-interest-parity forwards and two-leg swaps, NDF quote direction, fixing transition and settlement value, FX listed futures and futures-option delegation, FX European option valuation, implied volatility and delta conventions, FX cash-or-nothing and asset-or-nothing digitals, FX barrier monitoring, rebate state and analytic/Monte Carlo pricing, FX one-touch/no-touch probabilities and payout timing, FX variance swap observation estimator and smile-based forecast, Quanto option drift adjustment, fixed conversion and correlation risk.",
-      "sha256": "2443648f24d55341d1dbbc14312fcee02caa4c18617691da7f50ed6d5771e603"
+      "sha256": "bc6c2f0ddae4b2d122a1943c2a76012524458cde81c6ffb0e1904d4f89b63189"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/market_inputs/forward.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP",
+        "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
+      ],
+      "reason": "Shared FX forward, option market-input, and analytical Greek helpers.",
+      "sha256": "73faa341096a4af54a0786a0b4736a299479ffff48b29e362d31ebc59912949d"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/market_inputs/greeks.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP",
+        "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
+      ],
+      "reason": "Shared FX forward, option market-input, and analytical Greek helpers.",
+      "sha256": "513bd49506ade1c51b118d8585c6b2d23020b80639722ebea3001ecc4a07d67c"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/market_inputs/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "5fa62da515d9dc439713259d37cd4f4668914e125f4bdecc6a7b2537840f6723"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/market_inputs/option.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP",
+        "VALUATIONS-FX-AND-EXOTICS-FX-VANILLA-DELTA"
+      ],
+      "reason": "Shared FX forward, option market-input, and analytical Greek helpers.",
+      "sha256": "c57eed78f3c5c86d4815c51c2a2e2a396f8e7e92640e5732746e5f3c14e351f5"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/market_inputs/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "2bde0d6b1236aadd5a0a858505acbf47a89c974fcc962408ba4cd1bff4f17599"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/ndf/conventions.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-NDF-FIXING-SETTLEMENT"
+      ],
+      "reason": "Non-deliverable forward fixing conventions and settlement pricer.",
+      "sha256": "f05537ad963e521921e4b85689c4e7f9ae7f30047fac36b429b58ad50d0bb53c"
     },
     {
       "path": "finstack-quant/valuations/fx/src/ndf/metrics/mod.rs",
@@ -1094,7 +1424,14 @@
         "VALUATIONS-FX-AND-EXOTICS-NDF-FIXING-SETTLEMENT"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for NDF quote direction, fixing transition and settlement value.",
-      "sha256": "3ac19afe0fdaf6d9db39efc83f9251a5bd21035db3411d19011650ed64888aee"
+      "sha256": "13508e515e302b4d54351f5624a5185e351ccd5a8006c546929c1c96e0e0e300"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/ndf/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "f072ae7b61d3acd37cf1b3891e5cb79565babc40995e3648b414a7f679a9051c"
     },
     {
       "path": "finstack-quant/valuations/fx/src/ndf/metrics/tests.rs",
@@ -1103,7 +1440,7 @@
         "VALUATIONS-FX-AND-EXOTICS-NDF-FIXING-SETTLEMENT"
       ],
       "reason": "Only NDF metric test fixtures/assertions: quotation-direction FX01 and observed-fixing behavior; no production calculation.",
-      "sha256": "11598c37fd47e5a2036e8d31bf478e7f5b0f5e1a95ae2eceabbf2944bf418c2f"
+      "sha256": "f8c39a87c67c0e2a230a0288d320c2a6e9d6f19e8a1db4963eee5e6e89f2dade"
     },
     {
       "path": "finstack-quant/valuations/fx/src/ndf/mod.rs",
@@ -1112,7 +1449,23 @@
         "VALUATIONS-FX-AND-EXOTICS-NDF-FIXING-SETTLEMENT"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in NDF quote direction, fixing transition and settlement value.",
-      "sha256": "1e3f1533d8ef00f79340dfe0466e7120c47ffb1f6313ef587b2e81b6ad1a64c6"
+      "sha256": "884866b71d7c57b2f2a9725de9ff3fb41840b49ab15d23d7f44beb513b2eef55"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/ndf/pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FX-AND-EXOTICS-NDF-FIXING-SETTLEMENT"
+      ],
+      "reason": "Non-deliverable forward fixing conventions and settlement pricer.",
+      "sha256": "c07ead30b57a59c9d89b3859297f2bc8ea4f10994bb57547a4dce3051aea020b"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/ndf/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for FX, commodity, and exotic instrument pricing and metrics.",
+      "sha256": "38b219f0baca1dcc9c84d90a50604cb8937b48ee4bcc29f87b927783cc56b32c"
     },
     {
       "path": "finstack-quant/valuations/fx/src/ndf/types.rs",
@@ -1121,7 +1474,7 @@
         "VALUATIONS-FX-AND-EXOTICS-NDF-FIXING-SETTLEMENT"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for NDF quote direction, fixing transition and settlement value.",
-      "sha256": "a419715d6afd2d269c7e7cb7e0e4630efc1c948ffa0706f039136e037db5cbc0"
+      "sha256": "664d965806f7e6c8ad4350c31ff693ff35597f28bab92bd61cfe4f2bfde8d642"
     },
     {
       "path": "finstack-quant/valuations/fx/src/quanto_option/metrics/correlation01.rs",
@@ -1130,7 +1483,7 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Quanto option drift adjustment, fixed conversion and correlation risk.",
-      "sha256": "06b600e431b2a25071c89a162dd1a12955f47ec43556143979c88efb3ed757c6"
+      "sha256": "e9a9b35d2edede4c7d07de572e4f8801863307a5c27878e4c188a788a83647e3"
     },
     {
       "path": "finstack-quant/valuations/fx/src/quanto_option/metrics/fx_vega.rs",
@@ -1139,7 +1492,7 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Quanto option drift adjustment, fixed conversion and correlation risk.",
-      "sha256": "e258802f4c5bd4ae7a2458f699a46592ea93ac52232a628498ba60deb3547e33"
+      "sha256": "9a8ad6ab0657baf46dd5c0bd94019176c1362925bdf92c8cba07b28acbc8e273"
     },
     {
       "path": "finstack-quant/valuations/fx/src/quanto_option/metrics/mod.rs",
@@ -1148,7 +1501,14 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Metric calculation or calculator selection and bump/sign/unit conventions for Quanto option drift adjustment, fixed conversion and correlation risk.",
-      "sha256": "d0336611dba11adf1b5ff5e22e8809fe78fd44d711c5581d41697a7d5bcb6966"
+      "sha256": "d2079c522ea94a15b6a50b01be0d4d92478bd17d09cee371187cbef137ea44ef"
+    },
+    {
+      "path": "finstack-quant/valuations/fx/src/quanto_option/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for FX, commodity, or exotic instruments.",
+      "sha256": "b608708b47ae27cf1d025c46ff5318a7f70bc1c1ce78fb9abaf5bc5e191024a7"
     },
     {
       "path": "finstack-quant/valuations/fx/src/quanto_option/mod.rs",
@@ -1157,7 +1517,7 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Module declarations, public reexports and explanatory/example documentation only; inspected for executable financial defaults. Owning behavior is documented in Quanto option drift adjustment, fixed conversion and correlation risk.",
-      "sha256": "afab74eb3ce7771c22c8ae0d20fc8c5abfa8af34344c48f6c93b26773c5b473c"
+      "sha256": "7acee27f4af90ff656bf6854826b35216ee7738a484019503e1bd2ccd0986b82"
     },
     {
       "path": "finstack-quant/valuations/fx/src/quanto_option/pricer.rs",
@@ -1166,7 +1526,7 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Implements Quanto option drift adjustment, fixed conversion and correlation risk, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "91b693f6ed973cc002e432488fed7a49e32d1977cec16e40f31b133e2a94d2f9"
+      "sha256": "c1ce179f7f1dfbcaa9587d5cc5f99f6974382c833006e3f5dae6f6a71240ec03"
     },
     {
       "path": "finstack-quant/valuations/fx/src/quanto_option/types.rs",
@@ -1175,16 +1535,7 @@
         "VALUATIONS-FX-AND-EXOTICS-QUANTO-DRIFT"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Quanto option drift adjustment, fixed conversion and correlation risk.",
-      "sha256": "e2c5047a209fb45beedbba55d12c54705a9e1767dbb1cb6c56112929b1a5f720"
-    },
-    {
-      "path": "finstack-quant/valuations/fx/src/shared.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP"
-      ],
-      "reason": "Implements FX cash positions, covered-interest-parity forwards and two-leg swaps, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "a555f0160fb0dba5a6707fec7a957f23d544b822b027b023a72d79a9a52a4914"
+      "sha256": "b1c6b602cf310f3c783730b686527dd4942bd5b97f62eefaa01e3446da29cbc8"
     }
   ]
 }

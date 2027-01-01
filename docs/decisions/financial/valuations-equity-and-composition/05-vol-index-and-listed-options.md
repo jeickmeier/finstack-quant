@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-05`.
 - **Decision status:** Accepted 2026-11-14 — complete volatility-index futures and listed futures-option package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Source and primary venue rules inspected. Independent futures-point risk, unpaid variation, option quote and exercise-versus-clearing arithmetic checked. Venue, runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked volatility-index futures and listed futures options
 
@@ -147,14 +147,10 @@ Qualify actual contract mapping, mark/settlement phases, model basis,
 exercise, delivered lots, venue cash and native/host consumers. Repository
 runtime and host suites remain unrun.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/equity/src/vol_index_future/`. `VolIndexFuture` requires an explicit `discount_curve_id`, exposes `Dv01` alongside quote-point delta, and matches QuantLib goldens (`vix_future_sep26_quantlib.json`, `vix_future_call_aug26_quantlib.json`).
+
 ## Follow-up tracking
 
-Pending decisions, implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/equity/src/vol_index_future/types.rs)
-- [metrics.rs](../../../../finstack-quant/valuations/equity/src/vol_index_future/metrics.rs)
-- [equity_future_option.rs](../../../../finstack-quant/valuations/equity/src/equity_future_option.rs)
-- [vol_index_future_option.rs](../../../../finstack-quant/valuations/equity/src/vol_index_future_option.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

@@ -1,8 +1,8 @@
 # VALUATIONS-STRUCTURED-CREDIT-10: Reinvestment, reserves and hedge cash accounts
 
 - **Decision status:** Accepted 2026-11-15 — complete reinvestment, reserve uses and earnings, accumulation, dated hedge cash and conservation package.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent purchase, account conservation, hedge timing and ranked cash calculations checked. Production pricing, contract and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
@@ -121,14 +121,17 @@ Supported alternatives are no reinvestment, explicit new-cohort assumptions, and
 - [structured_credit/pricing/simulation_engine/hedges.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/hedges.rs)
 - [structured_credit/pricing/simulation_engine/conservation.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/conservation.rs)
 - [structured_credit/types/hedges.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/hedges.rs)
-- [structured_credit/types/pool.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool.rs)
+- [structured_credit/types/pool.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/mod.rs)
 - [structured_credit/types/waterfall/rules.rs](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/waterfall/rules.rs)
 
 Existing evidence: [structured_credit/unit/reinvestment_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/reinvestment_tests.rs); [structured_credit/unit/reserve_rules_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/reserve_rules_tests.rs); [structured_credit/unit/hedge_swap_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/hedge_swap_tests.rs); [structured_credit/unit/funding_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/funding_tests.rs). These are behavior/formula/invariant tests; no test was rerun for this audit. Where only a test location was inspected, no independent reference validation is claimed.
 
 Cash conservation does not prove the assumed reinvestment prices or hedge economics.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/structured-credit/src/` and Python/WASM bindings to implement the accepted contract above. Rust structured-credit tests, synthetic reference goldens (`goldens/data/valuations/structured_credit_refs.json`), and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [structured-credit follow-ups](../FOLLOW_UPS.md#structured-credit).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#structured-credit).

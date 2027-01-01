@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-03: PV selection, quote pinning, discounting and fractional recovery of par
 
 **Decision status:** Accepted — complete checked bond PV selection and fractional recovery of par package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-**Validation status:** Source, published references and independent arithmetic reviewed. Runtime, market, model and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 > **Amended 2026-12-22 (owner).** A quoted OAS is the bond's whole spread over
@@ -212,8 +212,8 @@
    before implementation or market accuracy claims.
    [Spread and credit risk](16-spread-credit-risk.md),
    [default risk](17-default-risk.md),
-   [Python quote surface](../../../../finstack-quant-py/src/bindings/valuations/bond_quotes.rs)
-   and [WASM quote surface](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs).
+   [Python quote surface](../../../../finstack-quant-py/src/bindings/valuations/instruments/bond_quotes.rs)
+   and [WASM quote surface](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/mod.rs).
 
 ## Observed behavior
 
@@ -273,7 +273,10 @@ Owning code: [native dispatch](../../../../finstack-quant/valuations/fixed-incom
   zero even though a new local hazard of .1 gives conditional
   survival about .904837418.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fixed-income/src/bond/` and Python/WASM bindings to implement the accepted contract above. Rust bond unit/integration tests, QuantLib, Bloomberg, and published reference goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).

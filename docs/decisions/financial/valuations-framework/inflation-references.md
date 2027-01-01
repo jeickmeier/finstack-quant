@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-17 — Inflation lag, publication availability, and reference-index interpolation
 
 - Decision status: **Accepted — complete checked inflation references and information dates package, 2026-11-14**.
-- Implementation status: **Observed, with reconciliation pending** across shared inflation reference resolution, product and calibration routes, effective-rate helpers, and hosts.
-- Validation status: Source and selected primary references inspected. Independent bounded date, publication, indexation and effective-rate examples checked. Runtime, calibration, product and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked inflation references and information dates
@@ -272,7 +272,10 @@ apply explicit contractual lag/weights once. The observed fallback above is not
 adopted. Record11 was accepted on **2026-11-08** with reconciliation and
 qualification pending. Product and model choices beyond this record's accepted scope retain their own status.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

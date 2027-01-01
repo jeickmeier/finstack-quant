@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-15`.
 - **Decision status:** Accepted 2026-11-14 — complete equity variance swap observation, forecasting, settlement and risk package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Independent interval forecast, forward-start, sensitivity and unit-conversion checks completed. Production pricing, market source, strip tails, risk and host qualification remain pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked equity variance swap pricing and risk
 
@@ -172,13 +172,10 @@ Replication is finite-strike and surface-dependent; its vega metric is an aggreg
 Production pricing, history and smile qualification, model and
 tail error, risk and host validation remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/equity/src/`, `finstack-quant/valuations/src/instruments/`, and Python/WASM bindings to implement the accepted contract above. Rust equity/composition tests, QuantLib goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [types.rs](../../../../finstack-quant/valuations/equity/src/variance_swap/types.rs)
-- [pricer.rs](../../../../finstack-quant/valuations/equity/src/variance_swap/pricer.rs)
-- [metrics.rs](../../../../finstack-quant/valuations/equity/src/variance_swap/metrics.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

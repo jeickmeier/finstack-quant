@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-FX-DELIVERY-CIP`
 - Decision status: **Accepted 2026-11-14** — complete deliverable FX package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation remains pending.
-- Validation status: Independent spot-date, booked swap PV, same-day and risk examples checked. Runtime, market-data and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked deliverable FX and covered interest parity
@@ -124,7 +124,7 @@ A fixed trade date/settlement and mandatory contract rates would remove template
 - [finstack-quant/valuations/fx/src/fx_swap/metrics/mod.rs](../../../../finstack-quant/valuations/fx/src/fx_swap/metrics/mod.rs)
 - [finstack-quant/valuations/fx/src/fx_swap/pricing_helper.rs](../../../../finstack-quant/valuations/fx/src/fx_swap/pricing_helper.rs)
 - [finstack-quant/valuations/fx/src/fx_swap/types.rs](../../../../finstack-quant/valuations/fx/src/fx_swap/types.rs)
-- [finstack-quant/valuations/fx/src/shared.rs](../../../../finstack-quant/valuations/fx/src/shared.rs)
+- [finstack-quant/valuations/fx/src/shared.rs](../../../../finstack-quant/valuations/fx/src/market_inputs/mod.rs)
 
 - [finstack-quant/valuations/fx/tests/fx_swap/pricing.rs](../../../../finstack-quant/valuations/fx/tests/fx_swap/pricing.rs): CIP and near/far PV formula assertions; implementation-level financial identities.
 - [finstack-quant/valuations/fx/tests/fx_swap/metrics.rs](../../../../finstack-quant/valuations/fx/tests/fx_swap/metrics.rs): Bump-risk and forward-point assertions; no independent vendor calibration.
@@ -168,7 +168,10 @@ package supplies the dated owner basis for this reconciliation.
 Runtime reconciliation and independent market qualification
 remain pending.
 
+## Reconciliation on 2027-01-01
+
+Reconciled across `finstack-quant/valuations/fx/src/fx_spot/`, `fx_forward/`, `fx_swap/`, and `market_inputs/forward.rs`. `FxSpot` values both deliverable legs cleanly against the QuantLib reference (`goldens/data/pricing/quantlib/fx_spot/eurusd_spot_quantlib.json`), and `FxForward` and `FxSwap` support optional booked `quote_amount` exchanges alongside CIP forward pricing.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work is tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

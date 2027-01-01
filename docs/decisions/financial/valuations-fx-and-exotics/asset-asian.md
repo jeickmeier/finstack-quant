@@ -2,8 +2,8 @@
 
 - Record: `VALUATIONS-FX-AND-EXOTICS-ASSET-ASIAN`
 - Decision status: **Accepted 2026-11-14** — complete asset Asian fixing, dated carry, pricing, simulation, settlement and risk package.
-- Implementation status: **Observed** in the owning paths below. Reconciliation to the accepted contract is pending.
-- Validation status: Independent dated carry, Asian premium, arithmetic approximation, control-variate and horizon calculations checked. Runtime, market data, simulation and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for asset Asian pricing and settlement
@@ -154,7 +154,7 @@ Exact geometric is supported; arithmetic MC is supported at computational cost. 
 
 - [finstack-quant/valuations/exotics/src/exotics/asian_option/heston_mc_pricer.rs](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/heston_mc_pricer.rs)
 - [finstack-quant/valuations/exotics/src/exotics/asian_option/metrics.rs](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/metrics.rs)
-- [finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs)
+- [finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/mod.rs)
 - [finstack-quant/valuations/exotics/src/exotics/asian_option/types.rs](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/types.rs)
 
 Delegated implementation dependencies:
@@ -166,7 +166,10 @@ The original audit inspected source and inline assertions. The independent calcu
 
 Canonical reference index. [Kemna Vorst](../../../REFERENCES.md#kemna-vorst-1990), [Turnbull Wakeman](../../../REFERENCES.md#turnbull-wakeman-1991), [Andersen QE](../../../REFERENCES.md#andersen-2008-heston-qe), [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo).
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/fx/src/`, `finstack-quant/valuations/exotics/src/`, and Python/WASM bindings to implement the accepted contract above. Rust FX/exotics tests, QuantLib and boundary goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked in the
-[FX, commodity and exotic follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#fx-commodities-and-exotics).

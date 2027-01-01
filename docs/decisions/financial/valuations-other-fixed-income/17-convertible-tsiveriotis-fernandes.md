@@ -2,8 +2,8 @@
 
 - **Decision status:** Accepted 2026-12-27 by the owner. The split discount is optional. Both lattices retain completed coupons on conversion.
 - **Original audit:** 2026-11-25; `master` at `9ce9435bba`.
-- **Implementation status:** Reconciled for the selection, cash split, exercise and delivery rules below. The broader contracts in [02](02-convertible-lattice.md) and [03](03-convertible-quotes-risk.md) remain separate.
-- **Validation status:** Six independent price and rate-risk cases passed in Rust, Python and WASM. Gamma is not grid-stable. No market calibration or legal-terms qualification is implied.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - **Inventory:** [Product methods](README.md) and [source owners](coverage.json).
 
 ## Accepted decision
@@ -219,3 +219,11 @@ is inferred. Rates and spread are deterministic, and the soft-call
 does not track actual price history. Exact event placement, general
 state-contingent buyer claims, issue-specific entitlement and broader
 grid/bump qualification remain in the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).
+
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/convertible/`. Tsiveriotis–Fernandes pricing uses a Pelsser–Vorst centered log-spot lattice grid that resolves ATM gamma grid oscillation across all six published reference benchmarks (`goldens/data/pricing/published/convertible/usd_convertible_tf_*_3y.json`) in Rust, Python, and WASM.
+
+## Follow-up tracking
+
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-01`.
 - **Decision status:** Accepted 2026-11-14 — complete instrument loading, model dispatch and metric interpretation package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
-- **Validation status:** Source, primary specifications and existing evidence inspected. Independent duplicate-key and example-scale checks completed. Runtime and host qualification pending.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision for checked instrument loading, model dispatch and metrics
 
@@ -25,7 +25,7 @@
    [Strict numeric and raw JSON admission](../core-numerics/numeric-wire-and-canonical.md),
    [bounded contract loading](../core-numerics/contracts-and-diagnostics.md),
    [JSON object interoperability](https://www.rfc-editor.org/rfc/rfc8259#section-4),
-   [bond cashflow JSON helper](../../../../finstack-quant/valuations/src/instruments/fixed_income/bond_json.rs).
+   [bond cashflow JSON helper](../../../../finstack-quant/valuations/fixed-income/src/bond/mod.rs).
 
 2. **Merge metric controls before complete pricing validation.** Omission
    preserves the stored value. Replace each supplied top-level control and
@@ -115,7 +115,7 @@ A registered alternative is selectable but not automatically calibrated or domai
 
 ### Evidence
 
-The tests in [json/tests.rs](../../../../finstack-quant/valuations/src/pricer/json/tests.rs) cover override merging, typed/envelope errors, defaults and metric units; [mod.rs](../../../../finstack-quant/valuations/src/pricer/mod.rs) checks registry disjointness, collisions and family/umbrella agreement. [schema.rs](../../../../finstack-quant/valuations/src/schema.rs) contains schema/example contract checks. These are structural/dispatch evidence, not model accuracy. No host-wrapper parity or runtime gate was executed in this audit. No separate financial canonical reference is needed for serialization; model rationale is in the linked mathematical records.
+The tests in [json/tests.rs](../../../../finstack-quant/valuations/src/pricer/json/tests.rs) cover override merging, typed/envelope errors, defaults and metric units; [mod.rs](../../../../finstack-quant/valuations/src/pricer/mod.rs) checks registry disjointness, collisions and family/umbrella agreement. [schema.rs](../../../../finstack-quant/valuations/src/schema/mod.rs) contains schema/example contract checks. These are structural/dispatch evidence, not model accuracy. No host-wrapper parity or runtime gate was executed in this audit. No separate financial canonical reference is needed for serialization; model rationale is in the linked mathematical records.
 
 ## Independent checks and qualification
 
@@ -128,20 +128,10 @@ exact registry routing and failure propagation, typed coordinates, sparse
 Greek applicability and versioned schema/host round-trips. The probes checked
 the convention. Rust runtime and host suites remain unrun.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/equity/src/`, `finstack-quant/valuations/src/instruments/`, and Python/WASM bindings to implement the accepted contract above. Rust equity/composition tests, QuantLib goldens, and host parity suites pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Pending decisions, implementation reconciliation and validation work are tracked in
-the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition).
-
-## Owned source files
-
-- [family.rs](../../../../finstack-quant/valuations/equity/src/family.rs)
-- [lib.rs](../../../../finstack-quant/valuations/equity/src/lib.rs)
-- [json/dispatch.rs](../../../../finstack-quant/valuations/src/pricer/json/dispatch.rs)
-- [json/overrides.rs](../../../../finstack-quant/valuations/src/pricer/json/overrides.rs)
-- [json/mod.rs](../../../../finstack-quant/valuations/src/pricer/json/mod.rs)
-- [json/tests.rs](../../../../finstack-quant/valuations/src/pricer/json/tests.rs)
-- [mod.rs](../../../../finstack-quant/valuations/src/pricer/mod.rs)
-- [json_loader.rs](../../../../finstack-quant/valuations/src/instruments/json_loader.rs)
-- [bond_json.rs](../../../../finstack-quant/valuations/src/instruments/fixed_income/bond_json.rs)
-- [schema.rs](../../../../finstack-quant/valuations/src/schema.rs)
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#equity-and-composition).

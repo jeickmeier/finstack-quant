@@ -2,8 +2,8 @@
 
 - ID: VALUATIONS-RATES-14-INFLATION-OPTIONS
 - Decision status: **Accepted — complete checked inflation option cashflows, expiry and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
-- Validation status: Source, published references and independent arithmetic reviewed. Runtime, market and host qualification pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -203,7 +203,7 @@ Publication-expiry quoting is supported as an explicit alternative to reference-
 ## Evidence
 
 - [Inflation option implementation](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/types.rs) and [model adapter](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/pricer.rs): information expiry, deterministic proxy and kernel dispatch.
-- [Inflation option metrics](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/mod.rs) and [inflation01](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/inflation01.rs): selected bump/reprice channels.
+- [Inflation option metrics](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/mod.rs) and [inflation01](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/mod.rs): selected bump/reprice channels.
 - [Pricing tests](../../../../finstack-quant/valuations/rates/tests/inflation_cap_floor/pricing.rs): formula and information-state behavior. [Production inflation audit](../../../../finstack-quant/valuations/tests/valuations/production_inflation_audit.rs): cross-product convention evidence, not independent model certification.
 - [Inflation references](../../../REFERENCES.md#deacon-derry-mirfendereski-2004), [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900).
 
@@ -250,7 +250,10 @@ metric registered as generic gamma is CPI curvature.
   inflation01 `49` and curvature approximately
   `78,190,080.64` per squared annual decimal rate.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/rates/src/inflation_cap_floor/`. Amended contract: `InflationCapFloor` retains `default_model() -> Black76` with strict surface convention validation, computes vega on the active scalar override or exact volatility grid in native units, and shares one raw optionlet ledger for PV and cashflow export.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#rates-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#rates-valuations).

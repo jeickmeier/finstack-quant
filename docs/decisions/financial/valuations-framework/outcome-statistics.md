@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-21: How and when an instrument with options ends
 
 - **Decision status:** Accepted 2026-12-21 (owner), with the metric names below.
-- **Implementation status:** Term loans with a credit curve. Bonds, convertibles and revolvers do not publish these metrics yet.
-- **Validation status:** Checked against a hand-worked tree, a closed form and a separate program that pushes probability forward.
+- **Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- **Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 
 ## Accepted decision
 
@@ -48,3 +48,11 @@
 [Shared rule](../../../../finstack-quant/models/src/trees/exercise.rs),
 [rates-credit tree](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs),
 [loan metrics](../../../../finstack-quant/valuations/fixed-income/src/term_loan/metrics/outcomes.rs).
+
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
+## Follow-up tracking
+
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

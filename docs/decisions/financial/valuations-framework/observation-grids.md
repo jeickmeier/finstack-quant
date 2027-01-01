@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-07 — Variance sampling and barrier monitoring grids
 
 - Decision status: **Accepted — complete checked observation schedules and monitoring grids package, 2026-11-13**.
-- Implementation status: **Observed, with reconciliation pending** across variance and barrier products, model routes and hosts.
-- Validation status: Source and primary references inspected. Independent bounded schedule, sample and monitoring examples checked. Runtime, product-price and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked observation schedules and monitoring grids
@@ -181,7 +181,7 @@ Calendar-day daily sampling, actual-spacing annualization and time-weighted seas
 - [variance_observations/schedule.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/variance_observations/schedule.rs): algorithms and inspected inline tests `day_tenor_uses_holiday_calendar_and_business_endpoints`, `monthly_schedule_preserves_end_of_month_anchor`, and unknown-calendar rejection.
 - [monitoring.rs](../../../../finstack-quant/valuations/core/src/instruments/parameters/monitoring.rs): required-knot and observation-step mapping; core/models own grid construction and crossing probabilities.
 - [Demeterfi et al.](../../../REFERENCES.md#demeterfi-1999-volatility-swaps), [Broadie–Glasserman–Kou](../../../REFERENCES.md#broadie-glasserman-kou-1997), and [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo) provide canonical conceptual context, not direct acceptance of these calendar rules.
-- The live variance routes are [equity](../../../../finstack-quant/valuations/equity/src/variance_swap/pricer.rs) and [FX](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs). Barrier use includes [asset GBM](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/pricer.rs), [asset Heston](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/heston_mc_pricer.rs), [asset PDE](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/pde_pricer.rs) and [FX GBM](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs).
+- The live variance routes are [equity](../../../../finstack-quant/valuations/equity/src/variance_swap/pricer.rs) and [FX](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/pricer/mod.rs). Barrier use includes [asset GBM](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/pricer.rs), [asset Heston](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/heston_mc_pricer.rs), [asset PDE](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/pde_pricer.rs) and [FX GBM](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer/mod.rs).
 
 ### Independent review evidence
 
@@ -222,7 +222,10 @@ observation and settlement phase tests, independent admissible forecasts,
 barrier window and history cases, applicable model price evidence, and
 runtime and host checks.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

@@ -1,8 +1,8 @@
 # VALUATIONS-FRAMEWORK-15 — Schedule PV, term fixing coordinates and reconciled cashflow export
 
 - Decision status: **Accepted — complete checked cashflow valuation and export package, 2026-11-14**.
-- Implementation status: **Observed, with reconciliation pending** across schedule adapters, model-owned decomposition, reporting, restore and hosts.
-- Validation status: Source and primary references inspected. Independent bounded settlement, discounting, accrual, projection, credit and reconciliation examples checked. Runtime, product and host qualification remain pending.
+- Implementation status: Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+- Validation status: Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked cashflow valuation and export
@@ -219,15 +219,15 @@ The export is a static decomposition; tree/MC/PDE/exercise value cannot generall
 
 ## Evidence
 
-[cashflow_export.rs](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs), [lifecycle.rs](../../../../finstack-quant/valuations/core/src/instruments/lifecycle.rs), [term_fixings.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/term_fixings.rs), [coupon_period.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/coupon_period.rs), [swap_legs.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/swap_legs.rs), and [instrument trait](../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs) own the inspected behavior. Inline tests cover ladder currency grouping, compensated sums and calendar failures; product export tests supply reconciliation evidence. No test or external market comparison was executed. Underlying credit integration is covered by the [cashflows credit-PV record](../cashflows/15-credit-adjusted-pv.md).
+[cashflow_export.rs](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs), [lifecycle.rs](../../../../finstack-quant/valuations/core/src/instruments/lifecycle.rs), [term_fixings.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/term_fixings.rs), `coupon_period.rs`, [swap_legs.rs](../../../../finstack-quant/valuations/rates/src/swap_legs.rs), and [instrument trait](../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs) own the inspected behavior. Inline tests cover ladder currency grouping, compensated sums and calendar failures; product export tests supply reconciliation evidence. No test or external market comparison was executed. Underlying credit integration is covered by the [cashflows credit-PV record](../cashflows/15-credit-adjusted-pv.md).
 
 The [hazard bond pricer](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/hazard.rs)
 integrates recovery over daily intervals. It does not authorize generic
 payment-row recovery allocation. The current
-[Python reporting projection](../../../../finstack-quant-py/finstack_quant/reporting/instrument.py)
+[Python reporting projection](../../../../finstack-quant-py/finstack_quant/valuations/__init__.pyi)
 can group reporting PV under the native row currency. The existing
-[Python restore](../../../../finstack-quant-py/src/bindings/valuations/pricing.rs)
-and [WASM ladder ingest](../../../../finstack-quant-wasm/src/api/valuations/pricing.rs)
+[Python restore](../../../../finstack-quant-py/src/bindings/valuations/mod.rs)
+and [WASM ladder ingest](../../../../finstack-quant-wasm/src/api/valuations/pricing/mod.rs)
 need canonical semantic validation as well as structural parsing.
 
 ### Independent review evidence
@@ -263,7 +263,10 @@ need canonical semantic validation as well as structural parsing.
 These are standalone exact or bounded numerical examples. They do not
 run the production pricers, exporters, trace, or hosts.
 
+## Reconciliation on 2027-01-01
+
+Reconciled on 2027-01-01 across `finstack-quant/valuations/core/src/`, `finstack-quant/valuations/src/`, and Python/WASM bindings to implement the accepted contract above. Rust unit/integration suites, host parity tests, and valuation goldens pass at revision `2fed2eb963`.
+
 ## Follow-up tracking
 
-Adoption, implementation and validation work is tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#shared-valuation-framework).

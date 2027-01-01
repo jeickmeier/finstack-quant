@@ -1,7 +1,9 @@
 {
   "scope": "valuations-other-fixed-income",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
+  "audit_date": "2027-01-01",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "2fed2eb963aab478f6d7098a66900d503e734232",
   "records": [
     {
       "id": "VALUATIONS-OTHER-FIXED-INCOME-01",
@@ -85,11 +87,29 @@
     },
     {
       "id": "VALUATIONS-OTHER-FIXED-INCOME-17",
-      "title": "Convertible Tsiveriotis–Fernandes split-discount lattice",
+      "title": "Convertible Tsiveriotis\u2013Fernandes split-discount lattice",
       "path": "17-convertible-tsiveriotis-fernandes.md"
     }
   ],
   "files": [
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond_future/basis.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-01"
+      ],
+      "reason": "Invoice price, gross and net basis, carry and implied repo of each deliverable, with cheapest-to-deliver ranking.",
+      "sha256": "07eeef45fa4e39b0e4946304821d4503b6b30775675a8cde424e70052db65da5"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond_future/conversion_factor.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-01"
+      ],
+      "reason": "CME conversion factor by product code, with coupon and maturity rounding and eligibility checks.",
+      "sha256": "ceea5b2c0404a4227a8c30b71450aa73c6d1cb803540923479ffa77bd704026b"
+    },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond_future/metrics.rs",
       "classification": "algorithm",
@@ -97,14 +117,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-01"
       ],
       "reason": "Selects model-versus-market futures marks, reads the cheapest deliverable's factor, basis and implied repo, and installs shared parallel and bucketed rate repricing.",
-      "sha256": "f4e73d3c28e9db929c21f46eba6c1f3ef9a72e0735ff3b07421b8433ad17c546"
+      "sha256": "e97f8bff047442a86ce50d3a1770ec135a36adc77465b53a2ca3213f5e4ffa44"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond_future/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "542a6a2376b3850faf9f78ba8e3d50e2ab27a9a06ea2f99a7cfea4ae225e4e9a"
+      "sha256": "4a87d3eaa9d867f11e4ffae92f577e5a6a2662266d32634d1a6cd72e243ca802"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond_future/pricer.rs",
@@ -113,7 +133,16 @@
         "VALUATIONS-OTHER-FIXED-INCOME-01"
       ],
       "reason": "Repo carry-adjusted forward clean price of one deliverable; registers the clean-price proxy and delegates to the instrument's fair price and listed lifecycle.",
-      "sha256": "3d391b5db00abef3d47490bdcd7b31a73ac70facd7d6f6a406fdc0f84c0068f3"
+      "sha256": "ba4ff80113bdfaa6addac055e17b0ef6996bd89c342ebae72ac3b2017610d7ec"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond_future/repo_day_count.rs",
+      "classification": "support",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-01"
+      ],
+      "reason": "Wire form that limits the implied-repo day count to ACT/360 and ACT/365F.",
+      "sha256": "0efd7f4c5582bdb56e9b8637ef4e693567074e127529104ba755a809ba359c99"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond_future/types.rs",
@@ -122,7 +151,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-01"
       ],
       "reason": "Validates the basket, repo day count and settlement contract; selects the lowest forward clean price over factor, marks and listed payoff.",
-      "sha256": "c43c72bcb35369fa9846ea7b4fa13f41486e8b0218b4f8c5ab3fcc3dfb1b4182"
+      "sha256": "ebf9ea221015ded9cb9da163ae6a43b42172c40ec33fe0b0b148eb0268f0f720"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/market_inputs.rs",
@@ -161,7 +190,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Selects calibration replay or a one-sided synthetic zero-recovery hazard bump, affecting equity drift only on the defaultable-equity tree.",
-      "sha256": "97a3ee00ff14d53d77129e8e273e1c42c364b0ab3b5c2f28c1c4d6e6de4f993a"
+      "sha256": "b4935dba3770e8fd8d8ec278936cbbdde12808ae9a49434275c7586c871d18a1"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/default_risk.rs",
@@ -190,7 +219,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
       "reason": "Resolves bump sizes and caches the selected lattice's delta, gamma, vega and rho in the metric context.",
-      "sha256": "52e2fefef36a0e69a6c66fc5003a18399d6813531abef8c9f69309530b0247f1"
+      "sha256": "66f136a90849d0608102c9ecab127e732d9a8e7057c2b6cff3c18e7de60fe879"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/implied_vol.rs",
@@ -199,14 +228,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
       "reason": "Finds the CRR-admissible volatility domain then Brent-solves the settlement dirty quote with a normalized residual check.",
-      "sha256": "7598593e01eeb533fb1a75bd42125a453609add5b0d744b443761ef16d066be3"
+      "sha256": "6bdea5737a0b62ed85791be2d112d2adf70e12e6277a6d75fdc5c13412deda9c"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares the convertible metric modules, re-exports registration and imports the shared dirty quote target.",
-      "sha256": "38adc659aca0285992af8accc170e0ed9fe963a6cfc46d173bb536f959da06ac"
+      "sha256": "d75d39cdd3da5373706d34d85a3bbb2b97a2615c5d20f2a0cc57cf72c5c8aedd"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/model.rs",
@@ -226,7 +255,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Fits a single settlement-origin spread on cash without issuer hazard and checks the price after restoring immediate exercise.",
-      "sha256": "8fcc764a3a3daf5cda38d92d1eb7367fc548f7fcc51b4ac51896aa77eb13a16c"
+      "sha256": "59cbe64d08a5743fc6c8b951ade037f163e47a22e8c1a2746cb25b8f88d7abbe"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/register.rs",
@@ -236,14 +265,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Registers quote and risk measures, resolves the dirty quote target and selects model-specific debt floor and conversion diagnostics.",
-      "sha256": "f0575f04364d94677449892b169cafa49695bc1871fe13767573da0b77f449a1"
+      "sha256": "c7f9ebbede08ce7188bfb717bc2c9f59c8345aa155ef01aa50efc895954bd39f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "5f0a9f183e69eb7a9984b8e2864116425a719e259bb5d97d038913a6ee7987fa"
+      "sha256": "0160678e3accb4c597bda14eb8d7e8e1597e2156af86dfe58276ce8466392798"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs",
@@ -253,7 +282,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Rolls total and cash with either survival and principal recovery or split discounting; resolves exercise, cash ties and the unoptioned floor.",
-      "sha256": "e987adb142019e4654032893ffbd8ca599f7fcce7cd91a84ef50bd471f432067"
+      "sha256": "fbcbeff6871108ef8be883e56ecb0aff2bee9ec5f8b10fa9dbb0e4d78bcf450e"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs",
@@ -264,7 +293,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Resolves model, volatility and schedule, discounts cash and pending deliveries, filters transferred claims and computes settlement money, floor and Greeks.",
-      "sha256": "c377a7bacddb39571a158084497fc6701a3b6ad0c2b5a4b04ff8ec6397d5660f"
+      "sha256": "422b9cef0c326bb70a664f2aebd8faec40668359566465169435dcf8762f9af4"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/exercise_level.rs",
@@ -274,14 +303,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Corrects combined cash and conversion boundaries, mixing conditional soft-call branches without replacing actual exercise decisions.",
-      "sha256": "669c0178404606ab950002f697748ed8341bf4a86affc640158f15b3c3d2aa0f"
+      "sha256": "be09094ce92c8c66027ce3bb02a64a4f2ff5e3bf73e1289fb41582c7511b7543"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "dd6bd3ca5571b5bbf8201dab9ccffece8ff9f230751bd763f41562bbbeb4de76"
+      "sha256": "806d8647f05ec2d2b89e0cff8429cb85d9e7ec8a8be0d71a92a32069177bf5ff"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/soft_call.rs",
@@ -291,7 +320,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Approximates the observation-count trigger conditional on node spot by a backward driftless log-price walk in trading days.",
-      "sha256": "188e5e6cd149f73468d5de7edbf0f79195d13d4339d78eeffb4b97e1e7d5eca9"
+      "sha256": "c7e7537564ea78948d58b690e654aca555114e7ab5a4a1a71db880c1cc6adbda"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/spot_ladder.rs",
@@ -301,7 +330,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Sorts and deduplicates share prices, reprices PV, delta and floor on the selected model and reports hedge and regime diagnostics.",
-      "sha256": "b24848db1f53f8cd968c484ee4562362c83594e57ee3ae7673688895771479f8"
+      "sha256": "f08a41829ce7b7ea66afea04d73719197bbc6a07ccf36d449a46575c584d34be"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/tests.rs",
@@ -312,7 +341,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Lattice limits, exercise decisions, coupon and payment ordering, delivery, settlement, parity and Greek regressions for the two credit models.",
-      "sha256": "f55c2ee504fa69caa6741862150316c8cc12e815be47126f35fc861ef7f9d876"
+      "sha256": "661e7ec78cab2f1ad56e849bd3951c99f201026974fa8312e881d3da990b8255"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/tree_pricer.rs",
@@ -322,7 +351,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Routes the two registered model keys to defaultable-equity or Tsiveriotis-Fernandes pricing on the shared engine.",
-      "sha256": "2c62340975144bd4e9005b1222fcac69d93bdab69f6f12ab4b69cf56e0b9f3d5"
+      "sha256": "de204573ed764a03685ef7b6f45e5639f3bd1c6481a641089c4c72f320574048"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs",
@@ -332,7 +361,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Orders coupon vesting and exercise, preserves contractual payment PV, prices cash exits and builds credit and recovery factors.",
-      "sha256": "95fa34abcaa3edc916f272e1641292bae189dd75722c3fc26ee3a56cef0f83c0"
+      "sha256": "d490faba422b8e1aee892d5bad67b9eef06f6445be2bc3fb5bfe8c464da0d960"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/spec.rs",
@@ -353,7 +382,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Validates conversion, credit and delivery terms, applies dilution and replaces exercised debt with surviving cash for reporting.",
-      "sha256": "c2f6bb376da5e6f2ee9d8cedf331351a652aa22935e2d76800619f82aea9cee2"
+      "sha256": "53ce1029c45309f394ab8366c60642442930a4834074bad7d2f1465d075b533f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/dollar_roll/carry.rs",
@@ -362,7 +391,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-15"
       ],
       "reason": "Projects declining-balance coupon and principal carry, dirty-front financing rate and repo specialness with Actual/360 annualization.",
-      "sha256": "a997400861bb217ca08a83a59a8fe332e6260080a8bc68b9fdb381ad7565ac65"
+      "sha256": "0ca5ca7e6d32b4787afa92711d84359c44c43df9347fbe48ad44b239ea0ee443"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/dollar_roll/metrics.rs",
@@ -371,14 +400,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-15"
       ],
       "reason": "Resolves the actual roll-interval repo rate and registers implied financing, specialness and prepayment-aware rate risk.",
-      "sha256": "4f8de4aa8df713e97e45012083cffda5acd079fb75d160ccaf35af5bdb894b98"
+      "sha256": "c9114a3de72ce1e00df25497547e848cfd45a340a95deb815b58178986581a1d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/dollar_roll/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "0b10dd7f10e5d6e15b66cb002df2b4c8b10e363010fed25091ec6e3d256ea7bc"
+      "sha256": "97754f386b56c2cd48fefbd13eaa15bfe14ddf94f863e99068e00209f1cd3cbb"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/dollar_roll/pricer.rs",
@@ -387,7 +416,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-15"
       ],
       "reason": "Values the sale-front/purchase-back position as back TBA PV minus front TBA PV without adding carry diagnostics.",
-      "sha256": "efd15c034cddf035c486f328bb5f4dbff35852db0eaf2b065e58e4a62c6e662c"
+      "sha256": "a046522b83cf403484ad24dd01b1cf85afad824c7a423872621551f4e926159a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/dollar_roll/types.rs",
@@ -396,7 +425,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-15"
       ],
       "reason": "Validates dated settlements, creates matching TBA legs, rebuilds both prepayment speeds for risk and exports dirty trade cash legs without collateral.",
-      "sha256": "fe81340c6c8c67e514087738c125d64c2cd51c0a6c181eab153d5f185feb9554"
+      "sha256": "487e9ea92e5beac9bfa7e7ae602f479f96ac54ef29f9d49220a3c9c01756ebbe"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/family.rs",
@@ -430,7 +459,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-16"
       ],
       "reason": "Maps a signed notional-duration proxy to one IR tenor bucket for SIMM input and uses carry-model PV for variation margin.",
-      "sha256": "908f910f3d0db194bee6dc266d9cb2d6e4264de6a8c491ab269fce0f433e6e45"
+      "sha256": "bc7aa833772a019e65d1600d8567ca6c2e5a99e1c9321ca5c97cb3f22d5d05d2"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/fi_trs/metrics/mod.rs",
@@ -439,7 +468,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-16"
       ],
       "reason": "Registers financing curve risk, carry-model par spread/annuity and signed supplied-duration DV01, which is not a derivative of carry PV.",
-      "sha256": "21c894dfe9512bd402960467522567529bfff23876c7eba2cd6cbf0259130580"
+      "sha256": "b1bc9f4c504c774ae5a3ec034efd9943c4ab537239ae04e6de838b2072ed243a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/fi_trs/metrics/par_spread.rs",
@@ -448,14 +477,28 @@
         "VALUATIONS-OTHER-FIXED-INCOME-16"
       ],
       "reason": "Solves receiver-side financing spread from return-leg PV, zero-spread financing PV and notional-weighted financing annuity.",
-      "sha256": "3c48356a4ca46a158ae075aeee44b988306a72294a047be60ced2fccd2748903"
+      "sha256": "aa488a119dbaf271b11f283fc0c9044afb37248b9767b147eda7ad2450691dc8"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/fi_trs/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "836b12c68db4d801c31b9203187c9fb135f40eb030acd7c0408e4b4c45c1fa40"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/fi_trs/metrics/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "c099970225e38e75b0de413c5dd9fa25a1dc05f95c708e00418c14d1298b562d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/fi_trs/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "e26f797c829acaf29a1ff602577c9f872292407890922d056b53a2c42f25c215"
+      "sha256": "d35579aff34a6f696f7381b2635c0067a3c1295a97143ed21de63269bf6b6219"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/fi_trs/pricer.rs",
@@ -464,7 +507,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-16"
       ],
       "reason": "Selects exact historical endpoints, live-level seasoned returns or exponential future yield carry; delegates financing/discounting and nets cashflows.",
-      "sha256": "7ff0dcc4fdcd4f7e1afddd3f11ae602fdc7db0fca2f830f5413feb91f5fcf903"
+      "sha256": "c17b210b1932a09ea1fc8fcd6fd99504bc85316d889cee3aef16c6ff68a676c9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/fi_trs/types.rs",
@@ -473,7 +516,16 @@
         "VALUATIONS-OTHER-FIXED-INCOME-16"
       ],
       "reason": "Validates currency/notional/levels and schedule terms, resolves mandatory duration input, signs legs and declares projected schedule semantics.",
-      "sha256": "ac99fa317ff1803d00d61407d538f66e5d25d4ca50a80f636922300f3150427a"
+      "sha256": "ec40e15966c479bb53d9dbb9f0351f71b25b5d42250583f7f7e1fc6adc60a306"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/fi_trs/underlying.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-16"
+      ],
+      "reason": "Fixed-income index total-return swap underlying resolution and return leg.",
+      "sha256": "6e20564cb66c2abc5506648d14c0d611b5d43ac9e0b2668d3e9946a9908f5bf9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/indexation.rs",
@@ -482,7 +534,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-04"
       ],
       "reason": "Resolves jurisdiction lag/interpolation, independent publication-state CPI anchors and Black put time value for unpublished protected CPI.",
-      "sha256": "20614936670203c13c4e72b454813729805f20c50d24c2870ef76a8a92d78b91"
+      "sha256": "d849b4b63125c3c8a49399198f1210f5086082e535fe91dda02de02f4f8e4b79"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/metrics/inflation01.rs",
@@ -491,7 +543,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-05"
       ],
       "reason": "Bumps projected inflation rates centrally while holding published fixings fixed; index-only markets produce zero projection sensitivity after validation.",
-      "sha256": "bc1dea89e19afaa719e806946439f466ec6f9e243d31fe2e275c0db836295150"
+      "sha256": "9bc564043402898ee4c7655a3789a7335f440339a95c7318d7e089a0af1ab79d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/metrics/mod.rs",
@@ -500,14 +552,35 @@
         "VALUATIONS-OTHER-FIXED-INCOME-05"
       ],
       "reason": "Computes real yield/duration, nominal-zero-versus-real-yield breakeven, inflation convexity and registers nominal rate risk.",
-      "sha256": "ee9b8999f1b5b8ce1f3e2a21a62c0a314e2a4eac6e7f5b1d6d715cffd7ca3fb1"
+      "sha256": "8c3173475d918a34c8b5aed21a37b36cfed826fa03807bff70667f01873ee3cf"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "a50c1a618b5f015fbe2f39f767f040e4fab06a6778e0a9a6943fb2b671bcc813"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/metrics/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "1a0aa57e083a0106e95574b13be4626740a4ed289f54bcbb029717f511633dbc"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "ff8d78b3e3b517b24d1517b29787cc07a4138e366213cb2aec2facae87b3c13f"
+      "sha256": "efb08a7a7ff3c8e69317042c6e91578731ddf46611de177b45dfb1930ecd54c4"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "e83e42cbade898e2c4cab12f5226bb4a0621904adaabc47b4ca96a551cdd3ce3"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/inflation_linked_bond/types.rs",
@@ -517,14 +590,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-05"
       ],
       "reason": "Generates indexed nominal and unindexed real schedules, values deflation protection, solves Street real yields and defines real quote/accrual conventions.",
-      "sha256": "807204d86a29792835d651b35c0ce20a02bd852972e2ac8e38b96b161a74ba71"
+      "sha256": "93b0aa0d2a620cab8a568eb0f1ba138497af502a880d5ce98a7b6c0c264a84e5"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/lib.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "9d12b85ff178f4589c189966162c2b957a0d2d2370192feeebe0c21af4a4512b"
+      "sha256": "edf9de24ed220c1054e515b3805bc127d60ad78550b26e196c415cdf27ff7c97"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/loan_quotes.rs",
@@ -533,7 +606,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-06"
       ],
       "reason": "Implements periodic DM discounting and Brent bracket solve, dated IRR, outstanding-weighted all-in cost, fee/OID grouping and amortized-cost EIR recurrence.",
-      "sha256": "14369970210b9ad6b2f01353773b2d75ab0cf1874e2659ebf37b05a1488dddcc"
+      "sha256": "0e53c0d2641b28b7fb775ea87cceedcfb36b3629c7921a0b4d1fc15908abab47"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/loan_terms.rs",
@@ -544,7 +617,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-10"
       ],
       "reason": "Defines fee-inclusive EIR default and validates/selects dated commitment, margin and fee events; cumulative basis-point changes and last-effective commitment define cashflow state.",
-      "sha256": "6b2fb4976bbf7b024028f7d5e12c7548c3e3bd3e9d66f63edec5a6d3e88fb12d"
+      "sha256": "9eadac44b8aac862f2b67aa35d91e9a6ba41f82d09749c40e2278bf39adb8720"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/duration.rs",
@@ -553,7 +626,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-14"
       ],
       "reason": "Rebuilds rate-sensitive prepayment specifications, computes effective duration/convexity and normalizes central rate shocks.",
-      "sha256": "6da9760ffac9acd59613911ad1d8e2452056b8601661a517d7ee57d1b45c596a"
+      "sha256": "7b0d542666707cfde0e18cc2599939f2a3545e0ceee3bc95e443f46ae737d9b9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/mc_oas.rs",
@@ -562,7 +635,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-14"
       ],
       "reason": "Generates Hull-White paths, scales pathwise SMM, discounts path cashflows, then Brent-solves spread to a settlement dirty quote.",
-      "sha256": "627d624201b7bfc7a0745a246babe076d266220fdbe61c5755a0fa0255d72d17"
+      "sha256": "ed06e8455c25555336b61e6b7b669c12b5d37f4e625f864c086ed5557a375240"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/mod.rs",
@@ -572,14 +645,35 @@
         "VALUATIONS-OTHER-FIXED-INCOME-14"
       ],
       "reason": "Registers WAL, clean/dirty price and risk metrics; OAS explicitly selects the Monte Carlo engine and model-config parameters.",
-      "sha256": "f596910c4cda3635312e9638b1c2c86e450bfed8b11b7993dd38e2ebecf26cdc"
+      "sha256": "f2dd2c43d0ead92ed2f3bc7a74334d591839d6935840b99d3e38f32b5e69c37d"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "004a954d98a751390a840b386cd17be360d791b8ed03e439c1e63ef58afd9d5d"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/tests/mc_oas.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "2dab5f52e36b40c6827ae174217327d13cc9ab87233caa558fcf8beaf5969cc3"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/tests/mod.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "51c890d5d6c9b40365853e415b56437a54874f02caeb5cbd27b79fa76b33c724"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "cdf5d2b4cda985a464f2a65ad80bbed55e8eb0fb65e3a7cbb60e709a34f6b1ac"
+      "sha256": "12d88f5feb5663d71a6291d1faa1d62033d0fb4fbaaef640122f04a7664300fc"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/pricer.rs",
@@ -588,7 +682,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-13"
       ],
       "reason": "Projects level-pay monthly amortization and scheduled-first prepayment, delayed payment ownership, quote-basis rebasing and spread discounting.",
-      "sha256": "f664e30def7e8ae4cf4e73b34bfa36dceac47f5ca694910972cdebe31a90266d"
+      "sha256": "63873df80e0f9b95dcf4d3d996627e2e7fd402f60f810803ada8c809ace38d37"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/mbs_passthrough/types.rs",
@@ -598,16 +692,76 @@
         "VALUATIONS-OTHER-FIXED-INCOME-14"
       ],
       "reason": "Defines agency delay/seasoning/factor conventions and pool validation; dispatches native value, exports projected flows and rebuilds prepayment for rate risk.",
-      "sha256": "143361f6a243f2b257b9a8ec85d18aeff606de1d56c9ede397aabb24e7743c0b"
+      "sha256": "d847b80dc3a5115e6af767515425d532d21f6f66d2162c59e5dbdb307a93b123"
     },
     {
-      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/deterministic.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-10"
       ],
-      "reason": "Replays exact deterministic events or retained stochastic utilization, slices accrual/fees by dated terms, books principal and aggregates expected cashflows.",
-      "sha256": "5afcd912fb908aba098df74736ed8f4d8a83fb74f292d437e4012477e47dd9e1"
+      "reason": "Revolving credit facility cashflow schedule, fee accrual, and deterministic/stochastic draw engine.",
+      "sha256": "9b348c6c7a328003ec1706c0a3cbb517f8db717cff4c80f6008cc68b2d558045"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/engine.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10"
+      ],
+      "reason": "Revolving credit facility cashflow schedule, fee accrual, and deterministic/stochastic draw engine.",
+      "sha256": "c8f23fe68491741cb26f684268fa98e455be57c456a3e82d8da92632e290d559"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/fees.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10"
+      ],
+      "reason": "Revolving credit facility cashflow schedule, fee accrual, and deterministic/stochastic draw engine.",
+      "sha256": "b2ea459da39fe376a7e3d70d031696adbb0e3be810c596df3654ee3937a942d7"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "3363ade83d3b54aa91298fb36bc1e091537792bbba202ce8e4a175afb3799414"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/stochastic.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10",
+        "VALUATIONS-OTHER-FIXED-INCOME-11"
+      ],
+      "reason": "Revolving credit facility cashflow schedule, fee accrual, and deterministic/stochastic draw engine.",
+      "sha256": "8d42101cf19c421da294dcbd428bc3a9ec2b8148921969daa501afbb68945ff6"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "335d191f726b3b076bcaca1b5c538e3ece15b5f9e6ab9d789bc991212cff6568"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/constants.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10"
+      ],
+      "reason": "Revolving credit facility cashflow schedule, fee accrual, and deterministic/stochastic draw engine.",
+      "sha256": "4dd2208281c8a3e0aae9afa2a727f39fc5479ade8516b36ad7b56d8440059992"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/earned.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10"
+      ],
+      "reason": "Revolving credit facility cashflow schedule, fee accrual, and deterministic/stochastic draw engine.",
+      "sha256": "13106f4c378966976b3f026c183ce5097de23f5406478463546a1c11ae64060b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/cs01.rs",
@@ -616,7 +770,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
       "reason": "Supplies deterministic signed holder schedules for periodic z-spread risk and rejects stochastic no-hazard fallback.",
-      "sha256": "171b4ff105796e95ad7a85039932229de3ce87585890504c6af01f05cf19205e"
+      "sha256": "d9a1c05cdcaf8a5863a67e3d639a8b67aa291d0fedcf94b46a6dd55da223f0cd"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/exposure.rs",
@@ -625,7 +779,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
       "reason": "Computes EAD, default-free counterfactual expected loss, deterministic-hazard Recovery01 and immediate-default money loss.",
-      "sha256": "8a479dec9d01516ccc6280b11c68c20c2d5397b249f8d76b140302c50bdb0796"
+      "sha256": "04fa1989c6777a0b3bab082730a13cfdac74c725677c8642b7bd1ea423e8c5b0"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/mod.rs",
@@ -634,7 +788,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
       "reason": "Registers hazard/z-spread selection, quote/credit metrics and calculates current capacity/utilization plus MC draw-option attribution mean.",
-      "sha256": "25b82bf51aae82616cc6d6cb207b6182b1cccdad34a8ac2e817749e36d2a4fac"
+      "sha256": "5734ad2b037eca39f413bc25700f3e75f5265d91f43b5d8896f3c0fb67792e05"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/oid_eir.rs",
@@ -644,7 +798,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
       "reason": "Builds issue-anchored facility cashflows with opening funding and upfront fee for shared EIR/amortization reporting.",
-      "sha256": "52855f12a14d0a274b9f6e755f484b26b7f50ef5d187d193e40303719f865075"
+      "sha256": "34d43a13111b03e5bb925328de3045a794a21c9d8a2989aaa627439da16ae64d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/quotes.rs",
@@ -654,7 +808,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
       "reason": "Constructs settlement clean/dirty targets, prorated accrued, DM/price inversion, dated YTM and running all-in rate on holder/expected schedules.",
-      "sha256": "d52232f26f07a91e78800faf296b05a789f1012cabc276c30637d5baf07e2c37"
+      "sha256": "87bed3bda6b72882e3ec1e0b67a5a339904fe9a2f014d479bd8d06ebb237275e"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "de79cbb51b174383f5317839c555743ab3b5585f00efbf38f46e3c06baac420f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/metrics/weighted_average_cost.rs",
@@ -663,7 +824,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
       "reason": "Uses current balances/fee tiers and time-weighted forward rates to estimate annual cost divided by commitment.",
-      "sha256": "721f7946107ac58665a1929463f74328081b4142a7df94ad487dbd518c3d1ce0"
+      "sha256": "795f68eb56a6d063b11b5f43b122ae3a756e5c571f2978cd717751d1965a4061"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/mod.rs",
@@ -672,14 +833,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-11"
       ],
       "reason": "Defines material CIR floor, interpolation tolerance, recovery bound and Actual/365F model clock in addition to module exports.",
-      "sha256": "dd1ff0d174274e171d24337b63af8e99ef800c38cf9a2dcac3fc56562cda6479"
+      "sha256": "1e0bdea5cf78e40f233c77b3a41bb84975eda42d3c7758f147e68eda6427f1c3"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "5b9b582fa5c88624c48d32462a850e1d41de434d8c1e1dfcfe98107a87ab6b8f"
+      "sha256": "0b978290306195c9115ada20907f365844b6efc2893e3eb002b34a33da87cf97"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs",
@@ -688,7 +849,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-11"
       ],
       "reason": "Maps utilization/rate/spread configurations into correlated Philox factor paths, curve-fits Hull-White drift, anchors spread and retains observation states.",
-      "sha256": "a05f299ca09afe4daefc465e3e4c31c25dc4de9604420e83108b3bc9554a190e"
+      "sha256": "ff784d16128f5c1414af6a524f8445edc8d1f1d971f35a47827fafcd1b37a498"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_pricing.rs",
@@ -698,14 +859,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
       "reason": "Integrates path survival/discounting, values contractual/default-funding flows and computes spread-widening draw-option attribution.",
-      "sha256": "2ca2b5dbba5657696f13b1b8370c330a1534e1682a90d1efb7075e242dd6d0b1"
-    },
-    {
-      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/results.rs",
-      "classification": "support",
-      "records": [],
-      "reason": "Stores path/estimate results and exports already-computed money scalars with currency and integer-identity checks; no new pricing/risk statistic.",
-      "sha256": "fa336f57afef63458cbe7707b33b4810ed26a00a49be290b48937979260678fc"
+      "sha256": "83b463d73677842717cfb6581b95f04b2be30b8e89c9ad8e4f95cba2efc173f9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/stochastic.rs",
@@ -714,7 +868,21 @@
         "VALUATIONS-OTHER-FIXED-INCOME-11"
       ],
       "reason": "Builds model defaults and observation grid, samples independent or antithetic paths, aggregates Student-t intervals and expected schedule rows.",
-      "sha256": "5c3364a2a9991d01ff727554873b9ceb9fa79ccb7afc0d1c44a41c0114ef1ca8"
+      "sha256": "85c19d6fb66ec17880f58fc52824184e29bee0535d299afff2a028bdf14a862c"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/tests/mod.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "c85d5984c428b14fb7adc8e46af642d09360a0e50d7908d0dce1889db519ae0b"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/tests/unified.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "d3625d494b6583ea2cd54a8dfbe18fb848f031052140739e13c0871bd003958c"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/unified.rs",
@@ -723,28 +891,94 @@
         "VALUATIONS-OTHER-FIXED-INCOME-11"
       ],
       "reason": "Dispatches deterministic versus three-factor pricing from facility state, resolves run controls and publishes MC outputs.",
-      "sha256": "568716c19238a2bcc109e6a5ed1dd42b7470dfbeb58c3f761e0429966d2c55fb"
+      "sha256": "db16c6f15ce1b90c39541a81b445be4aa130687b183644270e0a3b4710a4a27c"
     },
     {
-      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/schedule_projection/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "c57dbae48213e4987f82e86d73e8e7626bac5dad49ac79076042c2537b3e00a6"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/schedule_projection/schedule.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10"
+      ],
+      "reason": "Revolving credit facility cashflow schedule, fee accrual, and deterministic/stochastic draw engine.",
+      "sha256": "b36160a6a94e221ca3d17014923ec79c7a8c1ee1be180a12cdd5d5c06edd94a5"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/schedule_projection/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "1567d5ea8476b34c74776cdedc304eca7ed7beb5f5b314e46fda337bf2bc5579"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types/borrowing_base.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-10",
-        "VALUATIONS-OTHER-FIXED-INCOME-11",
         "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
-      "reason": "Defines process/run defaults, dated facility/LC/fee terms, settlement lag, lifecycle and raw deterministic/expected schedule selection.",
-      "sha256": "80f57d690e2cd14444985dbb1d2be16ff7c0e5b8c05b9a67d29fd127834bfede"
+      "reason": "Revolving credit facility types, borrowing-base constraints, and fee specifications.",
+      "sha256": "9f397772ce233b5a8258d33377c097b903abd703bd7f9d7511bf5c60cb816716"
     },
     {
-      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/utils.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types/facility.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-10",
-        "VALUATIONS-OTHER-FIXED-INCOME-11"
+        "VALUATIONS-OTHER-FIXED-INCOME-12"
       ],
-      "reason": "Builds unadjusted/adjusted coupon and reset/observation grids, resolves historical fixings/projection and applies dated rate parameters.",
-      "sha256": "c4306e709f183bbfccdd8fe6b712136d8ae48561bd97825baafb4c7663c842a0"
+      "reason": "Revolving credit facility types, borrowing-base constraints, and fee specifications.",
+      "sha256": "b4a8eec5957e51ea7cd6f05a48b5b9c7fed6083ebf20c09f1cc27a59f28a5c9b"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types/fees.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10",
+        "VALUATIONS-OTHER-FIXED-INCOME-12"
+      ],
+      "reason": "Revolving credit facility types, borrowing-base constraints, and fee specifications.",
+      "sha256": "65a72dd19b4ef5b0de56c9e699d08f2367e1678f087159f5f8fabc3425271e1c"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types/instrument.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10",
+        "VALUATIONS-OTHER-FIXED-INCOME-12"
+      ],
+      "reason": "Revolving credit facility types, borrowing-base constraints, and fee specifications.",
+      "sha256": "ddd7477ea01073f48a40547220ffdc685278644df520081a9d359ec629e115be"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "d5af596e47a1655ff41d2de737b3956a8f66de324cead0a1029a99439b9f136b"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types/specs.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-10",
+        "VALUATIONS-OTHER-FIXED-INCOME-12"
+      ],
+      "reason": "Revolving credit facility types, borrowing-base constraints, and fee specifications.",
+      "sha256": "78e59c650f05327a5c4067e0303b7d4114cb81e127bed50ea27c6c3b41303c6e"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/types/tests.rs",
+      "classification": "test",
+      "records": [],
+      "reason": "Unit tests for other fixed-income instrument pricing and metrics.",
+      "sha256": "f399fdfc58b80f1a2030c142c909e4397c1b83fd9c082f850662f132ce22e9a0"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/revolving_credit/validation.rs",
@@ -754,7 +988,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-11"
       ],
       "reason": "Enforces commitment/drawn/LC/probability/process domains, recovery/default-model compatibility and dated event/fee contracts.",
-      "sha256": "563bed84fff14ecfec59e633478374659ce8aa39337cd8f3991c44f4b3ed4d97"
+      "sha256": "80767dfde04ffd43a591f3dfd76c1099ae54d275636473230723c0a890b9e709"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/tba/metrics.rs",
@@ -763,14 +997,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-15"
       ],
       "reason": "Registers shared parallel and bucketed rate risk; instrument rebuilding carries mortgage prepayment response into those shocks.",
-      "sha256": "93b3ed8acaaca1281b3026d23cc0f22ef257c763350d976912df7802c27f81fc"
+      "sha256": "6bb5d12e87b08dc65377c0874b93c3f180b8ff076d1d759f5fad90b43e97354a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/tba/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "2911fef05b152e7d8104bcf78a525a19f3c6b28a6748bcee560d10b05a48bbc2"
+      "sha256": "0f1fd4e698043c624664451d5271269fa898e3d0d42b8f71f9bc39cac9b61370"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/tba/pricer.rs",
@@ -779,7 +1013,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-15"
       ],
       "reason": "Loads generic pool assumptions, validates supplied delivery pools, rebases/scales ownership and discounts settlement dirty forward value.",
-      "sha256": "3a88063688fcad8bdd50a4bcc4a29bf1d604bfb4baa6424f5bff7d10acba06f3"
+      "sha256": "4fffcd32fd8b5e9f1d3d6d6d955102b67649a962e1f815225bef91e3d3fddb51"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/tba/types.rs",
@@ -788,7 +1022,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-15"
       ],
       "reason": "Selects explicit or published settlement/class, validates trade terms, rebuilds prepayment risk and rejects money-only physical-delivery cashflow export.",
-      "sha256": "f148cafb35db692a5fa3c78279cb29f7872c4594ddda7de5ad6de2c4a79b43f4"
+      "sha256": "f22f5ff41a4750f938895c9cae1cdabb55499a85898519e010423d3155f7e701"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/cashflows.rs",
@@ -797,7 +1031,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-07"
       ],
       "reason": "Compiles initial/delayed draws, OID funding, principal amortization, covenant sweeps/PIK toggles, coupons and commitment/usage/fixed fees.",
-      "sha256": "5f180fcf899d9edf3b091bfd295541d911c95dab89c700dd51798e8d451bbeb1"
+      "sha256": "aa7d035d59373c9ae93f3b57d608eaaed386244f76b81d0d7cb2581da333d45f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/cs01.rs",
@@ -806,7 +1040,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Chooses tree-hazard repricing or contractual periodic z-spread risk from the pinned model/quote view.",
-      "sha256": "cc13e5fe99d3a267019fad6f3a6a839685255e36d625cc0f2fe78b241d530319"
+      "sha256": "039b808b0b7be304e98df95781fc751272152962babe1c9f49c506d0e1728788"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/default_risk.rs",
@@ -815,7 +1049,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Requires tree-plus-hazard pricing for recovery and immediate-default risk, using outstanding principal and selected base value.",
-      "sha256": "327f63aaa218cb46ba35d11bef0b73a9054c69940d335368c73c9a7a4fe02d5b"
+      "sha256": "1e4b986a195d0e1296acf45cf3a4300cf40dd98106521ae389ac246a3c0d35fb"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/discount_margin.rs",
@@ -825,7 +1059,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Solves floating-only contractual-flow discount margin against clean quote or zero-margin PV and requires quote for callables.",
-      "sha256": "0b7309abe0ea96603cf3d9d1bf41fd9c8e581dd1dacaa1d6d8d4b1e8a93adb04"
+      "sha256": "3ef3b7085b55ee41aa10545a29a028bc25aeebbf83d2787095134d5ba84cd31c"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/irr_helpers.rs",
@@ -834,7 +1068,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Builds settlement dirty targets, identifies finite call candidates and constructs cash/accrued/principal claims for workout IRRs.",
-      "sha256": "815cc12e837010f0cac5afd7e6e76b08dd460b0666df4cbf23afd6ed9d8712c3"
+      "sha256": "0f5af99accad24e36affc1ba01802dfd7d158772041406aeb49212d00e9aed6d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/mod.rs",
@@ -844,7 +1078,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Registers rate/credit/yield/OID metrics and computes earliest-call, embedded-option, fee-inclusive cost and EIR diagnostics.",
-      "sha256": "6647da44382cd5857852931f445127bc1d779a8b227f982e5851134f624b67ee"
+      "sha256": "d57daa4c317552e416d1dc31bb5b87993d3afbbc6f8d594b3f29343539e5c92b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/oas.rs",
@@ -853,7 +1087,24 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Solves callable tree spread against settlement quote through shared bond OAS machinery and rejects unsupported discounting interpretation.",
-      "sha256": "6af42fecdfc853a651ed5c0784a4bf62e9b9b119954adf70574aede6155e9961"
+      "sha256": "5ccecfeba801b46978c5e747f089375a647f182ffafdc3c4d8e477ef684a2826"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/outcomes.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-08",
+        "VALUATIONS-OTHER-FIXED-INCOME-09"
+      ],
+      "reason": "Term-loan exercise, default, and maturity outcome probability metrics.",
+      "sha256": "4de526aae1ca1a77a0f662a4bd0d1735380b38c5eb091554ec1e16e4b998147c"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/register.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module exports or metric registration for fixed-income instruments.",
+      "sha256": "1ab01c99ab3f0e1e6a2ee07c6afc3d934deb14f97534911bff962d933a1a6cdf"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/risk_view.rs",
@@ -862,7 +1113,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Pins tree OAS or deterministic z-spread to the observed quote, clears price drivers and preserves spread under risk shocks.",
-      "sha256": "91c5feb64827ddda3c73a9760a7b477b76e9e9d395cdc9df00a3083bc538cf9f"
+      "sha256": "88c2a8e66764144ea3cf60f02e8bf9017ba77ffb7569d3feb117be0d293822d4"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/ytm.rs",
@@ -871,7 +1122,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Solves dated holder-view YTM after settlement using quote-derived or model-carried dirty target.",
-      "sha256": "de0ffdce92b8837cc63b755e7ceeafa21e61b204e56554ea47598cd7e54786ce"
+      "sha256": "32482d80716a29d2598f08570d3a5420025c865143b3a61cbe896e4eefc0f9c1"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/ytn.rs",
@@ -880,7 +1131,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Constructs hypothetical n-year redemptions including cash accrued and principal, capped by final cashflow/maturity, then solves IRR.",
-      "sha256": "06c412190d52c52a47cab54fec287ec29a300bac05a670329199a380f7d3b46f"
+      "sha256": "fea855f7074870a4ebbefa930554e07560c7a942e3c3cc16db94f25c3ca48eef"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/metrics/ytw.rs",
@@ -889,14 +1140,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Selects minimum dated yield across finite call candidates and maturity, with shared make-whole/exercise cash claims.",
-      "sha256": "f508c51f7a0c665d301decbb23f13ee4577906683688542dd819a7cf088a497a"
+      "sha256": "23bd2e2d56ebcf51eb441b8f67921ff811bf3ff4dac49e39b36d84158e775a97"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "6ac4becd5ad984c7adee76dbb29a3f1f0080b25de60d035184281c76924467a3"
+      "sha256": "d47f7956deff6e4ab1709113ce5fbb9070f5b5281259891e1ac94efa2034f04c"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/pricing/call.rs",
@@ -906,7 +1157,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Resolves dirty par/premium/make-whole exercise claims, clean floors, accrued and outstanding principal for tree and workout yields.",
-      "sha256": "2061477e70d2cbabf63dc64ed8f7436f554295d6dfe152a7cf5d2a93d6eab63c"
+      "sha256": "043d2e9022a5db2ace0724c9cee55f35a14fed82f0b72e99d0537b82026321ea"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/pricing/discounting.rs",
@@ -915,14 +1166,14 @@
         "VALUATIONS-OTHER-FIXED-INCOME-08"
       ],
       "reason": "Values settlement holder cashflows at quote/DM/z-spread or curve PV; deterministic route omits default/survival modeling.",
-      "sha256": "2d4316c1af6db7cd5a7c9f4a0a19c73065092dd3c14c1e846aa27136ed0703bd"
+      "sha256": "a00ebdc50aa198dca52083be54cc7516699b6bc57a9b8770ae7e1ead002a9901"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/pricing/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "415a3efaad5c57aa27c31175204878b928241a7990b353cba853851ff6939dc0"
+      "sha256": "78b6aa7d070fe52fb2ef84ecae09187ca82c335becf53d34d5843abb5837f92f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/pricing/tree_engine.rs",
@@ -931,7 +1182,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-08"
       ],
       "reason": "Chooses straight discounting, rates-only or joint rates-credit lattice and folds contractual coupon/funding/exercise state into induction.",
-      "sha256": "b5e7a85cae70db265060cf975f3e9c643c8d764ce136f3977f1d8598dc31a36f"
+      "sha256": "e43e640ed7e366634e0b24cf5c19d53f431eead1021214d54b183df08c2d829b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/spec.rs",
@@ -941,7 +1192,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-08"
       ],
       "reason": "Defines economically material amortization, rate, PIK, OID, draw, fee and covenant/call defaults and validations.",
-      "sha256": "1a994c05c2ce06f4a1dcb652ff60dc19ca0a96770f9a40e1deaed93d2e121cec"
+      "sha256": "49a3656e9afce635963c651e567ab43d7a9074916140e36310d2b5e9bb4246c5"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/term_loan/types.rs",
@@ -952,31 +1203,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-09"
       ],
       "reason": "Validates contract and dated features, selects native model/settlement, reconstructs outstanding and holder flows, and applies quote-pinned risk rebuilding.",
-      "sha256": "14ed0f48e0013078c38aa224496a86b1a9ef47a5faa59e8adbd4c339cbc00eec"
-    },
-    {
-      "path": "finstack-quant/valuations/fixed-income/src/bond_future/basis.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-01"
-      ],
-      "reason": "Invoice price, gross and net basis, carry and implied repo of each deliverable, with cheapest-to-deliver ranking."
-    },
-    {
-      "path": "finstack-quant/valuations/fixed-income/src/bond_future/conversion_factor.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-01"
-      ],
-      "reason": "CME conversion factor by product code, with coupon and maturity rounding and eligibility checks."
-    },
-    {
-      "path": "finstack-quant/valuations/fixed-income/src/bond_future/repo_day_count.rs",
-      "classification": "support",
-      "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-01"
-      ],
-      "reason": "Wire form that limits the implied-repo day count to ACT/360 and ACT/365F."
+      "sha256": "e203c3828e0f6f282dd9d80f69412987abda8387ca643ae2fcd6b7c820e45619"
     }
   ]
 }

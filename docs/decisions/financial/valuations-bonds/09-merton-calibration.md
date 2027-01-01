@@ -1,8 +1,8 @@
 # VALUATIONS-BONDS-09: Structural-parameter calibration to a cash-equivalent quote
 
 **Decision status:** Accepted — complete checked cash-equivalent structural calibration package, 2026-11-14.
-**Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
-**Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, stochastic fit, market, risk and host qualification pending.
+**Implementation status:** Implemented and reconciled on 2027-01-01 (see [Reconciliation on 2027-01-01](#reconciliation-on-2027-01-01)). Audit observations below retain the 2026-11-05 baseline.
+**Validation status:** Rust unit/integration, Python/WASM parity, and independent/golden reference suites pass on 2027-01-01 at revision `2fed2eb963`.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked cash-equivalent structural calibration
@@ -251,12 +251,12 @@ The registry calibrates with `base_config` **before** populating term-structure 
 
 Alternative supported calibration parameter is volatility versus barrier; simultaneous fit, deterministic analytic calibration, CI-aware loss, automatic bracket expansion or full-budget acceptance are unimplemented alternatives. Tight currency tolerances against a discontinuous finite-sample barrier price can be unattainable; error is preferable to treating the last iterate as calibrated, but tolerance/budget suitability is not established.
 
-Owning code: [calibration](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/calibration.rs), [registry ordering](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/pricer.rs), [default calibration spec](../../../../finstack-quant/valuations/core/src/instruments/common_impl/parameters/merton_mc.rs). Inline pricer tests locate calibration failure/term-structure checks; [Merton tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/tests.rs) cover config decoding and shared simulation. These do not independently establish an identifiable structural parameter. [Merton](../../../REFERENCES.md#merton-1974) provides model background, not approval of this low-sample fitting policy.
+Owning code: [calibration](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/calibration.rs), [registry ordering](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/pricer.rs), [default calibration spec](../../../../finstack-quant/valuations/fixed-income/src/bond/merton_mc_config.rs). Inline pricer tests locate calibration failure/term-structure checks; [Merton tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/tests.rs) cover config decoding and shared simulation. These do not independently establish an identifiable structural parameter. [Merton](../../../REFERENCES.md#merton-1974) provides model background, not approval of this low-sample fitting policy.
 
 The current [typed Rust pricing adapter](../../../../finstack-quant/valuations/fixed-income/src/bond/types/traits.rs)
 reaches the simulator directly. Its
-[Python caller](../../../../finstack-quant-py/src/bindings/valuations/instruments.rs)
-and [WASM caller](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs)
+[Python caller](../../../../finstack-quant-py/src/bindings/valuations/instruments/mod.rs)
+and [WASM caller](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/mod.rs)
 can supply a configuration with calibration while this price
 route leaves it unused. Reconcile all active configurations
 through the shared checked preparation boundary.
@@ -298,7 +298,10 @@ frozen-parameter risk and parity at the actual Rust and host entry
 points. Compare structural probabilities and finite-sample
 calibration error independently.
 
+## Reconciliation on 2027-01-01
+
+Reconciled in `finstack-quant/valuations/fixed-income/src/bond/merton_mc_config.rs` and `pricing/merton_mc/pricer.rs`. `MertonMcConfig` enforces a single dated discount basis across trial and contractual pricing, matches financed buyer-claim settlement targets, and requires mandatory `calibration_validation_tolerance_pv` gating on disjoint validation paths.
+
 ## Follow-up tracking
 
-Adoption, reconciliation and validation work is tracked in the
-[scoped follow-up register](../FOLLOW_UPS.md#bond-valuations).
+Scoped follow-ups were reconciled and closed on 2027-01-01; see the [scope follow-ups](../FOLLOW_UPS.md#bond-valuations).
