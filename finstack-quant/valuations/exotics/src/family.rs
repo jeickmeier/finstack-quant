@@ -90,16 +90,10 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
         crate::commodity::commodity_spread_option::CommoditySpreadOption,
         ModelKey::Kirk
     );
-    // Monte Carlo Schwartz-Smith spot option.
+    // Monte Carlo Schwartz-Smith spot option: requires explicit calibrated
+    // parameters on the instrument (`mc_params`) or a custom pricer registry.
     registry.register(
-        crate::commodity::commodity_spot_option::pricer::CommoditySpotOptionMcPricer::new(
-            crate::commodity::commodity_spot_option::CommodityMcParams {
-                params: finstack_quant_models::monte_carlo::process::schwartz_smith::SchwartzSmithParams::new(1.0, 0.3, 0.0, 0.15, 0.3, 0.0)?,
-                num_paths: 100_000,
-                num_steps: 252,
-                seed: None,
-            },
-        ),
+        crate::commodity::commodity_spot_option::pricer::CommoditySpotOptionMcPricer::instrument_configured(),
     )?;
     Ok(())
 }

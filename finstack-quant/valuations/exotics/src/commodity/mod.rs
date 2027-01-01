@@ -39,6 +39,7 @@
 //!     .quantity(1000.0)
 //!     .multiplier(1.0)
 //!     .maturity(date!(2025-12-15))
+//!     .contract_price(75.0)
 //!     .forward_curve_id(CurveId::new("CL-FORWARD"))
 //!     .discount_curve_id(CurveId::new("USD-OIS"))
 //!     // Illustrative contract settlement calendar; real contracts state theirs.

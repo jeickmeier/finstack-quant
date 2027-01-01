@@ -51,34 +51,56 @@ impl MetricCalculator for DeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let swap: &CommoditySwap = context.instrument_as()?;
         swap.validate()?;
-        let _ = context
-            .curves
-            .get_price_curve(swap.forward_curve_id.as_str())?;
-        let disc = context
-            .curves
-            .get_discount(swap.discount_curve_id.as_str())?;
-        let is_business_day =
-            crate::commodity::averaging::business_day_filter(swap.calendar_id.as_deref())?;
+        let is_business_day = crate::commodity::averaging::business_day_filter(
+            swap.effective_observation_calendar_id()?,
+        )?;
+        let known = context.curves.get_information_date(context.as_of);
+        let fixed_dates: std::collections::BTreeSet<finstack_quant_core::dates::Date> =
+            swap.past_fixings.iter().map(|(d, _)| *d).collect();
         let float_sign = match swap.side {
             PayReceive::Pay => 1.0,
             PayReceive::Receive => -1.0,
         };
         let mut delta = 0.0;
-        for period in swap
-            .periods()?
-            .into_iter()
-            .filter(|p| p.get_payment_date() >= context.as_of)
-        {
+        let mut any_projected = false;
+        let mut cached_disc = None;
+        for (idx, period) in swap.periods()?.into_iter().enumerate() {
+            let pay_date = period.get_payment_date();
+            if !swap.period_is_open(pay_date, context.as_of)? {
+                continue;
+            }
             let (obs_start, obs_end) = swap.shifted_observation_window(&period)?;
             let (projected, total) = crate::commodity::averaging::business_day_observation_weights(
                 &is_business_day,
+                |date| date > known || (date == known && !fixed_dates.contains(&date)),
                 obs_start,
                 obs_end,
-                period.get_accrual_end() == swap.maturity,
-                context.as_of,
+                swap.period_includes_end(&period),
             )?;
-            let df_pay = disc.df_between_dates(context.as_of, period.get_payment_date())?;
-            delta += float_sign * swap.quantity * df_pay * (projected as f64 / total as f64);
+            if projected == 0 {
+                continue;
+            }
+            any_projected = true;
+            let df_pay = if pay_date == context.as_of {
+                1.0
+            } else {
+                let disc = match &cached_disc {
+                    Some(d) => d,
+                    None => cached_disc.insert(
+                        context
+                            .curves
+                            .get_discount(swap.discount_curve_id.as_str())?,
+                    ),
+                };
+                disc.df_between_dates(context.as_of, pay_date)?
+            };
+            delta +=
+                float_sign * swap.period_quantity(idx) * df_pay * (projected as f64 / total as f64);
+        }
+        if any_projected {
+            let _ = context
+                .curves
+                .get_price_curve(swap.forward_curve_id.as_str())?;
         }
         Ok(delta)
     }

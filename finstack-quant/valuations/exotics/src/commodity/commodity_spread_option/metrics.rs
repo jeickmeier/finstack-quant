@@ -24,6 +24,13 @@ struct SpreadDeltaCalculator {
 impl MetricCalculator for SpreadDeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let inst: &CommoditySpreadOption = context.instrument_as()?;
+        let known = context.curves.get_information_date(context.as_of);
+        if inst.active_fixing(known, context.as_of).is_some()
+            || context.as_of > inst.expiry
+            || !inst.cash_is_payable(context.as_of)?
+        {
+            return Ok(0.0);
+        }
 
         let bump_fraction = bump_config::resolve(context)?.spot_bump_decimal;
 
@@ -36,21 +43,22 @@ impl MetricCalculator for SpreadDeltaCalculator {
                 ));
             }
         };
-        let forward = inst.leg_forward(&context.curves, curve_id)?;
-        let bump_size = forward * bump_fraction;
-        if bump_size <= 0.0 {
-            return Ok(0.0);
-        }
 
         let market_up =
             bump_price_curve_fraction(&context.curves, curve_id.as_str(), bump_fraction)?;
-        let pv_up = inst.value(&market_up, context.as_of)?.amount();
-
         let market_down =
             bump_price_curve_fraction(&context.curves, curve_id.as_str(), -bump_fraction)?;
-        let pv_down = inst.value(&market_down, context.as_of)?.amount();
+        let f_up = inst.leg_forward(&market_up, curve_id)?;
+        let f_down = inst.leg_forward(&market_down, curve_id)?;
+        let span = f_up - f_down;
+        if !span.is_finite() || span <= 0.0 {
+            return Ok(0.0);
+        }
 
-        Ok((pv_up - pv_down) / (2.0 * bump_size))
+        let pv_up = inst.value_raw(&market_up, context.as_of)?;
+        let pv_down = inst.value_raw(&market_down, context.as_of)?;
+
+        Ok((pv_up - pv_down) / span)
     }
 }
 
@@ -68,6 +76,13 @@ struct SpreadVegaCalculator {
 impl MetricCalculator for SpreadVegaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let inst: &CommoditySpreadOption = context.instrument_as()?;
+        let known = context.curves.get_information_date(context.as_of);
+        if inst.active_fixing(known, context.as_of).is_some()
+            || context.as_of >= inst.expiry
+            || !inst.cash_is_payable(context.as_of)?
+        {
+            return Ok(0.0);
+        }
 
         let vol_bump = bump_config::resolve(context)?.vol_bump_decimal;
 

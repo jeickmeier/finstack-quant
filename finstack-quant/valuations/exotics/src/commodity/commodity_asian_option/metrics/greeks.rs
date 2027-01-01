@@ -28,32 +28,41 @@ pub(super) struct AsianDeltaCalculator;
 impl MetricCalculator for AsianDeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let asian: &CommodityAsianOption = context.instrument_as()?;
-
+        if !asian.cash_is_payable(context.as_of)? {
+            return Ok(0.0);
+        }
+        let known = context.curves.get_information_date(context.as_of);
         let future_count = asian
             .fixing_dates
             .iter()
-            .filter(|date| **date > context.as_of)
+            .filter(|date| **date > known)
             .count();
         if future_count == 0 {
             return Ok(0.0);
         }
 
         let bump_fraction = bump_config::resolve(context)?.spot_bump_decimal;
-
-        let (fwd_sum, fwd_count) = asian.future_forwards(&context.curves, context.as_of)?;
-        let avg_fwd = fwd_sum / fwd_count as f64;
-        let bump_size = avg_fwd * bump_fraction;
-        if bump_size <= 0.0 {
-            return Ok(0.0);
-        }
-
         let curve_id = asian.forward_curve_id.as_str();
         let market_up = bump_price_curve_fraction(&context.curves, curve_id, bump_fraction)?;
-        let pv_up = asian.value(&market_up, context.as_of)?.amount();
         let market_down = bump_price_curve_fraction(&context.curves, curve_id, -bump_fraction)?;
-        let pv_down = asian.value(&market_down, context.as_of)?.amount();
 
-        // Central difference: dPV / d(forward_price)
-        Ok((pv_up - pv_down) / (2.0 * bump_size))
+        let (sum_up, cnt_up) = asian.future_forwards(&market_up, context.as_of)?;
+        let (sum_dn, cnt_dn) = asian.future_forwards(&market_down, context.as_of)?;
+        if cnt_up == 0 || cnt_up != cnt_dn {
+            return Ok(0.0);
+        }
+        let mean_span = (sum_up / cnt_up as f64) - (sum_dn / cnt_dn as f64);
+        if !mean_span.is_finite() || mean_span <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityAsianOption '{}' delta requires an ordered positive forward bump span, got {mean_span}",
+                asian.id
+            )));
+        }
+
+        let pv_up = asian.value_raw(&market_up, context.as_of)?;
+        let pv_down = asian.value_raw(&market_down, context.as_of)?;
+
+        // Directional secant: signed dPV / d(mean pending forward).
+        Ok((pv_up - pv_down) / mean_span)
     }
 }

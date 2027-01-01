@@ -323,3 +323,101 @@ fn commodity_spread_vega_bumps_each_market_surface_once() -> finstack_quant_core
     }
     Ok(())
 }
+
+#[test]
+fn commodity_spread_leg_deltas_resample_native_atm_smile() -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
+
+    // COMMODITY-SPREAD independent calculation #2:
+    // F1=83, F2=74, K=5, T=0.6 (219/365), DF=0.985, Q=1000, rho=0.45.
+    // Native ATM vol profiles:
+    //   sigma1(F1) = 0.31 + 0.0025 * (F1 - 83)
+    //   sigma2(F2) = 0.28 - 0.0015 * (F2 - 74)
+    // Matched ±1% one-leg shocks with ATM resampling give:
+    //   delta::leg1 = 656.9053315, delta::leg2 = -540.5627895.
+    let as_of = date(2025, 1, 1);
+    let expiry = as_of + time::Duration::days(219);
+    let t = 219.0 / 365.0;
+    let r = -(0.985_f64.ln()) / t;
+    let disc = DiscountCurve::flat("USD-OIS", as_of, r, DayCount::Act365F)?;
+    let p1 = PriceCurve::builder("LEG1")
+        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 83.0), (2.0, 83.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()?;
+    let p2 = PriceCurve::builder("LEG2")
+        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 74.0), (2.0, 74.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()?;
+    let v1 = VolSurface::builder("V1")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.2, 2.0])
+        .secondary_values(&[70.0, 100.0])
+        .row(&[
+            0.31 + 0.0025 * (70.0 - 83.0),
+            0.31 + 0.0025 * (100.0 - 83.0),
+        ])
+        .row(&[
+            0.31 + 0.0025 * (70.0 - 83.0),
+            0.31 + 0.0025 * (100.0 - 83.0),
+        ])
+        .build()?;
+    let v2 = VolSurface::builder("V2")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.2, 2.0])
+        .secondary_values(&[60.0, 90.0])
+        .row(&[0.28 - 0.0015 * (60.0 - 74.0), 0.28 - 0.0015 * (90.0 - 74.0)])
+        .row(&[0.28 - 0.0015 * (60.0 - 74.0), 0.28 - 0.0015 * (90.0 - 74.0)])
+        .build()?;
+    let market = MarketContext::new()
+        .insert(disc)?
+        .insert(p1)?
+        .insert(p2)?
+        .insert_surface(v1)
+        .insert_surface(v2);
+
+    let opt = CommoditySpreadOption::builder()
+        .id(InstrumentId::new("SMILE-DELTA"))
+        .currency(Currency::USD)
+        .option_type(OptionType::Call)
+        .expiry(expiry)
+        .strike(5.0)
+        .quantity(1_000.0)
+        .leg1_forward_curve_id(CurveId::new("LEG1"))
+        .leg2_forward_curve_id(CurveId::new("LEG2"))
+        .leg1_vol_surface_id(CurveId::new("V1"))
+        .leg2_vol_surface_id(CurveId::new("V2"))
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .correlation(0.45)
+        .day_count(DayCount::Act365F)
+        .build()?;
+    let res = opt.price_with_metrics(
+        &market,
+        as_of,
+        &[
+            MetricId::custom("delta::leg1"),
+            MetricId::custom("delta::leg2"),
+        ],
+        Default::default(),
+    )?;
+    let d1 = res.metric(MetricId::custom("delta::leg1")).expect("d1");
+    let d2 = res.metric(MetricId::custom("delta::leg2")).expect("d2");
+    assert!((d1 - 656.905_331_5).abs() < 1e-4, "d1={d1}");
+    assert!((d2 - (-540.562_789_5)).abs() < 1e-4, "d2={d2}");
+    Ok(())
+}

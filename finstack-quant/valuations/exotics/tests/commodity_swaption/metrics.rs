@@ -64,10 +64,9 @@ fn ng_swaption() -> (CommoditySwaption, MarketContext, Date) {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
     (swaption, market, as_of)

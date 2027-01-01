@@ -28,6 +28,7 @@ use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
+use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
 
 /// Commodity Asian option: option on the arithmetic or geometric average of
 /// commodity prices.
@@ -73,6 +74,9 @@ pub struct CommodityAsianOption {
     pub strike: f64,
     /// Option type (call or put).
     pub option_type: OptionType,
+    /// Holder position direction (long or short); required on wire.
+    #[builder(default = Position::Long)]
+    pub position: Position,
     /// Averaging method (arithmetic or geometric).
     pub averaging_method: AveragingMethod,
     /// Dates on which the commodity price is observed for averaging.
@@ -94,9 +98,19 @@ pub struct CommodityAsianOption {
     )]
     #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
-    /// Option expiry/settlement date for the payoff.
+    /// Option expiry/determination date for the payoff.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Optional explicit cash payment date (on or after `expiry`).
+    ///
+    /// Defaults to `expiry` when omitted. Retained fixed cash claims remain
+    /// valued and exportable through `payment_date` until discharged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
+    /// Recorded disposition of the fixed cash settlement claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
     /// Forward/futures price curve ID.
     pub forward_curve_id: CurveId,
     /// Discount curve ID for present value calculations.
@@ -148,8 +162,16 @@ finstack_quant_valuations_core::validate_on_deserialize!(
 );
 
 impl CommodityAsianOption {
-    fn validate_structure(&self) -> finstack_quant_core::Result<()> {
+    pub(crate) fn validate_structure(&self) -> finstack_quant_core::Result<()> {
         self.underlying.validate("CommodityAsianOption")?;
+        if let Some(pay_date) = self.payment_date
+            && pay_date < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityAsianOption '{}' payment_date {pay_date} cannot precede expiry {}",
+                self.id, self.expiry
+            )));
+        }
         crate::exotics::asian_option::pricer::schedule::validate_asian_fixing_schedule(
             &crate::exotics::asian_option::pricer::schedule::AsianScheduleSpec {
                 label: "CommodityAsianOption",
@@ -163,6 +185,20 @@ impl CommodityAsianOption {
                 require_positive_all: false,
             },
         )
+    }
+
+    /// Effective cash payment date (`payment_date` if set, otherwise `expiry`).
+    pub fn effective_payment_date(&self) -> Date {
+        self.payment_date.unwrap_or(self.expiry)
+    }
+
+    pub(crate) fn cash_is_payable(&self, as_of: Date) -> finstack_quant_core::Result<bool> {
+        let pay_date = self.effective_payment_date();
+        if self.payment_status.is_some() {
+            PaymentDisposition::payable(self.payment_status, pay_date, as_of)
+        } else {
+            Ok(as_of <= pay_date)
+        }
     }
 
     /// Create a canonical example commodity Asian option for testing.
@@ -188,6 +224,7 @@ impl CommodityAsianOption {
             ))
             .strike(75.0)
             .option_type(OptionType::Call)
+            .position(Position::Long)
             .averaging_method(AveragingMethod::Arithmetic)
             .fixing_dates(fixing_dates)
             .quantity(1000.0)
@@ -231,22 +268,26 @@ impl CommodityAsianOption {
 
     /// Return the sum and count of pending fixing prices used by forward delta.
     ///
+    /// Uses [`MarketContext::get_information_date`] as the fixing publication cut.
+    ///
     /// # Arguments
     ///
-    /// * `market` - Supplies `forward_curve_id` in contract currency per commodity unit.
-    /// * `as_of` - Valuation date. Only strictly later fixing dates contribute.
+    /// * `market` - Supplies `forward_curve_id` in contract currency per commodity unit
+    ///   and the information-date fixing cut.
+    /// * `as_of` - Valuation date. Only fixing dates strictly after the information date contribute.
     pub fn future_forwards(
         &self,
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<(f64, usize)> {
         self.validate_structure()?;
+        let known = market.get_information_date(as_of);
         let price_curve = market.get_price_curve(self.forward_curve_id.as_str())?;
         let mut sum = 0.0;
         let mut count = 0;
 
         for &fixing_date in &self.fixing_dates {
-            if fixing_date > as_of {
+            if fixing_date > known {
                 let fwd = price_curve.price_on_date(fixing_date)?;
                 sum += fwd;
                 count += 1;
@@ -322,6 +363,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityAsianO
         Some(self.expiry)
     }
 
+    fn last_payment_date(
+        &self,
+        _market: &MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        Ok(Some(self.effective_payment_date()))
+    }
+
     /// Record the fixings a theta roll passes.
     ///
     /// Theta holds the market fixed and the price curve is dated, so a
@@ -373,7 +422,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityAsianO
 impl finstack_quant_cashflows::CashflowScheduleSource for CommodityAsianOption {
     fn raw_cashflow_schedule(
         &self,
-        _market: &finstack_quant_core::market_data::context::MarketContext,
+        market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         use finstack_quant_cashflows::builder::{
@@ -383,15 +432,17 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityAsianOption {
         use finstack_quant_models::closed_form::{AsianPriceParams, asian_option_price};
 
         finstack_quant_valuations_core::instruments::Instrument::validate_invariants(self)?;
-        if as_of > self.expiry {
+        let pay_date = self.effective_payment_date();
+        if !self.cash_is_payable(as_of)? {
             return CashFlowSchedule::from_flows(
                 Vec::new(),
                 None,
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
-        self.validate_past_fixings(as_of)?;
-        if self.fixing_dates.iter().any(|&date| date > as_of) {
+        let known = market.get_information_date(as_of);
+        self.validate_past_fixings(known)?;
+        if self.fixing_dates.iter().any(|&date| date > known) {
             return Err(finstack_quant_core::Error::Validation(
                 "CommodityAsianOption complete contractual cashflow schedule is unavailable while future fixings remain"
                     .into(),
@@ -406,11 +457,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityAsianOption {
             payment_df: 1.0,
             observed_fixings: crate::exotics::asian_option::pricer::schedule::observed_fixings(
                 &self.past_fixings,
-                as_of,
+                known,
             ),
             projected_fixings: Vec::new(),
         })?;
-        let cash = Money::from_model_value(unit * self.quantity, self.underlying.currency)?;
+        let cash = Money::from_model_value(
+            self.position.sign() * unit * self.quantity,
+            self.underlying.currency,
+        )?;
         if cash.amount() == 0.0 {
             return CashFlowSchedule::from_flows(
                 Vec::new(),
@@ -421,7 +475,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityAsianOption {
         CashFlowSchedule::from_flows(
             vec![
                 CashFlowParams::new(
-                    self.expiry,
+                    pay_date,
                     None,
                     cash,
                     CFKind::DerivativeSettlement,

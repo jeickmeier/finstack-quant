@@ -174,7 +174,7 @@ impl Instrument for CommoditySpotOption {
         };
 
         Ok((
-            unit_price * self.quantity * self.multiplier,
+            unit_price * self.position.sign() * self.quantity * self.multiplier,
             self.underlying.currency,
         ))
     }
@@ -184,10 +184,18 @@ impl Instrument for CommoditySpotOption {
     }
 
     fn last_payment_date(&self, _market: &MarketContext, _as_of: Date) -> Result<Option<Date>> {
-        Ok(Some(
-            self.exercise
-                .map_or(self.expiry, |exercise| exercise.settlement_date),
-        ))
+        let default_date = match self.settlement {
+            SettlementType::Cash => self.effective_payment_date(),
+            SettlementType::Physical => self
+                .invoice_date
+                .into_iter()
+                .chain(self.delivery_date)
+                .max()
+                .unwrap_or(self.expiry),
+        };
+        Ok(Some(self.exercise.map_or(default_date, |exercise| {
+            exercise.settlement_date.max(default_date)
+        })))
     }
 
     /// The recorded spot fixes a cash payoff. A physical exercise also needs
@@ -269,20 +277,20 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
     {
         if self.resolved_claim(market, as_of)?.is_some() {
             let delta = if let Some(exercise) = self.exercise.filter(|event| event.date <= as_of) {
+                let deliv_date = self.delivery_date.unwrap_or(exercise.settlement_date);
                 if exercise.exercised
-                    && as_of <= exercise.settlement_date
+                    && !self.delivery_fulfilled
+                    && as_of <= deliv_date
                     && self.settlement == SettlementType::Physical
                 {
-                    let df = market
-                        .get_discount(&self.discount_curve_id)?
-                        .df_between_dates(as_of, exercise.settlement_date)?;
-                    (if self.option_type == OptionType::Call {
+                    let df = if as_of == deliv_date {
                         1.0
                     } else {
-                        -1.0
-                    }) * df
-                        * self.quantity
-                        * self.multiplier
+                        market
+                            .get_discount(&self.discount_curve_id)?
+                            .df_between_dates(as_of, deliv_date)?
+                    };
+                    self.physical_direction() * df * self.quantity * self.multiplier
                 } else {
                     0.0
                 }
@@ -292,13 +300,21 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
                 } else {
                     self.forward_price(market, as_of)?
                 };
-                let sign = if self.option_type == OptionType::Call {
+                let opt_sign = if self.option_type == OptionType::Call {
                     1.0
                 } else {
                     -1.0
                 };
-                if sign * (spot - self.strike) > 0.0 {
-                    sign * self.quantity * self.multiplier
+                let pay_date = self.effective_payment_date();
+                let df = if as_of == pay_date {
+                    1.0
+                } else {
+                    market
+                        .get_discount(&self.discount_curve_id)?
+                        .df_between_dates(as_of, pay_date)?
+                };
+                if opt_sign * (spot - self.strike) > 0.0 {
+                    self.position.sign() * opt_sign * df * self.quantity * self.multiplier
                 } else {
                     0.0
                 }
@@ -374,7 +390,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
             )?;
         let df = market
             .get_discount(self.discount_curve_id.as_str())?
-            .df_between_dates(as_of, self.expiry)?;
+            .df_between_dates(as_of, self.effective_payment_date())?;
         crate::commodity::black76_greeks::black76_option_greeks(
             forward,
             self.strike,
@@ -382,7 +398,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
             sigma,
             t,
             self.option_type,
-            self.quantity * self.multiplier,
+            self.position.sign() * self.quantity * self.multiplier,
         )
     }
 }
@@ -407,17 +423,54 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpotOption {
             )
         };
         if let Some(exercise) = self.exercise.filter(|event| event.date <= as_of) {
-            if !exercise.exercised || as_of > exercise.settlement_date {
+            if !exercise.exercised {
                 return empty();
             }
             if self.settlement == SettlementType::Physical {
-                return Err(finstack_quant_core::Error::Validation(
-                    "CommoditySpotOption physical exercise cannot be represented as a cash-only schedule"
-                        .into(),
-                ));
+                let inv_date = self.invoice_date.unwrap_or(exercise.settlement_date);
+                let deliv_date = self.delivery_date.unwrap_or(exercise.settlement_date);
+                let inv_payable = self.cash_is_payable(inv_date, as_of)?;
+                if !self.delivery_fulfilled {
+                    if as_of > deliv_date && !inv_payable {
+                        return empty();
+                    }
+                    return Err(finstack_quant_core::Error::Validation(
+                        "CommoditySpotOption physical exercise cannot be represented as a cash-only schedule"
+                            .into(),
+                    ));
+                }
+                if !inv_payable {
+                    return empty();
+                }
+                let invoice = Money::from_model_value(
+                    -self.physical_direction() * self.strike * self.quantity * self.multiplier,
+                    self.underlying.currency,
+                )?;
+                return CashFlowSchedule::from_flows(
+                    vec![
+                        CashFlowParams::new(
+                            inv_date,
+                            None,
+                            invoice,
+                            CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::Contractual),
+                );
+            }
+            let due = self.payment_date.unwrap_or(exercise.settlement_date);
+            if !self.cash_is_payable(due, as_of)? {
+                return empty();
             }
             let cash = Money::from_model_value(
-                self.intrinsic_value(exercise.spot) * self.quantity * self.multiplier,
+                self.position.sign()
+                    * self.intrinsic_value(exercise.spot)
+                    * self.quantity
+                    * self.multiplier,
                 self.underlying.currency,
             )?;
             if cash.amount() == 0.0 {
@@ -425,15 +478,8 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpotOption {
             }
             return CashFlowSchedule::from_flows(
                 vec![
-                    CashFlowParams::new(
-                        exercise.settlement_date,
-                        None,
-                        cash,
-                        CFKind::DerivativeSettlement,
-                        0.0,
-                        None,
-                    )
-                    .build()?,
+                    CashFlowParams::new(due, None, cash, CFKind::DerivativeSettlement, 0.0, None)
+                        .build()?,
                 ],
                 None,
                 CashFlowMeta::new(CashflowRepresentation::Contractual),
@@ -450,9 +496,13 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpotOption {
                     .into(),
             ));
         }
+        let pay_date = self.effective_payment_date();
+        if !self.cash_is_payable(pay_date, as_of)? {
+            return empty();
+        }
         let spot = self.expiry_price(market, as_of)?;
         let cash = Money::from_model_value(
-            self.intrinsic_value(spot) * self.quantity * self.multiplier,
+            self.position.sign() * self.intrinsic_value(spot) * self.quantity * self.multiplier,
             self.underlying.currency,
         )?;
         if cash.amount() == 0.0 {
@@ -467,7 +517,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpotOption {
         CashFlowSchedule::from_flows(
             vec![
                 CashFlowParams::new(
-                    self.expiry,
+                    pay_date,
                     None,
                     cash,
                     CFKind::DerivativeSettlement,

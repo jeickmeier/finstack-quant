@@ -101,14 +101,8 @@ fn payment_adjustment_keeps_contractual_commodity_observations() {
     let schedule = swap.cashflow_schedule(&market, as_of).expect("cashflows");
     let final_flow = schedule.get_flows().last().expect("last flow");
     assert_eq!(final_flow.get_date(), payment);
-    assert_eq!(
-        final_flow
-            .get_accrual()
-            .as_ref()
-            .expect("accrual")
-            .get_end(),
-        maturity
-    );
+    assert_eq!(final_flow.get_kind(), CFKind::DerivativeSettlement);
+    assert!(final_flow.get_accrual().is_none());
     assert!(final_flow.get_amount().amount().abs() < 1e-12);
 
     let mut swaption = CommoditySwaption::example().expect("swaption");
@@ -155,10 +149,9 @@ fn test_commodity_swap_creation() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -227,9 +220,8 @@ fn test_commodity_swap_npv_at_market() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -264,9 +256,8 @@ fn test_commodity_swap_pay_receive_symmetry() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -289,9 +280,8 @@ fn test_commodity_swap_pay_receive_symmetry() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -334,9 +324,8 @@ fn test_commodity_swap_cashflows() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -346,35 +335,25 @@ fn test_commodity_swap_cashflows() {
     let schedule = swap
         .cashflow_schedule(&market, as_of)
         .expect("classified schedule");
-    // Independent USD leg amounts for 10,000 MMBtu. The linear ACT/365F
-    // forward curve is observed on 23, 20 and 21 weekdays respectively.
-    // The March window includes the final contractual observation.
+    // One signed net DerivativeSettlement per period: 10,000 * (floating_avg - 3.50).
     let expected = [
-        (date!(2025 - 02 - 01), CFKind::Fixed, -35000.0),
-        (date!(2025 - 02 - 01), CFKind::Floating, 35084.0976771888),
-        (date!(2025 - 03 - 01), CFKind::Fixed, -35000.0),
-        (date!(2025 - 03 - 01), CFKind::Floating, 35249.31506849315),
-        (date!(2025 - 03 - 31), CFKind::Fixed, -35000.0),
-        (date!(2025 - 03 - 31), CFKind::Floating, 35406.784083496415),
+        (date!(2025 - 02 - 01), 35084.0976771888 - 35000.0),
+        (date!(2025 - 03 - 01), 35249.31506849315 - 35000.0),
+        (date!(2025 - 03 - 31), 35406.784083496415 - 35000.0),
     ];
     assert_eq!(flows.len(), expected.len());
     assert_eq!(schedule.get_flows().len(), expected.len());
-    for (((payment, amount), flow), (date, kind, usd)) in
+    for (((payment, amount), flow), (date, usd)) in
         flows.iter().zip(schedule.get_flows()).zip(expected)
     {
         assert_eq!(*payment, date);
         assert_eq!(flow.get_date(), date);
-        assert_eq!(flow.get_kind(), kind);
-        assert_eq!(
-            flow.get_accrual().as_ref().expect("accrual").get_end(),
-            date
-        );
+        assert_eq!(flow.get_kind(), CFKind::DerivativeSettlement);
+        assert!(flow.get_accrual().is_none());
+        assert!(flow.get_principal_delta().is_none());
         assert_eq!(amount.currency(), Currency::USD);
         assert_eq!(flow.get_amount(), *amount);
-        assert!(
-            (amount.amount() - usd).abs() < 1e-9,
-            "{date} {kind:?} {amount:?}"
-        );
+        assert!((amount.amount() - usd).abs() < 1e-9, "{date} {amount:?}");
     }
 }
 
@@ -470,9 +449,8 @@ fn w11_floating_leg_propagates_curve_lookup_error_for_straddling_period() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -536,9 +514,8 @@ fn w11_floating_leg_average_is_accurate_on_flat_curve() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -611,10 +588,9 @@ fn seasoned_swap(past_fixings: Vec<(Date, f64)>) -> finstack_quant_core::Result<
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .past_fixings(past_fixings)
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
 }
 
@@ -747,9 +723,8 @@ fn sub_dollar_loglinear_delta_and_lag_validation() {
         .maturity(end)
         .frequency(Tenor::monthly())
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("swap");
 
@@ -806,7 +781,7 @@ fn raw_cashflow_schedule_excludes_settled_periods() {
     swap.maturity = date!(2025 - 04 - 01);
     swap.frequency = finstack_quant_core::dates::Tenor::monthly();
     swap.business_day_convention = BusinessDayConvention::Unadjusted;
-    swap.calendar_id = None;
+    swap.calendar_id = Some("weekends_only".into());
     let as_of = date!(2025 - 02 - 15);
     let market = MarketContext::new()
         .insert(
@@ -838,4 +813,142 @@ fn raw_cashflow_schedule_excludes_settled_periods() {
         sched.get_flows().iter().all(|f| f.get_date() >= as_of),
         "raw_cashflow_schedule must exclude periods with payment_date < as_of"
     );
+    assert!(
+        sched
+            .get_flows()
+            .iter()
+            .all(|f| f.get_kind() == CFKind::DerivativeSettlement),
+        "CommoditySwap must emit one signed net DerivativeSettlement per period"
+    );
+}
+
+#[test]
+fn commodity_swap_per_period_quantities_separate_calendars_lag_and_include_end() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_valuations_core::instruments::PaymentDisposition;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    // Missing both calendar_id and observation_calendar_id must fail validation.
+    let mut missing_cal = CommoditySwap::example().expect("example");
+    missing_cal.calendar_id = None;
+    missing_cal.observation_calendar_id = None;
+    assert!(missing_cal.validate_invariants().is_err());
+
+    // COMMODITY-AVERAGE-SWAP independent calculation (adapted onto weekends_only):
+    // Raw periods Jan 6–13 and Jan 13–16, 2025 (1W cadence with ShortBack stub),
+    // 3-day calendar lookback, include_end = true, payment_lag_days = 1 ->
+    // Payment dates: Jan 14 and Jan 17, 2025.
+    // Period 1 (Q=1000): Jan 3, 6, 7, 8, 9 (5 weekdays) averaging 71.0; DF(Jan 14) = 0.999.
+    // Period 2 stub (Q=250): Jan 10 (fixed 70) and Jan 13 (projected 80), avg = 75.0; DF(Jan 17) = 0.997.
+    // Pay-fixed at K=70: PV = 1000*(71-70)*0.999 + 250*(75-70)*0.997 = 999 + 1246.25 = 2,245.25.
+    let as_of = date!(2025 - 01 - 13);
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([
+            (0.0, 1.0),
+            (1.0 / 365.0, 0.999),
+            (4.0 / 365.0, 0.997),
+            (1.0, 0.95),
+        ])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let fwd = PriceCurve::builder("WTI-AVG")
+        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 80.0), (1.0, 80.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("fwd");
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("disc")
+        .insert(fwd)
+        .expect("fwd");
+
+    let mut swap = CommoditySwap::builder()
+        .id(InstrumentId::new("WTI-STUB-SWAP"))
+        .underlying(CommodityUnderlyingParams::new(
+            "Energy",
+            "WTI",
+            "BBL",
+            Currency::USD,
+        ))
+        .quantity(1_000.0)
+        .period_quantities_opt(Some(vec![1_000.0, 250.0]))
+        .fixed_price(70.0)
+        .forward_curve_id(CurveId::new("WTI-AVG"))
+        .side(PayReceive::Pay)
+        .start_date(date!(2025 - 01 - 06))
+        .maturity(date!(2025 - 01 - 16))
+        .frequency(Tenor::weekly())
+        .calendar_id_opt(Some("gblo".into()))
+        .observation_calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(BusinessDayConvention::Following)
+        .payment_lag_days(1)
+        .include_end(true)
+        .index_lag_days_opt(Some(3))
+        .past_fixings(vec![
+            (date!(2025 - 01 - 03), 68.0),
+            (date!(2025 - 01 - 06), 70.0),
+            (date!(2025 - 01 - 07), 71.0),
+            (date!(2025 - 01 - 08), 72.0),
+            (date!(2025 - 01 - 09), 74.0),
+            (date!(2025 - 01 - 10), 70.0),
+        ])
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .build()
+        .expect("stub swap");
+
+    let pv = swap.value(&market, as_of).expect("stub pv").amount();
+    assert!((pv - 2_245.25).abs() < 1e-8, "pv={pv}");
+
+    let sched = swap.raw_cashflow_schedule(&market, as_of).expect("sched");
+    assert_eq!(
+        sched.get_meta().representation,
+        CashflowRepresentation::Projected
+    );
+    assert_eq!(sched.get_flows().len(), 2);
+    assert_eq!(sched.get_flows()[0].get_date(), date!(2025 - 01 - 14));
+    assert!((sched.get_flows()[0].get_amount().amount() - 1_000.0).abs() < 1e-8);
+    assert_eq!(sched.get_flows()[1].get_date(), date!(2025 - 01 - 17));
+    assert!((sched.get_flows()[1].get_amount().amount() - 1_250.0).abs() < 1e-8);
+
+    // Same-day publication of Jan 13 fixing at 78 replaces projection ->
+    // Period 2 avg = 74 -> net = 1,000 -> PV = 999 + 997 = 1,996.00, delta = 0, Contractual!
+    swap.past_fixings.push((date!(2025 - 01 - 13), 78.0));
+    let fixed_res = swap
+        .price_with_metrics(&market, as_of, &[MetricId::Delta], Default::default())
+        .expect("fully fixed");
+    assert!((fixed_res.value.amount() - 1_996.0).abs() < 1e-8);
+    assert_eq!(fixed_res.metric(MetricId::Delta).expect("delta"), 0.0);
+    let fixed_sched = swap
+        .raw_cashflow_schedule(&MarketContext::new(), as_of)
+        .expect("fully fixed needs no price curve");
+    assert_eq!(
+        fixed_sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+
+    // Discharging period 1 leaves only period 2.
+    swap.payment_dispositions = vec![(date!(2025 - 01 - 14), PaymentDisposition::Discharged)];
+    assert!(
+        (swap
+            .value(&market, date!(2025 - 01 - 14))
+            .expect("after discharge")
+            .amount()
+            - 997.0)
+            .abs()
+            < 2.0
+    );
+
+    // Explicit include_end = false excludes Jan 13 from period 2 -> only Jan 10 (70.0) -> period 2 net = 0.
+    swap.payment_dispositions.clear();
+    swap.include_end = false;
+    assert!((swap.value(&market, as_of).expect("exclude end").amount() - 999.0).abs() < 1e-8);
 }

@@ -2,12 +2,38 @@
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::ListedFutureTerms;
 use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
+use finstack_quant_valuations_core::instruments::{
+    ListedFutureSettlement, ListedFutureTerms, PaymentDisposition,
+};
+
+/// Explicit live mark election for a listed commodity future.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CommodityFutureMarkBasis {
+    /// Use an explicit observed exchange quote (`terms.quoted_price`); live
+    /// valuation errors when absent and curve delta is zero.
+    ObservedMark,
+    /// Use deterministic price-curve projection (`fair_price`), omitting
+    /// daily-margin convexity.
+    #[default]
+    CurveProjection,
+}
 
 /// Final-settlement price fixing rule for a linear commodity future: which
 /// observations set the official settlement price and how they are averaged.
@@ -61,6 +87,22 @@ pub struct CommodityFuture {
     pub forward_curve_id: CurveId,
     /// Final-settlement price fixing rule (single observation or average).
     pub fixing: CommodityFutureFixing,
+    /// Explicit live valuation mark election (observed exchange mark vs curve projection).
+    #[builder(default)]
+    #[serde(default)]
+    pub mark_basis: CommodityFutureMarkBasis,
+    /// Optional discount curve used to value unpaid post-trading variation margin
+    /// prior to `terms.settlement_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_curve_id: Option<CurveId>,
+    /// Recorded disposition of final variation-margin cash once trading ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variation_margin_status: Option<PaymentDisposition>,
+    /// True once physical commodity delivery has been fulfilled for a
+    /// physically settled future.
+    #[builder(default)]
+    #[serde(default)]
+    pub delivery_fulfilled: bool,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -104,6 +146,25 @@ impl CommodityFuture {
             return Err(finstack_quant_core::Error::Validation(
                 "CommodityFuture underlying_ticker must not be empty".to_string(),
             ));
+        }
+        if self.mark_basis == CommodityFutureMarkBasis::CurveProjection
+            && self.terms.quoted_price.is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityFuture '{}' elects curve_projection but supplies quoted_price; elect observed_mark to use a live exchange quote",
+                self.id
+            )));
+        }
+        if self.delivery_fulfilled
+            && !matches!(
+                self.terms.settlement,
+                ListedFutureSettlement::Physical { .. }
+            )
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityFuture '{}' delivery_fulfilled applies only to physical settlement",
+                self.id
+            )));
         }
         match &self.fixing {
             CommodityFutureFixing::Single {
@@ -202,28 +263,38 @@ impl CommodityFuture {
 
     /// Calculate the model final-settlement price from realized and projected observations.
     ///
+    /// Uses [`MarketContext::get_information_date`] as the fixing publication cut:
+    /// observations strictly before `known` must be realized, observations on `known`
+    /// hold a published fixing when supplied and otherwise project, and observations
+    /// strictly after `known` project from the price curve.
+    ///
     /// # Arguments
     ///
-    /// * `market` - Market context containing the configured price curve.
-    /// * `as_of` - Valuation date; observations strictly before it must be realized.
+    /// * `market` - Market context containing the configured price curve and information date.
+    /// * `as_of` - Valuation date anchoring the information-date fixing cut.
     pub fn fair_price(
         &self,
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
+        let known = market.get_information_date(as_of);
         match &self.fixing {
             CommodityFutureFixing::Single {
                 observation_date,
                 realized_price,
             } => {
-                if *observation_date < as_of {
+                if *observation_date < known {
                     realized_price.ok_or_else(|| {
                         finstack_quant_core::Error::Validation(format!(
-                            "CommodityFuture '{}' requires realized_price for observation {} before as_of {}",
-                            self.id, observation_date, as_of
+                            "CommodityFuture '{}' requires realized_price for observation {} before information date {}",
+                            self.id, observation_date, known
                         ))
                     })
+                } else if *observation_date == known
+                    && let Some(fixed) = realized_price
+                {
+                    Ok(*fixed)
                 } else {
                     market
                         .get_price_curve(self.forward_curve_id.as_str())?
@@ -234,23 +305,31 @@ impl CommodityFuture {
                 fixing_dates,
                 past_fixings,
             } => {
-                let curve = if fixing_dates.iter().any(|date| *date >= as_of) {
+                let needs_curve = fixing_dates.iter().any(|date| {
+                    *date > known
+                        || (*date == known && !past_fixings.iter().any(|(d, _)| d == date))
+                });
+                let curve = if needs_curve {
                     Some(market.get_price_curve(self.forward_curve_id.as_str())?)
                 } else {
                     None
                 };
                 let mut sum = finstack_quant_core::math::summation::NeumaierAccumulator::new();
                 for fixing_date in fixing_dates {
-                    let price = if *fixing_date < as_of {
-                        past_fixings
-                            .iter()
-                            .find_map(|(date, price)| (date == fixing_date).then_some(*price))
-                            .ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(format!(
-                                    "CommodityFuture '{}' requires past fixing for {} before as_of {}",
-                                    self.id, fixing_date, as_of
-                                ))
-                            })?
+                    let realized = past_fixings
+                        .iter()
+                        .find_map(|(date, price)| (date == fixing_date).then_some(*price));
+                    let price = if *fixing_date < known {
+                        realized.ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(format!(
+                                "CommodityFuture '{}' requires past fixing for {} before information date {}",
+                                self.id, fixing_date, known
+                            ))
+                        })?
+                    } else if *fixing_date == known
+                        && let Some(fixed) = realized
+                    {
+                        fixed
                     } else {
                         curve
                             .as_ref()
@@ -269,7 +348,8 @@ impl CommodityFuture {
         }
     }
 
-    /// Resolve the live quote, model mark, or official final settlement price.
+    /// Resolve the live quote, model mark, or official final settlement price
+    /// according to [`Self::mark_basis`].
     ///
     /// # Arguments
     ///
@@ -280,53 +360,145 @@ impl CommodityFuture {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        self.terms
-            .resolve_mark(self.id.as_str(), as_of, || self.fair_price(market, as_of))
+        self.validate()?;
+        if as_of > self.terms.last_trading_date {
+            return self.terms.settlement_price.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "listed future '{}' requires settlement_price after last_trading_date {}",
+                    self.id, self.terms.last_trading_date
+                ))
+            });
+        }
+        match self.mark_basis {
+            CommodityFutureMarkBasis::ObservedMark => self.terms.quoted_price.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CommodityFuture '{}' elects observed_mark and requires terms.quoted_price while live",
+                    self.id
+                ))
+            }),
+            CommodityFutureMarkBasis::CurveProjection => self.fair_price(market, as_of),
+        }
     }
 
-    /// Calculate variation-margin P&L versus the trade fill.
+    fn variation_margin_payable(&self, as_of: Date) -> finstack_quant_core::Result<bool> {
+        if self.variation_margin_status.is_some() {
+            PaymentDisposition::payable(
+                self.variation_margin_status,
+                self.terms.settlement_date,
+                as_of,
+            )
+        } else {
+            Ok(as_of <= self.terms.settlement_date)
+        }
+    }
+
+    /// Calculate variation-margin P&L versus the reference fill or last applied
+    /// clearing mark.
+    ///
+    /// Live variation (`as_of <= last_trading_date`) is undiscounted. Unpaid
+    /// post-trading variation margin (`last_trading_date < as_of <= settlement_date`)
+    /// is discounted to `terms.settlement_date` when `discount_curve_id` is
+    /// configured (same-day unpaid cash uses factor `1.0`).
     ///
     /// # Arguments
     ///
-    /// * `market` - Market context containing the configured price curve.
-    /// * `as_of` - Valuation date controlling projected versus realized observations.
+    /// * `market` - Market context containing the configured price curve and optional discount curve.
+    /// * `as_of` - Valuation date controlling projected versus realized observations and clearing state.
     pub fn npv_raw(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
-        self.terms
-            .npv_from_model_price(self.id.as_str(), as_of, || self.fair_price(market, as_of))
+        self.validate()?;
+        if as_of <= self.terms.last_trading_date {
+            let mark = self.mark_price(market, as_of)?;
+            return self.terms.mark_to_market(mark);
+        }
+        if !self.variation_margin_payable(as_of)? {
+            return Ok(0.0);
+        }
+        let mark = self.mark_price(market, as_of)?;
+        let vm = self.terms.mark_to_market(mark)?;
+        if as_of == self.terms.settlement_date {
+            return Ok(vm);
+        }
+        let df = match self.discount_curve_id.as_ref() {
+            Some(curve_id) => market
+                .get_discount(curve_id.as_str())?
+                .df_between_dates(as_of, self.terms.settlement_date)?,
+            None => 1.0,
+        };
+        Ok(vm * df)
+    }
+
+    /// Live point delta: signed cash per live futures price point for either
+    /// mark route (`ObservedMark` or `CurveProjection`). Returns `0.0` once
+    /// trading ends and the official final mark locks variation margin.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date controlling live versus post-trading state.
+    pub fn point_delta(&self, as_of: Date) -> finstack_quant_core::Result<f64> {
+        self.validate()?;
+        if as_of > self.terms.last_trading_date {
+            if self.variation_margin_payable(as_of)? {
+                let _ = self.terms.get_observed_mark(self.id.as_str(), as_of)?;
+            }
+            return Ok(0.0);
+        }
+        self.terms.point_delta()
     }
 
     /// Sensitivity to a parallel one-unit increase in every projected price observation.
     ///
     /// Realized observations carry no curve risk. For an arithmetic average,
-    /// each remaining observation contributes its equal settlement weight.
-    /// An explicit live quote or official post-trading settlement replaces the
-    /// model mark, so its sensitivity to the price curve is zero. Missing
-    /// required official settlement still returns a validation error.
+    /// each remaining projected observation (determined via
+    /// [`MarketContext::get_information_date`]) contributes its equal settlement
+    /// weight. Electing [`CommodityFutureMarkBasis::ObservedMark`] or passing
+    /// `last_trading_date` ends curve sensitivity (`0.0`). Missing required
+    /// official settlement still returns a validation error while unpaid.
     ///
     /// # Arguments
     ///
-    /// * `as_of` - Valuation date separating realized from projected observations.
-    pub fn price_curve_delta(&self, as_of: Date) -> finstack_quant_core::Result<f64> {
+    /// * `market` - Market context supplying the information-date fixing cut.
+    /// * `as_of` - Valuation date anchoring the information-date cut and live versus post-trading lifecycle.
+    pub fn price_curve_delta(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        if as_of > self.terms.settlement_date {
-            return Ok(0.0);
-        }
         if as_of > self.terms.last_trading_date {
-            // Reuse mark resolution to retain its missing-official-price
-            // failure policy. The live-model callback is not evaluated here.
-            self.terms
-                .resolve_mark(self.id.as_str(), as_of, || Ok(0.0))?;
+            if self.variation_margin_payable(as_of)? {
+                let _ = self.terms.get_observed_mark(self.id.as_str(), as_of)?;
+            }
             return Ok(0.0);
         }
-        if self.terms.quoted_price.is_some() {
+        if self.mark_basis == CommodityFutureMarkBasis::ObservedMark {
+            let _ = self.terms.quoted_price.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CommodityFuture '{}' elects observed_mark and requires terms.quoted_price while live",
+                    self.id
+                ))
+            })?;
             return Ok(0.0);
         }
+        let known = market.get_information_date(as_of);
         let projected_weight = match &self.fixing {
             CommodityFutureFixing::Single {
-                observation_date, ..
-            } => f64::from(*observation_date >= as_of),
-            CommodityFutureFixing::ArithmeticAverage { fixing_dates, .. } => {
-                fixing_dates.iter().filter(|date| **date >= as_of).count() as f64
+                observation_date,
+                realized_price,
+            } => f64::from(
+                *observation_date > known
+                    || (*observation_date == known && realized_price.is_none()),
+            ),
+            CommodityFutureFixing::ArithmeticAverage {
+                fixing_dates,
+                past_fixings,
+            } => {
+                fixing_dates
+                    .iter()
+                    .filter(|date| {
+                        **date > known
+                            || (**date == known && !past_fixings.iter().any(|(d, _)| d == *date))
+                    })
+                    .count() as f64
                     / fixing_dates.len() as f64
             }
         };
@@ -358,6 +530,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture
         let mut dependencies =
             finstack_quant_valuations_core::instruments::MarketDependencies::new();
         dependencies.add_forward_curve(self.forward_curve_id.clone());
+        if let Some(discount_curve_id) = &self.discount_curve_id {
+            dependencies.add_discount_curve(discount_curve_id.clone());
+        }
         Ok(dependencies)
     }
 
@@ -446,10 +621,74 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    CommodityFuture,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CommodityFuture {
+    fn raw_cashflow_schedule(
+        &self,
+        _market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+
+        self.validate()?;
+        let empty = || {
+            CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            )
+        };
+        if as_of <= self.terms.last_trading_date {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityFuture '{}' complete contractual cashflow schedule is unavailable while trading is live",
+                self.id
+            )));
+        }
+        let vm_payable = self.variation_margin_payable(as_of)?;
+        if matches!(
+            self.terms.settlement,
+            ListedFutureSettlement::Physical { .. }
+        ) && !self.delivery_fulfilled
+        {
+            if !vm_payable {
+                return empty();
+            }
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityFuture '{}' physical delivery cannot be represented as a cash-only schedule while commodity delivery is outstanding",
+                self.id
+            )));
+        }
+        if !vm_payable {
+            return empty();
+        }
+        let settlement_price = self.terms.settlement_price.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "listed future '{}' requires settlement_price after last_trading_date {}",
+                self.id, self.terms.last_trading_date
+            ))
+        })?;
+        let vm_amount = self.terms.mark_to_market(settlement_price)?;
+        if vm_amount == 0.0 {
+            return empty();
+        }
+        let kind = if vm_amount > 0.0 {
+            CFKind::VariationMarginReceive
+        } else {
+            CFKind::VariationMarginPay
+        };
+        let cash = Money::from_model_value(vm_amount, self.terms.currency)?;
+        CashFlowSchedule::from_flows(
+            vec![
+                CashFlowParams::new(self.terms.settlement_date, None, cash, kind, 0.0, None)
+                    .build()?,
+            ],
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Contractual),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -508,12 +747,12 @@ mod tests {
     fn average_settlement_combines_realized_and_projected_prices() {
         let future = average_future(vec![(date!(2026 - 01 - 02), 80.0)]);
         let as_of = date!(2026 - 01 - 05);
-        let settlement = future
-            .fair_price(&flat_market(), as_of)
-            .expect("settlement");
+        let market = flat_market();
+        let settlement = future.fair_price(&market, as_of).expect("settlement");
         assert!((settlement - 93.33333333333333).abs() < 1.0e-12);
         assert!(
-            (future.price_curve_delta(as_of).expect("delta") - 133.33333333333334).abs() < 1.0e-12
+            (future.price_curve_delta(&market, as_of).expect("delta") - 133.33333333333334).abs()
+                < 1.0e-12
         );
     }
 
@@ -541,46 +780,214 @@ mod tests {
 
     #[test]
     fn commodity_future_curve_delta_tracks_the_selected_mark() {
+        let market = flat_market();
         let mut future = average_future(vec![(date!(2026 - 01 - 02), 80.0)]);
         // A single realized fixing leaves two-thirds of the 200-unit trade
         // exposed. The final settlement or a quoted mark fixes the value.
         future.terms.settlement_price = Some(115.0);
-        for (position, quote, expected_delta, live_pv, settled_pv) in [
+        for (position, basis, quote, expected_delta, expected_point, live_pv, settled_pv) in [
             (
                 Position::Long,
+                CommodityFutureMarkBasis::CurveProjection,
                 None,
                 133.33333333333334,
+                200.0,
                 666.6666666666666,
                 5000.0,
             ),
             (
                 Position::Short,
+                CommodityFutureMarkBasis::CurveProjection,
                 None,
                 -133.33333333333334,
+                -200.0,
                 -666.6666666666666,
                 -5000.0,
             ),
-            (Position::Long, Some(110.0), 0.0, 4000.0, 5000.0),
-            (Position::Short, Some(110.0), 0.0, -4000.0, -5000.0),
+            (
+                Position::Long,
+                CommodityFutureMarkBasis::ObservedMark,
+                Some(110.0),
+                0.0,
+                200.0,
+                4000.0,
+                5000.0,
+            ),
+            (
+                Position::Short,
+                CommodityFutureMarkBasis::ObservedMark,
+                Some(110.0),
+                0.0,
+                -200.0,
+                -4000.0,
+                -5000.0,
+            ),
         ] {
             future.terms.position = position;
+            future.mark_basis = basis;
             future.terms.quoted_price = quote;
-            for (day, delta, pv) in [
-                (date!(2026 - 01 - 05), expected_delta, live_pv),
-                (date!(2026 - 01 - 06), 0.0, settled_pv),
-                (date!(2026 - 01 - 07), 0.0, 0.0),
+            for (day, curve_delta, pt_delta, pv) in [
+                (
+                    date!(2026 - 01 - 05),
+                    expected_delta,
+                    expected_point,
+                    live_pv,
+                ),
+                (date!(2026 - 01 - 06), 0.0, 0.0, settled_pv),
+                (date!(2026 - 01 - 07), 0.0, 0.0, 0.0),
             ] {
-                assert!((future.price_curve_delta(day).expect("delta") - delta).abs() < 1e-12);
-                let value = future.npv_raw(&flat_market(), day).expect("future value");
+                assert!(
+                    (future.price_curve_delta(&market, day).expect("curve delta") - curve_delta)
+                        .abs()
+                        < 1e-12
+                );
+                assert!((future.point_delta(day).expect("point delta") - pt_delta).abs() < 1e-12);
+                let value = future.npv_raw(&market, day).expect("future value");
                 assert!((value - pv).abs() < 1e-8, "{day}: {value}");
             }
         }
         future.terms.settlement_price = None;
-        assert!(future.price_curve_delta(date!(2026 - 01 - 06)).is_err());
         assert!(
             future
-                .npv_raw(&flat_market(), date!(2026 - 01 - 06))
+                .price_curve_delta(&market, date!(2026 - 01 - 06))
                 .is_err()
+        );
+        assert!(future.npv_raw(&market, date!(2026 - 01 - 06)).is_err());
+    }
+
+    #[test]
+    fn commodity_future_information_date_variation_margin_and_physical_export() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_cashflows::builder::CashflowRepresentation;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+        // COMMODITY-DELIVERY-LISTED independent calculation:
+        // Three long 1,000-barrel futures with equal slots -10, 70, 75;
+        // only the first fixed; mark = 45; fill = 42 -> live VM = 9,000,
+        // point delta = 3,000, curve delta = 2,000.
+        let as_of = date!(2026 - 01 - 05);
+        let curve = PriceCurve::builder("WTI-AVG")
+            .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+            .base_date(as_of)
+            .knots([(0.0, 70.0), (1.0 / 365.0, 75.0), (1.0, 75.0)])
+            .build()
+            .expect("curve");
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(date!(2026 - 01 - 07))
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0 / 365.0, 0.999), (1.0, 0.95)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let market = MarketContext::new()
+            .insert(curve)
+            .expect("insert curve")
+            .insert(disc)
+            .expect("insert disc");
+
+        let mut future = CommodityFuture::builder()
+            .id(InstrumentId::new("WTI-AVG-FUT"))
+            .underlying_ticker("CL".to_string())
+            .terms(
+                ListedFutureTerms::new(
+                    3.0,
+                    1_000.0,
+                    Currency::USD,
+                    42.0,
+                    date!(2026 - 01 - 06),
+                    date!(2026 - 01 - 08),
+                    Position::Long,
+                )
+                .expect("terms"),
+            )
+            .forward_curve_id(CurveId::new("WTI-AVG"))
+            .discount_curve_id_opt(Some(CurveId::new("USD-OIS")))
+            .fixing(CommodityFutureFixing::ArithmeticAverage {
+                fixing_dates: vec![
+                    date!(2026 - 01 - 04),
+                    date!(2026 - 01 - 05),
+                    date!(2026 - 01 - 06),
+                ],
+                past_fixings: vec![(date!(2026 - 01 - 04), -10.0)],
+            })
+            .build()
+            .expect("future");
+
+        assert!((future.mark_price(&market, as_of).expect("mark") - 45.0).abs() < 1e-12);
+        assert!((future.npv_raw(&market, as_of).expect("live vm") - 9_000.0).abs() < 1e-10);
+        assert!((future.point_delta(as_of).expect("point delta") - 3_000.0).abs() < 1e-12);
+        assert!(
+            (future
+                .price_curve_delta(&market, as_of)
+                .expect("curve delta")
+                - 2_000.0)
+                .abs()
+                < 1e-12
+        );
+        // Information date cut ahead of as_of requires Jan 5 fixing to be realized.
+        let later_info_mkt = market
+            .clone()
+            .with_fixings_known_through(date!(2026 - 01 - 06));
+        assert!(future.fair_price(&later_info_mkt, as_of).is_err());
+
+        // Live future cashflow schedule is unavailable.
+        assert!(future.raw_cashflow_schedule(&market, as_of).is_err());
+
+        // After applying mark 45, official final mark 46 fixes USD 3,000 unpaid VM,
+        // worth USD 2,997 at factor 0.999 on 2026-01-07.
+        future.terms.entry_price = 45.0;
+        future.terms.settlement_price = Some(46.0);
+        let post_trade = date!(2026 - 01 - 07);
+        assert!((future.npv_raw(&market, post_trade).expect("unpaid vm") - 2_997.0).abs() < 1e-9);
+        let recv_sched = future
+            .raw_cashflow_schedule(&market, post_trade)
+            .expect("vm receive schedule");
+        assert_eq!(recv_sched.get_flows().len(), 1);
+        assert_eq!(
+            recv_sched.get_flows()[0].get_kind(),
+            CFKind::VariationMarginReceive
+        );
+        assert!((recv_sched.get_flows()[0].get_amount().amount() - 3_000.0).abs() < 1e-9);
+
+        // Short position emits VariationMarginPay.
+        future.terms.position = Position::Short;
+        let pay_sched = future
+            .raw_cashflow_schedule(&market, post_trade)
+            .expect("vm pay schedule");
+        assert_eq!(
+            pay_sched.get_flows()[0].get_kind(),
+            CFKind::VariationMarginPay
+        );
+        assert!((pay_sched.get_flows()[0].get_amount().amount() + 3_000.0).abs() < 1e-9);
+
+        // Physical settlement rejects cash-only schedule while delivery is outstanding.
+        future.terms.settlement = ListedFutureSettlement::Physical {
+            asset: "WTI-CUSHING".into(),
+            quantity_per_contract: 1_000.0,
+        };
+        assert!(future.raw_cashflow_schedule(&market, post_trade).is_err());
+        future.delivery_fulfilled = true;
+        assert!(future.raw_cashflow_schedule(&market, post_trade).is_ok());
+
+        // Discharged variation margin returns NoResidual and zero PV.
+        future.variation_margin_status = Some(PaymentDisposition::Discharged);
+        let settled = future
+            .raw_cashflow_schedule(&market, date!(2026 - 01 - 08))
+            .expect("discharged");
+        assert_eq!(
+            settled.get_meta().representation,
+            CashflowRepresentation::NoResidual
+        );
+        assert_eq!(
+            future
+                .npv_raw(&market, date!(2026 - 01 - 08))
+                .expect("zero"),
+            0.0
         );
     }
 }

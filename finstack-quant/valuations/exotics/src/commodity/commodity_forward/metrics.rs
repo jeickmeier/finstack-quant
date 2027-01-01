@@ -54,21 +54,35 @@ pub(crate) struct DeltaCalculator;
 
 impl MetricCalculator for DeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let fwd: &CommodityForward = context.instrument_as()?;
+        use finstack_quant_valuations_core::instruments::SettlementType;
 
+        let fwd: &CommodityForward = context.instrument_as()?;
         let payment_date = fwd.payment_date()?;
-        if context.as_of > fwd.maturity || payment_date < context.as_of {
+        let known = context.curves.get_information_date(context.as_of);
+        if context.as_of > fwd.maturity || known > fwd.maturity || fwd.delivery_fulfilled {
             return Ok(0.0);
         }
 
-        let disc = context
-            .curves
-            .get_discount(fwd.discount_curve_id.as_str())?;
+        let target_date = match fwd.settlement {
+            SettlementType::Cash => {
+                if payment_date < context.as_of {
+                    return Ok(0.0);
+                }
+                payment_date
+            }
+            SettlementType::Physical => fwd.maturity,
+        };
 
-        // Use df_between_dates for base-date-safe discounting (consistent with npv())
-        let df = disc.df_between_dates(context.as_of, payment_date)?;
+        let df = if context.as_of == target_date {
+            1.0
+        } else {
+            context
+                .curves
+                .get_discount(fwd.discount_curve_id.as_str())?
+                .df_between_dates(context.as_of, target_date)?
+        };
 
-        // Delta = sign(position) × Q × M × DF
+        // Direct live mark delta uses the discount factor on the leg driven by F.
         Ok(fwd.position.sign() * fwd.quantity * fwd.multiplier * df)
     }
 }

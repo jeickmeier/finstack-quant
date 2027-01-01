@@ -3,4 +3,6 @@
 pub(crate) mod metrics;
 mod types;
 
-pub use types::{CommodityFuture, CommodityFutureBuilder, CommodityFutureFixing};
+pub use types::{
+    CommodityFuture, CommodityFutureBuilder, CommodityFutureFixing, CommodityFutureMarkBasis,
+};

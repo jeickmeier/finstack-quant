@@ -35,17 +35,24 @@ pub(crate) fn compute_pv_raw(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    if as_of > inst.expiry {
+    inst.validate_structure()?;
+    let pay_date = inst.effective_payment_date();
+    if !inst.cash_is_payable(as_of)? {
         return Ok(0.0);
     }
-    inst.validate_past_fixings(as_of)?;
-    let observed_fixings = observed_fixings(&inst.past_fixings, as_of);
+    let known = market.get_information_date(as_of);
+    inst.validate_past_fixings(known)?;
+    let observed_fixings = observed_fixings(&inst.past_fixings, known);
     let pending = &inst.fixing_dates[observed_fixings.len()..];
     let model_time = |date| {
         inst.day_count
             .year_fraction(as_of, date, DayCountContext::default())
     };
-    let payment_time = model_time(inst.expiry)?;
+    let expiry_time = if as_of >= inst.expiry {
+        0.0
+    } else {
+        model_time(inst.expiry)?
+    };
 
     let mut projected_fixings = Vec::with_capacity(pending.len());
     let volatility = if pending.is_empty() {
@@ -70,7 +77,7 @@ pub(crate) fn compute_pv_raw(
             &inst.instrument_pricing_overrides.market_quotes,
             market,
             inst.vol_surface_id.as_str(),
-            payment_time,
+            expiry_time,
             inst.strike,
             inst.instrument_pricing_overrides
                 .model_config
@@ -79,25 +86,25 @@ pub(crate) fn compute_pv_raw(
         )?
     };
 
-    // A day-count collision does not discharge a payment on a later civil date.
-    let payment_df = if as_of == inst.expiry {
+    // Discount once to the actual payment date; same-day unpaid cash uses factor 1.
+    let payment_df = if as_of == pay_date {
         1.0
     } else {
         market
             .get_discount(&inst.discount_curve_id)?
-            .df_between_dates(as_of, inst.expiry)?
+            .df_between_dates(as_of, pay_date)?
     };
     let price = asian_option_price(&AsianPriceParams {
         strike: inst.strike,
         option_type: inst.option_type,
         averaging: inst.averaging_method,
         volatility,
-        payment_time,
+        payment_time: expiry_time,
         payment_df,
         observed_fixings,
         projected_fixings,
     })?;
-    Ok(price * inst.quantity)
+    Ok(inst.position.sign() * price * inst.quantity)
 }
 
 /// Exact discrete Kemna–Vorst pricer for geometric commodity Asian options.

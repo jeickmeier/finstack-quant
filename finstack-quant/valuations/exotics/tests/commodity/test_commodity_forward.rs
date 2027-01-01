@@ -68,7 +68,7 @@ fn test_commodity_forward_pricing_with_quoted_forward() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
-        .contract_price_opt(Some(72.0)) // Entry price below market for positive MTM
+        .contract_price(72.0) // Entry price below market for positive MTM
         .quoted_forward_opt(Some(75.0)) // Quoted market price at $75/BBL
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
@@ -123,6 +123,7 @@ fn test_commodity_forward_pricing_expired() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
+        .contract_price(75.0)
         .quoted_forward_opt(Some(75.0))
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
@@ -161,6 +162,7 @@ fn test_commodity_forward_forward_price_from_curve() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
+        .contract_price(75.0)
         // No quoted_forward - should use PriceCurve
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
@@ -189,7 +191,7 @@ fn test_commodity_forward_forward_price_from_curve() {
 
 #[test]
 fn test_commodity_forward_at_market_npv_zero() {
-    // At-market forward (no contract_price) should have NPV ≈ 0
+    // Forward booked at the exact market forward price has NPV ≈ 0
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let settlement = Date::from_calendar_date(2025, Month::June, 15).unwrap();
     let market = create_test_market();
@@ -206,7 +208,7 @@ fn test_commodity_forward_at_market_npv_zero() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
-        // No contract_price → at-market
+        .contract_price(76.808_219_178_082_2)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -248,7 +250,7 @@ fn test_commodity_forward_long_short_symmetry() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
-        .contract_price_opt(Some(72.0))
+        .contract_price(72.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -272,7 +274,7 @@ fn test_commodity_forward_long_short_symmetry() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Short)
-        .contract_price_opt(Some(72.0))
+        .contract_price(72.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -317,6 +319,7 @@ fn test_commodity_forward_round_trip_at_market() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
+        .contract_price(75.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -347,7 +350,7 @@ fn test_commodity_forward_round_trip_at_market() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
-        .contract_price_opt(Some(quote))
+        .contract_price(quote)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -399,7 +402,7 @@ fn test_commodity_forward_analytical_parity() {
         .multiplier(multiplier)
         .maturity(settlement)
         .position(Position::Long)
-        .contract_price_opt(Some(contract_price))
+        .contract_price(contract_price)
         .quoted_forward_opt(Some(forward_price))
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
@@ -456,7 +459,7 @@ fn test_commodity_forward_delta_analytical() {
         .multiplier(multiplier)
         .maturity(settlement)
         .position(Position::Long)
-        .contract_price_opt(Some(72.0))
+        .contract_price(72.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))

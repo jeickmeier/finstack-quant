@@ -84,11 +84,10 @@ fn test_commodity_swap_payment_schedule() {
         .start_date(start)
         .maturity(end)
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -128,11 +127,10 @@ fn test_commodity_swap_receive_fixed() {
         .start_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
         .maturity(Date::from_calendar_date(2025, Month::June, 30).unwrap())
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -151,11 +149,10 @@ fn test_commodity_swap_receive_fixed() {
         .start_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
         .maturity(Date::from_calendar_date(2025, Month::June, 30).unwrap())
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -192,11 +189,10 @@ fn test_commodity_swap_fixed_price_and_par_quote() {
         .start_date(start_date)
         .maturity(end_date)
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -232,11 +228,10 @@ fn test_commodity_swap_cashflow_npv_consistency() {
         .start_date(as_of)
         .maturity(Date::from_calendar_date(2025, Month::June, 30).unwrap())
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 
@@ -248,24 +243,42 @@ fn test_commodity_swap_cashflow_npv_consistency() {
     let cashflows = swap
         .get_settlements(&market, as_of, as_of, true)
         .expect("cashflows");
+    // One signed net DerivativeSettlement per period: Q * (floating_avg - 3.55).
     let expected = [
-        (time::macros::date!(2025 - 02 - 01), 35_084.097_677_188_8),
-        (time::macros::date!(2025 - 03 - 01), 35_249.315_068_493_15),
-        (time::macros::date!(2025 - 04 - 01), 35_406.784_083_496_415),
-        (time::macros::date!(2025 - 05 - 01), 35_571.606_475_716_064),
-        (time::macros::date!(2025 - 06 - 01), 35_739.975_093_399_75),
-        (time::macros::date!(2025 - 06 - 30), 35_905.414_220_482_715),
+        (
+            time::macros::date!(2025 - 02 - 01),
+            35_084.097_677_188_8 - 35_500.0,
+        ),
+        (
+            time::macros::date!(2025 - 03 - 01),
+            35_249.315_068_493_15 - 35_500.0,
+        ),
+        (
+            time::macros::date!(2025 - 04 - 01),
+            35_406.784_083_496_415 - 35_500.0,
+        ),
+        (
+            time::macros::date!(2025 - 05 - 01),
+            35_571.606_475_716_064 - 35_500.0,
+        ),
+        (
+            time::macros::date!(2025 - 06 - 01),
+            35_739.975_093_399_75 - 35_500.0,
+        ),
+        (
+            time::macros::date!(2025 - 06 - 30),
+            35_905.414_220_482_715 - 35_500.0,
+        ),
     ];
-    assert_eq!(cashflows.len(), 12);
-    for (date, floating) in expected {
-        for amount in [-35_500.0, floating] {
-            assert!(
-                cashflows
-                    .iter()
-                    .any(|(d, cf)| *d == date && (cf.amount() - amount).abs() < 1e-8),
-                "{date} {amount}: {cashflows:?}"
-            );
-        }
+    assert_eq!(cashflows.len(), expected.len());
+    for ((actual_date, actual_cf), (expected_date, expected_net)) in cashflows.iter().zip(expected)
+    {
+        assert_eq!(*actual_date, expected_date);
+        assert!(
+            (actual_cf.amount() - expected_net).abs() < 1e-8,
+            "{expected_date}: got {} expected {expected_net}",
+            actual_cf.amount()
+        );
     }
     assert!(
         (npv.amount() - (-53.990_213_004_687_46)).abs() < 1e-8,
@@ -297,11 +310,10 @@ fn test_commodity_swap_delta_analytical() {
         .start_date(as_of)
         .maturity(Date::from_calendar_date(2025, Month::June, 30).unwrap())
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build");
 

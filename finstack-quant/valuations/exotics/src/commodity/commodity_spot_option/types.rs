@@ -13,26 +13,45 @@ use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_models::monte_carlo::process::schwartz_smith::SchwartzSmithParams;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
-use finstack_quant_valuations_core::instruments::SettlementType;
+use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position, SettlementType};
 
-/// Monte Carlo configuration for commodity option pricing.
+/// Monte Carlo configuration for European commodity spot-option pricing under
+/// one exact joint Gaussian terminal Schwartz–Smith transition.
 ///
-/// When provided, enables simulation-based pricing using the Schwartz-Smith
-/// two-factor model instead of the default Black-76 analytical formula.
+/// Requires explicit pricing-measure parameters, authored initial short-term
+/// log deviation `X_0`, path budget, and Philox seed. Uncalibrated defaults
+/// and implicit seeds are never substituted.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommodityMcParams {
     /// Risk-neutral Schwartz-Smith two-factor process parameters.
     pub params: SchwartzSmithParams,
-    /// Number of independent Monte Carlo paths (estimators).
+    /// Authored initial short-term log deviation `X_0`; `Y_0 = ln(S_0) - X_0`.
+    pub initial_short_deviation: f64,
+    /// Number of independent Monte Carlo paths (estimators); must be positive.
     pub num_paths: usize,
-    /// Number of time steps per path.
-    pub num_steps: usize,
-    /// Optional random seed for reproducibility.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(with = "finstack_quant_core::wire::optional_seed")]
-    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
-    pub seed: Option<u64>,
+    /// Explicit Philox random seed for reproducibility.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
+    pub seed: u64,
+}
+
+impl CommodityMcParams {
+    /// Validate explicit factor split and simulation path budget.
+    pub fn validate(&self) -> Result<()> {
+        if !self.initial_short_deviation.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityMcParams initial_short_deviation must be finite, got {}",
+                self.initial_short_deviation
+            )));
+        }
+        if self.num_paths == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "CommodityMcParams num_paths must be strictly positive".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Recorded exercise or expiry of a spot commodity option.
@@ -112,6 +131,9 @@ pub struct CommoditySpotOption {
     pub strike: f64,
     /// Option type (call or put).
     pub option_type: OptionType,
+    /// Holder position direction (long or short); required on wire.
+    #[builder(default = Position::Long)]
+    pub position: Position,
     /// Exercise style (European or American).
     #[serde(default)]
     #[builder(default)]
@@ -125,6 +147,33 @@ pub struct CommoditySpotOption {
     /// Option expiry date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Optional explicit cash payment date (on or after `expiry`).
+    ///
+    /// Used for live European Black-76 / Schwartz–Smith discounting and cash
+    /// settlement. Defaults to `expiry` when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
+    /// Optional explicit physical commodity delivery date (on or after `expiry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub delivery_date: Option<Date>,
+    /// Optional explicit physical strike invoice payment date (on or after `expiry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub invoice_date: Option<Date>,
+    /// True once physical commodity delivery after exercise has been fulfilled,
+    /// leaving only any unpaid strike invoice.
+    #[builder(default)]
+    #[serde(default)]
+    pub delivery_fulfilled: bool,
+    /// Recorded disposition of cash settlement or physical strike invoice payment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
+    /// Optional explicit Schwartz–Smith Monte Carlo configuration for pricing
+    /// under `ModelKey::MonteCarloSchwartzSmith`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mc_params: Option<CommodityMcParams>,
     /// Contract quantity in units.
     #[serde(
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
@@ -226,6 +275,39 @@ impl CommoditySpotOption {
                     .into(),
             ));
         }
+        if let Some(pay) = self.payment_date
+            && pay < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommoditySpotOption '{}' payment_date {pay} cannot precede expiry {}",
+                self.id, self.expiry
+            )));
+        }
+        if let Some(deliv) = self.delivery_date
+            && deliv < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommoditySpotOption '{}' delivery_date {deliv} cannot precede expiry {}",
+                self.id, self.expiry
+            )));
+        }
+        if let Some(inv) = self.invoice_date
+            && inv < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommoditySpotOption '{}' invoice_date {inv} cannot precede expiry {}",
+                self.id, self.expiry
+            )));
+        }
+        if self.delivery_fulfilled && self.settlement != SettlementType::Physical {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommoditySpotOption '{}' delivery_fulfilled applies only to physical settlement",
+                self.id
+            )));
+        }
+        if let Some(mc) = &self.mc_params {
+            mc.validate()?;
+        }
         if let Some(exercise) = &self.exercise {
             finstack_quant_core::validation::validate_f64_positive(
                 exercise.spot,
@@ -285,6 +367,7 @@ impl CommoditySpotOption {
             ))
             .strike(75.0)
             .option_type(OptionType::Call)
+            .position(Position::Long)
             .exercise_style(ExerciseStyle::European)
             .expiry(time::macros::date!(2025 - 06 - 15))
             .quantity(1000.0)
@@ -316,6 +399,28 @@ impl CommoditySpotOption {
         }
     }
 
+    /// Effective cash payment date (`payment_date` if set, otherwise `expiry`).
+    pub fn effective_payment_date(&self) -> Date {
+        self.payment_date.unwrap_or(self.expiry)
+    }
+
+    pub(super) fn cash_is_payable(&self, due: Date, as_of: Date) -> Result<bool> {
+        if self.payment_status.is_some() {
+            PaymentDisposition::payable(self.payment_status, due, as_of)
+        } else {
+            Ok(as_of <= due)
+        }
+    }
+
+    pub(super) fn physical_direction(&self) -> f64 {
+        let opt_sign = if self.option_type == OptionType::Call {
+            1.0
+        } else {
+            -1.0
+        };
+        self.position.sign() * opt_sign
+    }
+
     /// Value only the remaining exercise settlement claim, when resolved.
     pub(super) fn resolved_claim(
         &self,
@@ -333,35 +438,91 @@ impl CommoditySpotOption {
             }
             if as_of == self.expiry {
                 let spot = self.expiry_price(market, as_of)?;
+                let pay_date = self.effective_payment_date();
+                if !self.cash_is_payable(pay_date, as_of)? {
+                    return Money::from_model_value(0.0, self.underlying.currency).map(Some);
+                }
+                let df = if as_of == pay_date {
+                    1.0
+                } else {
+                    market
+                        .get_discount(&self.discount_curve_id)?
+                        .df_between_dates(as_of, pay_date)?
+                };
                 return Money::from_model_value(
-                    self.intrinsic_value(spot) * self.quantity * self.multiplier,
+                    self.position.sign()
+                        * self.intrinsic_value(spot)
+                        * df
+                        * self.quantity
+                        * self.multiplier,
                     self.underlying.currency,
                 )
                 .map(Some);
             }
             return Ok(None);
         };
-        let unit = if !exercise.exercised || as_of > exercise.settlement_date {
-            0.0
-        } else {
-            let disc = market.get_discount(&self.discount_curve_id)?;
-            let df = disc.df_between_dates(as_of, exercise.settlement_date)?;
-            match self.settlement {
-                SettlementType::Cash => self.intrinsic_value(exercise.spot) * df,
-                SettlementType::Physical => {
-                    let curve = market.get_price_curve(&self.forward_curve_id)?;
-                    let t = curve.day_count().year_fraction(
-                        curve.base_date(),
-                        exercise.settlement_date,
-                        DayCountContext::default(),
-                    )?;
-                    let delivery_forward = curve.price(t)?;
-                    let sign = if self.option_type == OptionType::Call {
+        if !exercise.exercised {
+            return Money::from_model_value(0.0, self.underlying.currency).map(Some);
+        }
+        let unit = match self.settlement {
+            SettlementType::Cash => {
+                let due = self.payment_date.unwrap_or(exercise.settlement_date);
+                if !self.cash_is_payable(due, as_of)? {
+                    0.0
+                } else {
+                    let df = if as_of == due {
                         1.0
                     } else {
-                        -1.0
+                        market
+                            .get_discount(&self.discount_curve_id)?
+                            .df_between_dates(as_of, due)?
                     };
-                    sign * (delivery_forward - self.strike) * df
+                    self.position.sign() * self.intrinsic_value(exercise.spot) * df
+                }
+            }
+            SettlementType::Physical => {
+                let deliv_date = self.delivery_date.unwrap_or(exercise.settlement_date);
+                let inv_date = self.invoice_date.unwrap_or(exercise.settlement_date);
+                let inv_payable = self.cash_is_payable(inv_date, as_of)?;
+                let dir = self.physical_direction();
+                if self.delivery_fulfilled {
+                    if !inv_payable {
+                        0.0
+                    } else {
+                        let df_inv = if as_of == inv_date {
+                            1.0
+                        } else {
+                            market
+                                .get_discount(&self.discount_curve_id)?
+                                .df_between_dates(as_of, inv_date)?
+                        };
+                        -dir * self.strike * df_inv
+                    }
+                } else if as_of > deliv_date && !inv_payable {
+                    0.0
+                } else if as_of > deliv_date {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CommoditySpotOption '{}' physical delivery on {} is overdue at {as_of} without delivery_fulfilled",
+                        self.id, deliv_date
+                    )));
+                } else {
+                    let disc = market.get_discount(&self.discount_curve_id)?;
+                    let df_deliv = if as_of == deliv_date {
+                        1.0
+                    } else {
+                        disc.df_between_dates(as_of, deliv_date)?
+                    };
+                    let df_inv = if !inv_payable {
+                        0.0
+                    } else if as_of == inv_date {
+                        1.0
+                    } else {
+                        disc.df_between_dates(as_of, inv_date)?
+                    };
+                    let delivery_forward = market
+                        .get_price_curve(&self.forward_curve_id)?
+                        .price_on_date(deliv_date)?;
+                    dir * (delivery_forward * df_deliv - self.strike * df_inv)
                 }
             }
         };
@@ -392,10 +553,16 @@ impl CommoditySpotOption {
     ) -> Result<CommoditySpotOptionInputs> {
         let disc = market.get_discount(self.discount_curve_id.as_str())?;
         let t = self.time_to_expiry(as_of)?;
-        let df = disc.df_between_dates(as_of, self.expiry)?;
+        let df_expiry = disc.df_between_dates(as_of, self.expiry)?;
+        let payment_date = self.effective_payment_date();
+        let df = if payment_date == self.expiry {
+            df_expiry
+        } else {
+            disc.df_between_dates(as_of, payment_date)?
+        };
         let r =
             finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-                df,
+                df_expiry,
                 t,
                 "commodity-option model rate",
             )?;
@@ -495,6 +662,7 @@ impl CommoditySpotOption {
         use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 
         self.validate()?;
+        mc_params.validate()?;
         if let Some(claim) = self.resolved_claim(market, as_of)? {
             return Ok((claim, None));
         }
@@ -505,14 +673,14 @@ impl CommoditySpotOption {
         }
         let t = self.time_to_expiry(as_of)?;
 
-        // One expiry under the supplied pricing law. The commodity owner uses
-        // the spot as the initial long level and no short deviation. The
-        // relative tolerance allows log/exp rounding while rejecting lost pins.
+        // One exact joint Gaussian terminal transition under the supplied
+        // pricing law and authored initial factor split. Solve effective long
+        // drift directly in log space to match the fixing-basis forward.
         const PIN_RELATIVE_TOLERANCE: f64 = 1e-12;
         let process = SchwartzSmithProcess::from_spot(
             mc_params.params.clone(),
             self.required_spot(market)?,
-            0.0,
+            mc_params.initial_short_deviation,
         )?
         .pin_expected_spot(
             t,
@@ -521,12 +689,18 @@ impl CommoditySpotOption {
         )?;
         let disc_scheme = ExactSchwartzSmith::new();
 
-        // Discount factor
-        let disc_curve = market.get_discount(self.discount_curve_id.as_str())?;
-        let df = disc_curve.df_between_dates(as_of, self.expiry)?;
+        // Discount once to the actual payment date.
+        let payment_date = self.effective_payment_date();
+        let df = if as_of == payment_date {
+            1.0
+        } else {
+            market
+                .get_discount(self.discount_curve_id.as_str())?
+                .df_between_dates(as_of, payment_date)?
+        };
 
-        let seed = mc_params.seed.unwrap_or(42);
-        let time_grid = TimeGrid::uniform(t, mc_params.num_steps)?;
+        let seed = mc_params.seed;
+        let time_grid = TimeGrid::uniform(t, 1)?;
         let time_grid_values = time_grid.get_times().to_vec();
         let dates =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
@@ -545,19 +719,21 @@ impl CommoditySpotOption {
         )
         .with_process(&process);
         engine_config.seed = Some(seed);
-        engine_config.settlement_date = Some(self.expiry);
+        engine_config.settlement_date = Some(payment_date);
         if let Some(metadata) = &mut engine_config.process_params {
             // Payoffs and their PVs are per unit. Retain the position conversion
             // separately so capture cannot alter numerical scaling or reduction.
             metadata.basis = Some("per_unit".into());
             metadata.add_param("quantity", self.quantity);
             metadata.add_param("multiplier", self.multiplier);
+            metadata.add_param("position_sign", self.position.sign());
+            metadata.add_param("initial_short_deviation", mc_params.initial_short_deviation);
         }
         let engine = McEngine::new(engine_config);
 
         let rng = PhiloxRng::with_stream(seed, 0);
         let initial_state = process.initial_state().to_vec();
-        let maturity_step = mc_params.num_steps;
+        let maturity_step = 1usize;
 
         let payoff = European::new(self.option_type, self.strike, 1.0, maturity_step)?
             .with_observation_dates(dates);
@@ -575,8 +751,8 @@ impl CommoditySpotOption {
 
         // The engine prices one unit; the position estimate scales the mean,
         // its confidence bounds (reordered for a short) and the dispersion
-        // statistics by the position size.
-        let scale = self.quantity * self.multiplier;
+        // statistics by the signed position size.
+        let scale = self.position.sign() * self.quantity * self.multiplier;
         let currency = self.underlying.currency;
         let pv = Money::from_model_value(estimate.mean.amount() * scale, currency)?;
         let ci_95 = match estimate.ci_95 {

@@ -35,6 +35,9 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
+use finstack_quant_valuations_core::instruments::PaymentDisposition;
+use finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at;
+use finstack_quant_valuations_core::instruments::pricing_overrides::MarketQuoteOverrides;
 
 /// Compute the present value of a commodity spread option using Kirk's approximation.
 pub(crate) fn compute_pv(
@@ -54,63 +57,126 @@ pub(crate) fn compute_pv_raw(
 ) -> finstack_quant_core::Result<f64> {
     inst.validate()?;
 
-    // Post-expiry: option is fully settled
+    let due = inst.effective_payment_date();
+    let known = market.get_information_date(as_of);
+
+    // Resolved fixing claim needs only its payment basis once fixed.
+    if let Some(fix) = inst.active_fixing(known, as_of) {
+        if !inst.cash_is_payable(as_of)? {
+            return Ok(0.0);
+        }
+        let signed_cash = inst.position.sign()
+            * inst.spread_intrinsic(fix.leg1_price, fix.leg2_price)
+            * inst.quantity;
+        if signed_cash == 0.0 || as_of == due {
+            return Ok(signed_cash);
+        }
+        let df = market
+            .get_discount(inst.discount_curve_id.as_str())?
+            .df_between_dates(as_of, due)?;
+        return Ok(signed_cash * df);
+    }
+
+    // Post-expiry without recorded fixing: error while payment remains open, else 0.
     if as_of > inst.expiry {
+        if inst.payment_status == Some(PaymentDisposition::Pending)
+            || (inst.payment_date.is_some() && due >= as_of)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommoditySpreadOption '{}' requires observed_fixing after expiry while payment remains open",
+                inst.id
+            )));
+        }
+        return Ok(0.0);
+    }
+
+    if !inst.cash_is_payable(as_of)? {
         return Ok(0.0);
     }
 
     let t = inst.time_to_expiry(as_of)?;
 
-    let f1 = inst.leg_forward(market, &inst.leg1_forward_curve_id)?;
-    let f2 = inst.leg_forward(market, &inst.leg2_forward_curve_id)?;
+    let f1_native = inst.leg_forward(market, &inst.leg1_forward_curve_id)?;
+    let f2_native = inst.leg_forward(market, &inst.leg2_forward_curve_id)?;
 
-    let disc = market.get_discount(inst.discount_curve_id.as_str())?;
-    let df = disc.df_between_dates(as_of, inst.expiry)?;
+    let df = if as_of == due {
+        1.0
+    } else {
+        market
+            .get_discount(inst.discount_curve_id.as_str())?
+            .df_between_dates(as_of, due)?
+    };
 
-    // At expiry or zero time: return intrinsic value
+    // At expiry or zero time: return intrinsic value in common units.
     if t <= 0.0 {
-        let intrinsic = match inst.option_type {
-            OptionType::Call => (f1 - f2 - inst.strike).max(0.0),
-            OptionType::Put => (inst.strike - (f1 - f2)).max(0.0),
-        };
-        return Ok(intrinsic * inst.quantity * df);
+        let intrinsic = inst.spread_intrinsic(f1_native, f2_native);
+        return Ok(inst.position.sign() * intrinsic * inst.quantity * df);
     }
 
-    let unit_price = kirk_price(inst, market, f1, f2, t, df)?;
+    let unit_price = kirk_price(inst, market, as_of, f1_native, f2_native, t, df)?;
 
-    Ok(unit_price * inst.quantity)
+    Ok(inst.position.sign() * unit_price * inst.quantity)
 }
 
 /// Kirk's approximation for spread option pricing.
 ///
-/// Returns the per-unit option price (already discounted).
+/// Samples each leg's unshifted Black strike smile at its native ATM forward
+/// with checked surface support and total-variance-preserving quote-to-model
+/// clock mapping before applying unit conversions.
+///
+/// Returns the per-unit long option price (already discounted to payment date).
 fn kirk_price(
     inst: &CommoditySpreadOption,
     market: &MarketContext,
-    f1: f64,
-    f2: f64,
+    as_of: Date,
+    f1_native: f64,
+    f2_native: f64,
     t: f64,
     df: f64,
 ) -> finstack_quant_core::Result<f64> {
-    if !f1.is_finite() || f1 <= 0.0 || !f2.is_finite() || f2 <= 0.0 {
+    if !f1_native.is_finite() || f1_native <= 0.0 || !f2_native.is_finite() || f2_native <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "CommoditySpreadOption '{}' requires finite positive forwards for Kirk's lognormal model, got F1={f1}, F2={f2}",
+            "CommoditySpreadOption '{}' requires finite positive forwards for Kirk's lognormal model, got F1={f1_native}, F2={f2_native}",
             inst.id
         )));
     }
+    let no_override = MarketQuoteOverrides::default();
+    let extrap = inst
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation;
+
     let surface1 = market.get_surface(inst.leg1_vol_surface_id.as_str())?;
     surface1.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface1.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    let sigma1 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface1, t, f1)?;
+    let sigma1 = resolve_sigma_at(
+        &no_override,
+        market,
+        inst.leg1_vol_surface_id.as_str(),
+        t,
+        f1_native,
+        extrap,
+        Some((as_of, inst.expiry)),
+    )?;
 
     let surface2 = market.get_surface(inst.leg2_vol_surface_id.as_str())?;
     surface2.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface2.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    let sigma2 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface2, t, f2)?;
+    let sigma2 = resolve_sigma_at(
+        &no_override,
+        market,
+        inst.leg2_vol_surface_id.as_str(),
+        t,
+        f2_native,
+        extrap,
+        Some((as_of, inst.expiry)),
+    )?;
 
+    let f1 = f1_native * inst.leg1_conversion;
+    let f2 = f2_native * inst.leg2_conversion;
     let rho = inst.correlation;
 
-    // Kirk's adjusted strike
+    // Kirk's adjusted strike in common spread price units.
     let k_adj = f2 + inst.strike;
 
     // A non-positive adjusted strike is outside Kirk's lognormal domain.
