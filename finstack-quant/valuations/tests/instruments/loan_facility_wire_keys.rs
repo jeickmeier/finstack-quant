@@ -194,7 +194,9 @@ fn checks() -> Vec<Check> {
                 s("draws"),
                 json!([{"date": "2024-06-15", "amount": usd("5000000")}]),
             )],
-            PvReference::Usd(77_510_107.299_225_2),
+            // 60-digit Decimal: abf_base + Q2 interest on 5M draw (91/360) minus
+            // 30/360 commitment-fee reduction on 2024-07-15 (74,612,533.9260800116).
+            PvReference::Usd(74_612_533.926_08),
         ),
         (
             "cb_base",
@@ -528,9 +530,9 @@ fn floating_facility_wire_rate_matches_canonical_rate_spec() {
         )],
     );
     assert_eq!(wire_pv, canonical_pv, "275 bp facility wire economics");
-    // Decimal facility schedule with QuantLib SOFR value dates. The T+2
-    // three-month index window is distinct from the note's ACT/360 period.
-    PvReference::Usd(78_656_619.171_331_7).check("275 bp facility", wire_pv);
+    // 60-digit Decimal facility schedule with T+2 SOFR value dates (75,554,080.1947023352).
+    // The T+2 three-month index window is distinct from the note's ACT/360 period.
+    PvReference::Usd(75_554_080.194_702_34).check("275 bp facility", wire_pv);
 }
 
 /// Serialize `instrument`, insert `retired` with `value` into the object at

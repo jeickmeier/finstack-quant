@@ -422,3 +422,74 @@ fn test_fra_allows_reset_lag_over_31_and_explicit_index_id() {
         "pv_fixed={pv_fixed} vs {expected}"
     );
 }
+
+#[test]
+fn test_fra_quote_replay_single_curve_pv01_uses_forward_rate_without_basis_quote() {
+    use finstack_quant_core::market_data::term_structures::{ShortRatePeriod, ShortRateQuotes};
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+
+    let (fixing, start, end) = standard_fra_dates();
+    let disc = build_flat_discount_curve(0.05, BASE_DATE, "USD_OIS");
+    let fwd = ForwardCurve::from_dates(
+        "USD_LIBOR_3M",
+        BASE_DATE,
+        FIVE_PERCENT,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        None,
+    )
+    .unwrap()
+    .to_builder_with_id("USD_LIBOR_3M")
+    .short_rate_quotes(ShortRateQuotes {
+        discount_curve_id: "USD_OIS".into(),
+        currency: Currency::USD,
+        periods: vec![ShortRatePeriod {
+            start,
+            end,
+            rate: 0.05,
+        }],
+        basis: None,
+    })
+    .build()
+    .unwrap();
+    let market_with_quotes = MarketContext::new()
+        .insert(disc)
+        .unwrap()
+        .insert(fwd)
+        .unwrap();
+
+    let mut fra = TestFraBuilder::new().dates(fixing, start, end).build();
+    fra.use_quote_replay = true;
+
+    // Single-curve FRA (`basis: None`): `pv01` uses direct `ShockBasis::ForwardRate`
+    // and equals `forward_pv01` without failing (02-fra.md §§144-147).
+    let res = fra
+        .price_with_metrics(
+            &market_with_quotes,
+            BASE_DATE,
+            &[MetricId::Pv01, MetricId::ForwardPv01],
+            PricingOptions::default(),
+        )
+        .expect("single-curve use_quote_replay=true PV01 should use direct ForwardRate");
+    let pv01 = res.get_measures()["pv01"];
+    let fwd_pv01 = res.get_measures()["forward_pv01"];
+    assert!(
+        (pv01 - fwd_pv01).abs() < 1e-12,
+        "pv01={pv01} should match forward_pv01={fwd_pv01}"
+    );
+
+    // Missing `short_rate_quotes` altogether must still fail closed.
+    let err = fra
+        .price_with_metrics(
+            &standard_market(),
+            BASE_DATE,
+            &[MetricId::Pv01],
+            PricingOptions::default(),
+        )
+        .expect_err("use_quote_replay=true without short_rate_quotes must fail closed");
+    assert!(
+        err.to_string().contains("carries no short_rate_quotes"),
+        "unexpected error: {err}"
+    );
+}

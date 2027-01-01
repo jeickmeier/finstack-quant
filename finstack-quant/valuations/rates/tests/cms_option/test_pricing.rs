@@ -791,3 +791,59 @@ fn test_cms_option_raw_cashflow_schedule_emits_dated_optionlet_flows() {
         assert_eq!(flow.get_amount().currency(), Currency::USD);
     }
 }
+
+#[test]
+fn test_cms_replication_handles_deep_otm_wing_underflow_as_zero() {
+    use finstack_quant_valuations_core::pricer::Pricer;
+    use finstack_quant_valuations_rates::cms_option::replication_pricer::{
+        CmsReplicationPricer, ReplicationSupport,
+    };
+
+    let as_of = Date::from_calendar_date(2026, Month::April, 30).unwrap();
+    let fixing = Date::from_calendar_date(2026, Month::May, 12).unwrap(); // 12 days -> >40 sigma at k=0.20
+    let payment = Date::from_calendar_date(2026, Month::November, 16).unwrap();
+
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (15.0, (-0.04_f64 * 15.0).exp())])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    let strikes = vec![
+        0.001, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.15, 0.20,
+    ];
+    let expiries = vec![0.03, 0.25, 1.0];
+    let row = vec![0.20; strikes.len()];
+    let mut builder = VolSurface::builder(CurveId::new("USD-CMS10Y-VOL"))
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&expiries)
+        .secondary_values(&strikes);
+    for _ in 0..expiries.len() {
+        builder = builder.row(&row);
+    }
+    let market = MarketContext::new()
+        .insert(disc)
+        .unwrap()
+        .insert_surface(builder.build().unwrap());
+
+    let mut inst = CmsOption::example().expect("example");
+    inst.fixing_dates = vec![fixing];
+    inst.payment_dates = vec![payment];
+    inst.accrual_fractions = vec![0.5];
+    inst.forward_curve_id = CurveId::new("USD-OIS");
+    inst.strike = Decimal::try_from(0.04).unwrap();
+    inst.replication_support = Some(ReplicationSupport::new(0.0005, 0.5).unwrap());
+
+    let res = CmsReplicationPricer
+        .price_dyn(&inst, &market, as_of)
+        .expect("deep-OTM chord wing underflow (>38 sigma) must evaluate as 0.0");
+    assert!(
+        res.value.amount().is_finite() && res.value.amount() > 0.0,
+        "expected finite positive replicated caplet PV, got {}",
+        res.value.amount()
+    );
+}

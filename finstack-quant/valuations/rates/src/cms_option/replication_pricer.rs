@@ -467,7 +467,21 @@ pub fn build_chord_distribution(
             } else {
                 OptionType::Call
             };
-            let price = black76_price(forward_rate, k, vol, time_to_fixing, side)?;
+            let price = match black76_price(forward_rate, k, vol, time_to_fixing, side) {
+                Ok(p) => p,
+                Err(finstack_quant_core::Error::Internal(ref msg))
+                    if msg.contains("Black-76 premium is outside the representable range") && {
+                        let sigma_sqrt_t = vol * time_to_fixing.sqrt();
+                        sigma_sqrt_t > 0.0 && ((forward_rate / k).ln().abs() / sigma_sqrt_t) > 38.0
+                    } =>
+                {
+                    // Deep-OTM wing strike on a static-replication chord grid (>38 sigma OTM):
+                    // the true Black-76 OTM tail lies below binary64 subnormal range (~1e-314),
+                    // so its chord contribution is identically 0.0.
+                    0.0
+                }
+                Err(err) => return Err(err),
+            };
             if !price.is_finite() || price < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "CMS replication Black OTM price at strike {k} is invalid: {price}"

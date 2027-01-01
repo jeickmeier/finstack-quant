@@ -123,10 +123,10 @@ def _breakeven(args: tuple[dict, MarketContext, str, str], target: str) -> Valua
 @pytest.mark.parametrize(
     ("kind", "target", "sensitivity", "unit", "risk", "carry", "breakeven"),
     [
-        # Offline 100 PSA pool, 4.5% WAC, 25-day delay, settlement month as PSA
-        # month 1. Parallel 1bp shocks include SMM-space PSA half-life sensitivity
-        # (matching mc_oas::rate_adjusted_smm).
-        ("agency_tba", "ytm", "dv01", "basis_points", -6843.542001716793, 74.46277423202991, 0.010880736059385627),
+        # Offline 60-digit Decimal 100 PSA pool, 4.5% WAC, 25th-day USNY following
+        # remittance, settlement month as PSA month 1. Parallel 1bp shocks apply
+        # Rec 14 survival-exponent SMM response (1 - (1 - smm)^exp(-beta * dr)).
+        ("agency_tba", "ytm", "dv01", "basis_points", -6848.271187382691, 74.462774231379, 0.0108732221890643),
         # QuantLib US Government Bond dates, forward at 22 Sep 2025, cheapest of the example's two
         # notes: the 3-7/8s of August 2033 at a conversion factor of 0.8698
         # (.plans/notebook-analyst-remediation/o4-references/bond_future_catalogue_case.py).

@@ -172,8 +172,10 @@ impl PvReference {
 
 // Regression pins for US payment-date schedules.
 // Unadjusted ACT/360 quarters, 20% CPR, 2% CDR, 60% recovery after 12 months.
-// The facility reinvests prepayments at par until Jan 2026, then pays down.
+// Without an explicit reinvestment period or readvance_to_borrowing_base,
+// collateral prepayments immediately amortize the facility until term-out
+// liquidation at par (60-digit Decimal derivation: 74,540,004.5970417362).
 // The 40-period senior note uses principal to cover interest shortfalls.
 // USD-OIS discount factors are log-linear on ACT/365F payment times.
-pub(super) const FACILITY: PvReference = PvReference::Usd(77_029_654.577_438_62);
+pub(super) const FACILITY: PvReference = PvReference::Usd(74_540_004.597_041_74);
 pub(super) const SENIOR_NOTE: PvReference = PvReference::Usd(108_904_991.249_921_11);

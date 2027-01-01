@@ -74,11 +74,10 @@ impl FraRisk {
         match self {
             Self::Combined | Self::Gamma => Ok(Some(ShortRateAxis::Primary)),
             Self::Basis if quotes.basis.is_some() => Ok(Some(ShortRateAxis::Basis)),
-            Self::Basis => Err(finstack_quant_core::Error::Validation(format!(
-                "FRA '{}' has use_quote_replay=true but short_rate_quotes on '{}' has no basis quote for PV01 replay",
-                fra.id, fra.forward_curve_id
-            ))),
-            Self::Projection | Self::Bucketed => Ok(None),
+            // Per 02-fra.md §§144-147, single-curve FRAs with `use_quote_replay=true`
+            // carry primary short-rate quotes for `dv01`/`gamma` without a separate
+            // basis curve quote; `pv01` then uses direct `ShockBasis::ForwardRate`.
+            Self::Basis | Self::Projection | Self::Bucketed => Ok(None),
         }
     }
 
@@ -130,13 +129,17 @@ impl MetricCalculator for FraRisk {
     fn rate_shock_basis(
         &self,
         instrument: &dyn Instrument,
-        _market: &MarketContext,
+        market: &MarketContext,
     ) -> Option<ShockBasis> {
         let fra = instrument.as_any().downcast_ref::<ForwardRateAgreement>()?;
+        let has_basis_quote = market
+            .curve(&fra.forward_curve_id)
+            .and_then(|c| c.forward())
+            .and_then(|f| f.short_rate_quotes())
+            .is_some_and(|q| q.basis.is_some());
         Some(match self {
-            Self::Combined | Self::Gamma | Self::Basis if fra.use_quote_replay => {
-                ShockBasis::RateQuote
-            }
+            Self::Combined | Self::Gamma if fra.use_quote_replay => ShockBasis::RateQuote,
+            Self::Basis if fra.use_quote_replay && has_basis_quote => ShockBasis::RateQuote,
             Self::Projection | Self::Bucketed | Self::Basis => ShockBasis::ForwardRate,
             Self::Combined | Self::Gamma => ShockBasis::DirectRate,
         })

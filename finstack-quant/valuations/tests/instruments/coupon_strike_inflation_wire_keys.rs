@@ -45,11 +45,13 @@ const PINNED_PV: &[(&str, PvReference)] = &[
         "cms_swap",
         PvReference::WireAndUsd("-99620.37154930248", -99_620.371_549_302_48),
     ),
-    // Twelve monthly USD 5k settlements through the Dec 31 stub, then
-    // the Jan 3 to July 1 ACT/360 net deposit cashflows (separate contract).
+    // Twelve monthly USD 5k settlements through the Dec 31 stub on
+    // weekends_only modified_following payment dates (60-digit Decimal:
+    // 57,239.012329849495), then the Jan 3 to July 1 ACT/360 net deposit
+    // cashflows (separate contract).
     (
         "commodity_swap",
-        PvReference::WireAndUsd("57241.7791093929", 57_241.779_109_392_85),
+        PvReference::WireAndUsd("57239.0123298495", 57_239.012_329_849_5),
     ),
     (
         "deposit",
