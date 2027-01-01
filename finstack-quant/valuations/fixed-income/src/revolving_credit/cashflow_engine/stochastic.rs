@@ -255,6 +255,15 @@ impl<'a> CashflowEngine<'a> {
                                         )?;
                                         coeffs.simple_forward(r_obs)?
                                     }
+                                    _ if path.bank_discounts.is_some() => {
+                                        return Err(finstack_quant_core::Error::Validation(
+                                            format!(
+                                                "RevolvingCredit '{}': stochastic term-index projection with \
+                                                 pathwise bank discounts requires InterestRateProcessSpec::HullWhite1F",
+                                                self.facility.id
+                                            ),
+                                        ));
+                                    }
                                     _ => {
                                         let simulated = path.short_rate_path
                                             [observation_index(reset_effective)?];

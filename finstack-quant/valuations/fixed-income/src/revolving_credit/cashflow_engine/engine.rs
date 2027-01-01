@@ -341,21 +341,21 @@ impl<'a> CashflowEngine<'a> {
                         None,
                     ),
                     (Some(market), None) if has_bank_discounts => {
-                        let hw = hw_params.ok_or_else(|| {
-                            finstack_quant_core::Error::Validation(format!(
-                                "RevolvingCredit '{}': stochastic term-index projection with \
-                                 pathwise bank discounts requires InterestRateProcessSpec::HullWhite1F",
-                                self.facility.id
-                            ))
-                        })?;
-                        (
-                            None,
-                            Some((
-                                market.get_forward(spec.get_forward_curve_id()?.as_str())?,
-                                market.get_discount(self.facility.discount_curve_id.as_str())?,
-                                hw,
-                            )),
-                        )
+                        if let Some(hw) = hw_params {
+                            (
+                                None,
+                                Some((
+                                    market.get_forward(spec.get_forward_curve_id()?.as_str())?,
+                                    market
+                                        .get_discount(self.facility.discount_curve_id.as_str())?,
+                                    hw,
+                                )),
+                            )
+                        } else {
+                            // Observed historical fixings do not need HW1F; any unfixed
+                            // term period with pathwise bank discounts errors in `stochastic.rs`.
+                            (None, None)
+                        }
                     }
                     (None, _) if has_bank_discounts => {
                         return Err(finstack_quant_core::Error::Validation(format!(

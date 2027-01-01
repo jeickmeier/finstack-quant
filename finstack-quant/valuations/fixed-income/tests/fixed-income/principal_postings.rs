@@ -920,17 +920,18 @@ fn a_sofr_revolver_drawn_over_a_closure_earns_the_index_on_every_day() {
     let schedule = facility
         .raw_cashflow_schedule(&market, as_of)
         .expect("facility schedule");
-    // Offline daily products on the SOFR calendar at 4% continuous ACT/360.
+    // Offline 50-digit Decimal full-parent SOFR compounding (Rec 10 §5) on the
+    // SOFR calendar at 4% continuous ACT/360 with Good Friday (2027-03-26) closure.
     let interest = total(&schedule, &[CFKind::Floating], facility.maturity);
     assert!(
-        (interest - 41_152.690_988_123_1).abs() < 0.01,
+        (interest - 41_189.787_426_765_3).abs() < 0.01,
         "coupon {interest}"
     );
     for (cutoff, expected) in [
-        (date!(2027 - 03 - 26), 27_816.579_486_023_8),
-        (date!(2027 - 03 - 28), 34_484.727_853_675),
-        (date!(2027 - 03 - 29), 37_818.802_037_500_7),
-        (date!(2027 - 03 - 30), 38_929.974_879_293_1),
+        (date!(2027 - 03 - 26), 27_816.579_486_025_2),
+        (date!(2027 - 03 - 28), 34_502.533_312_718_0),
+        (date!(2027 - 03 - 29), 37_845.510_226_064_4),
+        (date!(2027 - 03 - 30), 38_960.145_433_140_1),
     ] {
         let earned = facility
             .earned_cash_interest(&schedule, cutoff)
@@ -1002,24 +1003,35 @@ fn fitted_bank_discounts_commitment_segment_funding_and_lagged_repayment() {
     };
     facility.draw_repay_spec = DrawRepaySpec::Stochastic(Box::new(stochastic));
     facility.instrument_pricing_overrides.model_config.mc_paths = Some(2);
+    facility
+        .instrument_pricing_overrides
+        .model_config
+        .mc_antithetic = Some(false);
+    facility
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     let (_, result) = crate::revolving_credit::captured(&facility, &market, as_of);
     assert!(!result.paths.is_empty());
     for path in result.paths {
         let flows = path.schedule.as_ref().expect("path schedule").get_flows();
         let bank = path.bank_discounts.as_ref().expect("discounts");
-        // Jan 1 to Jan 19 and Jan 19 to Apr 1 are funded separately. The
-        // step itself posts on Jan 19. Terminal cash settles after maturity.
-        for date in [
-            date!(2024 - 01 - 10),
-            date!(2024 - 01 - 19),
-            date!(2024 - 02 - 24),
-        ] {
-            assert!(
-                flows
-                    .iter()
-                    .any(|flow| flow.get_date() == date && flow.get_kind() == CFKind::Notional)
-            );
-        }
+        // Under Rec 10 §8 right-endpoint funding on the Rec 11 §3 weekly refined
+        // grid, funding posts at right endpoints including the Jan 19 commitment
+        // step, and terminal cash settles after maturity (payment_lag_days = 5).
+        assert!(
+            flows
+                .iter()
+                .any(|flow| flow.get_date() == date!(2024 - 01 - 19)
+                    && matches!(flow.get_kind(), CFKind::Notional | CFKind::PrePayment))
+        );
+        assert!(
+            flows
+                .iter()
+                .any(|flow| flow.get_date() > date!(2024 - 01 - 19)
+                    && flow.get_date() <= facility.maturity
+                    && flow.get_kind() == CFKind::Notional)
+        );
         assert!(
             flows
                 .iter()

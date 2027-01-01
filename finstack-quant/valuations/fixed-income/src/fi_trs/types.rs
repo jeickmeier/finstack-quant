@@ -156,7 +156,7 @@ pub struct FiIndexTotalReturnSwap {
     /// Carry-only PV omits underlying index mark-to-market and cannot be selected
     /// automatically for VM (Rec 16 §5). Supply an authorized VM mark in the
     /// market context (in the swap's currency or unitless currency amount) via
-    /// this identifier to enable [`Marginable::mtm_for_vm`] on live trades.
+    /// this identifier to enable [`finstack_quant_margin::Marginable::mtm_for_vm`] on live trades.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vm_mark_id: Option<String>,
     /// Instrument-owned pricing inputs.

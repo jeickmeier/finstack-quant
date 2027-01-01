@@ -171,11 +171,11 @@ pub(super) fn callable_loan() -> TermLoan {
             }],
         }))
         .settlement_days(1)
-        .instrument_pricing_overrides(
-            InstrumentPricingOverrides::default()
-                .with_hw1f_sigma(0.01)
-                .with_tree_steps(100),
-        )
+        .instrument_pricing_overrides({
+            let mut overrides = InstrumentPricingOverrides::default().with_hw1f_sigma(0.01);
+            overrides.model_config.substeps_per_day = Some(1);
+            overrides
+        })
         .attributes(Default::default())
         .build()
         .expect("callable loan")
