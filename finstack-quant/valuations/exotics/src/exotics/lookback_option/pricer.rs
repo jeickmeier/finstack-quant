@@ -207,6 +207,144 @@ impl LookbackOptionMcPricer {
         }
         Ok((estimate.mean, Some(estimate)))
     }
+
+    pub(crate) fn paired_spot_greek(
+        &self,
+        inst: &LookbackOption,
+        curves: &MarketContext,
+        as_of: Date,
+        bump_fraction: f64,
+        unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> finstack_quant_core::Result<
+        Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>,
+    > {
+        use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
+        use finstack_quant_valuations_core::instruments::pricing::monte_carlo::{
+            PairedMcSpotGreekParams, run_paired_mc_spot_greek,
+        };
+
+        if settled_lookback_value(inst, curves, as_of)?.is_some() {
+            return Ok(None);
+        }
+        let t = inst
+            .day_count
+            .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
+        if t <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "live lookback requires positive model time".into(),
+            ));
+        }
+        let LookbackInputs {
+            spot,
+            r,
+            q,
+            sigma,
+            payment_df: discount_factor,
+            ..
+        } = collect_lookback_inputs(inst, curves, as_of)?;
+        let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+        let config =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
+                &self.config,
+                &inst.instrument_pricing_overrides,
+                &inst.id,
+                Some("base"),
+            )?;
+        let (time_grid, monitoring) =
+            inst.monitoring
+                .time_grid(as_of, inst.day_count, None, t, &config)?;
+        let maturity_step = time_grid.get_num_steps();
+        let process = GbmProcess::new(GbmParams::new(r, q, sigma)?).with_drift_schedule(
+            std::sync::Arc::new(crate::exotics::bs_gbm::build_gbm_drift_schedule(
+                disc_curve.as_ref(),
+                as_of,
+                inst.expiry,
+                inst.day_count,
+                q,
+                &time_grid,
+            )?),
+        );
+        let initial_extremum = if tracks_max(inst) {
+            inst.observed_max
+        } else {
+            inst.observed_min
+        };
+        let is_continuous = matches!(
+            inst.monitoring,
+            finstack_quant_valuations_core::instruments::Monitoring::Continuous
+        );
+        let est = match inst.lookback_type {
+            LookbackType::FloatingStrike => {
+                let payoff = match initial_extremum {
+                    Some(level) => FloatingStrikeLookback::with_initial_extremum(
+                        inst.option_type,
+                        inst.quantity,
+                        maturity_step,
+                        level,
+                    ),
+                    None => {
+                        FloatingStrikeLookback::new(inst.option_type, inst.quantity, maturity_step)
+                    }
+                }
+                .with_monitoring(monitoring);
+                let payoff = if is_continuous {
+                    payoff.with_continuous_monitoring(sigma)?
+                } else {
+                    payoff
+                };
+                run_paired_mc_spot_greek(PairedMcSpotGreekParams {
+                    config: &config,
+                    time_grid,
+                    process: &process,
+                    disc: &ExactGbm::new(),
+                    payoff: &payoff,
+                    initial_spot: spot,
+                    bump_fraction,
+                    unit,
+                    currency: inst.currency,
+                    discount_factor,
+                    position_sign: inst.position.sign(),
+                })?
+            }
+            LookbackType::FixedStrike => {
+                let strike = inst.strike.as_ref().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "FixedStrike lookback requires a strike".into(),
+                    )
+                })?;
+                let payoff = match initial_extremum {
+                    Some(level) => Lookback::with_initial_extremum(
+                        inst.option_type,
+                        *strike,
+                        inst.quantity,
+                        maturity_step,
+                        level,
+                    ),
+                    None => Lookback::new(inst.option_type, *strike, inst.quantity, maturity_step),
+                }
+                .with_monitoring(monitoring);
+                let payoff = if is_continuous {
+                    payoff.with_continuous_monitoring(sigma)?
+                } else {
+                    payoff
+                };
+                run_paired_mc_spot_greek(PairedMcSpotGreekParams {
+                    config: &config,
+                    time_grid,
+                    process: &process,
+                    disc: &ExactGbm::new(),
+                    payoff: &payoff,
+                    initial_spot: spot,
+                    bump_fraction,
+                    unit,
+                    currency: inst.currency,
+                    discount_factor,
+                    position_sign: inst.position.sign(),
+                })?
+            }
+        };
+        Ok(Some(est))
+    }
 }
 
 impl Default for LookbackOptionMcPricer {

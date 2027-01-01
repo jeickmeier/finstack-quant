@@ -82,7 +82,7 @@ pub(crate) fn resolve_sensitivity_bumps(
 ) -> finstack_quant_core::Result<crate::results::SensitivityBumps> {
     let bumps = resolve_config(cfg, pricing_overrides, &STANDARD_BUCKETS_YEARS)?;
     let is_standard = cfg.extensions.get(SENSITIVITIES_CONFIG_KEY_V1).is_none()
-        && pricing_overrides.is_none_or(|o| o.bump_config.is_empty());
+        && pricing_overrides.is_none_or(|o| o.bump_config.is_empty() && o.theta_period.is_none());
     let horizon_period = pricing_overrides
         .and_then(|o| o.theta_period)
         .map(|p| p.to_string())
@@ -507,6 +507,17 @@ mod tests {
             .expect("valid extension key");
         check(&cfg, None, 2.5, "custom");
         check(&cfg, Some(&explicit), 4.0, "custom");
+
+        // An explicit `theta_period` override must mark the sensitivity profile
+        // as custom even when all bump sizes stay at their standard values.
+        let horizon_only = MetricPricingOverrides::default()
+            .with_theta_period(finstack_quant_core::dates::Tenor::weekly());
+        let reported_horizon =
+            resolve_sensitivity_bumps(&FinstackConfig::default(), Some(&horizon_only))
+                .expect("valid horizon provenance");
+        assert_eq!(reported_horizon.profile.as_deref(), Some("custom"));
+        assert_eq!(reported_horizon.horizon_period.as_deref(), Some("1W"));
+        assert_eq!(reported_horizon.rate_bump_bp, 1.0);
     }
 
     #[test]

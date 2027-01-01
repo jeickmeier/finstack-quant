@@ -739,8 +739,25 @@ impl MetricContext {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Option<Vec<f64>>> {
+        self.reprice_instrument_group_observations(self.instrument.as_ref(), market, as_of)
+    }
+
+    /// Reprice an arbitrary instrument through the active pricing dispatch and
+    /// return per-group held-out PV observations when supported by the pricer.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Instrument (for example, a parameter-bumped clone) to evaluate.
+    /// * `market` - Market context to evaluate.
+    /// * `as_of` - Valuation date.
+    pub fn reprice_instrument_group_observations(
+        &self,
+        instrument: &dyn Instrument,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Vec<f64>>> {
         self.pricing_dispatch
-            .price_group_observations(self.instrument.as_ref(), market, as_of)
+            .price_group_observations(instrument, market, as_of)
     }
 
     /// Return the instrument's canonical cashflow schedule flows with CFKind metadata.

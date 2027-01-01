@@ -413,6 +413,88 @@ impl BarrierOptionMcPricer {
         }
         Ok((estimate.mean, Some(estimate)))
     }
+
+    pub(crate) fn paired_spot_greek(
+        &self,
+        inst: &BarrierOption,
+        curves: &MarketContext,
+        as_of: Date,
+        bump_fraction: f64,
+        unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> finstack_quant_core::Result<
+        Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>,
+    > {
+        use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
+        use finstack_quant_valuations_core::instruments::pricing::monte_carlo::{
+            PairedMcSpotGreekParams, run_paired_mc_spot_greek,
+        };
+
+        if settled_barrier_value(inst, curves, as_of)?.is_some() {
+            return Ok(None);
+        }
+        let inputs = collect_barrier_inputs(inst, curves, as_of)?;
+        if vanilla_value(inst, curves, as_of, &inputs)?.is_some() {
+            return Ok(None);
+        }
+        let (spot, q, sigma, t_vol, expiry_df) =
+            (inputs.spot, inputs.q, inputs.sigma, inputs.t, inputs.df);
+        let r = inputs.r_eff()?;
+        let pay_ratio = expiry_to_payment_df(inst, curves, as_of, expiry_df)?;
+        let (discount_factor, notional_scale) = if wants_at_hit_rebate(inst) {
+            (expiry_df, pay_ratio)
+        } else {
+            (expiry_df * pay_ratio, 1.0)
+        };
+        let config =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
+                &self.config,
+                &inst.instrument_pricing_overrides,
+                &inst.id,
+                Some("base"),
+            )?;
+        let (time_grid, monitoring) = inst.monitoring.time_grid(
+            as_of,
+            inst.day_count,
+            inst.monitoring_start_date,
+            t_vol,
+            &config,
+        )?;
+        let factors =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::barrier_discounts(
+                curves
+                    .get_discount(inst.discount_curve_id.as_str())?
+                    .as_ref(),
+                &time_grid,
+                as_of,
+                inst.expiry,
+                inst.day_count,
+            )?;
+        let process = GbmProcess::new(GbmParams::new(r, q, sigma)?)
+            .with_drift_schedule(std::sync::Arc::new(barrier_drift(&time_grid, &factors, q)?));
+        let payoff = barrier_payoff(
+            inst,
+            as_of,
+            BarrierBridge::Gbm { sigma },
+            &time_grid,
+            monitoring,
+            factors,
+            notional_scale,
+        )?;
+        run_paired_mc_spot_greek(PairedMcSpotGreekParams {
+            config: &config,
+            time_grid,
+            process: &process,
+            disc: &ExactGbm::new(),
+            payoff: &payoff,
+            initial_spot: spot,
+            bump_fraction,
+            unit,
+            currency: inst.currency,
+            discount_factor,
+            position_sign: inst.position.sign(),
+        })
+        .map(Some)
+    }
 }
 
 impl Default for BarrierOptionMcPricer {

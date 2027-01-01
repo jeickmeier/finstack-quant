@@ -44,16 +44,9 @@ use finstack_quant_valuations_core::results::ValuationResult;
 /// Prices European swaptions via backward induction on a calibrated
 /// Hull-White trinomial tree. The tree is calibrated to the initial
 /// discount curve and exercise is evaluated at the single expiry date.
+#[derive(Default)]
 pub(crate) struct SwaptionHullWhitePricer {
-    tree_steps: usize,
-}
-
-impl Default for SwaptionHullWhitePricer {
-    fn default() -> Self {
-        Self {
-            tree_steps: super::bermudan::BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
-        }
-    }
+    tree_steps: Option<usize>,
 }
 
 impl Pricer for SwaptionHullWhitePricer {
@@ -176,15 +169,23 @@ impl SwaptionHullWhitePricer {
         // Build and calibrate HW tree with the expiry threaded as a
         // mandatory grid date so the exercise decision lands exactly on a
         // grid point.
-        let config = HullWhiteTreeConfig::new(
-            hw_params.kappa(),
-            hw_params.get_sigma(0.0)?,
-            swaption
-                .instrument_pricing_overrides
-                .model_config
-                .tree_steps
-                .unwrap_or(self.tree_steps),
-        );
+        let tree_steps = swaption
+            .instrument_pricing_overrides
+            .model_config
+            .tree_steps
+            .or(self.tree_steps)
+            .ok_or_else(|| {
+                PricingError::model_failure_with_context(
+                    format!(
+                        "European swaption '{}' requires explicit model_config.tree_steps \
+                         for HullWhite1F pricing; implicit 100-step default is retired",
+                        swaption.id
+                    ),
+                    PricingErrorContext::from_instrument(swaption).model(ModelKey::HullWhite1F),
+                )
+            })?;
+        let config =
+            HullWhiteTreeConfig::new(hw_params.kappa(), hw_params.get_sigma(0.0)?, tree_steps);
         let tree = HullWhiteTree::calibrate(config, &discount, swap_end_time, &[time_to_expiry])?;
 
         let strike = swaption.strike_f64()?;
@@ -366,6 +367,10 @@ mod tests {
             .instrument_pricing_overrides
             .model_config
             .hw1f_sigma = Some(1e-7);
+        swaption
+            .instrument_pricing_overrides
+            .model_config
+            .tree_steps = Some(100);
         let market = MarketContext::new()
             .insert(flat_discount_with_tenor(
                 swaption.get_discount_curve_id().as_str(),
@@ -415,6 +420,17 @@ mod tests {
             .expect("insert market curve");
 
         let pricer = SwaptionHullWhitePricer::default();
+        let missing_steps_err = pricer
+            .price_internal(&swaption, &market, as_of)
+            .expect_err("omitting tree_steps must fail cleanly");
+        assert!(
+            missing_steps_err.to_string().contains("tree_steps"),
+            "unexpected error: {missing_steps_err}"
+        );
+        swaption
+            .instrument_pricing_overrides
+            .model_config
+            .tree_steps = Some(100);
         let result = pricer
             .price_internal(&swaption, &market, as_of)
             .expect("HW swaption pricing should succeed");
@@ -433,6 +449,10 @@ mod tests {
         let mut swaption = Swaption::example().expect("example");
         swaption.underlying_float_leg.forward_curve_id =
             swaption.underlying_fixed_leg.discount_curve_id.clone();
+        swaption
+            .instrument_pricing_overrides
+            .model_config
+            .tree_steps = Some(100);
         let market = MarketContext::new()
             .insert(flat_discount_with_tenor(
                 swaption.get_discount_curve_id().as_str(),

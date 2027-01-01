@@ -357,6 +357,28 @@ impl finstack_quant_valuations_core::instruments::Instrument for Autocallable {
         pricer::compute_pv_raw(self, market, as_of)
     }
 
+    fn paired_mc_spot_greek(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        bump_fraction: f64,
+        unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> finstack_quant_core::Result<
+        Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>,
+    > {
+        if model != finstack_quant_valuations_core::pricer::ModelKey::MonteCarloGBM {
+            return Ok(None);
+        }
+        crate::autocallable::pricer::AutocallableMcPricer::new().paired_spot_greek(
+            self,
+            market,
+            as_of,
+            bump_fraction,
+            unit,
+        )
+    }
+
     fn expiry(&self) -> Option<Date> {
         Some(self.expiry)
     }

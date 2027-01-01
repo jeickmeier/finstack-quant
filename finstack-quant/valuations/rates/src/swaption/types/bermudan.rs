@@ -475,6 +475,49 @@ impl finstack_quant_valuations_core::instruments::Instrument for BermudanSwaptio
         finstack_quant_valuations_core::pricer::ModelKey::HullWhite1F
     }
 
+    fn price_with_metrics(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        metrics: &[finstack_quant_valuations_core::metrics::MetricId],
+        mut options: finstack_quant_valuations_core::instruments::PricingOptions,
+    ) -> std::result::Result<
+        finstack_quant_valuations_core::results::ValuationResult,
+        finstack_quant_valuations_core::pricer::PricingError,
+    > {
+        let model = match options.model.take() {
+            Some(model) => model,
+            None if self
+                .exercise_times(as_of)
+                .is_ok_and(|times| times.is_empty()) =>
+            {
+                // Origin-only or expired Bermudan swaptions resolve purely deterministically
+                // without constructing a tree or stochastic simulation (Rec 08 Cl. 1 / Rec 09 Cl. 2).
+                finstack_quant_valuations_core::pricer::ModelKey::HullWhite1F
+            }
+            None => {
+                return Err(
+                    finstack_quant_valuations_core::pricer::PricingError::model_failure_with_context(
+                        format!(
+                            "BermudanSwaption '{}' requires an explicit pricing model via \
+                             PricingOptions::with_model (HullWhite1F, MonteCarloHullWhite1F, or \
+                             LmmMonteCarlo); implicit Bermudan tree selection is retired (VALUATIONS-RATES-08 Cl. 1)",
+                            self.id
+                        ),
+                        finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                            self,
+                        ),
+                    ),
+                );
+            }
+        };
+        let registry = options
+            .registry
+            .take()
+            .unwrap_or_else(|| self.family().shared_pricers());
+        registry.price_with_metrics(self, model, market, as_of, metrics, options)
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>

@@ -113,7 +113,7 @@ pub(crate) mod build;
 pub mod hull_white;
 /// Bermudan LMM loading-scale calibration.
 mod lmm;
-pub use lmm::calibrate_bermudan_lmm_base_vol;
+pub use lmm::{calibrate_bermudan_lmm_base_vol, calibrate_bermudan_lmm_base_vol_with_config};
 /// Raw market quote data-transfer objects.
 pub mod quotes;
 /// Checked-in JSON Schema artifacts owned by this crate.

@@ -3,10 +3,12 @@
 #[path = "../support/lmm.rs"]
 mod fixtures;
 
-use finstack_quant_calibration::calibrate_bermudan_lmm_base_vol;
+use finstack_quant_calibration::{
+    calibrate_bermudan_lmm_base_vol, calibrate_bermudan_lmm_base_vol_with_config,
+};
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
@@ -17,7 +19,8 @@ use finstack_quant_models::closed_form::black76_price;
 
 use finstack_quant_valuations_core::pricer::Pricer;
 use finstack_quant_valuations_rates::swaption::{
-    BermudanSchedule, BermudanSwaption, BermudanSwaptionLmmPricer, lmm_bermudan_mc_config,
+    BermudanSchedule, BermudanSwaption, BermudanSwaptionLmmPricer, LmmBermudanConfig,
+    LmmLoadingProfile,
 };
 use fixtures::{SURFACE_VOL, test_discount_curve, test_surface, test_swaption};
 use time::Month;
@@ -161,10 +164,23 @@ fn public_helper_matches_exact_one_forward_displaced_black_premium() {
         .insert(curve.clone())
         .expect("insert market curve")
         .insert_surface(surface);
-    let base_vol = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
-        .expect("one-forward calibration");
-    let params = BermudanSwaptionLmmPricer::build_lmm_params(&swaption, &curve, as_of, base_vol)
-        .expect("one-forward structure");
+    let base_vol = calibrate_bermudan_lmm_base_vol_with_config(
+        &swaption,
+        &market,
+        as_of,
+        0.005,
+        LmmLoadingProfile::LinearTwoFactorV1,
+    )
+    .expect("one-forward calibration");
+    let params = BermudanSwaptionLmmPricer::build_lmm_params_checked(
+        &swaption,
+        &curve,
+        as_of,
+        base_vol,
+        0.005,
+        LmmLoadingProfile::LinearTwoFactorV1,
+    )
+    .expect("one-forward structure");
 
     assert_eq!(params.num_forwards, 1);
     assert_eq!(params.tenors[0], 10.0);
@@ -326,7 +342,7 @@ fn pricing_consumes_override_without_reading_surface() {
     let pricing_market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let pricer = BermudanSwaptionLmmPricer::with_config(lmm_bermudan_mc_config());
+    let pricer = BermudanSwaptionLmmPricer::default();
     let result = pricer
         .price_dyn(&swaption, &pricing_market, as_of)
         .expect("pricing with explicit LMM base vol and no surface");
@@ -348,7 +364,7 @@ fn pricing_rejects_missing_or_invalid_override_before_surface_lookup() {
     let market = MarketContext::new()
         .insert(test_discount_curve(as_of, "D"))
         .expect("insert market curve");
-    let pricer = BermudanSwaptionLmmPricer::with_config(lmm_bermudan_mc_config());
+    let pricer = BermudanSwaptionLmmPricer::default();
 
     for invalid in [None, Some(0.0), Some(-0.1), Some(f64::NAN)] {
         let mut swaption = test_swaption();
@@ -366,4 +382,157 @@ fn pricing_rejects_missing_or_invalid_override_before_surface_lookup() {
             "pricing attempted a volatility-surface lookup: {error}"
         );
     }
+}
+
+#[test]
+fn calibration_rejects_missing_explicit_lmm_bermudan_config() {
+    let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
+    let market = MarketContext::new()
+        .insert(test_discount_curve(as_of, "D"))
+        .expect("insert market curve")
+        .insert_surface(test_surface(as_of));
+    let mut swaption = test_swaption();
+    swaption
+        .instrument_pricing_overrides
+        .model_config
+        .lmm_bermudan = None;
+    let err = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
+        .expect_err("omitting lmm_bermudan must fail without curve-derived shift");
+    assert!(
+        err.to_string().contains("lmm_bermudan"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn calibration_recovers_exact_60digit_shifted_rebonato_and_black76_references() {
+    // Evidence #20 / Rec 09: offline 60-digit Decimal qualification of
+    // `calibrate_bermudan_lmm_base_vol_with_config` on both a 1Y×1Y exact
+    // shifted-Black single-period swaption and a 1Y×3Y co-terminal swaption
+    // over a flat 4.0% continuous ACT/365F discount curve.
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("as of");
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+
+    // Case 1: 1Y×1Y, d = 0.01, ATM Black vol = 20%, LinearTwoFactorV1.
+    // Offline 60-digit Decimal references:
+    //   F0 = exp(0.04) - 1 = 0.040810774192388
+    //   exact Black-76 ATM payer PV on 1M notional = 3000.8756167884 USD
+    let mut swaption_1y = test_swaption();
+    swaption_1y.notional = finstack_quant_core::money::Money::from((1_000_000_i64, Currency::USD));
+    swaption_1y.underlying_fixed_leg.discount_curve_id = "USD-OIS".into();
+    swaption_1y.underlying_float_leg.discount_curve_id = "USD-OIS".into();
+    swaption_1y.underlying_float_leg.forward_curve_id = "USD-OIS".into();
+    swaption_1y.underlying_fixed_leg.day_count = DayCount::Act365F;
+    swaption_1y.underlying_float_leg.day_count = DayCount::Act365F;
+    swaption_1y.underlying_fixed_leg.start =
+        Date::from_calendar_date(2026, Month::January, 1).expect("start");
+    swaption_1y.underlying_fixed_leg.end =
+        Date::from_calendar_date(2027, Month::January, 1).expect("end");
+    swaption_1y.underlying_float_leg.start = swaption_1y.underlying_fixed_leg.start;
+    swaption_1y.underlying_float_leg.end = swaption_1y.underlying_fixed_leg.end;
+    swaption_1y.underlying_fixed_leg.rate =
+        rust_decimal::Decimal::from_str_exact("0.040810774192388").expect("strike");
+    swaption_1y.exercise_schedule =
+        BermudanSchedule::new(vec![swaption_1y.underlying_fixed_leg.start]);
+
+    let surf_20 = VolSurface::builder("USD-SWPNVOL")
+        .expiry_clock(
+            VolatilityClock::new(as_of, DayCount::Act365F, Default::default()).expect("clock"),
+        )
+        .expiries(&[0.5, 5.0])
+        .secondary_values(&[0.01, 0.10])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.20, 0.20])
+        .row(&[0.20, 0.20])
+        .build()
+        .expect("surface");
+    let mkt_1y = MarketContext::new()
+        .insert(disc.clone())
+        .expect("disc")
+        .insert_surface(surf_20);
+
+    let calibrated_1y = calibrate_bermudan_lmm_base_vol_with_config(
+        &swaption_1y,
+        &mkt_1y,
+        as_of,
+        0.01,
+        LmmLoadingProfile::LinearTwoFactorV1,
+    )
+    .expect("1Yx1Y calibration");
+    assert!(
+        (calibrated_1y - 0.160_543_275_241).abs() < 2e-4,
+        "calibrated_1y={calibrated_1y}"
+    );
+    swaption_1y
+        .instrument_pricing_overrides
+        .model_config
+        .lmm_base_vol = Some(calibrated_1y);
+    swaption_1y
+        .instrument_pricing_overrides
+        .model_config
+        .lmm_bermudan = Some(LmmBermudanConfig {
+        displacement: 0.01,
+        loading_profile: LmmLoadingProfile::LinearTwoFactorV1,
+        train_groups: 512,
+        price_groups: 4_096,
+        seed: 20260401,
+        antithetic: true,
+        min_steps_between_events: 4,
+        basis_degree: 2,
+        oos_lsmc: true,
+    });
+    let priced_1y = BermudanSwaptionLmmPricer::default()
+        .price_dyn(&swaption_1y, &mkt_1y, as_of)
+        .expect("LMM 1Yx1Y price");
+    let se_1y = priced_1y.get_measures()["mc_stderr"];
+    const BLACK76_ATM_1Y1Y_USD: f64 = 3_000.875_616_788_4;
+    assert!(
+        (priced_1y.value.amount() - BLACK76_ATM_1Y1Y_USD).abs() <= 3.0 * se_1y + 1.0,
+        "LMM calibrated 1Yx1Y PV={} vs exact Black-76={} (se={se_1y})",
+        priced_1y.value.amount(),
+        BLACK76_ATM_1Y1Y_USD
+    );
+
+    // Case 2: 1Y×3Y co-terminal swaption, d = 0.015, ATM Black vol = 22%, LinearTwoFactorV1.
+    // Offline 60-digit Decimal Rebonato scale reference: 0.182862149177314.
+    let mut swaption_3y = swaption_1y;
+    swaption_3y.underlying_fixed_leg.end =
+        Date::from_calendar_date(2029, Month::January, 1).expect("end 3y");
+    swaption_3y.underlying_float_leg.end = swaption_3y.underlying_fixed_leg.end;
+    swaption_3y.exercise_schedule = BermudanSchedule::new(vec![
+        Date::from_calendar_date(2026, Month::January, 1).expect("ex1"),
+        Date::from_calendar_date(2027, Month::January, 1).expect("ex2"),
+        Date::from_calendar_date(2028, Month::January, 1).expect("ex3"),
+    ]);
+    let surf_22 = VolSurface::builder("USD-SWPNVOL")
+        .expiry_clock(
+            VolatilityClock::new(as_of, DayCount::Act365F, Default::default()).expect("clock"),
+        )
+        .expiries(&[0.5, 5.0])
+        .secondary_values(&[0.01, 0.10])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.22, 0.22])
+        .row(&[0.22, 0.22])
+        .build()
+        .expect("surface");
+    let mkt_3y = MarketContext::new()
+        .insert(disc)
+        .expect("disc")
+        .insert_surface(surf_22);
+    let calibrated_3y = calibrate_bermudan_lmm_base_vol_with_config(
+        &swaption_3y,
+        &mkt_3y,
+        as_of,
+        0.015,
+        LmmLoadingProfile::LinearTwoFactorV1,
+    )
+    .expect("1Yx3Y calibration");
+    assert!(
+        (calibrated_3y - 0.182_862_149_177_314).abs() < 3e-4,
+        "calibrated_3y={calibrated_3y}"
+    );
 }

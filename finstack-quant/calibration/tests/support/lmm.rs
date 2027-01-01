@@ -48,6 +48,23 @@ pub(super) fn test_swaption() -> BermudanSwaption {
     swaption.underlying_float_leg.business_day_convention =
         finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
     swaption
+        .instrument_pricing_overrides
+        .model_config
+        .lmm_bermudan = Some(
+        finstack_quant_valuations_rates::swaption::LmmBermudanConfig {
+            displacement: 0.0,
+            loading_profile:
+                finstack_quant_valuations_rates::swaption::LmmLoadingProfile::LinearTwoFactorV1,
+            train_groups: 2_000,
+            price_groups: 2_000,
+            seed: 42,
+            antithetic: true,
+            min_steps_between_events: 4,
+            basis_degree: 3,
+            oos_lsmc: true,
+        },
+    );
+    swaption
 }
 
 pub(super) fn test_discount_curve(as_of: Date, curve_id: &str) -> DiscountCurve {

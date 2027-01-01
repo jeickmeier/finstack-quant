@@ -229,7 +229,21 @@ mod tests {
             .expect("valid AsianOption");
 
         let market = create_mc_market(as_of, 100.0);
-        test_metric_determinism(&option, &market, as_of, MetricId::Vega, 10);
+        let err = STANDARD
+            .pricers()
+            .price_with_metrics(
+                &option,
+                ModelKey::MonteCarloGBM,
+                &market,
+                as_of,
+                &[MetricId::Vega],
+                PricingOptions::default(),
+            )
+            .expect_err("unqualified stochastic Vega stencil must be refused");
+        assert!(
+            err.to_string().contains("Unqualified stochastic"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
@@ -263,10 +277,22 @@ mod tests {
 
         let market = create_mc_market(as_of, 100.0);
 
-        // Test all key greeks
+        // Test paired spot Greeks, DV01, and Theta determinism; unqualified Vega is refused.
         test_metric_determinism(&option, &market, as_of, MetricId::Delta, 10);
         test_metric_determinism(&option, &market, as_of, MetricId::Gamma, 10);
-        test_metric_determinism(&option, &market, as_of, MetricId::Vega, 10);
+        assert!(
+            STANDARD
+                .pricers()
+                .price_with_metrics(
+                    &option,
+                    ModelKey::MonteCarloGBM,
+                    &market,
+                    as_of,
+                    &[MetricId::Vega],
+                    PricingOptions::default(),
+                )
+                .is_err()
+        );
         test_metric_determinism(&option, &market, as_of, MetricId::Dv01, 10);
         test_metric_determinism(&option, &market, as_of, MetricId::Theta, 10);
     }
@@ -308,7 +334,7 @@ mod tests {
 
         let market = create_mc_market(as_of, 100.0);
         test_metric_determinism(&option, &market, as_of, MetricId::Delta, 10);
-        test_metric_determinism(&option, &market, as_of, MetricId::Vega, 10);
+        test_metric_determinism(&option, &market, as_of, MetricId::Gamma, 10);
     }
 
     #[test]
@@ -340,7 +366,7 @@ mod tests {
         option.instrument_pricing_overrides.model_config.mc_paths = Some(4_096);
         let market = create_mc_market(as_of, 100.0);
         test_metric_determinism(&option, &market, as_of, MetricId::Delta, 10);
-        test_metric_determinism(&option, &market, as_of, MetricId::Vega, 10);
+        test_metric_determinism(&option, &market, as_of, MetricId::Gamma, 10);
     }
 
     #[test]
@@ -396,7 +422,7 @@ mod tests {
 
         let market = create_mc_market(as_of, 100.0);
         test_metric_determinism(&option, &market, as_of, MetricId::Delta, 10);
-        test_metric_determinism(&option, &market, as_of, MetricId::Vega, 10);
+        test_metric_determinism(&option, &market, as_of, MetricId::Gamma, 10);
     }
 
     /// Test that CRN (Common Random Numbers) produces smooth, stable greeks.

@@ -54,18 +54,10 @@ struct MtMFxResetDates {
 impl MtMFxResetDates {
     fn resolve(
         notional_effective_date: Date,
-        spec: Option<&MtMFxResetSpec>,
+        spec: &MtMFxResetSpec,
         resetting_cal: &dyn HolidayCalendar,
         fixing_cal: &dyn HolidayCalendar,
     ) -> Result<Self> {
-        let Some(spec) = spec else {
-            return Ok(Self {
-                fixing_date: notional_effective_date,
-                fx_value_date: notional_effective_date,
-                notional_effective_date,
-                settlement_date: notional_effective_date,
-            });
-        };
         let fixing_date =
             notional_effective_date.add_business_days(-spec.fixing_lag_days, fixing_cal)?;
         let fx_value_date = fixing_date.add_business_days(spec.fx_value_lag_days, fixing_cal)?;
@@ -78,6 +70,17 @@ impl MtMFxResetDates {
             settlement_date,
         })
     }
+}
+
+fn require_mtm_reset_spec(swap: &XccySwap) -> Result<&MtMFxResetSpec> {
+    let spec = swap.mtm_reset_spec.as_ref().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "XccySwap '{}': NotionalExchange::MtmResetting requires an explicit mtm_reset_spec",
+            swap.id
+        ))
+    })?;
+    spec.validate()?;
+    Ok(spec)
 }
 
 /// Convert an FX quote with value date `quote_value_date` to valuation-date
@@ -113,17 +116,6 @@ fn bridge_spot_fx_to_cash(
     let cash_fx = quote_rate * (p_c / p_r);
     require_positive_finite(cash_fx, swap_id.as_str(), "bridged cash FX X_V")?;
     Ok(cash_fx)
-}
-
-/// Canonical fixing-series ID for an MtM notional reset quoted as
-/// `resetting_currency -> constant_currency`.
-pub(super) fn mtm_fx_fixing_series_id(
-    resetting_currency: finstack_quant_core::currency::Currency,
-    constant_currency: finstack_quant_core::currency::Currency,
-) -> String {
-    finstack_quant_core::market_data::fixings::fixing_series_id(&format!(
-        "FX-{resetting_currency}-{constant_currency}"
-    ))
 }
 
 /// Exact retained MtM reset in the direction `resetting_currency -> constant_currency`
@@ -208,14 +200,11 @@ pub(crate) fn mtm_reporting_fx_rates(
             swap.id
         ))
     })?;
+    let spec = require_mtm_reset_spec(swap)?;
     let resetting_cal = finstack_quant_core::dates::calendar_by_id_strict(
         swap.resolve_leg_calendar_id(resetting_leg)?,
     )?;
-    let fixing_cal: &dyn HolidayCalendar = match swap
-        .mtm_reset_spec
-        .as_ref()
-        .and_then(|spec| spec.fixing_calendar_id.as_ref())
-    {
+    let fixing_cal: &dyn HolidayCalendar = match spec.fixing_calendar_id.as_ref() {
         Some(cal_id) => finstack_quant_core::dates::calendar_by_id_strict(cal_id.as_str())?,
         None => resetting_cal,
     };
@@ -229,11 +218,7 @@ pub(crate) fn mtm_reporting_fx_rates(
             finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         ))?
         .rate;
-    let spot_value_lag = swap
-        .mtm_reset_spec
-        .as_ref()
-        .map_or(0, |spec| spec.spot_value_lag_days);
-    let quote_value_date = as_of.add_business_days(spot_value_lag, fixing_cal)?;
+    let quote_value_date = as_of.add_business_days(spec.spot_value_lag_days, fixing_cal)?;
     let spot_x_at_as_of = bridge_spot_fx_to_cash(
         raw_fx_quote,
         as_of,
@@ -370,14 +355,11 @@ fn project_mtm_cashflows<'a>(
         ))
     })?;
 
+    let spec = require_mtm_reset_spec(swap)?;
     let resetting_cal = finstack_quant_core::dates::calendar_by_id_strict(
         swap.resolve_leg_calendar_id(resetting_leg)?,
     )?;
-    let fixing_cal: &dyn HolidayCalendar = match swap
-        .mtm_reset_spec
-        .as_ref()
-        .and_then(|spec| spec.fixing_calendar_id.as_ref())
-    {
+    let fixing_cal: &dyn HolidayCalendar = match spec.fixing_calendar_id.as_ref() {
         Some(cal_id) => finstack_quant_core::dates::calendar_by_id_strict(cal_id.as_str())?,
         None => resetting_cal,
     };
@@ -391,11 +373,7 @@ fn project_mtm_cashflows<'a>(
             finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         ))?
         .rate;
-    let spot_value_lag = swap
-        .mtm_reset_spec
-        .as_ref()
-        .map_or(0, |spec| spec.spot_value_lag_days);
-    let quote_value_date = as_of.add_business_days(spot_value_lag, fixing_cal)?;
+    let quote_value_date = as_of.add_business_days(spec.spot_value_lag_days, fixing_cal)?;
     // Bridge spot FX quote S_P at value date P to valuation-date cash FX X_V (Rec 16 Cl. 4).
     let spot_x_at_as_of = bridge_spot_fx_to_cash(
         raw_fx_quote,
@@ -420,13 +398,7 @@ fn project_mtm_cashflows<'a>(
     let end_c = swap.adjusted_leg_end(constant_leg)?;
     let end_r = swap.adjusted_leg_end(resetting_leg)?;
 
-    let resetting_currency = resetting_leg.notional.currency();
-    let constant_currency = constant_leg.notional.currency();
-
-    let fx_index = match &swap.mtm_reset_spec {
-        Some(spec) => spec.fx_index_id.as_str().to_string(),
-        None => format!("FX-{resetting_currency}-{constant_currency}"),
-    };
+    let fx_index = spec.fx_index_id.as_str().to_string();
     let fx_source = format!("CIP/{}/{}", disc_r.id(), disc_c.id());
     let projected_reset =
         |fixing_date: Date, fx_value_date: Date, projected_fixings: &mut Vec<_>| -> Result<f64> {
@@ -456,12 +428,7 @@ fn project_mtm_cashflows<'a>(
                 resetting_leg.leg.business_day_convention,
                 resetting_cal,
             )?;
-            MtMFxResetDates::resolve(
-                start,
-                swap.mtm_reset_spec.as_ref(),
-                resetting_cal,
-                fixing_cal,
-            )
+            MtMFxResetDates::resolve(start, spec, resetting_cal, fixing_cal)
         };
 
     // Period `j`'s notional still drives an unsettled flow: its coupon, the
@@ -484,12 +451,7 @@ fn project_mtm_cashflows<'a>(
         fixing_date < as_of
             || (fixing_date == as_of && context.get_fixing_published(&fx_index, as_of))
     };
-    let initial_dates = MtMFxResetDates::resolve(
-        start_r,
-        swap.mtm_reset_spec.as_ref(),
-        resetting_cal,
-        fixing_cal,
-    )?;
+    let initial_dates = MtMFxResetDates::resolve(start_r, spec, resetting_cal, fixing_cal)?;
     let n_r_initial = if released(initial_dates.fixing_date) {
         match observed_fx_reset(context, &fx_index, initial_dates.fixing_date)? {
             Some(historical_fx) => {
@@ -773,14 +735,13 @@ mod tests {
 
     #[test]
     fn observed_fx_reset_requires_exact_fixing_series_observation() {
-        use finstack_quant_core::currency::Currency;
         use finstack_quant_core::market_data::context::MarketContext;
         use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
         use time::macros::date;
 
         let reset_date = date!(2025 - 01 - 02);
         let series = ScalarTimeSeries::new(
-            mtm_fx_fixing_series_id(Currency::EUR, Currency::USD),
+            finstack_quant_core::market_data::fixings::fixing_series_id("FX-EUR-USD"),
             vec![(reset_date, 1.08)],
             None,
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
@@ -939,9 +900,8 @@ mod tests {
         // fixing = Mon 2025-03-31 (-2 bd), fx_value = Thu 2025-04-03 (+3 bd from fixing),
         // notional_effective = Wed 2025-04-02, settlement = Thu 2025-04-03 (+1 bd from effective).
         let effective = date!(2025 - 04 - 02);
-        let dates =
-            MtMFxResetDates::resolve(effective, Some(&spec), &WEEKENDS_ONLY, &WEEKENDS_ONLY)
-                .expect("resolve distinct dates");
+        let dates = MtMFxResetDates::resolve(effective, &spec, &WEEKENDS_ONLY, &WEEKENDS_ONLY)
+            .expect("resolve distinct dates");
         assert_eq!(dates.fixing_date, date!(2025 - 03 - 31));
         assert_eq!(dates.notional_effective_date, date!(2025 - 04 - 02));
         assert_eq!(dates.fx_value_date, date!(2025 - 04 - 03));

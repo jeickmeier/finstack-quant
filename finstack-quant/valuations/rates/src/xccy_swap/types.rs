@@ -418,6 +418,12 @@ impl XccySwap {
         }
 
         if let NotionalExchange::MtmResetting { resetting_side } = &self.notional_exchange {
+            if self.mtm_reset_spec.is_none() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "XccySwap '{}': NotionalExchange::MtmResetting requires an explicit mtm_reset_spec",
+                    self.id
+                )));
+            }
             // Confirm resetting_side resolves and yields different currencies.
             self.partition_legs(*resetting_side)?;
 
@@ -1165,17 +1171,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for XccySwap {
                 resetting_leg.notional.currency(),
                 constant_leg.notional.currency(),
             );
-            let series_id = if let Some(spec) = &self.mtm_reset_spec {
-                finstack_quant_core::market_data::fixings::fixing_series_id(
-                    spec.fx_index_id.as_str(),
-                )
-            } else {
-                crate::xccy_swap::pricing_mtm::mtm_fx_fixing_series_id(
-                    resetting_leg.notional.currency(),
-                    constant_leg.notional.currency(),
-                )
-            };
-            deps.add_series_id(series_id);
+            let spec = self.mtm_reset_spec.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "XccySwap '{}': NotionalExchange::MtmResetting requires an explicit mtm_reset_spec",
+                    self.id
+                ))
+            })?;
+            deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
+                spec.fx_index_id.as_str(),
+            ));
         }
         Ok(deps)
     }

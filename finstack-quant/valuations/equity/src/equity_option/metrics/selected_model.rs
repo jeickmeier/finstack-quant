@@ -393,66 +393,74 @@ mod tests {
         // 4803100025750112026 (512 paths, QE-M Heston 252 steps, hybrid
         // Volterra Heston and BLP Bergomi 100 steps) and Lewis Fourier inversion
         // (128 Legendre nodes, 1,024 fractional Adams steps).
-        for (model, price, delta, gamma, price_tol, greek_tol) in [
-            (
-                ModelKey::MonteCarloHeston,
-                7.3250337937676715,
-                0.6343949059136706,
-                0.016213055039647983,
-                1e-9,
-                1e-9,
-            ),
-            (
+        // Deterministic RoughHestonFourier supports FD Delta/Gamma directly.
+        let fourier_result = crate::EQUITY
+            .pricers()
+            .price_with_metrics(
+                &option,
                 ModelKey::RoughHestonFourier,
-                7.575068903628221,
-                0.5976909621602431,
-                0.020938842227394616,
-                1e-3,
-                1e-5,
-            ),
-            (
-                ModelKey::MonteCarloRoughHeston,
-                6.810424395753132,
-                0.5733233843397114,
-                0.02867666871730634,
-                1e-9,
-                1e-9,
-            ),
-            (
-                ModelKey::MonteCarloRoughBergomi,
-                7.422313233859754,
-                0.5801924011972446,
-                0.022959128681335983,
-                1e-9,
-                1e-9,
-            ),
+                &market,
+                date!(2025 - 01 - 01),
+                &[MetricId::Delta, MetricId::Gamma],
+                PricingOptions::default(),
+            )
+            .expect("RoughHestonFourier Greeks");
+        assert!(
+            (fourier_result.value.amount() - 7.575068903628221).abs() < 1e-3,
+            "RoughHestonFourier PV {}",
+            fourier_result.value.amount()
+        );
+        assert!(
+            (fourier_result.get_measures()[&MetricId::Delta] - 0.5976909621602431).abs() < 1e-5,
+            "RoughHestonFourier delta {}",
+            fourier_result.get_measures()[&MetricId::Delta]
+        );
+        assert!(
+            (fourier_result.get_measures()[&MetricId::Gamma] - 0.020938842227394616).abs() < 1e-5,
+            "RoughHestonFourier gamma {}",
+            fourier_result.get_measures()[&MetricId::Gamma]
+        );
+
+        // Unwired stochastic-vol MC models preserve their PV pricing dispatch and refuse
+        // unqualified stochastic FD stencils (Rec 11 Cl. 4).
+        for (model, price, price_tol) in [
+            (ModelKey::MonteCarloHeston, 7.3250337937676715, 1e-9),
+            (ModelKey::MonteCarloRoughHeston, 6.810424395753132, 1e-9),
+            (ModelKey::MonteCarloRoughBergomi, 7.422313233859754, 1e-9),
         ] {
-            let result = crate::EQUITY
+            let pv_result = crate::EQUITY
                 .pricers()
                 .price_with_metrics(
                     &option,
                     model,
                     &market,
                     date!(2025 - 01 - 01),
-                    &[MetricId::Delta, MetricId::Gamma],
+                    &[],
                     PricingOptions::default(),
                 )
-                .expect("selected model Greeks");
-            let pv = result.value.amount();
-            let actual_delta = result.get_measures()[&MetricId::Delta];
-            let actual_gamma = result.get_measures()[&MetricId::Gamma];
+                .expect("selected MC model PV");
             assert!(
-                (pv - price).abs() < price_tol,
-                "{model:?} PV {pv}, delta {actual_delta}, gamma {actual_gamma}"
+                (pv_result.value.amount() - price).abs() < price_tol,
+                "{model:?} PV {}",
+                pv_result.value.amount()
             );
-            assert!(
-                (actual_delta - delta).abs() < greek_tol,
-                "{model:?} delta {actual_delta}"
-            );
-            assert!(
-                (actual_gamma - gamma).abs() < greek_tol,
-                "{model:?} gamma {actual_gamma}"
-            );
+            for metric in [MetricId::Delta, MetricId::Gamma] {
+                let err = crate::EQUITY
+                    .pricers()
+                    .price_with_metrics(
+                        &option,
+                        model,
+                        &market,
+                        date!(2025 - 01 - 01),
+                        std::slice::from_ref(&metric),
+                        PricingOptions::default(),
+                    )
+                    .expect_err("unqualified stochastic FD Greek must be refused");
+                assert!(
+                    err.to_string().contains("Unqualified stochastic"),
+                    "{model:?} {metric:?}: unexpected error {err}"
+                );
+            }
         }
     }
 

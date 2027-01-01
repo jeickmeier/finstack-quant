@@ -171,6 +171,65 @@ impl AsianOptionMcPricer {
         })
     }
 
+    pub(crate) fn paired_spot_greek(
+        &self,
+        inst: &AsianOption,
+        curves: &MarketContext,
+        as_of: Date,
+        bump_fraction: f64,
+        unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> Result<Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>>
+    {
+        use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
+        use finstack_quant_valuations_core::instruments::pricing::monte_carlo::{
+            PairedMcSpotGreekParams, run_paired_mc_spot_greek,
+        };
+
+        let overrides = &inst.instrument_pricing_overrides;
+        overrides.model_config.validate()?;
+        if fixed_value(inst, curves, as_of, ModelKey::MonteCarloGBM)?.is_some() {
+            return Ok(None);
+        }
+        match inst.mc_estimator {
+            Some(AsianMcEstimator::PlainGbm) => {}
+            Some(AsianMcEstimator::GeometricControlVariate) => return Ok(None),
+            None => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "AsianOption GBM Monte Carlo requires an explicit mc_estimator election (plain_gbm or geometric_control_variate)".into(),
+                ));
+            }
+        }
+        let (bs, params) = live_inputs(inst, curves, as_of)?;
+        let (fixing_grid, drift, fixing_multipliers) =
+            gbm_schedule(&bs, &params.projected_fixings)?;
+        let process = GbmProcess::new(GbmParams::new(bs.r_eff()?, bs.q, bs.sigma)?)
+            .with_drift_schedule(std::sync::Arc::new(drift));
+        let config = merged_path_config(&self.config, overrides, &inst.id, Some("base"))?;
+        let payoff = Asian::with_history(
+            inst.option_type,
+            inst.strike,
+            inst.quantity,
+            inst.averaging_method,
+            fixing_grid.fixing_steps,
+            &params.observed_fixings,
+        )?
+        .with_fixing_multipliers(&fixing_multipliers)?;
+        run_paired_mc_spot_greek(PairedMcSpotGreekParams {
+            config: &config,
+            time_grid: fixing_grid.time_grid,
+            process: &process,
+            disc: &ExactGbm::new(),
+            payoff: &payoff,
+            initial_spot: bs.spot,
+            bump_fraction,
+            unit,
+            currency: inst.currency,
+            discount_factor: params.payment_df,
+            position_sign: inst.position.sign(),
+        })
+        .map(Some)
+    }
+
     fn price_result(
         &self,
         inst: &AsianOption,

@@ -176,6 +176,20 @@ fn parallel_rate_change(context: &mut MetricContext) -> Result<ParallelRateChang
                 let dn_mean = d.iter().sum::<f64>() / d.len() as f64;
                 (up_mean, dn_mean, Some(diffs))
             }
+            (Some(u), None) if u.len() >= 2 => {
+                // Deterministic scenario (e.g. frozen origin exercise) contributes its checked
+                // constant to each matched group without fictitious draws (Rec 08 Cl. 11, Rec 09 Cl. 10).
+                let dn_const = context.reprice_raw(&curves_dn, context.as_of)?;
+                let diffs: Vec<f64> = u.iter().map(|&a| a - dn_const).collect();
+                let up_mean = u.iter().sum::<f64>() / u.len() as f64;
+                (up_mean, dn_const, Some(diffs))
+            }
+            (None, Some(d)) if d.len() >= 2 => {
+                let up_const = context.reprice_raw(&curves_up, context.as_of)?;
+                let diffs: Vec<f64> = d.iter().map(|&b| up_const - b).collect();
+                let dn_mean = d.iter().sum::<f64>() / d.len() as f64;
+                (up_const, dn_mean, Some(diffs))
+            }
             _ => {
                 let (u, d) = price_bumped_pair(swaption, context, bump_bp)?;
                 (u, d, None)
@@ -279,13 +293,74 @@ impl MetricCalculator for BermudanVegaCalculator {
 
         validate_hw_greek_params(hw.kappa, hw.sigma)?;
 
-        crate::vol_model::hw_sigma_vega_fd(HW_SIGMA_BUMP, hw.sigma >= HW_SIGMA_BUMP, |shift| {
+        let bumped_swaption = |shift: f64| {
             let mut bumped = swaption.clone();
             bumped
                 .instrument_pricing_overrides
                 .model_config
                 .hw1f_mean_reversion = Some(hw.kappa);
             bumped.instrument_pricing_overrides.model_config.hw1f_sigma = Some(hw.sigma + shift);
+            bumped
+        };
+
+        // Rec 08 Cl. 10–11: under MonteCarloHullWhite1F, pair per-group held-out
+        // observations across sigma scenarios and publish Student-t 95% CI diagnostics.
+        if matches!(
+            context.pricing_model(),
+            Some(ModelKey::MonteCarloHullWhite1F)
+        ) {
+            let central = hw.sigma >= HW_SIGMA_BUMP;
+            let up_inst = bumped_swaption(HW_SIGMA_BUMP);
+            let lo_inst = bumped_swaption(if central { -HW_SIGMA_BUMP } else { 0.0 });
+            let obs_up = context.reprice_instrument_group_observations(
+                &up_inst,
+                &context.curves,
+                context.as_of,
+            )?;
+            let obs_lo = context.reprice_instrument_group_observations(
+                &lo_inst,
+                &context.curves,
+                context.as_of,
+            )?;
+            let scale = 0.01
+                / if central {
+                    2.0 * HW_SIGMA_BUMP
+                } else {
+                    HW_SIGMA_BUMP
+                };
+            let paired_obs: Option<Vec<f64>> = match (obs_up, obs_lo) {
+                (Some(u), Some(l)) if u.len() == l.len() && u.len() >= 2 => Some(
+                    u.iter()
+                        .zip(&l)
+                        .map(|(&vu, &vl)| (vu - vl) * scale)
+                        .collect(),
+                ),
+                (Some(u), None) if u.len() >= 2 => {
+                    let lo_const =
+                        context.reprice_instrument_raw(&lo_inst, &context.curves, context.as_of)?;
+                    Some(u.iter().map(|&vu| (vu - lo_const) * scale).collect())
+                }
+                (None, Some(l)) if l.len() >= 2 => {
+                    let up_const =
+                        context.reprice_instrument_raw(&up_inst, &context.curves, context.as_of)?;
+                    Some(l.iter().map(|&vl| (up_const - vl) * scale).collect())
+                }
+                _ => None,
+            };
+            if let Some(obs) = paired_obs {
+                let summary =
+                    finstack_quant_valuations_core::instruments::pricing::monte_carlo::paired_fd_from_group_observations(&obs)?;
+                finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_paired_fd_summary(
+                    context,
+                    "hw_sigma_vega",
+                    &summary,
+                )?;
+                return Ok(summary.mean);
+            }
+        }
+
+        crate::vol_model::hw_sigma_vega_fd(HW_SIGMA_BUMP, hw.sigma >= HW_SIGMA_BUMP, |shift| {
+            let bumped = bumped_swaption(shift);
             context.reprice_instrument_raw(&bumped, &context.curves, context.as_of)
         })
     }
@@ -477,7 +552,7 @@ mod tests {
 
         let model = PreparedHullWhiteModel::prepare(
             HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-            crate::swaption::BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
+            100,
             &curve,
             as_of,
             ttm,

@@ -128,19 +128,19 @@ pub(super) fn clone_with_crn_seed(
     instrument: &dyn Instrument,
     active_model: crate::pricer::ModelKey,
 ) -> Result<Box<dyn Instrument>> {
-    let mut cloned = instrument.clone_box();
-    // For Monte Carlo models, preserve any caller-configured `mc_seed_scenario`
-    // (never clobber explicit scenarios or Sobol profiles). When unset on a
-    // Monte Carlo instrument that exposes mutable overrides, bind a fixed CRN
-    // scenario label so every stencil node replays identical Philox streams.
-    // Deterministic models need no mutable override requirement (Rec 11 Cl. 4).
-    if active_model.is_monte_carlo()
-        && let Some(overrides) = cloned.get_instrument_pricing_overrides_mut()
-        && overrides.model_config.mc_seed_scenario.is_none()
-    {
-        overrides.model_config.mc_seed_scenario = Some("fd_crn".to_string());
+    // VALUATIONS-FRAMEWORK-11 Cl. 4: refuse unqualified stochastic finite-difference
+    // stencils rather than injecting a private seed label; equal seed strings alone
+    // do not verify common-random-number pairing or uncertainty. Stochastic spot
+    // sensitivities must implement `Instrument::paired_mc_spot_greek`.
+    if active_model.is_monte_carlo() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Unqualified stochastic finite-difference stencil refused for '{}' under model '{}': \
+             Monte Carlo sensitivities require an owner-qualified paired estimator",
+            instrument.id(),
+            active_model,
+        )));
     }
-    Ok(cloned)
+    Ok(instrument.clone_box())
 }
 
 pub(super) fn eval_raw_with_scratch_bumps(

@@ -143,8 +143,17 @@ fn m2_lsmc_partial_coupon_and_spread_match_cashflows() {
     // 365 days at 4% continuous, plus 1% spread, less 2% fixed. The 10-cent
     // tolerance covers simulation noise at sigma=1e-7.
     let expected = 486_151.115_710_302_84;
-    let mut config = BermudanSwaptionPricerConfig::default();
-    config.mc.num_paths = 256;
+    let config = BermudanSwaptionPricerConfig {
+        mc: Some(finstack_quant_models::rates::hw1f::Hw1fMcConfig {
+            num_paths: 256,
+            seed: 42,
+            antithetic: true,
+            min_steps_between_events: 2,
+            basis_degree: 3,
+            oos_lsmc: true,
+        }),
+        ..Default::default()
+    };
     let actual = BermudanSwaptionPricer::lsmc_with_config(config)
         .price_dyn(&swaption, &market, as_of)
         .expect("price")
@@ -1044,7 +1053,8 @@ fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
             &market,
             as_of,
             &[MetricId::Delta, MetricId::HwSigmaVega],
-            PricingOptions::default(),
+            PricingOptions::default()
+                .with_model(finstack_quant_valuations::pricer::ModelKey::HullWhite1F),
         )
         .expect("risk");
     // Independent converged QuantLib 400x400 FdHullWhiteSwaptionEngine references
@@ -1097,7 +1107,8 @@ fn bermudan_hw_sigma_vega_uses_absolute_bump() {
             &market,
             as_of,
             &[MetricId::HwSigmaVega],
-            PricingOptions::default(),
+            PricingOptions::default()
+                .with_model(finstack_quant_valuations::pricer::ModelKey::HullWhite1F),
         )
         .expect("risk")
         .get_measures()["hw_sigma_vega"];

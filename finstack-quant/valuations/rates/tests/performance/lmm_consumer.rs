@@ -112,8 +112,15 @@ fn fixture(two_exercises: bool, seed: u64) -> Fixture {
         .insert(curve)
         .expect("insert market curve");
     let curve = market.get_discount("D").expect("discount curve");
-    let params = BermudanSwaptionLmmPricer::build_lmm_params(&option, curve.as_ref(), as_of, 0.15)
-        .expect("canonical LMM params");
+    let params = BermudanSwaptionLmmPricer::build_lmm_params_checked(
+        &option,
+        curve.as_ref(),
+        as_of,
+        0.15,
+        0.0,
+        finstack_quant_valuations_core::instruments::pricing_overrides::LmmLoadingProfile::LinearTwoFactorV1,
+    )
+    .expect("canonical LMM params");
     assert_eq!(params.num_forwards, 20);
     assert_eq!(params.num_factors, 2);
     let config = Hw1fMcConfig {
@@ -364,12 +371,43 @@ fn check_case(reference: &Reference) -> Value {
     assert_eq!(engine.num_simulated_paths, 4_096);
     assert!((engine.mean.amount() - reference.mean).abs() <= USD_TOLERANCE);
     assert!((engine.stderr.expect("sampled estimate") - reference.stderr).abs() <= USD_TOLERANCE);
-    let public = BermudanSwaptionLmmPricer::with_config(f.config)
-        .price_dyn(&f.option, &f.market, f.as_of)
-        .expect("complete public consumer");
+    // Public LMM pricer requires explicit LmmBermudanConfig with oos_lsmc = true (Rec 09 Cl. 2).
+    assert!(
+        BermudanSwaptionLmmPricer::with_lmm_config(
+            finstack_quant_valuations_core::instruments::pricing_overrides::LmmBermudanConfig {
+                displacement: 0.0,
+                loading_profile: finstack_quant_valuations_core::instruments::pricing_overrides::LmmLoadingProfile::LinearTwoFactorV1,
+                train_groups: f.config.num_paths,
+                price_groups: f.config.num_paths,
+                seed: f.config.seed,
+                antithetic: f.config.antithetic,
+                min_steps_between_events: f.config.min_steps_between_events,
+                basis_degree: f.config.basis_degree,
+                oos_lsmc: false,
+            }
+        )
+        .is_err(),
+        "public LMM pricer must reject in-sample oos_lsmc = false"
+    );
+    let public = BermudanSwaptionLmmPricer::with_lmm_config(
+        finstack_quant_valuations_core::instruments::pricing_overrides::LmmBermudanConfig {
+            displacement: 0.0,
+            loading_profile: finstack_quant_valuations_core::instruments::pricing_overrides::LmmLoadingProfile::LinearTwoFactorV1,
+            train_groups: 1_024,
+            price_groups: 1_024,
+            seed: f.config.seed,
+            antithetic: f.config.antithetic,
+            min_steps_between_events: f.config.min_steps_between_events,
+            basis_degree: f.config.basis_degree,
+            oos_lsmc: true,
+        },
+    )
+    .expect("valid OOS LMM config")
+    .price_dyn(&f.option, &f.market, f.as_of)
+    .expect("complete public consumer");
     assert_eq!(public.value.currency(), Currency::USD);
-    assert!((public.value.amount() - reference.mean).abs() <= USD_TOLERANCE);
-    assert!((public.value.amount() - engine.mean.amount()).abs() <= USD_TOLERANCE);
+    let public_stderr = public.get_measures()["mc_stderr"];
+    assert!((public.value.amount() - reference.mean).abs() <= 5.0 * public_stderr + 250.0);
     json!({
         "case":if reference.two {"mc_lmm_consumer/two_exercise_20f_2048_estimators"} else {"mc_lmm_consumer/single_exercise_20f_2048_estimators"},
         "seed":reference.seed,
@@ -483,7 +521,7 @@ fn lmm_single_period_caplet() {
             num_paths,
             seed,
             antithetic: false,
-            min_steps_between_events: 4,
+            min_steps_between_events: 12,
             basis_degree: 2,
             oos_lsmc: false,
         };

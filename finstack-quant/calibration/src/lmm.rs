@@ -282,14 +282,17 @@ pub fn calibrate_bermudan_lmm_base_vol_with_config(
 
 /// Calibrate the explicit flat LMM loading scale for a Bermudan swaption.
 ///
-/// When `swaption.instrument_pricing_overrides.model_config.lmm_bermudan` is
-/// supplied, uses its authored displacement and loading profile directly;
-/// otherwise builds the shared structure via `build_lmm_params`.
+/// Requires `swaption.instrument_pricing_overrides.model_config.lmm_bermudan`
+/// to supply the authored displacement and loading profile explicitly (no
+/// curve-derived shift inference, Rec 09 Cl. 3). Call
+/// [`calibrate_bermudan_lmm_base_vol_with_config`] when passing those inputs
+/// directly.
 ///
 /// # Arguments
 ///
 /// * `swaption` - Bermudan contract whose schedule, exercise dates, curve
-///   roles, and volatility-surface identifier define the target.
+///   roles, `lmm_bermudan` configuration, and volatility-surface identifier
+///   define the target.
 /// * `market` - Immutable market containing discount/projection curves and the
 ///   Black-lognormal swaption volatility surface with an explicit expiry clock
 ///   anchored on `as_of`. The market ATM and exercise must lie inside its grid.
@@ -298,40 +301,35 @@ pub fn calibrate_bermudan_lmm_base_vol_with_config(
 ///
 /// # Errors
 ///
-/// Returns an error for invalid schedules, missing curves or surfaces,
-/// unsupported LMM contract terms, mis-tagged volatility grids, invalid quotes,
-/// a schedule without future exercises, or a degenerate Rebonato map.
-/// The pricing engine's single-curve, matching-leg,
-/// zero-spread/reset/payment-lag domain applies equally to calibration.
+/// Returns an error if `model_config.lmm_bermudan` is omitted, or for invalid
+/// schedules, missing curves or surfaces, unsupported LMM contract terms,
+/// mis-tagged volatility grids, invalid quotes, a schedule without future
+/// exercises, or a degenerate Rebonato map.
 pub fn calibrate_bermudan_lmm_base_vol(
     swaption: &BermudanSwaption,
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    if let Some(lmm_cfg) = swaption
+    let lmm_cfg = swaption
         .instrument_pricing_overrides
         .model_config
         .lmm_bermudan
-    {
-        return calibrate_bermudan_lmm_base_vol_with_config(
-            swaption,
-            market,
-            as_of,
-            lmm_cfg.displacement,
-            lmm_cfg.loading_profile,
-        );
-    }
-    market.validate_term_projection(swaption.get_forward_curve_id())?;
-    let discount = market.get_discounting(swaption.get_discount_curve_id().as_str())?;
-    let structure =
-        BermudanSwaptionLmmPricer::build_lmm_params(swaption, discount.as_ref(), as_of, 1.0)
-            .map_err(|error| {
-                finstack_quant_core::Error::Validation(format!(
-                    "LMM structure construction failed for '{}': {error}",
-                    swaption.id
-                ))
-            })?;
-    calibrate_bermudan_lmm_base_vol_from_structure(swaption, market, as_of, &structure)
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Bermudan LMM calibration for '{}' requires explicit \
+                 instrument_pricing_overrides.model_config.lmm_bermudan \
+                 (or call calibrate_bermudan_lmm_base_vol_with_config)",
+                swaption.id
+            ))
+        })?;
+    lmm_cfg.validate()?;
+    calibrate_bermudan_lmm_base_vol_with_config(
+        swaption,
+        market,
+        as_of,
+        lmm_cfg.displacement,
+        lmm_cfg.loading_profile,
+    )
 }
 
 fn calibrate_bermudan_lmm_base_vol_from_structure(

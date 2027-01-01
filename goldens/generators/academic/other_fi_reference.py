@@ -466,22 +466,32 @@ def build_dollar_roll_golden() -> dict:
     days = (back - front).days  # 28 days
 
     # Generic assumed pool created at front_settle (2025-08-01), 0% CPR, 360 months, WAC=4.5%, net coupon=4.0%.
+    # Accepted Other-FI Rec 15 §5 surviving-face financing rate:
+    #   F * (1 + r * roll_days / 360) = B* + W
+    # where F = front_dirty, B* = (100 - paydown) * back_dirty / 100, and W is
+    # each foregone P&I cashflow (boundary <= back) transported to back settlement
+    # on the carry/repo curve.
     flows = mbs_0cpr_cashflows(100.0, 0.045, 0.04, date(2025, 8, 1), 360)
-    coupon_income = 0.0
     paydown = 0.0
-    for p_start, p_end, _pay, beg_bal, _ni, sp in flows:
+    transported_w = 0.0
+    for _p_start, p_end, pay, _beg_bal, ni, sp in flows:
         boundary = p_end + timedelta(days=1)
-        s = max(p_start, front)
-        e = min(boundary, back)
-        if e > s:
-            coupon_income += beg_bal * 0.04 * yf_30360(s, e)
-        if front < boundary <= back:
+        if boundary <= back:
             paydown += sp
-    drop = front_px - back_px
-    net_benefit = coupon_income + paydown * (100.0 - back_px) / 100.0 - drop
+            cf_total = ni + sp
+            if pay < back:
+                transported_w += cf_total / df_cont(pay, back, r_repo)
+            elif pay == back:
+                transported_w += cf_total
+            else:
+                transported_w += cf_total * df_cont(back, pay, r_repo)
     front_ai = 100.0 * 0.04 * ((front.day - 1) / 360.0)
+    back_ai = 100.0 * 0.04 * ((back.day - 1) / 360.0)
     dirty_front = front_px + front_ai
-    implied_rate = (net_benefit / dirty_front) * (360.0 / days)
+    dirty_back = back_px + back_ai
+    surviving_face_pct = 100.0 - paydown
+    b_star = surviving_face_pct * dirty_back / 100.0
+    implied_rate = ((b_star + transported_w - dirty_front) / dirty_front) * (360.0 / days)
     df_repo = df_cont(front, back, r_repo)
     repo_rate = math.expm1(-math.log(df_repo)) / (days / 360.0)
     specialness_bp = (repo_rate - implied_rate) * 10_000.0
@@ -508,7 +518,7 @@ def build_dollar_roll_golden() -> dict:
             "description": "FNMA 30Y 4.0% one-month dollar roll at 0% CPR with explicit settlement dates and repo curve verifying implied financing rate and roll specialness.",
             "valuation_date": as_of.isoformat(),
             "source": "formula",
-            "source_detail": "Implied financing rate = (coupon_income + paydown*(100-back_px)/100 - drop) / (front_px + front_accrued) * (360/roll_days) at 0% CPR over 28 days (2025-08-14 to 2025-09-11); specialness = (repo_rate - implied_rate) * 10,000 bp on flat 4.0% continuous ACT/365F repo curve.",
+            "source_detail": "Surviving-face implied financing rate (Rec 15 §5): F*(1 + r*roll_days/360) = B* + W with surviving face B* and foregone P&I transported to back settlement on the flat 4.0% continuous ACT/365F repo curve over 28 days (2025-08-14 to 2025-09-11); specialness = (repo_rate - implied_rate) * 10,000 bp.",
             "captured_by": "finstack-quant",
             "captured_on": TODAY,
             "last_reviewed_by": "finstack-quant",

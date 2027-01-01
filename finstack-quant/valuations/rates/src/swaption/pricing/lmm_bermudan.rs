@@ -83,8 +83,7 @@ pub struct LmmBermudanSwap {
 ///   of simulation sub-steps between consecutive exercise dates. `basis_degree`
 ///   selects an intercept alone (0) or a full polynomial in the standardized
 ///   swap rate and annuity through degree 1, 2 or 3 (3, 6 or 10 columns).
-///   Each fit uses only eligible training rows. The registry settings are
-///   available through [`crate::swaption::lmm_bermudan_mc_config`].
+///   Each fit uses only eligible training rows.
 ///
 /// # Returns
 ///
@@ -109,17 +108,50 @@ pub fn price_bermudan_lmm(
     price_bermudan_lmm_with_split(params, exercise_times, swap, config, None)
 }
 
-/// Internal options controlling split-sample partition, origin exercise freeze,
-/// and explicit discretization grid behavior for LMM Bermudans.
+/// Per-exercise-date LSMC continuation regression coverage and fit diagnostic.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct LsmcDateDiagnostic {
+    /// Zero-based index of the exercise date in the future exercise schedule.
+    pub(super) exercise_index: usize,
+    /// Model time in ACT/365F years from valuation.
+    pub(super) exercise_time: f64,
+    /// Count of distinct in-the-money training base groups at this date.
+    pub(super) itm_groups: usize,
+    /// Minimum required distinct training base groups (`max(2, num_basis)`).
+    pub(super) required_groups: usize,
+    /// `true` if the SVD continuation fit ran; `false` if frozen continue-only.
+    pub(super) fitted: bool,
+}
+
+/// Complete unrounded LMM Bermudan simulation output including held-out group
+/// observations, frozen origin-exercise decision, and per-date LSMC diagnostics.
+pub(super) struct LmmBermudanRunOutput {
+    /// Unrounded PV mean (exact origin exercise value when frozen origin exercise skips pricing draws).
+    pub(super) mean: f64,
+    /// Fixed-sample pricing estimate (`None` when frozen origin exercise skips pricing draws).
+    pub(super) estimate: Option<Estimate>,
+    /// Per-group held-out PV observations (`None` when frozen origin exercise skipped pricing draws).
+    pub(super) observations: Option<Vec<f64>>,
+    /// Exact simulation grid in ACT/365F model years.
+    pub(super) time_grid: Vec<f64>,
+    /// Count of training base groups simulated.
+    pub(super) train_groups: usize,
+    /// Count of held-out pricing base groups simulated (`0` on frozen origin exercise).
+    pub(super) price_groups: usize,
+    /// Whether an eligible origin right existed and exercised (`Some(true)`) or held (`Some(false)`).
+    pub(super) origin_exercised: Option<bool>,
+    /// Per-date continuation regression coverage and fit diagnostics for interior exercises.
+    pub(super) date_diagnostics: Vec<LsmcDateDiagnostic>,
+}
+
+/// Internal options controlling split-sample partition and origin exercise freeze
+/// for LMM Bermudans.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct LmmBermudanOptions {
     /// Optional disjoint `(train_groups, price_groups)` split.
     pub(super) explicit_split: Option<(usize, usize)>,
     /// Optional immediate exercise value at `t = 0` when `as_of` is an exercise date.
     pub(super) origin_exercise_value: Option<f64>,
-    /// When `true`, honor `config.min_steps_between_events` directly without
-    /// enforcing an implicit monthly subdivision floor (Rec 09 Cl. 4).
-    pub(super) use_explicit_grid: bool,
 }
 
 /// Internal LMM Bermudan entry point supporting an explicit disjoint
@@ -133,7 +165,7 @@ pub(super) fn price_bermudan_lmm_with_split(
     config: &Hw1fMcConfig,
     explicit_split: Option<(usize, usize)>,
 ) -> Result<MoneyEstimate> {
-    let (estimate, _) = price_bermudan_lmm_raw_with_options(
+    let out = price_bermudan_lmm_raw_with_options(
         params,
         exercise_times,
         swap,
@@ -141,22 +173,25 @@ pub(super) fn price_bermudan_lmm_with_split(
         LmmBermudanOptions {
             explicit_split,
             origin_exercise_value: None,
-            use_explicit_grid: false,
         },
     )?;
-    MoneyEstimate::from_estimate(estimate, swap.currency)
+    match out.estimate {
+        Some(estimate) => MoneyEstimate::from_estimate(estimate, swap.currency),
+        None => Ok(MoneyEstimate::deterministic(
+            finstack_quant_core::money::Money::from_model_value(out.mean, swap.currency)?,
+        )),
+    }
 }
 
-/// Internal LMM Bermudan entry point returning the unrounded `f64` [`Estimate`]
-/// and held-out per-group PV observations (for raw pricing and paired
-/// finite-difference Student-t CI without intermediate `Money` rounding).
+/// Internal LMM Bermudan entry point returning the unrounded `f64` [`Estimate`],
+/// held-out per-group PV observations, and per-date LSMC diagnostics.
 pub(super) fn price_bermudan_lmm_raw_with_options(
     params: &LmmParams,
     exercise_times: &[f64],
     swap: &LmmBermudanSwap,
     config: &Hw1fMcConfig,
     options: LmmBermudanOptions,
-) -> Result<(Estimate, Vec<f64>)> {
+) -> Result<LmmBermudanRunOutput> {
     let explicit_split = options.explicit_split;
     let &LmmBermudanSwap {
         strike,
@@ -187,16 +222,8 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
     {
         return Err(finstack_quant_core::Error::Validation("LMM requires finite strike, positive finite notional and positive finite terminal discount factor".into()));
     }
-    let (time_grid, exercise_step_indices) = if options.use_explicit_grid {
-        build_exercise_aligned_grid_inner(
-            exercise_times,
-            params,
-            config.min_steps_between_events,
-            false,
-        )?
-    } else {
-        build_exercise_aligned_grid(exercise_times, params, config.min_steps_between_events)?
-    };
+    let (time_grid, exercise_step_indices) =
+        build_exercise_aligned_grid(exercise_times, params, config.min_steps_between_events)?;
 
     let n = params.num_forwards;
     let process = LmmProcess::new(params.clone())?;
@@ -206,9 +233,14 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
     let num_steps = time_grid.get_num_steps();
     let work_size = disc.work_size(&process);
 
-    let mut recorder = SwaptionCapture::new(config, currency, &time_grid, "lmm_swaption", || {
-        (0..n).map(|i| format!("forward_{i}")).collect()
-    })?;
+    let mut recorder = SwaptionCapture::new_with_split(
+        config,
+        currency,
+        &time_grid,
+        "lmm_swaption",
+        || (0..n).map(|i| format!("forward_{i}")).collect(),
+        explicit_split,
+    )?;
     if let Some(rec) = &mut recorder {
         let parameters = &mut rec.recorder.dataset_mut().parameters;
         parameters.insert("discount_factor_terminal".into(), discount_factor_terminal);
@@ -234,96 +266,9 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
             parameters.insert(format!("tenor_{i}"), tenor);
         }
     }
-    let raw_paths = config.num_paths;
 
-    // --- Phase 1: Simulate forward rate paths ---
-    //
-    // Store paths in one flat contiguous buffer `[path][slot][forward]`.
-    // When no capture recorder is attached, retain only exercise-date slots.
-    let total_paths = config.simulated_path_count();
-    let keep_all_steps = recorder.is_some();
-    let stored_steps = if keep_all_steps {
-        num_steps + 1
-    } else {
-        exercise_step_indices.len()
-    };
-    let path_stride = stored_steps.checked_mul(n).ok_or_else(|| {
-        finstack_quant_core::Error::Validation("LMM Bermudan path stride overflow".into())
-    })?;
-    let total_floats = total_paths.checked_mul(path_stride).ok_or_else(|| {
-        finstack_quant_core::Error::Validation("LMM Bermudan path storage overflow".into())
-    })?;
-    if total_floats > MAX_WORKSPACE_BYTES / size_of::<f64>() {
-        return Err(finstack_quant_core::Error::Validation(
-            "LMM path storage exceeds the workspace budget".into(),
-        ));
-    }
-    let mut flat_paths = Vec::<f64>::new();
-    flat_paths.try_reserve_exact(total_floats).map_err(|_| {
-        finstack_quant_core::Error::Internal("LMM path storage allocation failed".into())
-    })?;
-    let base_rng = PhiloxRng::with_stream(config.seed, 0);
-    let num_factors = params.num_factors;
-    let mut x = vec![0.0; n];
-    let mut work = vec![0.0; work_size];
-    let mut z_path = vec![0.0; num_steps * num_factors];
-    let legs = if config.antithetic { 2 } else { 1 };
-
-    for path_id in 0..raw_paths {
-        let mut rng = base_rng.substream(path_id as u64);
-        for block in z_path.chunks_mut(num_factors.max(1)) {
-            rng.fill_std_normals(block)?;
-        }
-        for leg in 0..legs {
-            if leg == 1 {
-                for zz in &mut z_path {
-                    *zz = -*zz;
-                }
-            }
-            x.copy_from_slice(&params.initial_forwards);
-            work.fill(0.0);
-            let mut next_ex = 0;
-            if keep_all_steps {
-                flat_paths.extend_from_slice(&x);
-            } else if exercise_step_indices.first() == Some(&0) {
-                flat_paths.extend_from_slice(&x);
-                next_ex = 1;
-            }
-            for step in 0..num_steps {
-                let t = time_grid.get_time(step)?;
-                let dt = time_grid.get_dt(step)?;
-                let z = &z_path[step * num_factors..(step + 1) * num_factors];
-                disc.step(&process, t, dt, &mut x, z, &mut work)?;
-                if keep_all_steps {
-                    flat_paths.extend_from_slice(&x);
-                } else if exercise_step_indices.get(next_ex) == Some(&(step + 1)) {
-                    flat_paths.extend_from_slice(&x);
-                    next_ex += 1;
-                }
-            }
-        }
-    }
-    let path_slice = |path_idx: usize, slot: usize| -> &[f64] {
-        let start = path_idx * path_stride + slot * n;
-        &flat_paths[start..start + n]
-    };
-
-    // --- Phase 2: LSMC backward induction ---
-    //
-    // The simulation is under the terminal measure with numéraire
-    // `P(t, T_N)`. The per-path estimator of a payoff realised at exercise
-    // time `t` is therefore `payoff / P(t, T_N)`, deflated by the
-    // *pathwise* terminal numéraire — and `cashflow[path_idx]` carries that
-    // deflated, terminal-measure value. Because every entry is expressed in
-    // the common `P(·, T_N)` accounting unit, deflated values from
-    // different exercise dates are directly comparable in the
-    // Longstaff-Schwartz continuation regression, and Phase 3 recovers the
-    // time-0 price with a single `× P(0, T_N)`.
-    let mut cashflow = vec![0.0_f64; total_paths];
-
-    // Split-sample partition (see `Hw1fMcConfig::split`).
     let split = config.split();
-
+    let legs = split.multiplicity;
     let degree = PolynomialDegree::try_from(config.basis_degree)?;
     let num_basis = [1, 3, 6, 10][config.basis_degree];
     let active: &[usize] = if degree == PolynomialDegree::Intercept {
@@ -338,122 +283,190 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
             (strike - swap_rate) * annuity * notional
         }
     };
-    // Preserve only the stopping index. All pricing states are already
-    // available, including the forwards defining the terminal numeraire.
-    let mut stopping_steps = recorder.as_mut().map(|capture| {
-        capture.retain_owner_bytes(total_paths * size_of::<usize>());
-        vec![exercise_step_indices[exercise_step_indices.len() - 1]; total_paths]
-    });
 
-    // Reused scratch buffers across exercise dates.
-    let mut exercise_values = Vec::with_capacity(total_paths);
-    let mut basis_inputs = Vec::with_capacity(total_paths);
-    let mut itm_continuation = Vec::with_capacity(total_paths);
-    let mut features = Vec::with_capacity(total_paths);
+    let base_rng = PhiloxRng::with_stream(config.seed, 0);
+    let num_factors = params.num_factors;
+    let keep_all_steps = recorder.is_some();
+    let stored_steps = if keep_all_steps {
+        num_steps + 1
+    } else {
+        exercise_step_indices.len()
+    };
+    let path_stride = stored_steps.checked_mul(n).ok_or_else(|| {
+        finstack_quant_core::Error::Validation("LMM Bermudan path stride overflow".into())
+    })?;
 
-    // Iterate backward through exercise dates
+    // Helper to simulate a slice of Philox base group IDs into a contiguous flat buffer.
+    let simulate_groups = |group_ids: &[usize]| -> Result<Vec<f64>> {
+        let total_paths = group_ids.len().checked_mul(legs).ok_or_else(|| {
+            finstack_quant_core::Error::Validation("LMM Bermudan path count overflow".into())
+        })?;
+        let total_floats = total_paths.checked_mul(path_stride).ok_or_else(|| {
+            finstack_quant_core::Error::Validation("LMM Bermudan path storage overflow".into())
+        })?;
+        if total_floats > MAX_WORKSPACE_BYTES / size_of::<f64>() {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM path storage exceeds the workspace budget".into(),
+            ));
+        }
+        let mut flat = Vec::<f64>::new();
+        flat.try_reserve_exact(total_floats).map_err(|_| {
+            finstack_quant_core::Error::Internal("LMM path storage allocation failed".into())
+        })?;
+        let mut x = vec![0.0; n];
+        let mut work = vec![0.0; work_size];
+        let mut z_path = vec![0.0; num_steps * num_factors];
+        for &group_id in group_ids {
+            let mut rng = base_rng.substream(group_id as u64);
+            for block in z_path.chunks_mut(num_factors.max(1)) {
+                rng.fill_std_normals(block)?;
+            }
+            for leg in 0..legs {
+                if leg == 1 {
+                    for zz in &mut z_path {
+                        *zz = -*zz;
+                    }
+                }
+                x.copy_from_slice(&params.initial_forwards);
+                work.fill(0.0);
+                let mut next_ex = 0;
+                if keep_all_steps {
+                    flat.extend_from_slice(&x);
+                } else if exercise_step_indices.first() == Some(&0) {
+                    flat.extend_from_slice(&x);
+                    next_ex = 1;
+                }
+                for step in 0..num_steps {
+                    let t = time_grid.get_time(step)?;
+                    let dt = time_grid.get_dt(step)?;
+                    let z = &z_path[step * num_factors..(step + 1) * num_factors];
+                    disc.step(&process, t, dt, &mut x, z, &mut work)?;
+                    if keep_all_steps {
+                        flat.extend_from_slice(&x);
+                    } else if exercise_step_indices.get(next_ex) == Some(&(step + 1)) {
+                        flat.extend_from_slice(&x);
+                        next_ex += 1;
+                    }
+                }
+            }
+        }
+        Ok(flat)
+    };
+
+    // Determine training and held-out pricing base group IDs.
+    let (train_group_ids, price_group_ids, disjoint_price): (Vec<usize>, Vec<usize>, bool) =
+        match explicit_split {
+            Some((train_g, price_g)) => (
+                (0..train_g).collect(),
+                (train_g..train_g + price_g).collect(),
+                true,
+            ),
+            None if split.oos_lsmc => {
+                let mut tr = Vec::new();
+                let mut pr = Vec::new();
+                for g in 0..config.num_paths {
+                    if split.is_train(g * legs) {
+                        tr.push(g);
+                    } else {
+                        pr.push(g);
+                    }
+                }
+                (tr, pr, true)
+            }
+            None => {
+                let all: Vec<usize> = (0..config.num_paths).collect();
+                (all.clone(), all, false)
+            }
+        };
+    let train_groups = train_group_ids.len();
+    let train_paths = train_groups * legs;
+
+    // --- Phase 1a: Simulate ONLY training groups ---
+    let train_flat = simulate_groups(&train_group_ids)?;
+    let train_slice = |path_idx: usize, slot: usize| -> &[f64] {
+        let start = path_idx * path_stride + slot * n;
+        &train_flat[start..start + n]
+    };
+
+    // Helper evaluating deflated terminal-unit exercise value & `(swap_rate, annuity)`.
+    let eval_exercise = |forwards: &[f64],
+                         t_exercise: f64,
+                         first_alive: usize,
+                         path_idx: usize|
+     -> Result<(f64, (f64, f64))> {
+        let (swap_rate, annuity) =
+            compute_swap_rate_and_annuity(forwards, &params.accrual_factors, first_alive, n)?;
+        let intrinsic = intrinsic_at((swap_rate, annuity));
+        let numeraire = params.bond_ratio(forwards, t_exercise, first_alive, n)?;
+        if !numeraire.is_finite() || numeraire <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM Bermudan terminal numeraire P(t, T_N) must be finite and positive at exercise time {t_exercise}, got {numeraire} (a simulated forward violated 1 + tau*F > 0)"
+            )));
+        }
+        let deflated = intrinsic / numeraire;
+        if !deflated.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM deflated exercise value is not finite at {t_exercise} on path {path_idx}"
+            )));
+        }
+        Ok((deflated, (swap_rate, annuity)))
+    };
+
+    // --- Phase 2a: Train stopping rules backward on training paths ONLY ---
+    let mut train_cashflow = vec![0.0_f64; train_paths];
+    let mut frozen_policies: Vec<Option<StandardizedPolynomialPolicy<2>>> =
+        vec![None; exercise_step_indices.len()];
+    let mut date_diagnostics = Vec::with_capacity(exercise_step_indices.len().saturating_sub(1));
+    let mut exercise_values = Vec::with_capacity(train_paths);
+    let mut basis_inputs = Vec::with_capacity(train_paths);
+    let mut itm_continuation = Vec::with_capacity(train_paths);
+    let mut features = Vec::with_capacity(train_paths);
+    let required_groups = num_basis.max(2);
+
     for ex_idx in (0..exercise_step_indices.len()).rev() {
         let step = exercise_step_indices[ex_idx];
         let t_exercise = time_grid.get_time(step)?;
+        let first_alive = first_alive_forward(&params.tenors[..n], t_exercise);
+        let slot = if keep_all_steps { step } else { ex_idx };
 
         exercise_values.clear();
         basis_inputs.clear();
-
-        // Index of the first forward still alive at this exercise date.
-        // A forward `j` is alive while its fixing date `T_j >= t`. The
-        // co-terminal swap entered on exercise at `T_k` covers exactly the
-        // periods `[T_{first_alive}, T_N]`.
-        let first_alive = first_alive_forward(&params.tenors[..n], t_exercise);
-
-        let slot = if keep_all_steps { step } else { ex_idx };
-        for path_idx in 0..total_paths {
-            let forwards = path_slice(path_idx, slot);
-            // Numerator: the *genuine time-`t`* co-terminal swap value.
-            //
-            // A Bermudan SWAPTION exercised at `T_k` confers the right to
-            // enter the swap `[T_k, T_N]` — the *remaining* swap, not the
-            // full `[T_0, T_N]` swap. `compute_swap_rate_and_annuity` with
-            // `start_idx = first_alive` returns `S_t` and the annuity
-            // `A_t = Σ_{j>=first_alive} τ_j P(t,T_{j+1})`, both discounted
-            // to time `t`. Hence `intrinsic = (S_t-K)·A_t·N` is a genuine
-            // *time-`t`* quantity (reference date `t`).
-            let (swap_rate, annuity) =
-                compute_swap_rate_and_annuity(forwards, &params.accrual_factors, first_alive, n)?;
-            let intrinsic = intrinsic_at((swap_rate, annuity));
-            // Deflator: the pathwise terminal-measure numéraire
-            // `P(t,T_N) = Π_{j>=first_alive} 1/(1+τ_j F_j)` — also a
-            // *time-`t`* quantity, built from the same `first_alive`
-            // forwards. Numerator and deflator therefore share reference
-            // date `t`, so the terminal-measure identity
-            //   V_0 = P(0,T_N) · E^{T_N}[ H_t / P(t,T_N) ]
-            // holds with `H_t` the genuine time-`t` co-terminal swap value:
-            //   intrinsic / P(t,T_N) = (S_t-K)·A_t·N / P(t,T_N).
-            // (Hard-coding `start_idx = 0` would make the numerator the
-            // `T_0`-referenced `P(T_0,t)·Swap_t`, leaving a spurious
-            // `P(T_0,t)` factor against this `t`-referenced deflator.)
-            let numeraire = params.bond_ratio(forwards, t_exercise, first_alive, n)?;
-            if !numeraire.is_finite() || numeraire <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "LMM Bermudan terminal numeraire P(t, T_N) must be finite and positive at exercise time {t_exercise}, got {numeraire} (a simulated forward violated 1 + tau*F > 0)"
-                )));
-            }
-            let deflated = intrinsic / numeraire;
-            if !deflated.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "LMM deflated exercise value is not finite at {t_exercise} on path {path_idx}"
-                )));
-            }
+        for path_idx in 0..train_paths {
+            let (deflated, inputs) = eval_exercise(
+                train_slice(path_idx, slot),
+                t_exercise,
+                first_alive,
+                path_idx,
+            )?;
             exercise_values.push(deflated);
-
-            // Regression features are the (un-deflated) state variables:
-            // forward swap rate and annuity.
-            basis_inputs.push((swap_rate, annuity));
+            basis_inputs.push(inputs);
         }
 
         if ex_idx == exercise_step_indices.len() - 1 {
-            // Last exercise date: exercise if intrinsic > 0
             for (i, &ev) in exercise_values.iter().enumerate() {
                 if ev > 0.0 {
-                    cashflow[i] = ev;
+                    train_cashflow[i] = ev;
                 }
             }
         } else {
-            // Interior exercise date: regress the continuation value.
-            //
-            // No explicit time-stepping discount factor is applied here:
-            // `cashflow[i]` already holds the terminal-measure-deflated
-            // value `payoff / P(t', T_N)` from the future exercise step,
-            // and the current `exercise_values[i]` are deflated the same
-            // way, so exercise vs continuation is compared in a single
-            // consistent accounting unit.
-
-            // Collect ITM train paths for regression directly into flat buffers.
-            // In split-sample mode only train paths feed the fit; the fitted
-            // rule is applied to every ITM path below so price paths get it
-            // out-of-sample.
             features.clear();
-            let mut groups = 0;
-            let mut previous = None;
             itm_continuation.clear();
-
+            let mut groups = 0_usize;
+            let mut previous = None;
             for (i, &ev) in exercise_values.iter().enumerate() {
-                let group = i / split.multiplicity;
-                let is_train = match explicit_split {
-                    Some((train_groups, _)) => group < train_groups,
-                    None => split.is_train(i),
-                };
-                if ev > 0.0 && is_train {
-                    let (sr, ann) = basis_inputs[i];
+                if ev > 0.0 {
+                    let group = i / legs;
                     if previous != Some(group) {
                         groups += 1;
                         previous = Some(group);
                     }
+                    let (sr, ann) = basis_inputs[i];
                     features.push([sr, ann]);
-                    itm_continuation.push(cashflow[i]);
+                    itm_continuation.push(train_cashflow[i]);
                 }
             }
 
-            if groups >= num_basis.max(2) {
+            if groups >= required_groups {
                 let coeffs = StandardizedPolynomialPolicy::fit(
                     &features,
                     &itm_continuation,
@@ -462,70 +475,166 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
                     1e-10,
                     100,
                 )?;
-                // Apply the fitted rule to every ITM path (train and price).
                 for (i, &ev) in exercise_values.iter().enumerate() {
                     if ev <= 0.0 {
                         continue;
                     }
                     let cont_value = coeffs.predict(&basis_inputs[i].into())?;
                     if ev > cont_value {
-                        cashflow[i] = ev;
-                        if let Some(steps) = &mut stopping_steps {
-                            steps[i] = step;
-                        }
+                        train_cashflow[i] = ev;
                     }
                 }
                 if let Some(rec) = &mut recorder {
-                    rec.freeze(step, Some(coeffs));
+                    rec.freeze(step, Some(coeffs.clone()));
                 }
-            } else if let Some(rec) = &mut recorder {
-                rec.freeze(step, None);
+                frozen_policies[ex_idx] = Some(coeffs);
+                date_diagnostics.push(LsmcDateDiagnostic {
+                    exercise_index: ex_idx,
+                    exercise_time: t_exercise,
+                    itm_groups: groups,
+                    required_groups,
+                    fitted: true,
+                });
+            } else {
+                if let Some(rec) = &mut recorder {
+                    rec.freeze(step, None);
+                }
+                date_diagnostics.push(LsmcDateDiagnostic {
+                    exercise_index: ex_idx,
+                    exercise_time: t_exercise,
+                    itm_groups: groups,
+                    required_groups,
+                    fitted: false,
+                });
             }
-            // With insufficient ITM training observations retain the later exercise
-            // policy (`cashflow[i]`); comparing against realized future payoffs would
-            // introduce look-ahead bias.
         }
     }
+    date_diagnostics.reverse();
 
-    // Origin exercise decision (Rec 09 Cl. 2, 8): compare immediate exercise
-    // value against mean training continuation in terminal units and freeze
-    // the decision prior to held-out pricing (strict `>` — equality continues).
+    // --- Origin exercise freeze (Rec 09 Cl. 2, 8) BEFORE held-out pricing draws ---
+    let mut origin_exercised = None;
     if let Some(origin_ev) = options.origin_exercise_value {
-        let mut train_sum = 0.0_f64;
-        let mut train_count = 0_usize;
-        for (i, &cf) in cashflow.iter().enumerate() {
-            let group = i / split.multiplicity;
-            let is_train = match explicit_split {
-                Some((train_groups, _)) => group < train_groups,
-                None => split.is_train(i),
-            };
-            if is_train {
-                train_sum += cf * discount_factor_terminal;
-                train_count += 1;
-            }
+        let mut train_group_sum = 0.0_f64;
+        for chunk in train_cashflow.chunks(legs) {
+            let group_pv = chunk
+                .iter()
+                .map(|&cf| cf * discount_factor_terminal)
+                .sum::<f64>()
+                / legs as f64;
+            train_group_sum += group_pv;
         }
-        let train_mean_pv = if train_count > 0 {
-            train_sum / train_count as f64
+        let train_mean_pv = if train_groups > 0 {
+            train_group_sum / train_groups as f64
         } else {
             0.0
         };
         if origin_ev > train_mean_pv && origin_ev > 0.0 {
-            let deflated_origin = origin_ev / discount_factor_terminal;
-            cashflow.fill(deflated_origin);
+            origin_exercised = Some(true);
+            if let Some(capture) = recorder {
+                capture.finish_origin_exercise(origin_ev, train_mean_pv, &params.initial_forwards);
+            }
+            return Ok(LmmBermudanRunOutput {
+                mean: origin_ev,
+                estimate: None,
+                observations: None,
+                time_grid: time_grid.get_times().to_vec(),
+                train_groups,
+                price_groups: 0,
+                origin_exercised,
+                date_diagnostics,
+            });
+        } else {
+            origin_exercised = Some(false);
+            if finstack_quant_models::capture::path_request().is_some_and(|r| r.events) {
+                finstack_quant_models::capture::publish_event(
+                    finstack_quant_models::capture::PricingEvent {
+                        step: 0,
+                        time: 0.0,
+                        kind: "hold".into(),
+                        value: Some(train_mean_pv),
+                        exercise: Some(origin_ev),
+                        continuation: Some(train_mean_pv),
+                    },
+                );
+            }
         }
     }
 
-    // --- Phase 3: Recover the time-0 price ---
-    //
-    // `cashflow[i]` is the terminal-measure-deflated payoff
-    // `payoff / P(t, T_N)`. The terminal-measure pricing identity
-    // `V(0) = P(0, T_N) · E^{T_N}[ payoff / P(t, T_N) ]` then recovers the
-    // present value with a single multiplication by the constant
-    // `discount_factor_terminal = P(0, T_N)`.
+    // --- Phase 1b & 2b: Simulate held-out pricing paths and replay frozen policy forward ---
+    let price_groups = price_group_ids.len();
+    let price_paths = price_groups * legs;
+    let price_flat = if disjoint_price {
+        drop(train_flat);
+        simulate_groups(&price_group_ids)?
+    } else {
+        train_flat
+    };
+    let price_slice = |path_idx: usize, slot: usize| -> &[f64] {
+        let start = path_idx * path_stride + slot * n;
+        &price_flat[start..start + n]
+    };
+
+    let mut price_cashflow = vec![0.0_f64; price_paths];
+    let mut stopping_steps = recorder.as_mut().map(|capture| {
+        capture.retain_owner_bytes(price_paths * size_of::<usize>());
+        vec![exercise_step_indices[exercise_step_indices.len() - 1]; price_paths]
+    });
+    let mut stopped = vec![false; price_paths];
+
+    for (ex_idx, &step) in exercise_step_indices.iter().enumerate() {
+        let t_exercise = time_grid.get_time(step)?;
+        let first_alive = first_alive_forward(&params.tenors[..n], t_exercise);
+        let slot = if keep_all_steps { step } else { ex_idx };
+        let is_terminal = ex_idx == exercise_step_indices.len() - 1;
+        let policy = frozen_policies[ex_idx].as_ref();
+
+        for path_idx in 0..price_paths {
+            if stopped[path_idx] {
+                continue;
+            }
+            let (ev, inputs) = eval_exercise(
+                price_slice(path_idx, slot),
+                t_exercise,
+                first_alive,
+                path_idx,
+            )?;
+            if ev <= 0.0 {
+                continue;
+            }
+            let should_exercise = if is_terminal {
+                true
+            } else if let Some(coeffs) = policy {
+                ev > coeffs.predict(&inputs.into())?
+            } else {
+                false
+            };
+            if should_exercise {
+                price_cashflow[path_idx] = ev;
+                stopped[path_idx] = true;
+                if let Some(steps) = &mut stopping_steps {
+                    steps[path_idx] = step;
+                }
+            }
+        }
+    }
+
+    // --- Phase 3: Recover time-0 price and finish optional capture ---
     if let (Some(capture), Some(stopping_steps)) = (recorder, stopping_steps) {
-        let terms = |i: usize, step: usize| {
+        // Capture expects physical-index indexing over the full simulated stream;
+        // map held-out pricing paths to their physical offsets cleanly.
+        let mut full_values = vec![0.0_f64; config.simulated_path_count()];
+        let mut phys_to_local = vec![None; config.simulated_path_count()];
+        for (local_g, &orig_g) in price_group_ids.iter().enumerate() {
+            for leg in 0..legs {
+                let local_p = local_g * legs + leg;
+                let phys_p = orig_g * legs + leg;
+                full_values[phys_p] = price_cashflow[local_p];
+                phys_to_local[phys_p] = Some(local_p);
+            }
+        }
+        let terms = |local_p: usize, step: usize| {
             let t = time_grid.get_time(step)?;
-            let forwards = path_slice(i, step);
+            let forwards = price_slice(local_p, step);
             let alive = first_alive_forward(&params.tenors[..n], t);
             let inputs =
                 compute_swap_rate_and_annuity(forwards, &params.accrual_factors, alive, n)?;
@@ -534,27 +643,29 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
         };
         capture.finish(
             &time_grid,
-            &cashflow,
+            &full_values,
             discount_factor_terminal,
-            |i| {
-                let step = stopping_steps[i];
-                let (inputs, bond) = terms(i, step)?;
+            |phys_p| {
+                let local_p = phys_to_local[phys_p].unwrap_or(0);
+                let step = stopping_steps[local_p];
+                let (inputs, bond) = terms(local_p, step)?;
                 Ok(Settlement {
                     step,
-                    amount: cashflow[i] * bond,
+                    amount: price_cashflow[local_p] * bond,
                     exercise: intrinsic_at(inputs),
-                    // LMM is physical delivery of the remaining swap.
                     cash: None,
                 })
             },
-            |i, path, last| {
+            |phys_p, path, last| {
+                let local_p = phys_to_local[phys_p].unwrap_or(0);
                 for (step, &time) in time_grid.get_times()[..=last].iter().enumerate() {
-                    path.point(time, path_slice(i, step), None);
+                    path.point(time, price_slice(local_p, step), None);
                 }
                 Ok(())
             },
-            |i, step, coefficients| {
-                let (inputs, bond) = terms(i, step)?;
+            |phys_p, step, coefficients| {
+                let local_p = phys_to_local[phys_p].unwrap_or(0);
+                let (inputs, bond) = terms(local_p, step)?;
                 let immediate = intrinsic_at(inputs);
                 let continuation = coefficients
                     .filter(|_| immediate > 0.0 && bond > 0.0)
@@ -564,21 +675,15 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
             },
         );
     }
+
     let mut acc =
         finstack_quant_models::monte_carlo::estimate::IndependentEstimatorAccumulator::new(
-            split.multiplicity == 2,
+            legs == 2,
         );
-    let mut group_observations = Vec::new();
-    for (pair_idx, chunk) in cashflow.chunks(split.multiplicity).enumerate() {
-        let is_held_out = match explicit_split {
-            Some((train_groups, _)) => pair_idx >= train_groups,
-            None => split.is_price(pair_idx * split.multiplicity),
-        };
-        if !is_held_out {
-            continue;
-        }
+    let mut group_observations = Vec::with_capacity(price_groups);
+    for chunk in price_cashflow.chunks(legs) {
         let mut group_sum = 0.0;
-        for value in chunk {
+        for &value in chunk {
             let pv = value * discount_factor_terminal;
             acc.observe(pv)?;
             group_sum += pv;
@@ -586,7 +691,17 @@ pub(super) fn price_bermudan_lmm_raw_with_options(
         group_observations.push(group_sum / chunk.len() as f64);
     }
     let est = acc.finish_estimate()?;
-    Ok((est, group_observations))
+    let mean = est.mean;
+    Ok(LmmBermudanRunOutput {
+        mean,
+        estimate: Some(est),
+        observations: Some(group_observations),
+        time_grid: time_grid.get_times().to_vec(),
+        train_groups,
+        price_groups,
+        origin_exercised,
+        date_diagnostics,
+    })
 }
 
 /// Build a time grid with steps aligned to exercise dates.
@@ -621,14 +736,13 @@ pub fn build_exercise_aligned_grid(
     params: &LmmParams,
     min_steps_between: usize,
 ) -> Result<(TimeGrid, Vec<usize>)> {
-    build_exercise_aligned_grid_inner(exercise_times, params, min_steps_between, true)
+    build_exercise_aligned_grid_inner(exercise_times, params, min_steps_between)
 }
 
 fn build_exercise_aligned_grid_inner(
     exercise_times: &[f64],
     params: &LmmParams,
     min_steps_between: usize,
-    enforce_monthly_floor: bool,
 ) -> Result<(TimeGrid, Vec<usize>)> {
     let maturity = *params
         .tenors
@@ -654,19 +768,10 @@ fn build_exercise_aligned_grid_inner(
         .collect();
     events.sort_by(f64::total_cmp);
     events.dedup();
-    // The predictor-corrector discretization requires its own mesh between
-    // critical dates. Exact Gaussian Hull-White transitions do not.
+    // Honor `min_steps_between` explicitly without an implicit monthly floor (Rec 09 Cl. 4).
     events.insert(0, 0.0);
     events.push(maturity);
-    let subdivisions = |pair: &[f64]| {
-        if enforce_monthly_floor {
-            min_steps_between
-                .max(1)
-                .max(((pair[1] - pair[0]) * 12.0).ceil() as usize)
-        } else {
-            min_steps_between.max(1)
-        }
-    };
+    let subdivisions = |_pair: &[f64]| min_steps_between.max(1);
     let nodes = events.windows(2).try_fold(1_usize, |total, pair| {
         total
             .checked_add(subdivisions(pair))

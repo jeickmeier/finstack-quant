@@ -491,6 +491,162 @@ impl AutocallableMcPricer {
         let mean = result.mean;
         Ok((mean, Some(result)))
     }
+
+    pub(crate) fn paired_spot_greek(
+        &self,
+        inst: &Autocallable,
+        curves: &MarketContext,
+        as_of: Date,
+        bump_fraction: f64,
+        unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> Result<Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>>
+    {
+        use finstack_quant_models::monte_carlo::process::piecewise_gbm::PiecewiseExactGbm;
+        use finstack_quant_valuations_core::instruments::pricing::monte_carlo::{
+            PairedMcSpotGreekParams, run_paired_mc_spot_greek,
+        };
+
+        inst.validate()?;
+        let final_date = inst.expiry;
+        let model_day_count = inst.day_count;
+        if inst.strike_setting_date.is_some_and(|date| date > as_of)
+            || (inst.initial_level.is_none() && inst.strike_setting_date != Some(as_of))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Autocallable requires a known initial_level except on the strike-setting date"
+                    .into(),
+            ));
+        }
+        let history = observed_history(inst, inst.initial_level, as_of)?;
+        let future = &inst.observations[history.observed..];
+        for row in future {
+            if let (Some(status), Some(due)) = (row.coupon_status, row.payment_date) {
+                PaymentDisposition::payable(Some(status), due, as_of)?;
+            }
+        }
+        let redemption = history.redemption_ratio(inst, inst.initial_level)?;
+        let known = history.called.is_some() || redemption.is_some();
+        if known {
+            return Ok(None);
+        }
+        let factor_on = |date| {
+            if date == as_of {
+                Ok(1.0)
+            } else {
+                curves
+                    .get_discount(inst.discount_curve_id.as_str())?
+                    .df_between_dates(as_of, date)
+            }
+        };
+        let discount_factor = factor_on(final_date)?;
+        let mut fixed_coupons = Money::zero(inst.notional.currency());
+        for &(row, payment_date, coupon) in &history.coupons {
+            let status = inst.observations[row].coupon_status;
+            if PaymentDisposition::payable(status, payment_date, as_of)? {
+                let payment_df = factor_on(payment_date)?;
+                let cash = inst
+                    .notional
+                    .checked_mul(coupon)?
+                    .checked_mul_f64(payment_df / discount_factor)?;
+                fixed_coupons = fixed_coupons.checked_add(cash)?;
+            }
+        }
+        let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+        let initial_spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+            curves.get_price(&inst.spot_id)?,
+            inst.notional.currency(),
+        )?;
+        let s0 = inst.initial_level.unwrap_or(initial_spot);
+        let future_dates: Vec<_> = future.iter().map(|row| row.date).collect();
+        let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+            curves,
+            inst.div_yield_id.as_ref(),
+        )?;
+        let observation_times: Vec<f64> = future_dates
+            .iter()
+            .map(|&date| model_day_count.year_fraction(as_of, date, DayCountContext::default()))
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        if observation_times.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Autocallable needs a future observation".into(),
+            ));
+        }
+        let check_points: Vec<_> = observation_times
+            .iter()
+            .copied()
+            .zip(future_dates.iter().copied())
+            .collect();
+        let process = bootstrap_forward_gbm(
+            disc_curve.as_ref(),
+            GbmVolSource {
+                curves,
+                market_quotes: &inst.instrument_pricing_overrides.market_quotes,
+                vol_surface_id: inst.vol_surface_id.as_str(),
+            },
+            as_of,
+            initial_spot,
+            q,
+            &check_points,
+            &format!("Autocallable {}", inst.id),
+        )?;
+        let payment_df_ratios: Vec<f64> = future
+            .iter()
+            .map(|row| {
+                let factor = row.payment_date.map(factor_on).transpose()?;
+                Ok(factor.map_or(1., |df| df / discount_factor))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let payoff = AutocallablePayoff::new(AutocallableParams {
+            trigger_convention: ContractDecimal,
+            observation_dates: observation_times.clone(),
+            observations: future.iter().map(|row| row.terms()).collect(),
+            memory_coupons: inst.memory_coupons,
+            final_payoff_type: inst.final_payoff_type,
+            notional: inst.notional,
+            initial_spot: s0,
+            payment_df_ratios,
+        })?
+        .with_seasoned_state(history.min_spot, history.unpaid_memory, fixed_coupons)?;
+        let model_cfg = &inst.instrument_pricing_overrides.model_config;
+        let num_paths = model_cfg.mc_paths.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Autocallable '{}' requires explicit model_config.mc_paths",
+                inst.id
+            ))
+        })?;
+        let scenario = model_cfg.mc_seed_scenario.as_deref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Autocallable '{}' requires explicit model_config.mc_seed_scenario",
+                inst.id
+            ))
+        })?;
+        let grid_times = std::iter::once(0.0)
+            .chain(observation_times.iter().copied())
+            .collect();
+        let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(grid_times)?;
+        let seed = finstack_quant_models::monte_carlo::seed::derive_seed(&inst.id, scenario);
+        let mut merged_cfg = self.config.clone();
+        merged_cfg.num_paths = num_paths;
+        merged_cfg.seed = seed;
+        if let Some(antithetic) = model_cfg.mc_antithetic {
+            merged_cfg.antithetic = antithetic;
+        }
+        merged_cfg.validate()?;
+        run_paired_mc_spot_greek(PairedMcSpotGreekParams {
+            config: &merged_cfg,
+            time_grid,
+            process: &process,
+            disc: &PiecewiseExactGbm::new(),
+            payoff: &payoff,
+            initial_spot,
+            bump_fraction,
+            unit,
+            currency: inst.notional.currency(),
+            discount_factor,
+            position_sign: 1.0,
+        })
+        .map(Some)
+    }
 }
 
 impl Default for AutocallableMcPricer {

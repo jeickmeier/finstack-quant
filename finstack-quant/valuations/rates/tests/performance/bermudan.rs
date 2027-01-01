@@ -211,7 +211,7 @@ fn tree_reference(fixture: &Fixture, fixture_record: &Value) -> TreeReference {
     let mut trees = Vec::new();
     for tree_steps in [400, 800] {
         let config = BermudanSwaptionPricerConfig {
-            tree_steps,
+            tree_steps: Some(tree_steps),
             ..Default::default()
         };
         let pricer = BermudanSwaptionPricer::tree_with_config(config.clone());
@@ -293,19 +293,23 @@ fn mc_diagnostic(
     case: Case,
     seed: u64,
 ) {
+    let mc_cfg = Hw1fMcConfig {
+        num_paths: case.estimators,
+        seed,
+        antithetic: true,
+        min_steps_between_events: 2,
+        basis_degree: 3,
+        oos_lsmc: false,
+    };
     let config = BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
-            num_paths: case.estimators,
-            seed,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
+        mc: Some(mc_cfg),
         mc_base_steps: case.base_steps,
         ..Default::default()
     };
-    assert!(config.mc.antithetic);
-    assert!(!config.mc.oos_lsmc);
-    assert_eq!(config.mc.basis_degree, 3);
-    assert_eq!(config.mc.min_steps_between_events, 2);
+    assert!(mc_cfg.antithetic);
+    assert!(!mc_cfg.oos_lsmc);
+    assert_eq!(mc_cfg.basis_degree, 3);
+    assert_eq!(mc_cfg.min_steps_between_events, 2);
     let swaption = &fixture.swaption;
     let horizon = swaption.time_to_maturity(fixture.as_of).expect("horizon");
     let exercise_times = swaption
@@ -349,14 +353,19 @@ fn mc_diagnostic(
         .price_dyn(swaption, &fixture.market, fixture.as_of)
         .expect("performance fixture LSMC price");
     let stderr = result.get_measures()["mc_stderr"];
-    let ci_low = result.get_measures()["lsmc_ci95_low"];
-    let ci_high = result.get_measures()["lsmc_ci95_high"];
+    let ci_low = result.get_measures()["mc_ci_95_low"];
+    let ci_high = result.get_measures()["mc_ci_95_high"];
     assert!(stderr >= 0.0);
     assert_eq!(
-        result.get_measures()["lsmc_num_paths"],
+        result.get_measures()["mc_num_paths"],
         case.estimators as f64
     );
-    assert_eq!(result.get_measures()["lsmc_seed"], seed as f64);
+    match result.details.as_ref() {
+        Some(finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(mc)) => {
+            assert_eq!(mc.seed, seed);
+        }
+        other => panic!("expected MonteCarlo details, got {other:?}"),
+    }
     assert!(ci_low <= result.value.amount());
     assert!(ci_high >= result.value.amount());
     let absolute_error = (result.value.amount() - QUADRATURE_USD).abs();
@@ -378,9 +387,9 @@ fn mc_diagnostic(
         "config_hash": content_hash(&config_record).expect("MC config hash"),
         "config": config_record,
         "seed": seed,
-        "configured_streams": config.mc.num_paths,
-        "pricing_estimators": result.get_measures()["lsmc_num_paths"],
-        "configured_physical_paths": config.mc.simulated_path_count(),
+        "configured_streams": mc_cfg.num_paths,
+        "pricing_estimators": result.get_measures()["mc_num_paths"],
+        "configured_physical_paths": mc_cfg.simulated_path_count(),
         "physical_count_source": "derived from configured streams and antithetic multiplicity; not published by this pricer",
         "base_steps": case.base_steps,
         "grid": grid_record(grid.get_times(), &exercise_times, &exercise_indices),

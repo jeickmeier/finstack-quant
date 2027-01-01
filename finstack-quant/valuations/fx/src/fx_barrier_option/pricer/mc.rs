@@ -210,6 +210,126 @@ impl FxBarrierOptionMcPricer {
             ),
         })
     }
+
+    pub(crate) fn paired_spot_greek(
+        &self,
+        inst: &FxBarrierOption,
+        curves: &MarketContext,
+        as_of: Date,
+        bump_fraction: f64,
+        unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> finstack_quant_core::Result<
+        Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>,
+    > {
+        use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
+        use finstack_quant_valuations_core::instruments::pricing::monte_carlo::{
+            PairedMcSpotGreekParams, run_paired_mc_spot_greek,
+        };
+
+        validate_monitoring_state(inst, as_of)?;
+        let FxBarrierLiveInputs {
+            option:
+                FxOptionInputs {
+                    spot: fx_spot,
+                    r_domestic: r_dom,
+                    r_foreign: r_for,
+                    sigma,
+                    t,
+                    df_domestic: discount_factor,
+                    ..
+                },
+            d_q_lag,
+            d_b_lag,
+        } = match barrier_state(inst, curves, as_of)? {
+            BarrierState::Fixed(_) => return Ok(None),
+            BarrierState::Live(live) => live,
+        };
+        let config =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
+                &self.config,
+                &inst.instrument_pricing_overrides,
+                &inst.id,
+                Some("base"),
+            )?;
+        let (time_grid, monitoring) = inst.monitoring.time_grid(
+            as_of,
+            inst.day_count,
+            inst.monitoring_start_date,
+            t,
+            &config,
+        )?;
+        let domestic = barrier_discounts(
+            curves
+                .get_discount(inst.domestic_discount_curve_id.as_str())?
+                .as_ref(),
+            &time_grid,
+            as_of,
+            inst.expiry,
+            inst.day_count,
+        )?;
+        let foreign = barrier_discounts(
+            curves
+                .get_discount(inst.foreign_discount_curve_id.as_str())?
+                .as_ref(),
+            &time_grid,
+            as_of,
+            inst.expiry,
+            inst.day_count,
+        )?;
+        let carry = domestic
+            .iter()
+            .zip(foreign)
+            .map(|(d, f)| f.ln() - d.ln())
+            .collect();
+        let schedule = DriftSchedule::new(time_grid.get_times().to_vec(), carry)?;
+        let process = GbmProcess::new(GbmParams::new(r_dom, r_for, sigma)?)
+            .with_drift_schedule(std::sync::Arc::new(schedule));
+        let (eff_strike, eff_notional) = match inst.settlement_type {
+            SettlementType::Cash => (inst.strike, inst.notional.amount() * d_q_lag),
+            SettlementType::Physical => (
+                inst.strike * d_q_lag / d_b_lag,
+                inst.notional.amount() * d_b_lag,
+            ),
+        };
+        let eff_rebate = match (inst.rebate, inst.rebate_timing) {
+            (Some(rebate), Some(PayoutTiming::AtExpiry)) if inst.payment_date > inst.expiry => {
+                Some(Money::from_model_value(
+                    rebate.amount() * d_q_lag,
+                    rebate.currency(),
+                )?)
+            }
+            (rebate, _) => rebate,
+        };
+        let mut payoff = BarrierOptionPayoff::new(BarrierOptionParams {
+            strike: eff_strike,
+            barrier: inst.barrier,
+            barrier_type: inst.barrier_type,
+            option_type: inst.option_type,
+            rebate: eff_rebate,
+            notional: eff_notional,
+            maturity_step: time_grid.get_num_steps(),
+            bridge: BarrierBridge::Gbm { sigma },
+            time_grid: &time_grid,
+            monitoring,
+        });
+        if inst.rebate.is_some() && inst.rebate_timing == Some(PayoutTiming::AtHit) {
+            payoff = payoff.with_rebate_discounts(domestic)?;
+        }
+        run_paired_mc_spot_greek(PairedMcSpotGreekParams {
+            config: &config,
+            time_grid,
+            process: &process,
+            disc: &ExactGbm::new(),
+            payoff: &payoff,
+            initial_spot: fx_spot,
+            bump_fraction,
+            unit,
+            currency: inst.quote_currency,
+            discount_factor,
+            position_sign: inst.position.sign(),
+        })
+        .map(Some)
+    }
 }
 
 impl Default for FxBarrierOptionMcPricer {

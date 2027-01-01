@@ -378,8 +378,10 @@ pub fn paired_fd_from_group_observations(
 /// a [`FiniteDiffEstimate`](finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate)
 /// into a [`MetricContext`](crate::metrics::MetricContext).
 ///
-/// Publishes `<prefix>_mc_stderr`, `<prefix>_mc_ci_95_low`, `<prefix>_mc_ci_95_high`,
-/// and `<prefix>_mc_independent_stderr`.
+/// Publishes the standardized `<prefix>_mc_*` diagnostic keys:
+/// `<prefix>_mc_stderr`, `<prefix>_mc_ci_95_low`, `<prefix>_mc_ci_95_high`,
+/// `<prefix>_mc_independent_stderr`, `<prefix>_mc_num_paths`,
+/// `<prefix>_mc_num_simulated_paths`, and `<prefix>_mc_num_valuations`.
 ///
 /// # Arguments
 ///
@@ -395,34 +397,34 @@ pub fn attach_paired_fd_diagnostics(
     prefix: &str,
     estimate: &finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate,
 ) -> finstack_quant_core::Result<()> {
-    context.insert_computed(
-        MetricId::custom(format!("{prefix}_mc_stderr")),
-        estimate.stderr,
-    )?;
-    context.insert_computed(
-        MetricId::custom(format!("{prefix}_mc_ci_95_low")),
-        estimate.ci_95.0,
-    )?;
-    context.insert_computed(
-        MetricId::custom(format!("{prefix}_mc_ci_95_high")),
-        estimate.ci_95.1,
-    )?;
-    context.insert_computed(
-        MetricId::custom(format!("{prefix}_mc_independent_stderr")),
-        estimate.independent_stderr,
-    )?;
+    for (suffix, value) in [
+        ("mc_stderr", estimate.stderr),
+        ("mc_ci_95_low", estimate.ci_95.0),
+        ("mc_ci_95_high", estimate.ci_95.1),
+        ("mc_independent_stderr", estimate.independent_stderr),
+        ("mc_num_paths", estimate.num_paths as f64),
+        (
+            "mc_num_simulated_paths",
+            estimate.num_simulated_paths as f64,
+        ),
+        ("mc_num_valuations", estimate.num_valuations as f64),
+    ] {
+        context.insert_computed(MetricId::custom(format!("{prefix}_{suffix}")), value)?;
+    }
     Ok(())
 }
 
 /// Record paired finite-difference uncertainty diagnostics from a
 /// [`PairedFdEstimate`] into a [`MetricContext`](crate::metrics::MetricContext).
 ///
-/// Publishes `<prefix>_mc_stderr`, `<prefix>_mc_ci_95_low`, and `<prefix>_mc_ci_95_high`.
+/// Publishes the standardized `<prefix>_mc_*` diagnostic keys:
+/// `<prefix>_mc_stderr`, `<prefix>_mc_ci_95_low`, `<prefix>_mc_ci_95_high`,
+/// and `<prefix>_mc_num_paths`.
 ///
 /// # Arguments
 ///
 /// * `context` - Metric context receiving the paired uncertainty diagnostics.
-/// * `prefix` - Metric identifier prefix (for example `"dv01"` or `"gamma"`).
+/// * `prefix` - Metric identifier prefix (for example `"dv01"`, `"gamma"`, or `"hw_sigma_vega"`).
 /// * `estimate` - Completed paired finite-difference summary.
 ///
 /// # Errors
@@ -433,19 +435,103 @@ pub fn attach_paired_fd_summary(
     prefix: &str,
     estimate: &PairedFdEstimate,
 ) -> finstack_quant_core::Result<()> {
-    context.insert_computed(
-        MetricId::custom(format!("{prefix}_mc_stderr")),
-        estimate.stderr,
-    )?;
-    context.insert_computed(
-        MetricId::custom(format!("{prefix}_mc_ci_95_low")),
-        estimate.ci_95.0,
-    )?;
-    context.insert_computed(
-        MetricId::custom(format!("{prefix}_mc_ci_95_high")),
-        estimate.ci_95.1,
-    )?;
+    for (suffix, value) in [
+        ("mc_stderr", estimate.stderr),
+        ("mc_ci_95_low", estimate.ci_95.0),
+        ("mc_ci_95_high", estimate.ci_95.1),
+        ("mc_num_paths", estimate.num_groups as f64),
+    ] {
+        context.insert_computed(MetricId::custom(format!("{prefix}_{suffix}")), value)?;
+    }
     Ok(())
+}
+
+/// Inputs for running a paired common-random-number spot finite-difference
+/// sensitivity over a one-dimensional path-dependent Monte Carlo model.
+pub struct PairedMcSpotGreekParams<'a, P, D, F> {
+    /// Path-dependent Monte Carlo configuration (seed, path count, antithetic, parallel).
+    pub config:
+        &'a finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig,
+    /// Simulation time grid in model years starting at zero.
+    pub time_grid: TimeGrid,
+    /// One-dimensional spot stochastic process.
+    pub process: &'a P,
+    /// Discretization scheme paired with `process`.
+    pub disc: &'a D,
+    /// Path-dependent payoff evaluated in `currency`.
+    pub payoff: &'a F,
+    /// Current positive spot level in payoff units.
+    pub initial_spot: f64,
+    /// Relative spot bump fraction in `(0, 1)`.
+    pub bump_fraction: f64,
+    /// Requested spot sensitivity order (`CurrencyPerSpot` or `CurrencyPerSpotSquared`).
+    pub unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    /// Settlement currency of the realized payoff.
+    pub currency: finstack_quant_core::currency::Currency,
+    /// Positive finite PV discount factor applied once to each leg.
+    pub discount_factor: f64,
+    /// Holder position sign (`+1.0` for long, `-1.0` for short).
+    pub position_sign: f64,
+}
+
+/// Evaluate a paired common-random-number Monte Carlo spot finite-difference
+/// sensitivity (`Delta` or `Gamma`) and apply holder position sign.
+///
+/// # Arguments
+///
+/// * `params` - Complete frozen model, grid, payoff, spot stencil, currency,
+///   discounting, and position sign inputs.
+///
+/// # Errors
+///
+/// Rejects Sobol profiles (which require Philox group pairing), invalid grids
+/// or stencils, and underlying simulation or estimator failures.
+pub fn run_paired_mc_spot_greek<P, D, F>(
+    params: PairedMcSpotGreekParams<'_, P, D, F>,
+) -> finstack_quant_core::Result<
+    finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate,
+>
+where
+    P: finstack_quant_models::monte_carlo::traits::StochasticProcess
+        + finstack_quant_models::monte_carlo::traits::ProcessMetadata,
+    D: finstack_quant_models::monte_carlo::traits::Discretization<P> + Clone,
+    F: finstack_quant_models::monte_carlo::traits::Payoff,
+{
+    use finstack_quant_models::monte_carlo::engine::McEngine;
+    use finstack_quant_models::monte_carlo::greeks::finite_diff::{
+        FiniteDiffInputs, finite_diff_from_inputs,
+    };
+
+    if params.config.sobol.is_some() {
+        return Err(finstack_quant_core::Error::Validation(
+            "paired Monte Carlo spot Greeks require Philox sampling, not Sobol".into(),
+        ));
+    }
+    let mut engine_config = params
+        .config
+        .engine_config(params.time_grid)
+        .with_process(params.process);
+    engine_config.capture = None;
+    let engine = McEngine::new(engine_config);
+    let mut estimate = finite_diff_from_inputs(
+        &FiniteDiffInputs {
+            engine: &engine,
+            seed: params.config.seed,
+            process: params.process,
+            disc: params.disc,
+            payoff: params.payoff,
+            currency: params.currency,
+            discount_factor: params.discount_factor,
+        },
+        params.initial_spot,
+        params.bump_fraction,
+        params.unit,
+    )?;
+    if params.position_sign < 0.0 {
+        estimate.mean = -estimate.mean;
+        estimate.ci_95 = (-estimate.ci_95.1, -estimate.ci_95.0);
+    }
+    Ok(estimate)
 }
 
 #[cfg(test)]
