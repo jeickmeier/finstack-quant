@@ -110,8 +110,9 @@ fn test_asw_par_tracks_coupon_minus_par_rate() {
         .get(&MetricId::ASWPar)
         .expect("ASW par result");
 
-    // Buyer-side price-aware par ASW at model price on the 0.90 five-year curve
-    // (Decision #2 A1; replaces legacy price-free coupon - par_rate).
+    // Buyer-side price-aware par ASW at synthetic par base_value = 100.0
+    // on the 0.90 five-year curve (Decision #2 A1; replaces legacy price-free
+    // coupon - par_rate).
     assert!(asw_par.is_finite(), "ASW par {asw_par}");
     assert!(
         (asw_par - 0.0288207252302974).abs() < 1e-6,

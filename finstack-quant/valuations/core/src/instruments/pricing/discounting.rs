@@ -219,9 +219,9 @@ mod tests {
         for time in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(zero_rate_from_df(1.0, time, "test").is_err());
         }
-        // D > 1 gives a valid negative continuous rate.
+        // D > 1 gives a valid negative continuous rate: -ln(1.01) / 0.25.
         let r_neg = zero_rate_from_df(1.01, 0.25, "test").expect("valid negative rate");
-        assert!((r_neg - (-1.01_f64.ln() / 0.25)).abs() < 1e-14);
+        assert!((r_neg - (-0.039_801_323_412_672_33)).abs() < 1e-14);
         // Subnormal df with tiny positive t overflows to +inf and must error.
         assert!(zero_rate_from_df(f64::MIN_POSITIVE * 0.5, 1e-308, "test").is_err());
     }

@@ -689,12 +689,112 @@ fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<(
         PricingDispatch::InstrumentDefault,
         None,
     )?;
+    // Independent offline Hagan-West MonotoneConvex DCF P&L for the two 4Y 5%
+    // semiannual 30/360 bonds (2024-01-01..2028-01-01, USNY ModFol payment dates):
+    //   USD-OIS (+5 bp parallel): -196.747234 USD
+    //   EUR-OIS (-4 bp parallel): +163.661488 USD
+    //   Portfolio P&L:             -33.085746 USD
+    let expected_pnl = -33.085_745_83_f64;
+    assert!(
+        full.pnl_distribution[0].abs() > 1.0,
+        "nonstandard-tenor P&L must be non-zero, got {}",
+        full.pnl_distribution[0]
+    );
+    assert!(
+        (full.pnl_distribution[0] - expected_pnl).abs() < 1e-3,
+        "full={} vs offline reference {expected_pnl}",
+        full.pnl_distribution[0]
+    );
     assert!(
         (taylor.pnl_distribution[0] - full.pnl_distribution[0]).abs() < 1e-4,
         "taylor={} full={}",
         taylor.pnl_distribution[0],
         full.pnl_distribution[0]
     );
+    Ok(())
+}
+
+#[test]
+fn test_portfolio_var_with_diversification() -> Result<()> {
+    let as_of = sample_as_of();
+    let bond1 = standard_bond("BOND-5Y", as_of, date!(2029 - 01 - 01));
+    let bond2 = standard_bond("BOND-2Y", as_of, date!(2026 - 01 - 01));
+    let market = usd_ois_market(as_of)?;
+    let scenario = |d: Date, shift: f64| {
+        MarketScenario::new(
+            d,
+            vec![RiskFactorShift {
+                factor: RiskFactorType::DiscountRate {
+                    curve_id: CurveId::from("USD-OIS"),
+                    tenor_years: 5.0,
+                    grid_years: vec![5.0],
+                },
+                shift,
+            }],
+        )
+    };
+    let history = MarketHistory::new(
+        as_of,
+        vec![
+            scenario(date!(2023 - 12 - 31), 0.0100),
+            scenario(date!(2023 - 12 - 30), -0.0075),
+            scenario(date!(2023 - 12 - 29), 0.0025),
+            scenario(date!(2023 - 12 - 28), -0.0050),
+        ],
+    );
+    let config = VarConfig::new(0.95, VarMethod::FullRevaluation);
+    let v1 = calculate_var_with_dispatch(
+        &[&bond1 as &dyn Instrument],
+        &market,
+        &history,
+        as_of,
+        &config,
+        PricingDispatch::InstrumentDefault,
+        None,
+    )?
+    .var
+    .expect("var1");
+    let v2 = calculate_var_with_dispatch(
+        &[&bond2 as &dyn Instrument],
+        &market,
+        &history,
+        as_of,
+        &config,
+        PricingDispatch::InstrumentDefault,
+        None,
+    )?
+    .var
+    .expect("var2");
+    let portfolio_var = calculate_var_with_dispatch(
+        &[&bond1 as &dyn Instrument, &bond2 as &dyn Instrument],
+        &market,
+        &history,
+        as_of,
+        &config,
+        PricingDispatch::InstrumentDefault,
+        None,
+    )?
+    .var
+    .expect("portfolio_var");
+
+    // Independent offline Hagan-West MonotoneConvex DCF 95% historical VaR
+    // (linear quantile p=0.05 over 4 sorted scenarios, USNY ModFol payment dates):
+    //   5Y bond:   -4,224.571588 USD
+    //   2Y bond:   -1,761.153022 USD
+    //   Portfolio: -5,985.724610 USD
+    assert!(
+        (v1.abs() - 4_224.571_587_79).abs() < 1e-4,
+        "v1={v1} vs offline reference"
+    );
+    assert!(
+        (v2.abs() - 1_761.153_021_81).abs() < 1e-4,
+        "v2={v2} vs offline reference"
+    );
+    assert!(
+        (portfolio_var.abs() - 5_985.724_609_60).abs() < 1e-4,
+        "portfolio_var={portfolio_var} vs offline reference"
+    );
+    assert!(portfolio_var.abs() <= v1.abs() + v2.abs() + 1e-6);
     Ok(())
 }
 

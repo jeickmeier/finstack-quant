@@ -701,13 +701,10 @@ mod tests {
         let curve = steep_curve(); // base_date = 2024-01-01, knots 1y=0.97, 5y=0.80
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
         let forwards = monthly_forwards_from(&curve, as_of, 1).expect("monthly forwards");
-        let end = as_of.add_months(1).expect("add month");
-        let tau = curve
-            .day_count()
-            .year_fraction(as_of, end, DayCountContext::default())
-            .expect("tau");
-        let df_end = curve.df_between_dates(as_of, end).expect("df");
-        let expected = (-df_end.ln()) / tau;
+        // Both as_of (2025-01-01, t = 366/365) and end (2025-02-01, t = 397/365) lie
+        // inside the log-linear ACT/365F [1y=0.97, 5y=0.80] segment, so the exact
+        // continuous forward rate is -ln(0.80 / 0.97) / 4.0.
+        let expected = 0.048_171_085_957_375_3_f64;
         assert!(
             (forwards[0] - expected).abs() < 1e-12,
             "forward {0} must anchor at as_of ({expected}), not curve base",

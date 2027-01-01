@@ -125,11 +125,24 @@ def _retarget(
     meta["captured_on"] = meta["last_reviewed_on"] = CAPTURED_ON
     spec = fixture["instrument"]["instrument"]["spec"]
     spec["id"] = name.upper().replace("_", "-")
-    spec["instrument_pricing_overrides"] = {"model_config": {"mc_paths": PATHS}}
-    prices = fixture["market"]["data"]["prices"]
-    for key, value in HESTON.items():
-        prices[f"HESTON_{key.upper()}"] = {"unitless": value}
-    fixture["market"]["data"]["prices"] = dict(sorted(prices.items()))
+    spec["instrument_pricing_overrides"] = {"model_config": {"mc_paths": PATHS, "mc_seed_scenario": "base"}}
+    market_data = fixture["market"]["data"]
+    market_data["stochastic_vol_models"] = [
+        {
+            "underlying": spec["underlying_ticker"],
+            "base_date": VALUATION_DATE,
+            "day_count": "act_365f",
+            "parameters": {
+                "type": "heston",
+                "v0": HESTON["v0"],
+                "kappa": HESTON["kappa"],
+                "theta": HESTON["theta"],
+                "vol_of_vol": HESTON["sigma_v"],
+                "rho": HESTON["rho"],
+            },
+        }
+    ]
+    market_data["prices"] = dict(sorted(market_data["prices"].items()))
     fixture["expected"] = {"npv": reference}
     statistical = 3.0 * quantity * deviation / math.sqrt(PATHS)
     reason = f"Three standard errors of a plain {PATHS}-path estimator from the payoff's own dispersion"

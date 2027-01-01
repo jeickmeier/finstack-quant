@@ -70,7 +70,7 @@ def build_deposit() -> dict[str, Any]:
                         "id": "USD-OIS",
                         "base": VALUATION_DATE,
                         "day_count": "act_365f",
-                        "knot_points": list(zip(CURVE_TIMES, CURVE_DISCOUNTS, strict=True)),
+                        "knot_points": [[t, d] for t, d in zip(CURVE_TIMES, CURVE_DISCOUNTS, strict=True)],
                         "interp_style": "log_linear",
                         "extrapolation": "extend",
                         "rate_calibration": None,

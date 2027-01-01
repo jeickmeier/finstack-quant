@@ -628,25 +628,27 @@ fn replication_exceeds_hagan_for_long_tenor_high_vol() {
         .amount();
 
     // Offline finite-support chord-law vs Hagan dated flat-yield references
-    // for 20Y CMS fixing in 5Y, flat 3% curves, 30% Black vol, support [0.001, 0.25].
-    let expected_linear = 6_504.284_205_f64;
-    let expected_hagan = 7_305.910_405_f64;
-    let expected_repl = 7_827.246_219_f64;
+    // for 20Y CMS fixing in 5Y (2030-01-01, USD-SOFR-OIS T+2 start 2030-01-03,
+    // annual Act/360 ModFol USNY with T+2 payment lag, Act/365F discount curve
+    // and Act/360 forward curve both flat 3%, 30% Black vol, support [0.001, 0.25]).
+    let expected_linear = 6_505.717_996_943_531_f64;
+    let expected_hagan = 7_309.271_487_054_201_f64;
+    let expected_repl = 7_833.006_841_312_187_f64;
     assert!(
-        (linear - expected_linear).abs() < 1e-2 * expected_linear,
+        (linear - expected_linear).abs() < 1e-7 * expected_linear,
         "linear={linear} vs {expected_linear}"
     );
     assert!(
-        (hagan - expected_hagan).abs() < 1e-2 * expected_hagan,
+        (hagan - expected_hagan).abs() < 1e-7 * expected_hagan,
         "hagan={hagan} vs {expected_hagan}"
     );
     assert!(
-        (repl - expected_repl).abs() < 1e-2 * expected_repl,
+        (repl - expected_repl).abs() < 1e-7 * expected_repl,
         "repl={repl} vs {expected_repl}"
     );
     assert!(
         repl > hagan + 400.0 && repl < hagan + 700.0,
-        "replication must exceed Hagan by ~USD 521: repl={repl}, hagan={hagan}, linear={linear}"
+        "replication must exceed Hagan by ~USD 524: repl={repl}, hagan={hagan}, linear={linear}"
     );
 }
 

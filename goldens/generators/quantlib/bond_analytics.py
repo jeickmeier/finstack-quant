@@ -4,8 +4,8 @@ QuantLib's ``BondFunctions`` solve the street yield from a quoted clean price
 at the settlement date and evaluate Macaulay and modified duration and
 convexity at that yield, compounded semiannually on the bond's 30/360 day
 count, the conventions Finstack's ``ytm``, ``duration_mac``, ``duration_mod``
-and ``convexity`` use. Finstack quotes convexity divided by 100 (the
-Bloomberg convention), so the fixture divides QuantLib's by 100.
+and ``convexity`` use. Finstack quotes unscaled convexity (1/P) d²P/dy²,
+matching QuantLib directly.
 
 DV01 is the yield-basis value Finstack documents for a quoted bond,
 ``-dirty price x modified duration x 1bp``, built from QuantLib's dirty price
@@ -103,7 +103,9 @@ def _fixture(
     )
     meta = metadata(name=name, domain="fixed_income.bond", description=description, product=product)
     meta["captured_on"] = meta["last_reviewed_on"] = CAPTURED_ON
-    tolerances: dict[str, Any] = {metric: {"abs": 1e-8, "tolerance_reason": reason} for metric in expected}
+    tolerances: dict[str, Any] = {
+        metric: {"abs": 1e-6 if metric == "convexity" else 1e-8, "tolerance_reason": reason} for metric in expected
+    }
     return {
         "schema": SCHEMA,
         "metadata": meta,

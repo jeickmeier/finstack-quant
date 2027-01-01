@@ -152,6 +152,7 @@ def build_commodity_forward() -> dict[str, Any]:
             "forward_curve_id": "WTI-FORWARD",
             "discount_curve_id": "USD-OIS",
             "settlement_days": 2,
+            "settlement_business_day_convention": "following",
             "settlement_calendar_id": "usny",
         },
         expected=expected,

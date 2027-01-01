@@ -139,6 +139,6 @@ def receiver(vol: float, bump: float) -> tuple[float, float]:
 if __name__ == "__main__":
     sigma = normal_wing()
     npv, vega = receiver(sigma, 0.0)
-    # Central parallel rate-quote risk per basis point with the cube held fixed.
-    dv01 = (receiver(sigma, 0.001)[0] - receiver(sigma, -0.001)[0]) / 20
+    # Central parallel ±1 bp rate-quote risk per basis point with the cube held fixed.
+    dv01 = (receiver(sigma, 0.0001)[0] - receiver(sigma, -0.0001)[0]) / 2
     print(json.dumps({"normal_vol": sigma, "npv": npv, "vega": vega, "dv01": dv01}, indent=2))

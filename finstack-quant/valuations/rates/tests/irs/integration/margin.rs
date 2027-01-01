@@ -13,7 +13,7 @@ use finstack_quant_margin::calculators::im::{ScheduleImCalculator, SimmCalculato
 use finstack_quant_margin::types::{
     ClearingStatus, CsaSpec, ImMethodology, ImParameters, MarginTenor, OtcMarginSpec, VmParameters,
 };
-use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
+use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
 use time::Month;
@@ -377,16 +377,6 @@ fn same_curve_simm_matches_one_bucketed_risk_result() {
             "USD-OIS", start, 0.03, 30.0,
         ))
         .expect("insert market curve");
-    let result = swap
-        .price_with_metrics(
-            &market,
-            start,
-            &[finstack_quant_valuations_core::metrics::MetricId::BucketedDv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("risk");
-    let expected = result.get_measures()["bucketed_dv01"];
-    assert!(expected.abs() > 0.0);
     // Record 18 §3-4 / Decision #5 Option A: SIMM uses upward +1 bp shocks on
     // the exact 12 ISDA SIMM vertices (2W..30Y), preserving one subcurve entry
     // for a single-curve OIS swap.
@@ -398,11 +388,39 @@ fn same_curve_simm_matches_one_bucketed_risk_result() {
         .collect();
     assert_eq!(subcurves, std::collections::BTreeSet::from(["USD-OIS"]));
     assert!(sens.ir_delta.is_empty());
-    let actual = sens.total_ir_delta();
-    // Same-curve upward +1 bp sum agrees closely with centered 11-bucket DV01
-    // (small difference from 2W/1M/3M SIMM vertices and upward-vs-centered convexity).
+    // Independent offline Python 12-vertex upward +1 bp triangular key-rate
+    // sensitivity vector for 10Y USD 100M pay-fixed 3.5% SA 30/360 (unadjusted
+    // accrual boundaries, ModFol USNY payment dates) vs compounded SOFR Q ACT/360
+    // ModFol USNY (start 2024-06-15 -> 2024-06-17, end 2034-06-15) on flat 3%
+    // continuous ACT/365F USD-OIS.
+    let expected_vertices: [(&str, f64); 12] = [
+        ("2W", -54.785_499),
+        ("1M", 0.0),
+        ("3M", 0.0),
+        ("6M", 86.178_692),
+        ("1Y", 295.753_795),
+        ("2Y", 658.452_395),
+        ("3Y", 1_577.083_146),
+        ("5Y", 6_073.946_600),
+        ("10Y", 80_314.531_064),
+        ("15Y", 82.637_939),
+        ("20Y", 0.0),
+        ("30Y", 0.0),
+    ];
+    let mut expected_total = 0.0;
+    for (tenor, expected) in expected_vertices {
+        expected_total += expected;
+        let key = (Currency::USD, "USD-OIS".to_string(), tenor.to_string());
+        let actual = sens.ir_subcurve_delta.get(&key).copied().unwrap_or(0.0);
+        // Absolute tolerance of 1e-4 USD per vertex (~1e-9 relative on 10Y).
+        assert!(
+            (actual - expected).abs() < 1e-4,
+            "vertex {tenor}: actual={actual}, expected={expected}"
+        );
+    }
+    let actual_total = sens.total_ir_delta();
     assert!(
-        (actual - expected).abs() < expected.abs() * 1e-2,
-        "actual={actual}, expected={expected}"
+        (actual_total - expected_total).abs() < 1e-3,
+        "total: actual={actual_total}, expected={expected_total}"
     );
 }

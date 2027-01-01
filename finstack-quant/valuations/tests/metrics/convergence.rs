@@ -313,10 +313,10 @@ fn test_bucketed_vega_reports_raw_total_and_residual() {
     // Record 11 §7: BucketedVegaResidual compares the node sum against a matched
     // simultaneous ±1 vol-point FD shock over the selected node union (37.8869336691),
     // not the analytic Vega metric (37.8883035466). Independent BS check gives
-    // fd_parallel - raw_total = -0.000011238559.
+    // fd_parallel - raw_total = -0.000011238559978.
     let residual = context.computed[&MetricId::BucketedVegaResidual];
     assert!(
-        (residual - (-0.000_011_238_559_182)).abs() < 1e-9,
+        (residual - (-0.000_011_238_559_978)).abs() < 1e-10,
         "residual {residual}"
     );
 }

@@ -58,54 +58,37 @@ def _build_heston_option(*, product: str, name: str, call: bool, strike: float) 
             f"rho {HESTON['rho']}, quantity {QUANTITY:.0f}."
         ),
     )
+    market = market_snapshot(
+        [flat_discount_curve("USD-OIS", RATE)],
+        prices={
+            "SPX-DIVYIELD": {"unitless": DIVIDEND_YIELD},
+            "SPX-SPOT": {"price": {"amount": str(SPOT), "currency": "USD"}},
+        },
+        surfaces=[
+            constant_vol_surface("SPX-VOL-QL", 0.20, strikes=[2500.0, 5000.0, 10000.0], reference_date=VALUATION_DATE)
+        ],
+    )
+    market["data"]["stochastic_vol_models"] = [
+        {
+            "underlying": "SPX",
+            "base_date": VALUATION_DATE,
+            "day_count": "act_365f",
+            "parameters": {
+                "type": "heston",
+                "v0": HESTON["v0"],
+                "kappa": HESTON["kappa"],
+                "theta": HESTON["theta"],
+                "vol_of_vol": HESTON["sigma_v"],
+                "rho": HESTON["rho"],
+            },
+        }
+    ]
     return {
         "schema": SCHEMA,
         "metadata": {**meta, "captured_on": CAPTURED_ON, "last_reviewed_on": CAPTURED_ON},
         "kind": "pricing",
         "model": "heston_fourier",
-        "market": {
-            **market_snapshot(
-                [flat_discount_curve("USD-OIS", RATE)],
-                prices={
-                    "SPX-DIVYIELD": {"unitless": DIVIDEND_YIELD},
-                    "SPX-SPOT": {"price": {"amount": str(SPOT), "currency": "USD"}},
-                },
-                surfaces=[
-                    constant_vol_surface(
-                        "SPX-VOL-QL", 0.20, strikes=[2500.0, 5000.0, 10000.0], reference_date=VALUATION_DATE
-                    )
-                ],
-            ),
-            "data": {
-                **market_snapshot(
-                    [flat_discount_curve("USD-OIS", RATE)],
-                    prices={
-                        "SPX-DIVYIELD": {"unitless": DIVIDEND_YIELD},
-                        "SPX-SPOT": {"price": {"amount": str(SPOT), "currency": "USD"}},
-                    },
-                    surfaces=[
-                        constant_vol_surface(
-                            "SPX-VOL-QL", 0.20, strikes=[2500.0, 5000.0, 10000.0], reference_date=VALUATION_DATE
-                        )
-                    ],
-                )["data"],
-                "stochastic_vol_models": [
-                    {
-                        "underlying": "SPX",
-                        "base_date": VALUATION_DATE,
-                        "day_count": "act_365f",
-                        "parameters": {
-                            "type": "heston",
-                            "v0": HESTON["v0"],
-                            "kappa": HESTON["kappa"],
-                            "theta": HESTON["theta"],
-                            "vol_of_vol": HESTON["sigma_v"],
-                            "rho": HESTON["rho"],
-                        },
-                    }
-                ],
-            },
-        },
+        "market": market,
         "instrument": {
             "schema": "finstack_quant.instrument/1",
             "instrument": {

@@ -396,8 +396,15 @@ mod tests {
             );
         }
         // On settlement day itself, the forward still prices J(V) - K_S (no date-only zero).
+        // Independent Python reference for FNMA 30Y 4% 100 PSA (issue 2027-01-01,
+        // USNY Following 25th payment date, linear DF curve based at 2027-01-14,
+        // trade price 98.5, 14/360 accrued = 15,555.555556): J - K_S = 370,165.18540563434.
         let on_settle = price_tba(&tba, &market, settlement).expect("same-day pre-DVP prices");
-        assert!(on_settle.amount().is_finite());
+        assert!(
+            (on_settle.amount() - 370_165.185_405_634_34).abs() < 1e-6,
+            "expected same-day TBA PV 370165.18540563434, got {}",
+            on_settle.amount()
+        );
         // After settlement day without a post-DVP state, pricing rejects (Rec 15 §4).
         let err = price_tba(&tba, &market, date!(2027 - 01 - 16))
             .expect_err("post-settlement TBA requires explicit post-DVP state");
