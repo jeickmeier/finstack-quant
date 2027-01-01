@@ -33,7 +33,6 @@ use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
 use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
 use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
 use finstack_quant_valuations::instruments::fixed_income::BondConvention;
-use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierOption;
 use finstack_quant_valuations::instruments::fx::fx_digital_option::FxDigitalOption;
 use finstack_quant_valuations::instruments::fx::fx_option::FxOption;
@@ -262,10 +261,24 @@ fn fx_exotics_with_a_clocked_surface_attribute_the_spot_move() {
     digital.expiry = expiry;
     let mut touch = FxTouchOption::example().unwrap();
     touch.expiry = expiry;
-    touch.observed_barrier_breached = Some(false);
+    touch.payment_date = expiry;
+    touch.barrier_observation = Some(
+        finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierObservation::not_breached(
+            t1,
+            "WM/Refinitiv",
+            "4pm London",
+        ),
+    );
     let mut barrier = FxBarrierOption::example().unwrap();
     barrier.expiry = expiry;
-    barrier.observed_barrier_breached = Some(false);
+    barrier.payment_date = expiry;
+    barrier.barrier_observation = Some(
+        finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierObservation::not_breached(
+            t1,
+            "WM/Refinitiv",
+            "4pm London",
+        ),
+    );
     barrier.fx_spot_id = None;
     let cases: [Arc<dyn Instrument>; 3] = [Arc::new(digital), Arc::new(touch), Arc::new(barrier)];
     for instrument in &cases {
@@ -306,15 +319,57 @@ fn a_par_bond_does_not_pull_to_par_because_of_its_credit_spread() {
         (0.061_144_384_2, Some(0.1 / 3.0), -115.073_162),
         (0.092_875_490_3, Some(0.25 / 3.0), -263.456_082),
     ] {
-        let mut bond = Bond::with_convention(
-            "PAR",
-            Money::from((1_000_000_i64, Currency::USD)),
-            Rate::from_decimal(coupon).unwrap(),
-            t0,
-            date!(2030 - 01 - 15),
-            BondConvention::UsTreasury,
-            "USD-OIS",
-        )
+        let mut bond = {
+    let __issue = t0;
+    let __maturity = date!(2030 - 01 - 15);
+    let __conv: finstack_quant_valuations::instruments::fixed_income::BondConvention = BondConvention::UsTreasury;
+    let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(coupon).unwrap();
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: __conv.frequency(),
+                day_count: __conv.day_count(),
+                business_day_convention: __conv.business_day_convention(),
+                calendar_id: Some(__conv.calendar_id().unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID).into()),
+                stub: __conv.stub_convention(),
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("PAR".into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(__conv.quote_compounding())
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: __conv.settlement_days(),
+                settlement_calendar_id: match __conv {
+                    finstack_quant_valuations::instruments::fixed_income::BondConvention::UsTreasury | finstack_quant_valuations::instruments::fixed_income::BondConvention::UsAgency => Some("ficc_gsd".into()),
+                    _ => None,
+                },
+                ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                ex_coupon_after_record: __conv == finstack_quant_valuations::instruments::fixed_income::BondConvention::UkGilt,
+                ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+            })
+            .build()
+    })
+}
         .unwrap();
         bond.settlement_convention = None;
         bond.credit_curve_id = hazard.map(|_| "ISSUER".into());
@@ -612,7 +667,14 @@ fn a_named_fx_spot_scalar_replaces_the_fx_matrix() {
     };
     let mut barrier = FxBarrierOption::example().unwrap();
     barrier.expiry = date!(2025 - 12 - 19);
-    barrier.observed_barrier_breached = Some(false);
+    barrier.payment_date = date!(2025 - 12 - 19);
+    barrier.barrier_observation = Some(
+        finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierObservation::not_breached(
+            t1,
+            "WM/Refinitiv",
+            "4pm London",
+        ),
+    );
     let barrier: Arc<dyn Instrument> = Arc::new(barrier);
     for method in every_method() {
         let pnl = attribute(

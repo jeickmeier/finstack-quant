@@ -207,6 +207,7 @@ fn commodity_call_option(label: &str, expiry: Date) -> CommoditySpotOption {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::default())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("commodity option for benchmark")
 }
@@ -468,6 +469,7 @@ fn bench_commodity_asian_option_obs_count(c: &mut Criterion) {
                 .day_count(DayCount::Act365F)
                 .instrument_pricing_overrides(InstrumentPricingOverrides::default())
                 .attributes(Attributes::default())
+                .position(finstack_quant_valuations_core::instruments::Position::Long)
                 .build()
                 .unwrap();
 
@@ -545,6 +547,7 @@ fn bench_commodity_asian_option_method(c: &mut Criterion) {
                 .day_count(DayCount::Act365F)
                 .instrument_pricing_overrides(InstrumentPricingOverrides::default())
                 .attributes(Attributes::default())
+                .position(finstack_quant_valuations_core::instruments::Position::Long)
                 .build()
                 .unwrap();
 
@@ -617,6 +620,7 @@ fn bench_commodity_spread_option_pv(c: &mut Criterion) {
             .day_count(DayCount::Act365F)
             .instrument_pricing_overrides(InstrumentPricingOverrides::default())
             .attributes(Attributes::default())
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .unwrap();
 
@@ -693,6 +697,7 @@ fn bench_commodity_swaption_pv(c: &mut Criterion) {
             .day_count(DayCount::Act365F)
             .instrument_pricing_overrides(InstrumentPricingOverrides::default())
             .attributes(Attributes::default())
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .unwrap();
 
@@ -756,6 +761,7 @@ fn matrix_asian(method: AveragingMethod, n_obs: usize) -> CommodityAsianOption {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::default())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("commodity Asian matrix fixture")
 }

@@ -218,6 +218,67 @@ pub fn implied_hazard_spread(
     Ok(shift)
 }
 
+/// Registered `MetricId::ImpliedHazardSpread` calculator for convertible bonds.
+///
+/// Solves the signed parallel annual intensity shift on the active issuer
+/// hazard curve (native curve clock) that reproduces the quoted clean price
+/// under the selected lattice model (Rec 03 §§5–6).
+pub(crate) struct ImpliedHazardSpreadCalculator;
+
+impl MetricCalculator for ImpliedHazardSpreadCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let bond: &ConvertibleBond = context.instrument_as()?;
+        let model = super::model::selected_model(context)?;
+        if context.as_of >= bond.maturity {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': implied hazard spread is undefined on or after maturity ({})",
+                bond.id, bond.maturity
+            )));
+        }
+        let credit_curve_id = bond.credit_curve_id.as_ref().ok_or_else(|| {
+            Error::Validation(format!(
+                "Convertible '{}': active issuer credit_curve_id is required for implied_hazard_spread (Rec 03 §5)",
+                bond.id
+            ))
+        })?;
+        let base_hazard = context.curves.get_hazard(credit_curve_id.as_str())?;
+        let min_lambda = base_hazard
+            .iter_knots()
+            .map(|(_, lambda)| lambda)
+            .fold(f64::INFINITY, f64::min);
+        let lower_shift = if min_lambda.is_finite() {
+            -min_lambda
+        } else {
+            0.0
+        };
+        let crr_max = crate::convertible::pricing::crr_max_hazard_shift(
+            bond,
+            &context.curves,
+            context.as_of,
+            model,
+        )?;
+        let upper_shift = if crr_max.is_finite() {
+            (crr_max * 0.95).min(5.0)
+        } else {
+            5.0
+        };
+        if !upper_shift.is_finite() || !lower_shift.is_finite() || upper_shift <= lower_shift {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': no admissible CRR hazard shift bracket [{lower_shift}, {upper_shift}]",
+                bond.id
+            )));
+        }
+        let controls = HazardSpreadControls::new(
+            lower_shift,
+            upper_shift,
+            1e-12,
+            100,
+            1e-10 * bond.notional.amount(),
+        )?;
+        implied_hazard_spread(bond, &context.curves, context.as_of, model, controls)
+    }
+}
+
 /// CS01 calculator for convertible bonds.
 pub(crate) struct Cs01Calculator;
 
@@ -443,7 +504,7 @@ mod tests {
         let controls =
             super::HazardSpreadControls::new(-0.02, 0.50, 1e-12, 100, 1e-6).expect("controls");
 
-        // Positive shift (+150 bp on ACT/360):
+        // Positive shift (+150 bp on ACT/360) via both direct helper and registered MetricId:
         bond.instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(93.977_606_465_748_9);
@@ -458,6 +519,23 @@ mod tests {
         assert!(
             (pos_shift - 0.015).abs() < 1e-8,
             "pos_shift={pos_shift}, expected=0.015"
+        );
+        let registered_pos = crate::FIXED_INCOME
+            .pricers()
+            .price_with_metrics(
+                &bond,
+                finstack_quant_valuations_core::pricer::ModelKey::TsiveriotisFernandes,
+                &market,
+                as_of,
+                &[finstack_quant_valuations_core::metrics::MetricId::ImpliedHazardSpread],
+                Default::default(),
+            )
+            .expect("registered MetricId::ImpliedHazardSpread")
+            .get_measures()
+            [&finstack_quant_valuations_core::metrics::MetricId::ImpliedHazardSpread];
+        assert!(
+            (registered_pos - 0.015).abs() < 1e-8,
+            "registered_pos={registered_pos}, expected=0.015"
         );
 
         // Negative shift (-100 bp on ACT/360):

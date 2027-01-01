@@ -10,8 +10,8 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
+use finstack_quant_models::credit::pool::StochasticDefaultSpec;
 use finstack_quant_models::credit::pool::StochasticPrepaySpec;
-use finstack_quant_models::credit::pool::{CorrelationStructure, StochasticDefaultSpec};
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     AssetPool, DealType, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
 };
@@ -133,8 +133,13 @@ fn structured_credit(floating_senior: bool) -> StructuredCredit {
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::Deterministic(
         sc.credit_model.default_spec.clone(),
     ));
+    sc.credit_model.factor_mean_reversion = Some(0.0);
     sc.instrument_pricing_overrides = InstrumentPricingOverrides::default();
     sc.instrument_pricing_overrides.model_config.mc_paths = Some(2);
+    sc.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    sc.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     sc
 }
 
@@ -323,8 +328,6 @@ fn registry_scenario_shock_scales_nonzero_pv_std_error_once() {
         1.0,
         0.5,
     ));
-    baseline.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.64).expect("valid correlation"));
     baseline.instrument_pricing_overrides.model_config.mc_paths = Some(32);
 
     let mut shocked = baseline.clone();
@@ -477,8 +480,6 @@ fn stochastic_default_volatility_changes_loss_dispersion() {
         0.0,
         0.5,
     ));
-    low_vol.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.64).expect("valid correlation"));
 
     let mut high_vol = low_vol.clone();
     high_vol.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
@@ -581,8 +582,6 @@ fn market_correlated_recovery_moves_equity_pv() {
     ));
     constant.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.20, 0.10));
-    constant.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.08).expect("valid correlation"));
     let mut dispersed = constant.clone();
     dispersed.credit_model.stochastic_recovery_spec = Some(
         finstack_quant_models::correlation::RecoverySpec::logistic_normal(0.4, 1.25, 0.80)

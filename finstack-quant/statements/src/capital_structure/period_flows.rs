@@ -810,7 +810,7 @@ pub(crate) fn period_flows_with_postings(
         let zero = Money::from((0_i64, currency));
         if snapshot_date >= revolver.issue_date && snapshot_date < revolver.maturity {
             let commitment = revolver.commitment_at(snapshot_date);
-            let lc = revolver.lc_outstanding_at(snapshot_date);
+            let lc = revolver.lc_outstanding_at(snapshot_date)?;
             let utilized = closing_balance.checked_add(lc)?;
             let undrawn = if commitment.amount_decimal() > utilized.amount_decimal() {
                 commitment.checked_sub(utilized)?

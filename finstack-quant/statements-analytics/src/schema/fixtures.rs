@@ -8,9 +8,9 @@ use crate::analysis::{
     DcfOptions, DcfProjection, StatementCovenantSpec, StatementValuationCut, TerminalFcffBasis,
 };
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, PeriodId, StubKind, Tenor};
+use finstack_quant_core::dates::{Date, PeriodId, Tenor};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
+use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_covenants::{
     Covenant, CovenantEngine, CovenantScope, CovenantSpec, CovenantType,
@@ -148,15 +148,30 @@ pub(super) fn corporate_model() -> Result<FinancialModelSpec> {
     );
     builder.compute("ebitda", "revenue * 0.25")?;
     builder.compute("ufcf", "ebitda * 0.6")?;
-    let bond = Bond::fixed(
-        InstrumentId::new(SENIOR_BOND),
-        usd(20_000_000.0)?,
-        Rate::from_decimal(0.06)?,
-        date(2025, 1, 1)?,
-        date(2030, 1, 1)?,
-        StubKind::ShortFront,
-        CurveId::new("USD-OIS"),
-    )?;
+    let bond = Bond::builder()
+        .id(InstrumentId::new(SENIOR_BOND))
+        .notional(usd(20_000_000.0)?)
+        .issue_date(date(2025, 1, 1)?)
+        .maturity(date(2030, 1, 1)?)
+        .cashflow_spec(
+            finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
+                0.06,
+                finstack_quant_core::dates::Tenor::semi_annual(),
+                finstack_quant_core::dates::DayCount::Thirty360,
+            )?,
+        )
+        .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .settlement_convention(
+            finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            },
+        )
+        .build()?;
     builder.add_debt(SENIOR_BOND, FinancialStatementInstrument::Bond(bond));
     builder.with_meta("currency", serde_json::json!("USD"));
     Ok(builder.build()?)

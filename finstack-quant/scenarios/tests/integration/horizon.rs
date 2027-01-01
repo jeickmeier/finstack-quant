@@ -743,7 +743,7 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
             0.0005546731820060824,
         ),
     ] {
-        let mut bond = Bond::floating(
+        let mut bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating_with_convention(
             finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
                 id: "HORIZON-FRN".into(),
                 notional: Money::from((1_000_000_i64, Currency::USD)),
@@ -755,8 +755,7 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
                 quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
                 day_count: DayCount::Act360,
                 discount_curve_id: "USD-OIS".into(),
-            },
-        )?;
+            }, finstack_quant_valuations::instruments::fixed_income::BondConvention::UsCorporate)?;
         if let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec {
             spec.rate_spec.reset_lag_days = 0;
         }

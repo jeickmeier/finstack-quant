@@ -234,14 +234,41 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
             .expect("valid principal event");
         let instrument = builder.build(None, None).expect("schedule");
         let bond =
-            finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
-                "TL-1",
-                instrument,
-                finstack_quant_core::dates::DayCount::Act365F,
-                finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-                "USD-OIS",
-                None,
-            )
+            {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = instrument;
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides =
+            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default();
+        __overrides.validate()?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("TL-1".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
             .expect("validated dated debt");
         let (_, closing, funding) = calculate_period_flows(
             &bond,

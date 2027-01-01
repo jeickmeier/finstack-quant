@@ -21,7 +21,8 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     AdvanceRate, BorrowingBaseRules, ConcentrationLimit, ConcentrationScope, EligibilityRule,
 };
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
-    AssetPool, DealType, LiquidationSpec, PoolAsset,
+    AssetPool, DealType, LiquidationSpec, PoolAsset, ReinvestmentAssumptions, ReinvestmentCriteria,
+    ReinvestmentPeriod,
 };
 use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 use finstack_quant_valuations::metrics::MetricId;
@@ -115,6 +116,22 @@ fn facility(drawn: f64, commitment: f64) -> AssetBackedFacility {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .calendar_id("nyse".into())
         .term_out(TermOutSpec { months: 24 })
+        .liquidation_price_pct(100.0)
+        .reinvestment(ReinvestmentPeriod {
+            end: d(2026, 1, 1),
+            is_active: true,
+            criteria: ReinvestmentCriteria::default(),
+            amortizing_tranches: Vec::new(),
+            assumptions: Some(ReinvestmentAssumptions {
+                spread_bp: 800.0,
+                price_pct: 100.0,
+                maturity_months: 96,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+                day_count: DayCount::Act360,
+            }),
+        })
         .discount_curve_id(CurveId::new("USD-OIS".to_string()))
         .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"))
         .default_spec(DefaultModelSpec::constant_cdr(0.0).expect("valid model"))
@@ -312,6 +329,9 @@ fn term_out_amortizes_the_facility_sequentially() {
     facility.amortization_events = vec![AmortizationEvent::Date {
         date: d(2025, 1, 1),
     }];
+    if let Some(reinv) = &mut facility.reinvestment {
+        reinv.end = d(2025, 1, 1);
+    }
     assert_eq!(facility.effective_revolving_end(), d(2025, 1, 1));
     assert_eq!(
         facility.repayment_date().expect("valid repayment date"),
@@ -455,6 +475,9 @@ fn commitment_fee_stops_at_a_dated_amortization_event() {
     facility.amortization_events = vec![AmortizationEvent::Date {
         date: d(2025, 1, 1),
     }];
+    if let Some(reinv) = &mut facility.reinvestment {
+        reinv.end = d(2025, 1, 1);
+    }
     let projection = facility.project(&market(), close()).expect("projection");
     assert!(
         projection
@@ -478,6 +501,8 @@ fn a_non_performing_loan_is_ineligible_until_it_resolves() {
     let mut facility = facility(60_000_000.0, 100_000_000.0);
     facility.collateral.assets[4].liquidation = Some(LiquidationSpec {
         months_to_resolution: 12,
+        resolution_date: None,
+        anchor: Default::default(),
         proceeds_pct: 60.0,
         carry_cost_pct: 5.0,
         reperformance_prob: 0.0,
@@ -683,8 +708,10 @@ fn price_is_the_npv_of_the_lender_flows_including_draws() {
     let lender = projection.lender_cashflows().expect("lender flows");
     assert_eq!(lender.len(), 16);
     assert_eq!(lender[3].0, d(2025, 1, 2));
-    assert!((lender[3].1.amount() + 8_888_333.333_333_334).abs() < 1e-6);
-    let expected: f64 = 63_007_980.512_962_13;
+    // 60-digit Python Decimal: pre-draw 40M undrawn fee (51,111.111...) over 2024-10-01..2025-01-01
+    // plus 70M coupon (1,073,333.333...) less 10M draw = -8,875,555.555555556 (d96e75f992).
+    assert!((lender[3].1.amount() + 8_875_555.555_555_556).abs() < 1e-6);
+    let expected: f64 = 63_020_131.781_593_31;
 
     let price = facility
         .base_value(&market(), as_of)

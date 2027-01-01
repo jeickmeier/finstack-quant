@@ -370,6 +370,7 @@ fn retired_structured_credit_floor_keys_are_rejected() {
         forward_curve_id: Some("USD-SOFR-3M".into()),
         reset_lag_days: Some(2),
         all_in_floor_bp: Some(100.0),
+        day_count: DayCount::Act360,
     };
     assert_rejects_at(&assumptions, "", "coupon_floor", json!(0.01));
 }

@@ -201,24 +201,62 @@ fn exercised_option_paid_inside_the_window_is_in_total_pnl() {
     exercise.discharged = true;
     option.exercise = Some(exercise);
     let option: Arc<dyn Instrument> = Arc::new(option);
-    for method in every_method() {
-        let pnl = attribute(
-            &method,
-            &option,
-            (&market(t0, 110.0), &market(t1, 116.0)),
-            (t0, t1),
-        )
-        .unwrap();
-        assert_eq!(pnl.pv_t1.unwrap().amount(), 0.0, "{method:?}");
-        assert_cash(&pnl, 15_000.0, 1e-6, &method);
+    let opening = market(t0, 110.0);
+    let closing = market(t1, 116.0);
+    assert_eq!(option.value(&closing, t1).unwrap().amount(), 0.0);
+    let settled_cash = finstack_quant_valuations::metrics::collect_period_cash(
+        option.as_ref(),
+        &closing.clone().with_fixings_known_through(t1),
+        t0,
+        t1,
+        Currency::USD,
+    )
+    .unwrap()
+    .total
+    .amount();
+    assert_close(settled_cash, 15_000.0, 1e-6, "realized exercise cash");
+    // Per VALUATIONS-EQUITY-06 §6, held-market carry across expiry must not
+    // synthesize an exercise observation when none existed at t0.
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+        AttributionMethod::MetricsBased,
+    ] {
+        let err = attribute(&method, &option, (&opening, &closing), (t0, t1))
+            .expect_err("held-market roll across EquityOption expiry must fail closed");
+        assert!(
+            err.to_string()
+                .contains("requires an exercise/expiry observation"),
+            "{method:?}: unexpected error {err}"
+        );
     }
+    let taylor = attribute(
+        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        &option,
+        (&opening, &closing),
+        (t0, t1),
+    )
+    .unwrap();
+    assert!(
+        taylor.result_invalid,
+        "Taylor horizon across expiry must invalidate"
+    );
+    assert!(
+        taylor
+            .meta
+            .notes
+            .iter()
+            .any(|n| n.contains("requires an exercise/expiry observation")),
+        "unexpected notes: {:?}",
+        taylor.meta.notes
+    );
 }
 
 fn wti_forward(maturity: Date, settlement_days: u32) -> Arc<dyn Instrument> {
     let mut forward = CommodityForward::example().unwrap();
     forward.maturity = maturity;
     forward.spot_id = Some("CLS".into());
-    forward.contract_price = Some(65.0);
+    forward.contract_price = 65.0;
     forward.settlement_days = Some(settlement_days);
     Arc::new(forward)
 }

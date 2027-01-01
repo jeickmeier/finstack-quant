@@ -503,10 +503,13 @@ fn quanto_option() -> QuantoOption {
         .underlying_ticker("NKY".to_string())
         .strike(35_000.0)
         .option_type(OptionType::Call)
+        .position(finstack_quant_valuations::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations::instruments::fx::FxSpotBasis::Cash)
         .expiry(time::macros::date!(2027 - 01 - 04))
+        .payment_date(time::macros::date!(2027 - 01 - 04))
         .notional(Money::new(1_000_000.0, Currency::USD).expect("money"))
-        .quantity_opt(Some(4_000.0))
-        .payoff_fx_rate_opt(Some(0.007_142_857_142_857_143))
+        .quantity(4_000.0)
+        .payoff_fx_rate(0.007_142_857_142_857_143)
         .base_currency(Currency::JPY)
         .quote_currency(Currency::USD)
         .correlation(-0.2)
@@ -540,17 +543,17 @@ fn quanto_defaults_are_bit_identical() {
         &market,
         QUANTO_AS_OF,
         &[
-            // Offline 100-digit decimal Black on the quanto forward,
+            // Offline 60-digit decimal Black on the quanto forward,
             // JPY/USD conversion fixed at 1/140. Log-linear DFs at 367/365,
-            // central 350 NKY points and one vol point, one-sided +1 bp.
+            // central 350 NKY points, one vol point, and central ±1 bp rate bumps.
             // Allow 2e-9 USD per premium for binary64 log carry and discount
             // rounding, scaled by each stencil. A flat FX smile and fixed
             // payment rate leave no FX spot exposure.
             (MetricId::Delta, 14.610_341_837_965_878, 6e-12),
             (MetricId::Gamma, 0.001_562_287_684_789_004, 7e-14),
             (MetricId::Vega, 3_952.086_456_548_015_6, 2e-9),
-            (MetricId::Rho, -7.526_759_821_066_26, 4e-9),
-            (MetricId::ForeignRho, 51.433_064_417_807_85, 4e-9),
+            (MetricId::Rho, -7.527_138_240_207_606, 4e-9),
+            (MetricId::ForeignRho, 51.420_803_383_391_28, 4e-9),
             (MetricId::Fx01, 0.0, 0.0),
             (MetricId::FxVega, 205.683_250_350_896_8, 2e-9),
         ],
@@ -564,19 +567,19 @@ fn quanto_rho_and_fx_greeks_honour_bump_config() {
     let (h_s, h_v, h_r) = (0.02, 0.02, 5.0);
     opt.metric_pricing_overrides = overrides(Some(h_s), Some(h_v), Some(h_r));
     let m = |id| measure(&opt, &market, QUANTO_AS_OF, id, PricingOptions::default());
-    // Offline fixed-FX quanto Black prices with log-linear USD/JPY
-    // curves and a -0.2 correlation. Rhos are USD per bp at +5 bp.
+    // Offline 60-digit fixed-FX quanto Black prices with log-linear USD/JPY
+    // curves and a -0.2 correlation. Rhos are USD per bp at central ±5 bp.
     // Spot sensitivity is per NKY point, FX vega per absolute vol point.
     assert_rel(
         "quanto rho",
         m(MetricId::Rho),
-        -7.525_246_448_856_757,
+        -7.527_138_544_601_747,
         1e-12,
     );
     assert_rel(
         "quanto foreign rho",
         m(MetricId::ForeignRho),
-        51.482_123_260_315_11,
+        51.420_818_110_321_51,
         1e-12,
     );
     assert_eq!(m(MetricId::Fx01), 0.0);
@@ -621,8 +624,11 @@ fn barrier_fixture() -> (FxBarrierOption, MarketContext, Date) {
         .strike(1.10)
         .barrier(1.60)
         .option_type(OptionType::Call)
+        .position(finstack_quant_valuations::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations::instruments::fx::FxSpotBasis::Cash)
         .barrier_type(BarrierType::UpAndOut)
         .expiry(date(2025, 1, 1))
+        .payment_date(date(2025, 1, 1))
         .monitoring_start_date_opt(Some(as_of))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("money"))
         .base_currency(Currency::EUR)
@@ -744,6 +750,7 @@ fn lookback_fixture() -> (LookbackOption, MarketContext, Date) {
         .underlying_ticker("SPX".to_string())
         .strike_opt(Some(100.0))
         .option_type(OptionType::Call)
+        .position(finstack_quant_valuations::instruments::Position::Long)
         .lookback_type(LookbackType::FixedStrike)
         .expiry(date(2026, 1, 2))
         .quantity(1.0)

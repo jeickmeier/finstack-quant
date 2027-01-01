@@ -138,16 +138,46 @@ fn a_price_per_100_is_refused_without_a_tracked_principal() {
         },
     )
     .expect("untracked schedule");
-    Bond::from_cashflows(
-        "UNTRACKED",
-        untracked.clone(),
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-        "USD-OIS",
-        None,
-    )
+    {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = untracked.clone();
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides = match None {
+            Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
+            None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
+        };
+        __overrides.validate()?;
+        finstack_quant_valuations_fixed_income::bond::Bond::builder()
+            .id("UNTRACKED".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
     .expect_err("a schedule alone cannot supply face without tracked principal");
-    let bond = same_day(amortizing()).with_custom_cashflows(untracked);
+    let mut bond = same_day(amortizing());
+    bond.custom_cashflows = Some(untracked);
 
     let error = quoted(bond.clone(), 100.0)
         .value(&market, COUPON_DATE)
@@ -255,15 +285,53 @@ fn an_instalment_still_unpaid_at_settlement_stays_in_the_quoted_principal() {
 #[test]
 fn par_on_a_pik_bond_is_its_accreted_principal() {
     let mut bond = same_day(
-        Bond::fixed(
-            "PIK-8",
-            Money::from((1_000_000_i64, Currency::USD)),
-            Rate::from_decimal(0.08).expect("rate"),
-            date!(2024 - 01 - 15),
-            date!(2029 - 01 - 15),
-            StubKind::ShortFront,
-            "USD-OIS",
-        )
+        {
+    let __issue = date!(2024 - 01 - 15);
+    let __maturity = date!(2029 - 01 - 15);
+    let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.08).expect("rate");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations_fixed_income::bond::Bond::builder()
+            .id("PIK-8".into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
         .expect("bond"),
     );
     let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec else {
@@ -284,18 +352,21 @@ fn par_on_a_pik_bond_is_its_accreted_principal() {
 #[test]
 fn discount_margin_of_an_amortizing_floater_uses_the_outstanding_principal() {
     let mut bond = same_day(
-        Bond::floating(FloatingBondParams {
-            id: "FRN-AMORT".into(),
-            notional: Money::from((1_000_000_i64, Currency::USD)),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp: 100.into(),
-            issue_date: date!(2025 - 01 - 15),
-            maturity: date!(2027 - 01 - 15),
-            frequency: Tenor::quarterly(),
-            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-            day_count: DayCount::Act360,
-            discount_curve_id: "USD-OIS".into(),
-        })
+        finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
+            FloatingBondParams {
+                id: "FRN-AMORT".into(),
+                notional: Money::from((1_000_000_i64, Currency::USD)),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: 100.into(),
+                issue_date: date!(2025 - 01 - 15),
+                maturity: date!(2027 - 01 - 15),
+                frequency: Tenor::quarterly(),
+                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+                day_count: DayCount::Act360,
+                discount_curve_id: "USD-OIS".into(),
+            },
+            finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
+        )
         .expect("floater"),
     );
     // 62,500 a quarter: 875,000 is outstanding after two instalments.

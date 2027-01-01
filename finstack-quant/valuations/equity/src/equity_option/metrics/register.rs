@@ -127,8 +127,16 @@ impl MetricCalculator for ImpliedVolCalculator {
             .instrument_pricing_overrides
             .market_quotes
             .required_quoted_premium()?;
-        let controls =
-            finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)?;
+        let controls = context
+            .get_metric_pricing_overrides()
+            .and_then(|o| o.iv_controls)
+            .or(option.metric_pricing_overrides.iv_controls)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "EquityOption implied_vol requires explicit metric_pricing_overrides.iv_controls"
+                        .into(),
+                )
+            })?;
         option.implied_vol(&context.curves, context.as_of, target_price, &controls)
     }
 }

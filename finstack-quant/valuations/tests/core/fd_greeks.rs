@@ -308,6 +308,8 @@ fn expired_first_and_second_order_greeks_are_zero_against_live_market() {
 #[test]
 fn vanna_bumps_only_primary_spot_vol_surface_on_quanto_option() {
     use finstack_quant_core::types::{Attributes, CurveId, InstrumentId, PriceId};
+    use finstack_quant_valuations::instruments::Position;
+    use finstack_quant_valuations::instruments::fx::FxSpotBasis;
     use finstack_quant_valuations::instruments::fx::quanto_option::QuantoOption;
 
     let as_of = date!(2025 - 01 - 01);
@@ -316,10 +318,13 @@ fn vanna_bumps_only_primary_spot_vol_surface_on_quanto_option() {
         .underlying_ticker("NKY".to_string())
         .strike(35_000.0)
         .option_type(OptionType::Call)
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .expiry(date!(2026 - 01 - 01))
+        .payment_date(date!(2026 - 01 - 01))
         .notional(Money::from((1_000_000_i64, Currency::USD)))
-        .quantity_opt(Some(4_000.0))
-        .payoff_fx_rate_opt(Some(1.0 / 140.0))
+        .quantity(4_000.0)
+        .payoff_fx_rate(1.0 / 140.0)
         .base_currency(Currency::JPY)
         .quote_currency(Currency::USD)
         .correlation(-0.5)
@@ -514,8 +519,10 @@ mod asian {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::types::OptionType;
-    use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
-    use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations::instruments::exotics::asian_option::{
+        AsianMcEstimator, AsianOption,
+    };
+    use finstack_quant_valuations::instruments::{Instrument, Position, PricingOptions};
     use finstack_quant_valuations::metrics::MetricId;
     use finstack_quant_valuations::pricer::{ModelKey, STANDARD};
     use time::macros::date;
@@ -526,6 +533,8 @@ mod asian {
             .underlying_ticker("SPX".to_string())
             .strike(100.0)
             .option_type(OptionType::Call)
+            .position(Position::Long)
+            .mc_estimator(AsianMcEstimator::PlainGbm)
             .averaging_method(AveragingMethod::Arithmetic)
             .expiry(date!(2026 - 01 - 01))
             .fixing_dates(vec![date!(2025 - 07 - 01), date!(2026 - 01 - 01)])
@@ -621,6 +630,15 @@ mod asian {
     #[test]
     fn asian_mc_registry_expired_vanna_volga_need_only_realized_fixings() {
         let mut option = option();
+        option.fixing_authority =
+            Some(finstack_quant_core::market_data::scalars::SeriesAuthority {
+                source: "official".into(),
+                version: "final".into(),
+                basis: "close".into(),
+            });
+        option.payment_date = None;
+        option.payment_status =
+            Some(finstack_quant_valuations::instruments::PaymentDisposition::Discharged);
         option.past_fixings = vec![
             (date!(2025 - 07 - 01), 100.0),
             (date!(2026 - 01 - 01), 120.0),
@@ -629,7 +647,17 @@ mod asian {
         let metrics = [MetricId::Vanna, MetricId::Volga];
         let registry = STANDARD.pricers();
 
-        for as_of in [option.expiry, date!(2026 - 01 - 02)] {
+        for (as_of, status) in [
+            (
+                option.expiry,
+                finstack_quant_valuations::instruments::PaymentDisposition::Pending,
+            ),
+            (
+                date!(2026 - 01 - 02),
+                finstack_quant_valuations::instruments::PaymentDisposition::Discharged,
+            ),
+        ] {
+            option.payment_status = Some(status);
             let err = registry
                 .price_with_metrics(
                     &option,
@@ -648,6 +676,8 @@ mod asian {
             );
         }
 
+        option.payment_status =
+            Some(finstack_quant_valuations::instruments::PaymentDisposition::Pending);
         option.past_fixings.pop();
         let error = registry
             .price_with_metrics(

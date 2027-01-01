@@ -33,15 +33,53 @@ fn bond() -> Bond {
 }
 
 fn bond_with_coupon(coupon: f64) -> Bond {
-    let mut bond = Bond::fixed(
-        "RECOVERY-RECAL",
-        Money::new(1_000_000.0, Currency::USD).expect("money"),
-        finstack_quant_core::types::Rate::from_decimal(coupon).expect("rate"),
-        AS_OF,
-        date!(2030 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    let mut bond = {
+    let __issue = AS_OF;
+    let __maturity = date!(2030 - 01 - 01);
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(coupon).expect("rate");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("RECOVERY-RECAL".into())
+            .notional(Money::new(1_000_000.0, Currency::USD).expect("money"))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
     .expect("bond");
     bond.settlement_convention = None;
     bond.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
@@ -185,8 +223,11 @@ fn term_loan_recovery01_is_the_central_difference_across_recalibrated_curves() {
     loan.instrument_pricing_overrides
         .model_config
         .hazard_mean_reversion = Some(0.0);
-    // 41% / 39% recovery endpoint PVs conditioned to settlement origin under [36].
-    let expected = -435.141_113_979_741_6;
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
+    // 41% / 39% recovery endpoint PVs on daily valuation-origin grid (Rec 08).
+    let expected = -429.551_616_027_019_9;
     let got = recovery01(&loan, &market_at(0.40));
     assert!((got - expected).abs() < 1e-6, "{got} vs {expected}");
     assert!(got.abs() > 1e-6, "{got}");
@@ -221,8 +262,8 @@ fn revolver_moves_its_own_recovery_and_the_curve_together() {
         )
         .build()
         .expect("revolver");
-    // Both recoveries move. 41% / 39% PVs: 3595508.300815238 / 3594323.83985194.
-    let expected = 592.230_481_649_050_5;
+    // Both recoveries move under exact piecewise exponential recovery (Rec 10/11).
+    let expected = 592.232_496_149_605_1;
     let got = recovery01(&facility, &market_at(0.40));
     assert!((got - expected).abs() < 1e-6, "{got} vs {expected}");
     assert!(got.abs() > 1e-6, "{got}");

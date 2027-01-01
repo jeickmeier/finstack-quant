@@ -86,7 +86,7 @@ impl std::fmt::Debug for BondRateView {
 impl BondRateView {
     pub(crate) fn base_or_clone(&self, orig: &Bond) -> &Bond {
         self.base
-            .get_or_init(|| Arc::new(orig.clone().with_custom_cashflows((*self.schedule).clone())))
+            .get_or_init(|| Arc::new(orig.clone().with_cached_schedule((*self.schedule).clone())))
             .as_ref()
     }
 }
@@ -288,7 +288,7 @@ fn compile_floating_bond_view(
         bond.instrument_pricing_overrides.market_quotes.validate()?;
         Some(direct_pv)
     } else {
-        let base_bond = bond.clone().with_custom_cashflows(schedule.clone());
+        let base_bond = bond.clone().with_cached_schedule(schedule.clone());
         let pv = base_bond.price_for_model_raw(ModelKey::Discounting, market, as_of)?;
         if (direct_pv - pv).abs() > 1.0e-11 * pv.abs().max(1.0) {
             return Ok(None);
@@ -593,7 +593,7 @@ impl BondRateView {
             Some(pv) => pv,
             None => {
                 let base_bond = base_cell.get_or_init(|| {
-                    Arc::new(bond.clone().with_custom_cashflows((*schedule).clone()))
+                    Arc::new(bond.clone().with_cached_schedule((*schedule).clone()))
                 });
                 base_bond.price_for_model_raw(ModelKey::Discounting, market, as_of)?
             }
@@ -650,7 +650,7 @@ impl BondRateView {
                 Ok(context
                     .instrument_as::<Bond>()?
                     .clone()
-                    .with_custom_cashflows(schedule))
+                    .with_cached_schedule(schedule))
             };
             if changed_curve.is_none_or(|curve| *curve == float.source) {
                 return context.reprice_instrument_raw(&project()?, market, context.as_of);
@@ -1199,15 +1199,53 @@ mod dispatch_tests {
     fn direct_bond_dv01_reprices_through_selected_custom_registry() {
         let as_of = date!(2025 - 01 - 15);
         let curve_id = CurveId::new("USD-OIS");
-        let mut bond = Bond::fixed(
-            "DV01-DISPATCH",
-            Money::from((1_000_i64, Currency::USD)),
-            Rate::from_decimal(0.04).expect("valid rate fixture"),
-            date!(2020 - 01 - 15),
-            date!(2030 - 01 - 15),
-            StubKind::ShortFront,
-            curve_id.clone(),
-        )
+        let mut bond = {
+    let __issue = date!(2020 - 01 - 15);
+    let __maturity = date!(2030 - 01 - 15);
+    let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.04).expect("valid rate fixture");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        crate::bond::Bond::builder()
+            .id("DV01-DISPATCH".into())
+            .notional(Money::from((1_000_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id(curve_id.clone())
+            .settlement_convention(crate::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
         .expect("valid bond");
         let market = MarketContext::new()
             .insert(
@@ -1297,15 +1335,53 @@ mod dispatch_tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new().insert(curve).expect("market");
-        let mut bond = Bond::fixed(
-            "QUOTE-RISK",
-            Money::from((1_000_i64, Currency::USD)),
-            Rate::from_decimal(0.04).unwrap(),
-            date!(2020 - 01 - 15),
-            date!(2030 - 01 - 15),
-            StubKind::ShortFront,
-            "USD-OIS",
-        )
+        let mut bond = {
+    let __issue = date!(2020 - 01 - 15);
+    let __maturity = date!(2030 - 01 - 15);
+    let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.04).unwrap();
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        crate::bond::Bond::builder()
+            .id("QUOTE-RISK".into())
+            .notional(Money::from((1_000_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(crate::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
         .unwrap();
         bond.instrument_pricing_overrides = bond
             .instrument_pricing_overrides

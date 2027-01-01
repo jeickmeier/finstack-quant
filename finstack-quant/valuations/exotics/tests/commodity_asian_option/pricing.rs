@@ -136,6 +136,7 @@ fn base_option(fixing_dates: Vec<Date>, settlement: Date) -> CommodityAsianOptio
         .vol_surface_id(CurveId::new("CL-VOL"))
         .day_count(DayCount::Act365F)
         .attributes(finstack_quant_core::types::Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build")
 }

@@ -301,6 +301,7 @@ mod tests {
             theta_day_basis: None,
             var_config: None,
             carry_funding_amount: None,
+            iv_controls: None,
         }
         .with_rate_bump_bp(2.0)
         .with_credit_spread_bump_bp(3.0)

@@ -106,6 +106,7 @@ fn test_commodity_spot_option_equity_dependencies_complete() {
         .spot_id("WTI-SPOT".into())
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .position(finstack_quant_valuations::instruments::Position::Long)
         .build()
         .expect("Commodity option construction should succeed");
 
@@ -174,6 +175,7 @@ fn test_missing_equity_spot_fails() {
         .spot_id("WTI-SPOT".into())
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .position(finstack_quant_valuations::instruments::Position::Long)
         .build()
         .expect("Commodity option construction should succeed");
 

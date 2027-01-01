@@ -136,6 +136,9 @@ fn valuation(
     bond.instrument_pricing_overrides
         .model_config
         .rate_credit_correlation = rho;
+    bond.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     finstack_quant_valuations::pricer::STANDARD
         .pricers()
         .price_with_metrics(
@@ -399,6 +402,11 @@ fn floating_credit_loan(coupon_type: CouponType) -> TermLoan {
         .credit_curve_id_opt(Some(CurveId::from("USD-HAZ")))
         .amortization(AmortizationSpec::None)
         .coupon_type(coupon_type)
+        .instrument_pricing_overrides({
+            let mut overrides = finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default();
+            overrides.model_config.substeps_per_day = Some(1);
+            overrides
+        })
         .build()
         .unwrap()
 }
@@ -412,7 +420,6 @@ fn aligned_floating_loan() -> TermLoan {
         panic!("expected floating loan")
     };
     spec.reset_lag_days = 2;
-    loan.instrument_pricing_overrides.model_config.tree_steps = Some(179);
     loan
 }
 
@@ -437,10 +444,10 @@ fn floating_loan_rejects_future_fixing_before_settlement() {
     let loan = floating_credit_loan(CouponType::Cash);
     let deterministic = price_loan(&loan, None, &market()).unwrap();
     assert!(deterministic.is_finite() && deterministic > 0.0);
-    let err = price_loan(&loan, Some(0.012), &market()).expect_err("January 2 precedes settlement");
+    let err = price_loan(&loan, Some(0.012), &market()).expect_err("index maturity beyond horizon");
     assert!(
         err.to_string()
-            .contains("term coupon event 2025-01-02 requires an exact tree node"),
+            .contains("term coupon event 2030-01-03 requires an exact tree node"),
         "{err}"
     );
 }
@@ -470,10 +477,11 @@ fn floating_loan_standing_call_rejects_unrepresented_fixings() {
             call_type: LoanCallType::Hard,
         }],
     });
-    let err = price_loan(&callable, Some(0.012), &market()).expect_err("fixing before settlement");
+    let err =
+        price_loan(&callable, Some(0.012), &market()).expect_err("index maturity beyond horizon");
     assert!(
         err.to_string()
-            .contains("term coupon event 2025-01-02 requires an exact tree node"),
+            .contains("term coupon event 2030-01-03 requires an exact tree node"),
         "{err}"
     );
 
@@ -502,10 +510,6 @@ fn standing_call() -> LoanCallSchedule {
 fn floating_loan_standing_call_prices_under_stochastic_rates() {
     let mut non_callable = aligned_floating_loan();
     non_callable.maturity = date!(2025 - 04 - 01);
-    non_callable
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps = Some(88);
     let mut callable = non_callable.clone();
     callable.call_schedule = Some(standing_call());
     let market = published_market();
@@ -565,10 +569,10 @@ fn floating_loan_oas_rejects_future_fixing_before_settlement() {
     let clean_px = 109.3;
     let err = pricer
         .calculate_oas(&loan, &market, as_of(), clean_px)
-        .expect_err("fixing before settlement");
+        .expect_err("index maturity beyond horizon");
     assert!(
         err.to_string()
-            .contains("term coupon event 2025-01-02 requires an exact tree node"),
+            .contains("term coupon event 2030-01-03 requires an exact tree node"),
         "{err}"
     );
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
@@ -576,15 +580,15 @@ fn floating_loan_oas_rejects_future_fixing_before_settlement() {
         .calculate_oas(&loan, &market, as_of(), clean_px)
         .unwrap();
     assert!(
-        (oas_bp - 186.870_949_495).abs() < 1e-6,
+        (oas_bp - 186.627_665_721_5).abs() < 1e-6,
         "whole spread at the quote: {oas_bp} bp"
     );
 }
 
-/// An independent continuous-spread solve discounts two cashflows per
-/// unit principal at 4% plus spread from January 3. April pays 0.02 on
-/// day 88. July pays exp(0.04 * 91/365) + 0.04 * 91/360 on day 179.
-/// At par the dirty target includes two days of 8% ACT/360 accrued.
+/// An independent 60-digit continuous-spread solve discounts two cashflows per
+/// unit principal at 4% plus spread from valuation origin `as_of` (2025-01-01, Rec 08):
+/// April 1 pays 0.02 on day 90; July 1 pays exp(0.04 * 91/365) + 0.04 * 91/360 on day 181.
+/// Target is dirty par at settlement (1 + 2/360 * 0.08) discounted back to `as_of` at 4%.
 #[test]
 fn floating_loan_oas_solves_under_stochastic_rates() {
     let mut loan = aligned_floating_loan();
@@ -598,7 +602,7 @@ fn floating_loan_oas_solves_under_stochastic_rates() {
         .calculate_oas(&loan, &published_market(), as_of(), 100.0)
         .unwrap();
     assert!(
-        (oas_bp - 401.220_073_692).abs() < 1e-6,
+        (oas_bp - 396.742_563_625_5).abs() < 1e-6,
         "whole spread at par: {oas_bp} bp"
     );
 }

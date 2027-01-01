@@ -35,12 +35,13 @@ use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_fixed_income::dollar_roll::DollarRoll;
 use finstack_quant_valuations_fixed_income::fi_trs::FiIndexTotalReturnSwap;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::{
-    AgencyMbsPassthrough, AgencyProgram, PoolType,
+    AgencyMbsPassthrough, AgencyProgram, MbsPaymentRule, PaymentDayRule, PoolType,
+    PrepaymentResponseSpec,
 };
 use finstack_quant_valuations_fixed_income::revolving_credit::{
     DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
 };
-use finstack_quant_valuations_fixed_income::tba::{AgencyTba, TbaTerm};
+use finstack_quant_valuations_fixed_income::tba::{AgencyTba, GenericPoolAssumptions, TbaTerm};
 use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -402,6 +403,10 @@ fn bench_term_loan_tree(c: &mut Criterion) {
                 call_type: LoanCallType::Hard,
             }],
         });
+        loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+        loan.instrument_pricing_overrides
+            .model_config
+            .substeps_per_day = Some(1);
 
         support::bench(
             b,
@@ -445,7 +450,8 @@ fn bench_revolving_credit_mc(c: &mut Criterion) {
             .instrument_pricing_overrides
             .clone()
             .with_mc_paths(256)
-            .with_mc_antithetic(true);
+            .with_mc_antithetic(true)
+            .with_mc_seed_scenario("base");
 
         support::bench(
             b,
@@ -537,6 +543,12 @@ fn bench_agency_mbs_metrics(c: &mut Criterion) {
             mbs.instrument_pricing_overrides
                 .market_quotes
                 .quoted_clean_price_pct = Some(95.0);
+            let model = &mut mbs.instrument_pricing_overrides.model_config;
+            model.hw1f_mean_reversion = Some(0.05);
+            model.hw1f_sigma = Some(0.01);
+            model.mc_paths = Some(512);
+            model.mc_antithetic = Some(true);
+            model.mc_seed_scenario = Some("base".into());
             support::bench(
                 b,
                 || {
@@ -672,6 +684,17 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
             let maturity = accrual_start
                 .add_months(i32::try_from(months).expect("bounded WAM"))
                 .expect("contractual maturity");
+            let payment_rule = if stated_delay_days == Some(15) {
+                MbsPaymentRule::new(
+                    1,
+                    PaymentDayRule::ExactDay(15),
+                    BusinessDayConvention::Following,
+                    "usny",
+                )
+                .expect("15th payment rule")
+            } else {
+                MbsPaymentRule::for_agency(agency, "usny").expect("agency payment rule")
+            };
             let mut mbs = AgencyMbsPassthrough::builder()
                 .id(InstrumentId::new("MBS-OAS-B4"))
                 .pool_id("MBS-OAS-B4-POOL".into())
@@ -690,9 +713,13 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 .issue_date(issue_date)
                 .issue_loan_age_months(0)
                 .maturity(maturity)
-                .stated_delay_days_opt(stated_delay_days)
+                .payment_rule(payment_rule)
                 .last_paid_accrual_end_opt(None)
                 .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
+                .prepayment_response_opt(Some(
+                    PrepaymentResponseSpec::responsive(std::f64::consts::LN_2 / 0.01, 120, None)
+                        .expect("valid response"),
+                ))
                 .discount_curve_id(CurveId::new("USD-OIS"))
                 .day_count(if act360 {
                     DayCount::Act360
@@ -706,6 +733,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 .quoted_clean_price_pct = Some(95.0);
             let model = &mut mbs.instrument_pricing_overrides.model_config;
             model.mc_paths = Some(paths);
+            model.mc_antithetic = Some(true);
             model.hw1f_mean_reversion = Some(0.05);
             model.hw1f_sigma = Some(0.01);
             model.mc_seed_scenario = Some("base".into());
@@ -751,7 +779,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                         .expect("first quote-basis payment");
                     assert!(first_payment > as_of);
                     if stated_delay_days == Some(15) {
-                        assert_eq!(first_payment, date!(2025 - 01 - 15));
+                        assert_eq!(first_payment, date!(2025 - 02 - 18));
                     }
                     if agency == AgencyProgram::GnmaI {
                         // The 15th falls on Saturday, followed by Presidents' Day.
@@ -917,6 +945,36 @@ fn bench_dollar_roll_pv(c: &mut Criterion) {
                     .expect("insert market curve");
                 let front_price = 98.50_f64;
                 let back_price = front_price - drop_bp;
+                let rule = MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny").unwrap();
+                let resp =
+                    PrepaymentResponseSpec::responsive(std::f64::consts::LN_2 / 0.01, 120, None)
+                        .unwrap();
+                let front_generic = GenericPoolAssumptions {
+                    pool_factor: 1.0,
+                    wac: 0.045,
+                    servicing_fee_bp: Some(25.0),
+                    guarantee_fee_bp: Some(25.0),
+                    wam_months: 360,
+                    issue_date: Date::from_calendar_date(2025, Month::March, 1).unwrap(),
+                    issue_loan_age_months: 0,
+                    maturity: Date::from_calendar_date(2055, Month::March, 1).unwrap(),
+                    payment_rule: rule.clone(),
+                    prepayment_spec: PrepaymentModelSpec::psa(1.0).unwrap(),
+                    prepayment_response: Some(resp.clone()),
+                };
+                let back_generic = GenericPoolAssumptions {
+                    pool_factor: 1.0,
+                    wac: 0.045,
+                    servicing_fee_bp: Some(25.0),
+                    guarantee_fee_bp: Some(25.0),
+                    wam_months: 360,
+                    issue_date: Date::from_calendar_date(2025, Month::April, 1).unwrap(),
+                    issue_loan_age_months: 0,
+                    maturity: Date::from_calendar_date(2055, Month::April, 1).unwrap(),
+                    payment_rule: rule,
+                    prepayment_spec: PrepaymentModelSpec::psa(1.0).unwrap(),
+                    prepayment_response: Some(resp),
+                };
                 let roll = DollarRoll::builder()
                     .id(InstrumentId::new("ROLL-BENCH"))
                     .agency(AgencyProgram::Fnma)
@@ -930,6 +988,8 @@ fn bench_dollar_roll_pv(c: &mut Criterion) {
                     .back_settlement_month(4)
                     .front_price(front_price)
                     .back_price(back_price)
+                    .front_generic_assumptions(front_generic)
+                    .back_generic_assumptions(back_generic)
                     .discount_curve_id(CurveId::new("USD-OIS"))
                     .build()
                     .unwrap();

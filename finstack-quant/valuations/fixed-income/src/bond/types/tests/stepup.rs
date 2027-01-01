@@ -21,18 +21,21 @@ fn test_bond_dated_cashflows_include_floating_cfkind() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2026, Month::July, 1).expect("Valid test date");
 
-    let frn = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-CFKIND-TEST".into(),
-        notional: Money::from((1_000_000_i64, Currency::USD)),
-        forward_curve_id: "USD-SOFR-3M".into(),
-        spread_bp: 200.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act365F,
-        discount_curve_id: "USD-OIS".into(),
-    })
+    let frn = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-CFKIND-TEST".into(),
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 200.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act365F,
+            discount_curve_id: "USD-OIS".into(),
+        },
+        crate::BondConvention::UsCorporate,
+    )
     .unwrap();
 
     let disc = DiscountCurve::builder("USD-OIS")
@@ -163,14 +166,43 @@ fn test_bond_serde_allows_missing_issue_date_with_custom_cashflows() {
         .build(None, None)
         .expect("schedule build");
 
-    let bond = Bond::from_cashflows(
-        "SERDE-NO-ISSUE",
-        schedule,
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-        "USD-OIS",
-        Some(99.0),
-    )
+    let bond = {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = schedule;
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = crate::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides = match Some(99.0) {
+            Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
+            None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
+        };
+        __overrides.validate()?;
+        crate::bond::Bond::builder()
+            .id("SERDE-NO-ISSUE".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
     .expect("bond from cashflows");
 
     let mut value = serde_json::to_value(&bond).expect("serialize");
@@ -272,14 +304,43 @@ fn test_bond_custom_cashflows_serde_roundtrip() {
         .expect("schedule build");
 
     let flow_count = schedule.get_flows().len();
-    let bond = Bond::from_cashflows(
-        "SERDE-RT",
-        schedule,
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-        "USD-OIS",
-        Some(98.0),
-    )
+    let bond = {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = schedule;
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = crate::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides = match Some(98.0) {
+            Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
+            None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
+        };
+        __overrides.validate()?;
+        crate::bond::Bond::builder()
+            .id("SERDE-RT".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
     .expect("bond from cashflows");
 
     let json = serde_json::to_string(&bond).expect("serialize");
@@ -332,18 +393,69 @@ fn bond_price_merton_mc_api() {
     use crate::MertonMcConfig;
     use finstack_quant_models::credit::MertonModel;
 
-    let bond = Bond::with_convention(
-        "CORP-TEST",
-        finstack_quant_core::money::Money::from((
-            1000000_i64,
-            finstack_quant_core::currency::Currency::USD,
-        )),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid test rate"),
-        time::macros::date!(2024 - 01 - 15),
-        time::macros::date!(2034 - 01 - 15),
-        crate::BondConvention::UsCorporate,
-        "USD-OIS",
-    )
+    let bond = {
+        let __issue = time::macros::date!(2024 - 01 - 15);
+        let __maturity = time::macros::date!(2034 - 01 - 15);
+        let __conv: crate::BondConvention = crate::BondConvention::UsCorporate;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid test rate");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: __conv.frequency(),
+                    day_count: __conv.day_count(),
+                    business_day_convention: __conv.business_day_convention(),
+                    calendar_id: Some(
+                        __conv
+                            .calendar_id()
+                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                            .into(),
+                    ),
+                    stub: __conv.stub_convention(),
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("CORP-TEST".into())
+                .notional(finstack_quant_core::money::Money::from((
+                    1000000_i64,
+                    finstack_quant_core::currency::Currency::USD,
+                )))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(__conv.quote_compounding())
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: __conv.settlement_days(),
+                    settlement_calendar_id: match __conv {
+                        crate::BondConvention::UsTreasury | crate::BondConvention::UsAgency => {
+                            Some("ficc_gsd".into())
+                        }
+                        _ => None,
+                    },
+                    ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                    ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
+                    ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                })
+                .build()
+        })
+    }
     .expect("valid corporate bond");
     let merton = MertonModel::new(
         200.0,

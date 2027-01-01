@@ -115,15 +115,72 @@ fn moosmuller_equals_street_on_coupon_date() {
 #[test]
 fn german_bund_convention_still_uses_street_ytm() {
     let as_of = date!(2025 - 07 - 11);
-    let mut bond = Bond::with_convention(
-        "BUND-STREET",
-        Money::from((100_i64, Currency::EUR)),
-        Rate::from_decimal(0.03).expect("3% coupon"),
-        date!(2025 - 01 - 15),
-        date!(2027 - 01 - 15),
-        BondConvention::GermanBund,
-        "EUR-BUND",
-    )
+    let mut bond = {
+        let __issue = date!(2025 - 01 - 15);
+        let __maturity = date!(2027 - 01 - 15);
+        let __conv: finstack_quant_valuations_fixed_income::BondConvention =
+            BondConvention::GermanBund;
+        let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.03).expect("3% coupon");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: __conv.frequency(),
+                    day_count: __conv.day_count(),
+                    business_day_convention: __conv.business_day_convention(),
+                    calendar_id: Some(
+                        __conv
+                            .calendar_id()
+                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                            .into(),
+                    ),
+                    stub: __conv.stub_convention(),
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            finstack_quant_valuations_fixed_income::bond::Bond::builder()
+                .id("BUND-STREET".into())
+                .notional(Money::from((100_i64, Currency::EUR)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                        finstack_quant_cashflows::builder::FixedCouponSpec {
+                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                            rate: __dec_rate,
+                            schedule: __schedule,
+                        },
+                    ),
+                )
+                .quote_compounding(__conv.quote_compounding())
+                .discount_curve_id("EUR-BUND".into())
+                .settlement_convention(
+                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                        settlement_days: __conv.settlement_days(),
+                        settlement_calendar_id: match __conv {
+                            finstack_quant_valuations_fixed_income::BondConvention::UsTreasury
+                            | finstack_quant_valuations_fixed_income::BondConvention::UsAgency => {
+                                Some("ficc_gsd".into())
+                            }
+                            _ => None,
+                        },
+                        ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                        ex_coupon_after_record: __conv
+                            == finstack_quant_valuations_fixed_income::BondConvention::UkGilt,
+                        ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                    },
+                )
+                .build()
+        })
+    }
     .expect("German Bund");
 
     // Friday's TARGET2 T+2 settlement is 15 July. The first annual ICMA

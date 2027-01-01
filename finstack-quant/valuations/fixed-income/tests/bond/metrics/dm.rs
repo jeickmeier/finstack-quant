@@ -15,15 +15,60 @@ use time::macros::date;
 #[test]
 fn test_dm_fixed_bond_is_rejected_in_strict_mode() {
     let as_of = date!(2025 - 01 - 01);
-    let bond = Bond::fixed(
-        "DM1",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    let bond = {
+        let __issue = as_of;
+        let __maturity = date!(2030 - 01 - 01);
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: finstack_quant_core::dates::StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            finstack_quant_valuations_fixed_income::bond::Bond::builder()
+                .id("DM1".into())
+                .notional(Money::new(100.0, Currency::USD).expect("valid money fixture"))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                        finstack_quant_cashflows::builder::FixedCouponSpec {
+                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                            rate: __dec_rate,
+                            schedule: __schedule,
+                        },
+                    ),
+                )
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(
+                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                        settlement_days: 1,
+                        settlement_calendar_id: None,
+                        ex_coupon_days: 0,
+                        ex_coupon_after_record: false,
+                        ex_coupon_calendar_id: Some("usny".into()),
+                    },
+                )
+                .build()
+        })
+    }
     .unwrap();
 
     let menu = [MetricId::Dv01, MetricId::DiscountMargin];
@@ -73,7 +118,7 @@ fn test_dm_missing_forward_curve_returns_error() {
     let as_of = date!(2025 - 01 - 01);
 
     // Floating-rate bond referencing a discount curve that will be missing in the market
-    let bond = Bond::floating(
+    let bond = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "DM-FRN-MISSING-FWD".into(),
             notional: Money::new(100.0, Currency::USD).expect("valid money fixture"),
@@ -86,6 +131,7 @@ fn test_dm_missing_forward_curve_returns_error() {
             day_count: finstack_quant_core::dates::DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .unwrap();
 
@@ -174,7 +220,7 @@ fn test_dm_solver_convergence_across_spread_regimes() {
         .expect("insert market curve");
 
     // Base FRNs for different maturities.
-    let frn_ig = Bond::floating(
+    let frn_ig = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "DM-CONV-IG".into(),
             notional,
@@ -187,9 +233,10 @@ fn test_dm_solver_convergence_across_spread_regimes() {
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .unwrap();
-    let frn_hy = Bond::floating(
+    let frn_hy = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "DM-CONV-HY".into(),
             notional,
@@ -202,23 +249,26 @@ fn test_dm_solver_convergence_across_spread_regimes() {
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .unwrap();
-    let frn_distressed = Bond::floating(
-        finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
-            id: "DM-CONV-DIST".into(),
-            notional,
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp: 500.into(),
-            issue_date: as_of,
-            maturity: maturity_distressed,
-            frequency: Tenor::quarterly(),
-            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-            day_count: DayCount::Act360,
-            discount_curve_id: "USD-OIS".into(),
-        },
-    )
-    .unwrap();
+    let frn_distressed =
+        finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
+            finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
+                id: "DM-CONV-DIST".into(),
+                notional,
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: 500.into(),
+                issue_date: as_of,
+                maturity: maturity_distressed,
+                frequency: Tenor::quarterly(),
+                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+                day_count: DayCount::Act360,
+                discount_curve_id: "USD-OIS".into(),
+            },
+            finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
+        )
+        .unwrap();
 
     // Offline QuantLib 1.43 calendar worksheet. Project quarterly ACT/360
     // SOFR (3% Dec 30 fixing, then 3% continuous) plus margin and discount
@@ -304,7 +354,7 @@ fn flat_market_frn(
     maturity: finstack_quant_core::dates::Date,
     spread_bp: i32,
 ) -> Bond {
-    Bond::floating(
+    finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "DM-PAR-PIN".into(),
             notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -317,6 +367,7 @@ fn flat_market_frn(
             day_count: finstack_quant_core::dates::DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .expect("FRN construction should succeed")
 }
@@ -402,7 +453,7 @@ fn test_dm_monotone_residual_does_not_break_valid_solve() {
     let as_of = date!(2025 - 01 - 01);
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
-    let bond = Bond::floating(
+    let bond = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "DM-MONOTONE-HAPPY-PATH".into(),
             notional,
@@ -415,6 +466,7 @@ fn test_dm_monotone_residual_does_not_break_valid_solve() {
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .expect("bond should build");
 
@@ -473,7 +525,7 @@ fn test_dm_amortizing_frn_is_supported() {
     use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
 
     let as_of = date!(2025 - 01 - 01);
-    let mut bond = Bond::floating(
+    let mut bond = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "DM-AMORT-FRN".into(),
             notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -486,6 +538,7 @@ fn test_dm_amortizing_frn_is_supported() {
             day_count: finstack_quant_core::dates::DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .expect("FRN construction should succeed");
     // Wrap the floating spec into a linear amortizer paying down to 50% of par.

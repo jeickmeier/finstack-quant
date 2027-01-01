@@ -109,6 +109,10 @@ pub(super) fn oas_result() -> Result<Vec<Value>> {
         market_price: 99.25,
         num_paths: 2_000,
         price_std_error: Some(0.04),
+        residual: 0.0,
+        physical_paths: 4_000,
+        antithetic: true,
+        compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
     })
 }
 
@@ -134,6 +138,12 @@ pub(super) fn scenario_table() -> Result<Vec<Value>> {
     example_from_json::<structured_credit::ScenarioTable>(json!({
         "tranche_id": "B",
         "currency": "USD",
+        "affected_exposure": {
+            "total_pool_balance": 100_000_000.0,
+            "cpr_affected_fraction": 1.0,
+            "cdr_affected_fraction": 1.0,
+            "severity_affected_fraction": 1.0
+        },
         "cells": [
             {"cpr": 0.15, "cdr": 0.02, "severity": 0.4, "price": 99.1, "wal": 5.8, "writedown": 0.0},
             {"cpr": 0.15, "cdr": 0.06, "severity": 0.4, "price": 93.4, "wal": 6.3, "writedown": 0.035}
@@ -244,7 +254,8 @@ pub(super) fn equity_metrics() -> Result<Vec<Value>> {
         invested: 40_000_000.0,
         irr: Some(0.142),
         moic: Some(1.85),
-        nav_pct: 62.5,
+        nav: Money::from((25_000_000_i64, Currency::USD)),
+        nav_pct: Some(62.5),
         cash_on_cash: vec![
             (date(2025, time::Month::April, 15)?, Some(0.045)),
             (date(2025, time::Month::July, 15)?, Some(0.047)),
@@ -603,6 +614,8 @@ pub(super) fn fx_forward_trade_date_params() -> Result<Vec<Value>> {
             trade_date: date(2025, time::Month::January, 15)?,
             tenor: Tenor::parse("3M")?,
             notional: Money::from((1_000_000_i64, Currency::EUR)),
+            position: crate::instruments::Position::Long,
+            contract_rate: 1.085,
             domestic_discount_curve_id: CurveId::new("USD-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
             base_calendar_id: "target2".to_string(),
@@ -626,6 +639,9 @@ pub(super) fn fx_swap_trade_date_params() -> Result<Vec<Value>> {
         trade_date: date(2025, time::Month::January, 15)?,
         far_tenor: Tenor::parse("6M")?,
         notional: Money::from((1_000_000_i64, Currency::EUR)),
+        position: crate::instruments::Position::Long,
+        near_rate: 1.08,
+        far_rate: 1.09,
         domestic_discount_curve_id: CurveId::new("USD-OIS"),
         foreign_discount_curve_id: CurveId::new("EUR-OIS"),
         base_calendar_id: "target2".to_string(),
@@ -665,7 +681,7 @@ pub(super) fn fx_option_params() -> Result<Vec<Value>> {
     use finstack_quant_core::types::{CurveId, InstrumentId};
     example(&crate::instruments::fx::fx_option::FxOptionParams {
         spot_basis: crate::instruments::fx::FxSpotBasis::Cash,
-        delivery: crate::instruments::fx::fx_option::FxOptionDelivery::CashAtExpiry,
+        delivery: crate::instruments::fx::fx_option::FxOptionDelivery::cash_at_expiry(),
         id: InstrumentId::new("EURUSD-CALL-6M"),
         base_currency: Currency::EUR,
         quote_currency: Currency::USD,
@@ -871,6 +887,7 @@ pub(super) fn credit_model_config() -> Result<Vec<Value>> {
         stochastic_default_spec: None,
         stochastic_recovery_spec: None,
         correlation_structure: None,
+        factor_mean_reversion: None,
         delinquency: None,
         card: None,
     })

@@ -196,7 +196,6 @@ fn minimal_market() -> MarketContext {
 
 mod bond_contract {
     use super::*;
-    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 
     #[test]
     fn fixed_bond_satisfies_contract() {
@@ -204,15 +203,53 @@ mod bond_contract {
         let issue = d(2025, 1, 15);
         let maturity = d(2030, 1, 15);
 
-        let bond = Bond::fixed(
-            "TEST-FIXED-BOND",
-            Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-            issue,
-            maturity,
-            finstack_quant_core::dates::StubKind::ShortFront,
-            "USD-OIS",
-        )
+        let bond = {
+    let __issue = issue;
+    let __maturity = maturity;
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("TEST-FIXED-BOND".into())
+            .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
         .unwrap();
 
         verify_provider_contract(&bond, &minimal_market(), as_of);
@@ -232,7 +269,7 @@ mod bond_contract {
         let issue = d(2025, 1, 15);
         let maturity = d(2030, 1, 15);
 
-        let bond = Bond::floating(
+        let bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating_with_convention(
             finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
                 id: "TEST-FLOAT-BOND".into(),
                 notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -244,8 +281,7 @@ mod bond_contract {
                 quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
                 day_count: DayCount::Act360,
                 discount_curve_id: "USD-OIS".into(),
-            },
-        )
+            }, finstack_quant_valuations::instruments::fixed_income::BondConvention::UsCorporate)
         .unwrap();
 
         verify_provider_contract(&bond, &minimal_market(), as_of);
@@ -377,16 +413,41 @@ mod empty_schedule_contract {
             as_of,
             CashflowRepresentation::NoResidual,
         );
+        // Live CommodityFuture variation margin is contingent; contractual schedule is unavailable while trading is live.
+        let mut commodity_future = CommodityFuture::example().expect("commodity future example");
+        assert!(commodity_future.cashflow_schedule(&market, as_of).is_err());
+        // After final settlement with variation margin discharged, no residual flows remain.
+        commodity_future.terms.settlement_price = commodity_future.terms.quoted_price;
+        commodity_future.variation_margin_status =
+            Some(finstack_quant_valuations::instruments::PaymentDisposition::Discharged);
+        let post_settlement = commodity_future
+            .terms
+            .settlement_date
+            .next_day()
+            .expect("next day");
         verify_empty_schedule_surface(
-            &CommodityFuture::example().expect("commodity future example"),
+            &commodity_future,
             &market,
-            as_of,
+            post_settlement,
             CashflowRepresentation::NoResidual,
         );
+        // Live FxFuture variation margin is contingent; contractual schedule is unavailable before final settlement.
+        let mut fx_future = FxFuture::example().expect("fx future example");
+        assert!(fx_future.cashflow_schedule(&market, as_of).is_err());
+        fx_future.terms.settlement_price = fx_future.terms.quoted_price;
+        fx_future.variation_margin_status =
+            Some(finstack_quant_valuations::instruments::PaymentDisposition::Discharged);
+        fx_future.delivery_payment_status =
+            Some(finstack_quant_valuations::instruments::PaymentDisposition::Discharged);
+        let fx_post_settlement = fx_future
+            .terms
+            .settlement_date
+            .next_day()
+            .expect("next day");
         verify_empty_schedule_surface(
-            &FxFuture::example().expect("fx future example"),
+            &fx_future,
             &market,
-            as_of,
+            fx_post_settlement,
             CashflowRepresentation::NoResidual,
         );
     }

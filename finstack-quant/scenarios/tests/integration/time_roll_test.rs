@@ -369,21 +369,23 @@ fn roll(ctx: &mut ExecutionContext, period: &str) -> finstack_quant_scenarios::R
 fn time_roll_materializes_raw_index_fixings_before_curve_roll() {
     let origin = date!(2025 - 01 - 02);
     let reset = date!(2025 - 01 - 03);
-    let mut bond = Bond::floating(
-        finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
-            id: "ROLL-FRN".into(),
-            notional: Money::from((1_000_000_i64, Currency::USD)),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp: 150.into(),
-            issue_date: reset,
-            maturity: date!(2026 - 01 - 03),
-            frequency: Tenor::quarterly(),
-            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-            day_count: DayCount::Act360,
-            discount_curve_id: "USD-OIS".into(),
-        },
-    )
-    .expect("floating bond");
+    let mut bond =
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating_with_convention(
+            finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
+                id: "ROLL-FRN".into(),
+                notional: Money::from((1_000_000_i64, Currency::USD)),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: 150.into(),
+                issue_date: reset,
+                maturity: date!(2026 - 01 - 03),
+                frequency: Tenor::quarterly(),
+                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+                day_count: DayCount::Act360,
+                discount_curve_id: "USD-OIS".into(),
+            },
+            finstack_quant_valuations::instruments::fixed_income::BondConvention::UsCorporate,
+        )
+        .expect("floating bond");
     if let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec {
         spec.rate_spec.reset_lag_days = 0;
     }

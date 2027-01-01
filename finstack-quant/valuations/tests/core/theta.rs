@@ -126,13 +126,20 @@ fn money_market_maturity_separates_principal_from_interest_income() {
             .build()
             .expect("deposit");
         let repo = Repo::term(
-            "REPO-INCOME",
-            principal,
-            CollateralSpec::new("BOND", 100.0, "BOND-PX"),
-            rate,
-            start,
-            maturity,
-            "USD-OIS",
+            finstack_quant_valuations::instruments::rates::repo::TermRepoParams {
+                id: "REPO-INCOME".into(),
+                cash_amount: principal,
+                collateral: CollateralSpec::new("BOND", 100.0, "BOND-PX"),
+                repo_rate: rate,
+                start_date: start,
+                maturity,
+                haircut: 0.02,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
+                business_day_convention:
+                    finstack_quant_core::dates::BusinessDayConvention::Following,
+                calendar_id: "usny".into(),
+                discount_curve_id: "USD-OIS".into(),
+            },
         )
         .expect("repo");
         for instrument in [&deposit as &dyn Instrument, &repo as &dyn Instrument] {

@@ -63,15 +63,60 @@ fn create_test_bond(maturity_years: i32) -> Bond {
     let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2025 + maturity_years, Month::January, 1).unwrap();
 
-    Bond::fixed(
-        format!("BOND-{}Y", maturity_years),
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"), // 5% coupon
-        issue,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    {
+        let __issue = issue;
+        let __maturity = maturity;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: finstack_quant_core::dates::StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            finstack_quant_valuations_fixed_income::bond::Bond::builder()
+                .id((format!("BOND-{}Y", maturity_years)).into())
+                .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                        finstack_quant_cashflows::builder::FixedCouponSpec {
+                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                            rate: __dec_rate,
+                            schedule: __schedule,
+                        },
+                    ),
+                )
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(
+                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                        settlement_days: 1,
+                        settlement_calendar_id: None,
+                        ex_coupon_days: 0,
+                        ex_coupon_after_record: false,
+                        ex_coupon_calendar_id: Some("usny".into()),
+                    },
+                )
+                .build()
+        })
+    }
     .expect("Bond::fixed should succeed with valid parameters")
 }
 
@@ -410,7 +455,7 @@ fn quoted_at_99(mut bond: Bond) -> Bond {
 fn create_floating_note(maturity_years: i32) -> Bond {
     let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2025 + maturity_years, Month::January, 1).unwrap();
-    let mut bond = Bond::floating(
+    let mut bond = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: format!("FRN-{}Y", maturity_years).into(),
             notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -423,6 +468,7 @@ fn create_floating_note(maturity_years: i32) -> Bond {
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .expect("Bond::floating should succeed with valid parameters");
     bond.instrument_pricing_overrides =
@@ -599,21 +645,23 @@ fn create_stochastic_hazard_callable(
     let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2025 + maturity_years, Month::January, 1).unwrap();
     let mut bond = if floating_pik {
-        let mut bond = Bond::floating(
-            finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
-                id: format!("FRN-PIK-CALL-{}Y", maturity_years).into(),
-                notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-                forward_curve_id: "USD-SOFR-3M".into(),
-                spread_bp: 200.into(),
-                issue_date: issue,
-                maturity,
-                frequency: Tenor::quarterly(),
-                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-                day_count: DayCount::Act360,
-                discount_curve_id: "USD-OIS".into(),
-            },
-        )
-        .expect("floating PIK benchmark bond");
+        let mut bond =
+            finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
+                finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
+                    id: format!("FRN-PIK-CALL-{}Y", maturity_years).into(),
+                    notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+                    forward_curve_id: "USD-SOFR-3M".into(),
+                    spread_bp: 200.into(),
+                    issue_date: issue,
+                    maturity,
+                    frequency: Tenor::quarterly(),
+                    quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+                    day_count: DayCount::Act360,
+                    discount_curve_id: "USD-OIS".into(),
+                },
+                finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
+            )
+            .expect("floating PIK benchmark bond");
         if let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec {
             spec.coupon_type = CouponType::Pik;
             spec.rate_spec.index_floor_bp = Some(rust_decimal::Decimal::ZERO);

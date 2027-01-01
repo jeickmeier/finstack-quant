@@ -292,7 +292,6 @@ mod tests {
 
     #[test]
     fn gross_liability_pv_does_not_net_negative_asset_against_debt() {
-        use crate::instruments::fixed_income::bond::Bond;
         use crate::instruments::levered_real_estate::RealEstateFinancing;
         use crate::instruments::rates::repo::{CollateralSpec, Repo};
         use finstack_quant_core::dates::DayCount;
@@ -306,38 +305,80 @@ mod tests {
             .insert(DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve"))
             .expect("market")
             .insert_price("COL", MarketScalar::unitless(1_200.0).expect("col"));
-        let debt = Bond::fixed(
-            "DEBT",
-            Money::from((1_000_i64, Currency::USD)),
-            finstack_quant_core::types::Rate::ZERO,
-            as_of,
-            maturity,
-            finstack_quant_core::dates::StubKind::None,
-            "USD-OIS",
-        )
+        let debt = {
+    let __issue = as_of;
+    let __maturity = maturity;
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::ZERO;
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::None,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        crate::instruments::fixed_income::bond::Bond::builder()
+            .id("DEBT".into())
+            .notional(Money::from((1_000_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(crate::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(crate::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
         .expect("debt bond");
-        let neg_repo = Repo::term(
-            "REV-REPO",
-            Money::from((1_000_i64, Currency::USD)),
-            CollateralSpec::new("COL", 1.0, "COL"),
-            0.0,
-            as_of,
+        let neg_repo = Repo::term(crate::instruments::rates::repo::TermRepoParams {
+            id: "REV-REPO".into(),
+            cash_amount: Money::from((1_000_i64, Currency::USD)),
+            collateral: CollateralSpec::new("COL", 1.0, "COL"),
+            repo_rate: 0.0,
+            start_date: as_of.next_day().expect("next day"),
             maturity,
-            "USD-OIS",
-        )
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "usny".into(),
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect("repo");
         let mut equity = LeveredRealEstateEquity::example().expect("example");
         equity.financing = vec![
             RealEstateFinancing::Bond(debt),
             RealEstateFinancing::Repo(neg_repo),
         ];
-        // At 5% continuous ACT/365F over 1 year:
+        // At 5% continuous ACT/365F over 1 year (forward-starting repo from Jan 2 per Rec 15 Cl. 4):
         // zero-coupon debt PV = 1000 * exp(-0.05) = 951.229424500714 > 0
-        // zero-rate repo PV   = 1000 * (exp(-0.05) - 1) = -48.77057549928599 < 0
-        // Net financing PV is 902.458849001428, while gross liability PV must stay 951.229424500714.
+        // zero-rate repo PV   = 1000 * (exp(-0.05) - exp(-0.05/365)) = -48.633598580111 < 0
+        // Net financing PV is 902.595825920603, while gross liability PV must stay 951.229424500714.
         let net = financing_pv(&equity, &market, as_of).expect("net");
         let gross = gross_liability_pv(&equity, &market, as_of).expect("gross");
-        assert!((net - 902.458_849_001_428).abs() < 1e-6, "got net={net}");
+        assert!((net - 902.595_825_920_603).abs() < 1e-6, "got net={net}");
         assert!(
             (gross - 951.229_424_500_714).abs() < 1e-6,
             "got gross={gross}"

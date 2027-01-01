@@ -146,7 +146,7 @@ pub(crate) fn eur_forward(
         .base_currency(Currency::EUR)
         .quote_currency(quote)
         .maturity(time::macros::date!(2026 - 01 - 05))
-        .contract_rate_opt(Some(rate))
+        .contract_rate(rate)
         .notional(finstack_quant_core::money::Money::from((
             amount,
             Currency::EUR,

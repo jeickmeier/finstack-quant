@@ -346,6 +346,7 @@ mod tests {
         let (mut option, mut market) = fixture();
         let config = &mut option.instrument_pricing_overrides.model_config;
         config.mc_paths = Some(512);
+        config.steps_per_year = Some(252.0);
         config.rough_steps = Some(100);
         config.rough_history_budget = Some(1_000_000_000);
         config.rough_use_parallel = Some(false);

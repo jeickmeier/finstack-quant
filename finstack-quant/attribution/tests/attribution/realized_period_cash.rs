@@ -22,7 +22,7 @@ use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::{
-    Bond, CashflowSpec, FloatingBondParams,
+    CashflowSpec, FloatingBondParams,
 };
 use std::sync::Arc;
 use time::macros::date;
@@ -54,19 +54,23 @@ fn coupon_resetting_and_paying_inside_the_window_uses_the_realized_fixing() {
     let as_of_t0 = date!(2024 - 09 - 30);
     let reset = date!(2024 - 10 - 02);
     let as_of_t1 = date!(2025 - 01 - 03);
-    let mut bond = Bond::floating(FloatingBondParams {
-        id: "FRN-IN-WINDOW".into(),
-        notional: Money::from((1_000_000_i64, Currency::USD)),
-        forward_curve_id: INDEX.into(),
-        spread_bp: 0.into(),
-        issue_date: reset,
-        maturity: date!(2026 - 01 - 02),
-        frequency: Tenor::quarterly(),
-        quote_compounding: Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "USD-OIS".into(),
-    })
-    .unwrap();
+    let mut bond =
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating_with_convention(
+            FloatingBondParams {
+                id: "FRN-IN-WINDOW".into(),
+                notional: Money::from((1_000_000_i64, Currency::USD)),
+                forward_curve_id: INDEX.into(),
+                spread_bp: 0.into(),
+                issue_date: reset,
+                maturity: date!(2026 - 01 - 02),
+                frequency: Tenor::quarterly(),
+                quote_compounding: Compounding::QUARTERLY,
+                day_count: DayCount::Act360,
+                discount_curve_id: "USD-OIS".into(),
+            },
+            finstack_quant_valuations::instruments::fixed_income::BondConvention::UsCorporate,
+        )
+        .unwrap();
     let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
         unreachable!()
     };

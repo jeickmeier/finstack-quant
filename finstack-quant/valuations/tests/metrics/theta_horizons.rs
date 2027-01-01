@@ -43,6 +43,11 @@ const EXPECTED_FAILURES: &[ExpectedFailure] = &[
         &["1M", "6M"],
         "requires an exercise/expiry observation from expiry 2026-05-29 onward",
     ),
+    (
+        "pin/fx_option/gk_eurusd_otm_call_6m",
+        &["6M"],
+        "lists no cashflows and its value on that date leaves the payment out",
+    ),
     // CASHFLOWS-013 §6. The October 30 horizon settles November 3,
     // in the Oct 30–Jan 30 accrual. The coupon pays on Friday Jan 29,
     // before accrual ends. Its cash quotation is outside the supported profile.

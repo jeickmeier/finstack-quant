@@ -27,17 +27,14 @@ use finstack_quant_valuations_core::results::ValuationResult;
 /// using QE discretization. Heston parameters are sourced from the scoped
 /// [`StochasticVolParameters::Heston`](finstack_quant_core::market_data::context::StochasticVolParameters::Heston)
 /// block keyed by `(Heston, underlying_ticker)` in `MarketContext`.
-pub(crate) struct EquityOptionHestonMcPricer {
-    steps_per_year: f64,
-}
+pub(crate) struct EquityOptionHestonMcPricer;
 
 impl EquityOptionHestonMcPricer {
-    /// Create a new Heston MC pricer requiring explicit `mc_paths` and
-    /// `mc_seed_scenario` on the instrument's `model_config`.
+    /// Create a new Heston MC pricer requiring explicit `mc_paths`,
+    /// `steps_per_year`, and `mc_seed_scenario` on the instrument's
+    /// `model_config`.
     pub(crate) fn new() -> Self {
-        Self {
-            steps_per_year: 252.0,
-        }
+        Self
     }
 
     /// Price an equity option using Heston Monte Carlo; returns the full
@@ -77,8 +74,18 @@ impl EquityOptionHestonMcPricer {
                 "Heston MC requires explicit model_config.mc_seed_scenario".into(),
             )
         })?;
+        let steps_per_year = model_cfg.steps_per_year.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Heston MC requires explicit model_config.steps_per_year".into(),
+            )
+        })?;
+        if !steps_per_year.is_finite() || steps_per_year <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Heston MC requires finite positive model_config.steps_per_year, got {steps_per_year}"
+            )));
+        }
         let seed = finstack_quant_models::monte_carlo::seed::derive_seed(&inst.id, scenario);
-        let steps = (t * self.steps_per_year).ceil().max(1.0) as usize;
+        let steps = (t * steps_per_year).ceil().max(1.0) as usize;
         let time_grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(t, steps)?;
         let _ = (num_paths, seed);
         finstack_quant_valuations_core::instruments::pricing::heston_market::validate_stochastic_vol_clock(
@@ -272,6 +279,9 @@ mod tests {
         inst.instrument_pricing_overrides.model_config.mc_paths = Some(10_000);
         inst.instrument_pricing_overrides
             .model_config
+            .steps_per_year = Some(252.0);
+        inst.instrument_pricing_overrides
+            .model_config
             .mc_seed_scenario = Some("base".into());
         inst.discrete_dividends = vec![
             finstack_quant_core::market_data::dividends::DividendEvent::new(
@@ -292,6 +302,23 @@ mod tests {
         assert!(
             error.to_string().contains("heston") && error.to_string().contains("SPX"),
             "unexpected error {error}"
+        );
+    }
+
+    #[test]
+    fn missing_steps_per_year_is_rejected() {
+        let as_of = date(2025, 1, 1);
+        let mut inst = option(date(2025, 12, 31));
+        inst.instrument_pricing_overrides.model_config.mc_paths = Some(10_000);
+        inst.instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".into());
+        let err = EquityOptionHestonMcPricer::new()
+            .price_internal(&inst, &market(as_of), as_of)
+            .expect_err("missing steps_per_year must be rejected");
+        assert!(
+            err.to_string().contains("steps_per_year"),
+            "unexpected error: {err}"
         );
     }
 }

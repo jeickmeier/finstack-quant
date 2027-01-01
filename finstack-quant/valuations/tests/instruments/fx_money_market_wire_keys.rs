@@ -73,13 +73,17 @@ fn retired_repo_special_security_id_and_rate_adjustment_are_rejected() {
 }
 
 #[test]
-fn ndf_contract_rate_is_optional_on_the_wire() {
-    let mut ndf = Ndf::example().expect("example");
-    ndf.contract_rate = None;
-    let json = serde_json::to_value(&ndf).expect("ser");
-    assert!(json.get("contract_rate").is_none());
-    let parsed: Ndf = serde_json::from_value(json).expect("at-market NDF parses");
-    assert_eq!(parsed.contract_rate, None);
+// schema-rejection-test: NDF contract_rate is required on the wire
+fn ndf_contract_rate_is_required_on_the_wire() {
+    let ndf = Ndf::example().expect("example");
+    let mut json = serde_json::to_value(&ndf).expect("ser");
+    json.as_object_mut()
+        .expect("object")
+        .remove("contract_rate");
+    assert!(
+        serde_json::from_value::<Ndf>(json).is_err(),
+        "missing contract_rate must be rejected"
+    );
 }
 
 #[test]

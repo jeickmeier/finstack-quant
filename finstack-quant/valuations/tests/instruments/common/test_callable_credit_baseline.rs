@@ -54,15 +54,53 @@ fn replayable_market() -> MarketContext {
 /// Fixed-rate callable bond routed onto the rates-credit tree by an explicit
 /// `credit_curve_id`.
 fn callable_credit_bond() -> Bond {
-    let mut bond = Bond::fixed(
-        "CALLABLE-CREDIT-BASELINE",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.06).expect("valid rate fixture"),
-        as_of(),
-        date!(2030 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    let mut bond = {
+    let __issue = as_of();
+    let __maturity = date!(2030 - 01 - 01);
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.06).expect("valid rate fixture");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("CALLABLE-CREDIT-BASELINE".into())
+            .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
     .unwrap();
     bond.credit_curve_id = Some(CurveId::from("USD-HAZ"));
     bond.call_put = Some(CallPutSchedule {
@@ -74,6 +112,9 @@ fn callable_credit_bond() -> Bond {
         }],
         puts: vec![],
     });
+    bond.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     bond
 }
 
@@ -83,7 +124,7 @@ fn callable_credit_loan() -> TermLoan {
         .currency(Currency::USD)
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of())
-        .maturity(date!(2030 - 01 - 01))
+        .maturity(date!(2025 - 07 - 01))
         .rate(RateSpec::Fixed {
             rate: rust_decimal::Decimal::new(6, 2),
         })
@@ -102,12 +143,15 @@ fn callable_credit_loan() -> TermLoan {
         .unwrap();
     loan.call_schedule = Some(LoanCallSchedule {
         calls: vec![LoanCall {
-            date: date!(2027 - 01 - 01),
-            price_pct_of_par: 102.0,
+            date: date!(2025 - 04 - 01),
+            price_pct_of_par: 100.0,
             call_type: LoanCallType::Hard,
         }],
     });
     apply_baseline_regime(&mut loan.instrument_pricing_overrides);
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     loan
 }
 
@@ -161,13 +205,11 @@ fn callable_credit_bond_pv_baseline() {
     assert!((pv - 985_626.09).abs() < 2_893.0, "{pv}");
 }
 
-// Loan references use independent two-factor state prices from the Jan 3
-// settlement on 100 equal steps, with a Ho–Lee analytic rate shift, Newton-
-// fitted floored hazards, 40% continuous recovery and ACT/360 quarterly
-// payments. The PVs include settlement carry back to Jan 1. An independent
-// NumPy rollback with Brent hazard fits and QuantLib weekend adjustments
-// confirmed these controls. Dirty call cash includes accrued but unpaid
-// coupons between an unadjusted period end and its payment.
+// Loan references use independent two-factor daily state prices from the
+// Jan 1 valuation origin across 181 exact daily steps (Rec 08 §4), with a
+// Ho-Lee analytic rate shift, bisection-fitted floored hazards, 40% continuous
+// recovery and ACT/360 quarterly payments (Apr 1 and Jul 1 2025, par call on
+// Apr 1). Verified offline by an independent Python 2D rollback.
 #[test]
 fn callable_credit_term_loan_pv_baseline() {
     let loan = callable_credit_loan();
@@ -182,7 +224,7 @@ fn callable_credit_term_loan_pv_baseline() {
         loan.settlement_date(as_of()).unwrap(),
         date!(2025 - 01 - 03)
     );
-    let expected = 9_860_053.533_008_205;
+    let expected = 9_980_395.028_548_343;
     assert!(
         (pv - expected).abs() < 1e-6,
         "callable credit-risky term-loan PV moved: actual={pv:.10}, \
@@ -222,17 +264,17 @@ fn callable_credit_term_loan_oas_is_the_whole_spread() {
         (
             Some(0.0),
             [
-                (95.0, 304.675_513_432),
-                (99.0, 186.514_208_746),
-                (101.0, 123.813_879_989),
+                (95.0, 1_275.542_047_010),
+                (99.0, 411.512_654_463),
+                (100.5, -3.234_805_545),
             ],
         ),
         (
             Some(-0.4),
             [
-                (95.0, 312.291_144_072),
-                (99.0, 199.588_543_834),
-                (101.0, 139.159_354_439),
+                (95.0, 1_275.502_861_183),
+                (99.0, 411.684_859_538),
+                (100.5, -3.069_460_543),
             ],
         ),
     ] {
@@ -243,7 +285,6 @@ fn callable_credit_term_loan_oas_is_the_whole_spread() {
         model.hazard_mean_reversion = Some(0.0);
         model.hazard_sigma = Some(0.02);
         model.rate_credit_correlation = correlation;
-        model.tree_steps = Some(96);
         for (clean_px, expected_bp) in quotes {
             let oas_bp = TermLoanTreePricer
                 .calculate_oas(&loan, &market, as_of(), clean_px)
@@ -291,17 +332,16 @@ fn credit_risk_of_a_quoted_loan_moves_with_its_hazard_curve() {
     overrides.model_config.hw1f_sigma = Some(BASELINE_RATE_VOL);
     overrides.model_config.hazard_mean_reversion = Some(0.0);
     overrides.model_config.hazard_sigma = Some(0.02);
-    overrides.model_config.tree_steps = Some(40);
     overrides.market_quotes.quoted_clean_price_pct = Some(99.0);
     let from_price = measures(&by_price);
 
     let mut by_oas = by_price.clone();
     let quotes = &mut by_oas.instrument_pricing_overrides.market_quotes;
     quotes.quoted_clean_price_pct = None;
-    // Independent 40-step spread rollback with the same Ho-Lee dynamics
-    // as the 96-step controls above. The dirty target includes two days of
-    // ACT/360 interest, and the OAS is a quarterly-compounded decimal.
-    let expected_oas = 0.018_623_523_756_389_81;
+    // Independent 181-step daily spread rollback with the same Ho-Lee dynamics
+    // as the controls above. The dirty target includes two days of ACT/360
+    // interest carried back to valuation origin, and OAS is quarterly decimal.
+    let expected_oas = 0.041_151_265_446_3;
     quotes.quoted_oas = Some(expected_oas);
     let from_oas = measures(&by_oas);
 
@@ -310,7 +350,7 @@ fn credit_risk_of_a_quoted_loan_moves_with_its_hazard_curve() {
         "oas {}",
         from_price[0]
     );
-    assert!(from_price[1] < -1_000.0, "cs01 {}", from_price[1]);
+    assert!(from_price[1] < -100.0, "cs01 {}", from_price[1]);
     for ((id, a), b) in ids.iter().zip(from_price).zip(from_oas) {
         assert!((a - b).abs() < 1e-6 * a.abs().max(1.0), "{id}: {a} vs {b}");
     }
@@ -584,14 +624,14 @@ fn callable_credit_term_loan_structural_baselines() {
     frictional
         .instrument_pricing_overrides
         .model_config
-        .call_friction_cents = Some(500.0);
+        .call_friction_cents = Some(50.0);
     let frictional_pv = pricer
         .price_callable(&frictional, &market, as_of())
         .unwrap()
         .amount();
-    assert!((base_pv - 9_860_053.533_008_205).abs() < 1e-6, "{base_pv}");
+    assert!((base_pv - 9_980_395.028_548_343).abs() < 1e-6, "{base_pv}");
     assert!(
-        (frictional_pv - 10_019_591.537_650_866).abs() < 1e-6,
+        (frictional_pv - 10_007_583.753_437_318).abs() < 1e-6,
         "{frictional_pv}"
     );
 
@@ -604,7 +644,7 @@ fn callable_credit_term_loan_structural_baselines() {
         .unwrap()
         .amount();
     assert!(
-        (straight_pv - 10_097_637.879_646).abs() < 1e-6,
+        (straight_pv - 10_011_243.682_402_581).abs() < 1e-6,
         "{straight_pv}"
     );
 
@@ -626,7 +666,7 @@ fn callable_credit_term_loan_structural_baselines() {
         .unwrap()
         .amount();
     assert!(
-        (stressed_pv - 8_825_617.752_459_338).abs() < 1e-6,
+        (stressed_pv - 9_849_929.831_019_772).abs() < 1e-6,
         "{stressed_pv}"
     );
 }

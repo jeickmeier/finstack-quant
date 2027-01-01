@@ -9,7 +9,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_fixed_income::bond::Bond;
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -72,14 +71,43 @@ fn test_pik_bond() {
         .build(None, None)
         .unwrap();
 
-    let bond = Bond::from_cashflows(
-        "PIK",
-        schedule,
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-        "USD-OIS",
-        None,
-    )
+    let bond = {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = schedule;
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides = match None {
+            Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
+            None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
+        };
+        __overrides.validate()?;
+        finstack_quant_valuations_fixed_income::bond::Bond::builder()
+            .id("PIK".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
     .unwrap();
     let market = create_curve();
     let pv = bond.value(&market, issue).unwrap();
@@ -128,14 +156,43 @@ fn test_step_up_bond() {
         .build(None, None)
         .unwrap();
 
-    let bond = Bond::from_cashflows(
-        "STEPUP",
-        schedule,
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-        "USD-OIS",
-        None,
-    )
+    let bond = {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = schedule;
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides = match None {
+            Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
+            None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
+        };
+        __overrides.validate()?;
+        finstack_quant_valuations_fixed_income::bond::Bond::builder()
+            .id("STEPUP".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
     .unwrap();
     let market = create_curve();
     let pv = bond.value(&market, issue).unwrap();

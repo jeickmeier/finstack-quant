@@ -105,8 +105,9 @@ fn pool_report_field_units_list_every_numeric_field_in_struct_order() {
     assert_eq!(names(&units.stats)[0], "wac");
     assert_eq!(units.stats[0].label, "annual decimal, fixed-rate only");
     assert_eq!(units.stats[1].label, "bp");
-    assert_eq!(units.stats[6].label, "% of current pool balance");
-    assert_eq!(units.stats[7].label, "EUR");
+    assert_eq!(units.stats[4].label, "fraction of current pool balance");
+    assert_eq!(units.stats[7].label, "% of current pool balance");
+    assert_eq!(units.stats[8].label, "EUR");
 }
 
 #[test]
@@ -167,13 +168,18 @@ fn oas_field_units_list_every_oas_result_field_in_struct_order() {
             market_price: 99.5,
             num_paths: 100,
             price_std_error: Some(0.1),
+            residual: 0.0,
+            physical_paths: 200,
+            antithetic: true,
+            compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         };
     let wire = serde_json::to_value(&result).expect("serialize");
     let mut declared: Vec<&str> = wire
         .as_object()
         .expect("object")
-        .keys()
-        .map(String::as_str)
+        .iter()
+        .filter(|(_, value)| value.is_number())
+        .map(|(name, _)| name.as_str())
         .collect();
     declared.sort_unstable();
     let units = tranche_solve_field_units();
@@ -236,7 +242,8 @@ fn equity_units_name_every_numeric_field_of_the_result() {
         invested: 0.0,
         irr: Some(0.0),
         moic: Some(0.0),
-        nav_pct: 0.0,
+        nav: finstack_quant_core::money::Money::zero(Currency::EUR),
+        nav_pct: Some(0.0),
         cash_on_cash: Vec::new(),
     };
     let mut declared: Vec<String> = serde_json::to_value(&metrics)
@@ -244,7 +251,7 @@ fn equity_units_name_every_numeric_field_of_the_result() {
         .as_object()
         .expect("object")
         .iter()
-        .filter(|(_, field)| field.is_number() || field.is_array())
+        .filter(|(_, field)| field.is_number() || field.is_array() || field.is_object())
         .map(|(name, _)| name.clone())
         .collect();
     declared.sort_unstable();
@@ -267,7 +274,7 @@ fn equity_units_name_every_numeric_field_of_the_result() {
     assert_eq!(units["invested"]["label"], "EUR");
     assert_eq!(
         units["purchase_price"]["label"],
-        "% of current balance; omitted means par"
+        "% of current balance; explicit"
     );
 }
 

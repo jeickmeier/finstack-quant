@@ -19,15 +19,19 @@ fn test_date(year: i32, month: u8, day: u8) -> Date {
 
 fn create_test_repo() -> Repo {
     let collateral = CollateralSpec::new("BOND_ABC", 1000.0, "BOND_ABC_PRICE");
-    Repo::term(
-        "REPO_001",
-        Money::from((1000000_i64, Currency::USD)),
+    Repo::term(crate::repo::TermRepoParams {
+        id: "REPO_001".into(),
+        cash_amount: Money::from((1000000_i64, Currency::USD)),
         collateral,
-        0.05,
-        test_date(2025, 1, 15),
-        test_date(2025, 4, 15),
-        finstack_quant_core::types::CurveId::from("USD-OIS"),
-    )
+        repo_rate: 0.05,
+        start_date: test_date(2025, 1, 15),
+        maturity: test_date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: finstack_quant_core::types::CurveId::from("USD-OIS"),
+    })
     .expect("test repo construction")
 }
 

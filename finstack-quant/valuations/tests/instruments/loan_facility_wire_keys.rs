@@ -121,7 +121,7 @@ fn checks() -> Vec<Check> {
             "term_loan",
             vec![(
                 s("covenants"),
-                json!({"margin_steps": [{"date": "2025-06-01", "delta_bp": "125"}], "pik_toggles": [], "cash_sweeps": [], "draw_stop_dates": []}),
+                json!({"margin_steps": [{"date": "2025-07-01", "delta_bp": "125"}], "pik_toggles": [], "cash_sweeps": [], "draw_stop_dates": []}),
             )],
             PvReference::Usd(1_424_178.973_550_818_6),
         ),
@@ -329,7 +329,7 @@ fn term_loan_makewhole_prices_in_the_money_on_tree() {
             ),
             (
                 s("instrument_pricing_overrides"),
-                json!({"model_config": {"hw1f_sigma": 0.0}}),
+                json!({"model_config": {"hw1f_sigma": 0.0, "substeps_per_day": 1}}),
             ),
         ],
     );

@@ -122,6 +122,7 @@ fn touch(market_as_of: Date, barrier: f64, direction: BarrierDirection) -> FxTou
     option.payout_amount = Money::new(1_000_000.0, Currency::USD).expect("payout");
     option.monitoring_start_date = Some(market_as_of);
     option.expiry = market_as_of + time::Duration::days(91);
+    option.payment_date = option.expiry;
     option.vol_surface_id = CurveId::new("EURUSD-BARRIER-VOL-QL");
     option
         .instrument_pricing_overrides

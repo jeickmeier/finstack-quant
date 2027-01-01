@@ -1135,18 +1135,34 @@ fn fixed_bond(
     maturity: finstack_quant_core::dates::Date,
     curve: &str,
 ) -> finstack_quant_statements::types::FinancialStatementInstrument {
-    use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
+    use finstack_quant_core::types::{CurveId, InstrumentId};
     finstack_quant_statements::types::FinancialStatementInstrument::Bond(
-        finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
-            InstrumentId::new(id),
-            notional,
-            Rate::from_decimal(coupon_rate).expect("valid coupon"),
-            issue,
-            maturity,
-            finstack_quant_core::dates::StubKind::ShortFront,
-            CurveId::new(curve),
-        )
-        .expect("valid bond"),
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id(InstrumentId::new(id))
+            .notional(notional)
+            .issue_date(issue)
+            .maturity(maturity)
+            .cashflow_spec(
+                finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
+                    coupon_rate,
+                    finstack_quant_core::dates::Tenor::semi_annual(),
+                    finstack_quant_core::dates::DayCount::Thirty360,
+                )
+                .expect("valid cashflow spec"),
+            )
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id(CurveId::new(curve))
+            .settlement_convention(
+                finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                    settlement_days: 1,
+                    settlement_calendar_id: None,
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: Some("usny".into()),
+                },
+            )
+            .build()
+            .expect("valid bond"),
     )
 }
 

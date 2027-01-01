@@ -75,7 +75,7 @@ fn crude_forward() -> Arc<dyn Instrument> {
     let mut forward = CommodityForward::example().unwrap();
     forward.forward_curve_id = "WTI".into();
     forward.quantity = 100_000.0;
-    forward.contract_price = Some(3.0);
+    forward.contract_price = 3.0;
     Arc::new(forward)
 }
 

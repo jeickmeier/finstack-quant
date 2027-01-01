@@ -299,14 +299,41 @@ mod period_flow_waterfall_integration {
         let market_ctx = MarketContext::new();
         let opening = Money::from((1_000_000_i64, Currency::USD));
         let bond =
-            finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
-                "TL-1",
-                instrument,
-                finstack_quant_core::dates::DayCount::Act365F,
-                finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-                "USD-OIS",
-                None,
-            )
+            {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = instrument;
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides =
+            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default();
+        __overrides.validate()?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("TL-1".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
             .expect("validated dated debt");
         let (breakdown, _, _) =
             calculate_period_flows(&bond, &period, opening, &market_ctx, issue, None)
@@ -392,53 +419,91 @@ mod period_flow_waterfall_integration {
 
         // Real forward-funded USD debt. The first coupon pays in Q4.
         use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
-        use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-        let bond = Bond::fixed(
-            InstrumentId::new("DDTL-1"),
-            Money::from((1_000_000_i64, Currency::USD)),
-            Rate::from_decimal(0.08).expect("coupon"),
-            issue,
-            time::macros::date!(2027 - 10 - 01),
-            finstack_quant_core::dates::StubKind::ShortFront,
-            CurveId::new("USD-OIS"),
-        )
-        .expect("valid bond")
-        .with_custom_cashflows(schedule(
-            vec![
+
+        let bond = {
+    let __issue = issue;
+    let __maturity = time::macros::date!(2027 - 10 - 01);
+    let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.08).expect("coupon");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
                 {
-                    let cash =
-                        Money::new(-1_000_000.0, Currency::USD).expect("valid money fixture");
-                    CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal(Money::from((1_000_000_i64, Currency::USD)), issue)
-                        .build()
-                        .expect("valid cashflow")
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
                 },
-                CashFlowParams::new(
-                    Date::from_calendar_date(2025, Month::November, 15).expect("valid date"),
-                    None,
-                    Money::new(20_000.0, Currency::USD).expect("valid money fixture"),
-                    CFKind::Fixed,
-                    0.25,
-                    Some(0.08),
-                )
-                .with_accrual(
-                    finstack_quant_core::cashflow::CashFlowAccrual::new(
-                        issue,
-                        time::macros::date!(2025 - 11 - 15),
-                        DayCount::Act365F,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id(InstrumentId::new("DDTL-1"))
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .custom_cashflows_opt(Some(schedule(
+                vec![
+                    {
+                        let cash =
+                            Money::new(-1_000_000.0, Currency::USD).expect("valid money fixture");
+                        CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
+                            .with_principal(Money::from((1_000_000_i64, Currency::USD)), issue)
+                            .build()
+                            .expect("valid cashflow")
+                    },
+                    CashFlowParams::new(
+                        Date::from_calendar_date(2025, Month::November, 15).expect("valid date"),
                         None,
-                        Default::default(),
+                        Money::new(20_000.0, Currency::USD).expect("valid money fixture"),
+                        CFKind::Fixed,
+                        0.25,
+                        Some(0.08),
                     )
-                    .expect("original coupon period"),
-                )
-                .build()
-                .expect("valid cashflow"),
-            ],
-            // The dated draw establishes the principal; an opening notional
-            // that also held it would double the schedule's balance.
-            0.0,
-            issue,
-        ));
+                    .with_accrual(
+                        finstack_quant_core::cashflow::CashFlowAccrual::new(
+                            issue,
+                            time::macros::date!(2025 - 11 - 15),
+                            DayCount::Act365F,
+                            None,
+                            Default::default(),
+                        )
+                        .expect("original coupon period"),
+                    )
+                    .build()
+                    .expect("valid cashflow"),
+                ],
+                // The dated draw establishes the principal; an opening notional
+                // that also held it would double the schedule's balance.
+                0.0,
+                issue,
+            )))
+            .build()
+    })
+}
+        .expect("valid bond");
         let cashflows = crate::support::bond_flows([("DDTL-1", bond)], "2025Q1..2025Q4", as_of);
         let q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
         let q2 = PeriodId::quarter(2025, 2).expect("valid period fixture");

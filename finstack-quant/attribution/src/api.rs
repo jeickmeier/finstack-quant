@@ -213,12 +213,6 @@ pub fn attribute_pnl(
     if let Some(model) = request.credit_factor_model {
         model.validate()?;
     }
-    // Methods hold the opening instrument and restate it at the closing date.
-    let instrument = pnl_support::recorded_instrument(request.instrument, request.as_of_t0);
-    let request = &AttributionRequest {
-        instrument: &instrument,
-        ..*request
-    };
     let mut attribution = match method {
         AttributionMethod::Parallel => parallel::attribute_pnl_parallel(request)?,
         AttributionMethod::Waterfall(order) => {

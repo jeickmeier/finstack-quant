@@ -469,7 +469,7 @@ impl HeldBond {
         let cached_bond = bond
             .custom_cashflows
             .is_none()
-            .then(|| bond.clone().with_custom_cashflows(schedule));
+            .then(|| bond.clone().with_cached_schedule(schedule));
         let flow_bond = cached_bond.as_ref().unwrap_or(bond);
         let dirty = match settlement_dirty_from_quote_overrides(
             bond,
@@ -589,7 +589,6 @@ mod tests {
     /// CF = 0.9633 -> raw clean invoice 97,097.6296875, rounded 97,097.63.
     #[test]
     fn delivery_invoice_reproduces_cbot_rule_example() {
-        use crate::bond::Bond;
         use crate::bond_future::{BondFuture, DeliverableBond};
         use finstack_quant_core::currency::Currency;
         use finstack_quant_core::market_data::context::MarketContext;
@@ -597,15 +596,67 @@ mod tests {
         use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
         use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
 
-        let bond = Bond::with_convention(
-            "TEST-NOTE",
-            Money::from((100_000_i64, Currency::USD)),
-            Rate::from_percent(4.0).expect("rate"),
-            date!(2023 - 01 - 15),
-            date!(2033 - 01 - 15),
-            crate::BondConvention::UsTreasury,
-            "USD-TREASURY",
-        )
+        let bond = {
+            let __issue = date!(2023 - 01 - 15);
+            let __maturity = date!(2033 - 01 - 15);
+            let __conv: crate::BondConvention = crate::BondConvention::UsTreasury;
+            let __rate: finstack_quant_core::types::Rate = Rate::from_percent(4.0).expect("rate");
+            finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(
+                |__dec_rate| {
+                    let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                        finstack_quant_cashflows::builder::ScheduleParamsInput {
+                            frequency: __conv.frequency(),
+                            day_count: __conv.day_count(),
+                            business_day_convention: __conv.business_day_convention(),
+                            calendar_id: Some(
+                                __conv
+                                    .calendar_id()
+                                    .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                                    .into(),
+                            ),
+                            stub: __conv.stub_convention(),
+                            grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue)
+                                == __issue
+                                && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                                    == __maturity
+                            {
+                                finstack_quant_core::dates::GridMode::EndOfMonth
+                            } else {
+                                finstack_quant_core::dates::GridMode::Natural
+                            },
+                            payment_lag_days: 0,
+                            adjust_accrual_dates: false,
+                        },
+                    )?;
+                    crate::bond::Bond::builder()
+                        .id("TEST-NOTE".into())
+                        .notional(Money::from((100_000_i64, Currency::USD)))
+                        .issue_date(__issue)
+                        .maturity(__maturity)
+                        .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                            finstack_quant_cashflows::builder::FixedCouponSpec {
+                                coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                                rate: __dec_rate,
+                                schedule: __schedule,
+                            },
+                        ))
+                        .quote_compounding(__conv.quote_compounding())
+                        .discount_curve_id("USD-TREASURY".into())
+                        .settlement_convention(crate::bond::BondSettlementConvention {
+                            settlement_days: __conv.settlement_days(),
+                            settlement_calendar_id: match __conv {
+                                crate::BondConvention::UsTreasury
+                                | crate::BondConvention::UsAgency => Some("ficc_gsd".into()),
+                                _ => None,
+                            },
+                            ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                            ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
+                            ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                        })
+                        .build()
+                },
+            )
+        }
         .expect("bond");
         let future = BondFuture::builder()
             .id(InstrumentId::new("TYH5"))

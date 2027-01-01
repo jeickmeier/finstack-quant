@@ -238,15 +238,53 @@ fn b11_icma_annuity_retains_regular_grid_for_back_stub() {
 fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
     use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     let start = date!(2024 - 02 - 29);
-    let mut bond = Bond::fixed(
-        "ICMA-RISK",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.04).expect("rate"),
-        start,
-        date!(2025 - 02 - 28),
-        StubKind::None,
-        "FLAT",
-    )
+    let mut bond = {
+    let __issue = start;
+    let __maturity = date!(2025 - 02 - 28);
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.04).expect("rate");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: StubKind::None,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("ICMA-RISK".into())
+            .notional(Money::from((100_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("FLAT".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
     .expect("bond");
     bond.settlement_convention = None;
     if let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
@@ -326,21 +364,23 @@ fn b12_dm_inversion_applies_settlement_once() {
     use finstack_quant_valuations::metrics::{MetricCalculator, MetricContext};
     use std::sync::Arc;
     let as_of = date!(2025 - 01 - 01);
-    let mut bond = Bond::floating(
-        finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
-            id: "DM-SETTLEMENT".into(),
-            notional: Money::from((1_000_000_i64, Currency::USD)),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp: 150.into(),
-            issue_date: date!(2025 - 01 - 03),
-            maturity: date!(2028 - 01 - 03),
-            frequency: Tenor::quarterly(),
-            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-            day_count: DayCount::Act360,
-            discount_curve_id: "USD-OIS".into(),
-        },
-    )
-    .expect("bond");
+    let mut bond =
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating_with_convention(
+            finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
+                id: "DM-SETTLEMENT".into(),
+                notional: Money::from((1_000_000_i64, Currency::USD)),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: 150.into(),
+                issue_date: date!(2025 - 01 - 03),
+                maturity: date!(2028 - 01 - 03),
+                frequency: Tenor::quarterly(),
+                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+                day_count: DayCount::Act360,
+                discount_curve_id: "USD-OIS".into(),
+            },
+            finstack_quant_valuations::instruments::fixed_income::BondConvention::UsCorporate,
+        )
+        .expect("bond");
     assert!(bond.settlement_convention.is_some());
     if let finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Floating(
         spec,
@@ -611,8 +651,9 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
                 .secondary_axis(VolSurfaceAxis::Strike)
                 .quote_type(VolQuoteType::Normal)
                 .interpolation_mode(VolInterpolationMode::Vol)
-                .expiries(&[1.0])
+                .expiries(&[0.5, 1.5])
                 .secondary_values(&[0.02])
+                .row(&[0.008])
                 .row(&[0.008])
                 .build()
                 .expect("surface"),
@@ -763,21 +804,27 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
         .price_with_metrics(
             &market,
             as_of,
-            &[
-                MetricId::Delta,
-                MetricId::Gamma,
-                MetricId::Vega,
-                MetricId::ImpliedVol,
-            ],
+            &[MetricId::Delta, MetricId::Gamma, MetricId::Vega],
             PricingOptions::default(),
         )
-        .expect("shifted Greeks and inversion");
+        .expect("shifted Greeks");
     // Offline Black derivatives under the 3% displacement, in USD
     // per unit forward and per 0.01 volatility respectively.
     assert!((risk.get_measures()["delta"] - 2_842_964.939_759_673_6).abs() < 1e-7);
     assert!((risk.get_measures()["gamma"] - 129_946_407.146_977_9).abs() < 1e-5);
     assert!((risk.get_measures()["vega"] - 990.621_328_138_192_7).abs() < 1e-7);
-    assert!((risk.get_measures()["implied_vol"] - 0.3).abs() < 1e-9);
+    let iv_controls =
+        finstack_quant_models::closed_form::IvControls::new(20.0, 1e-12, 100, 1e-9, 1e-9)
+            .expect("iv controls");
+    let solved_iv = option
+        .implied_vol(
+            &market,
+            as_of,
+            Money::new(30_809.633_680_686_657, Currency::USD).expect("target premium"),
+            &iv_controls,
+        )
+        .expect("shifted implied vol");
+    assert!((solved_iv - 0.3).abs() < 1e-9);
     assert!(option.price_black(&market, f64::NAN, as_of).is_err());
 }
 
@@ -1068,15 +1115,53 @@ fn b13_unpaid_principal_remains_exposed_to_credit_recovery() {
     use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     let issue = date!(2024 - 03 - 01);
     let maturity = date!(2025 - 03 - 01); // Saturday; paid on Monday March 3.
-    let mut bond = Bond::fixed(
-        "UNPAID",
-        Money::from((100_i64, Currency::USD)),
-        Rate::from_decimal(0.05).expect("rate"),
-        issue,
-        maturity,
-        StubKind::None,
-        "D",
-    )
+    let mut bond = {
+    let __issue = issue;
+    let __maturity = maturity;
+    let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.05).expect("rate");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: StubKind::None,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id("UNPAID".into())
+            .notional(Money::from((100_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("D".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
     .expect("bond");
     bond.settlement_convention = None;
     bond.credit_curve_id = Some("H".into());

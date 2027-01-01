@@ -162,11 +162,17 @@ impl<'a> HorizonWindow<'a> {
         if self.as_of_t1 <= self.as_of_t0 || !(hold.observations || hold.volatility) {
             return Ok(None);
         }
-        instrument.horizon_observed_state(
+        let restated = if hold.observations {
+            instrument.recorded_at(self.as_of_t0)
+        } else {
+            None
+        };
+        let base = restated.as_deref().unwrap_or(instrument);
+        base.horizon_observed_state(
             self.opening,
             self.as_of_t0,
             self.as_of_t1,
-            instrument.default_model(),
+            base.default_model(),
             hold,
         )
     }

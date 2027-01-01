@@ -233,6 +233,9 @@ fn test_all_quote_types_instrument_construction() {
                 )
                 .discount_curve_id("USD-OIS".into())
                 .day_count(DayCount::Act365F)
+                .business_day_convention(
+                    finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                )
                 .side(PayReceive::Pay)
                 .build()
                 .expect("inflation swap build");

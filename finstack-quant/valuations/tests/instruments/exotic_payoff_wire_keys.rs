@@ -234,6 +234,7 @@ fn lookback(lookback_type: LookbackType, expiry: Date, monitoring: Monitoring) -
             LookbackType::FloatingStrike => None,
         })
         .option_type(OptionType::Call)
+        .position(finstack_quant_valuations::instruments::Position::Long)
         .lookback_type(lookback_type)
         .expiry(expiry)
         .quantity(1.0)

@@ -166,6 +166,16 @@ impl MetricId {
     /// the instrument's quote compounding (semiannual on an agency MBS)
     pub const Oas: Self = Self(Cow::Borrowed("oas"));
 
+    /// Implied hazard spread: constant additive annual intensity shift on the
+    /// issuer's hazard curve (in the curve's native clock) that reproduces the
+    /// quoted price while recomputing survival, recovery, and conditional drift.
+    ///
+    /// Distinct from [`Self::Oas`], which solves a cash-only spread over the
+    /// risk-free curve without reading an issuer hazard curve or recovery.
+    ///
+    /// Units: decimal annual intensity shift (`0.01` = 100 bp).
+    pub const ImpliedHazardSpread: Self = Self(Cow::Borrowed("implied_hazard_spread"));
+
     /// Embedded option value for callable/putable bonds (in currency units)
     ///
     /// For callable bonds: P_callable - P_straight (negative holder value)

@@ -226,15 +226,54 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
     let as_of_t0 = date!(2025 - 01 - 01);
     let as_of_t1 = date!(2025 - 01 - 31);
     let bond = |id: &str, coupon: f64| -> Result<Bond> {
-        Ok(Bond::fixed(
-            id,
-            Money::from((1_000_000_i64, Currency::USD)),
-            finstack_quant_core::types::Rate::from_decimal(coupon).expect("valid rate"),
-            date!(2024 - 12 - 09),
-            date!(2025 - 12 - 09),
-            finstack_quant_core::dates::StubKind::ShortFront,
-            "USD-OIS",
-        )?)
+        Ok({
+            let __issue = date!(2024 - 12 - 09);
+            let __maturity = date!(2025 - 12 - 09);
+            let __rate: finstack_quant_core::types::Rate =
+                finstack_quant_core::types::Rate::from_decimal(coupon).expect("valid rate");
+            finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id((id).into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+        }?)
     };
     let legs = [bond("LEG-A", 0.05)?, bond("LEG-B", 0.03)?];
     let market = |base, rate: f64| -> Result<MarketContext> {
@@ -1141,7 +1180,7 @@ fn composite_attribution_forwards_simulated_closing_on_time_roll_scenario() -> R
     forward_a.id = "WTI-1".into();
     forward_a.maturity = delivery;
     forward_a.spot_id = Some("CLS".into());
-    forward_a.contract_price = Some(65.0);
+    forward_a.contract_price = 65.0;
     forward_a.settlement_days = Some(0);
 
     let mut forward_b = forward_a.clone();

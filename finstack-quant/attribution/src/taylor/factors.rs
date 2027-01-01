@@ -776,8 +776,9 @@ pub(super) fn compute_theta_factor(
     let pv_t0_at_t1 = horizon.pv;
     let pv_diff = pv_t0_at_t1.amount() - pv_t0.amount();
 
+    let opening = crate::pnl_support::recorded_instrument(instrument, as_of_t0);
     let cash = collect_period_cash(
-        instrument.as_ref(),
+        opening.as_ref(),
         market_t0,
         as_of_t0,
         as_of_t1,

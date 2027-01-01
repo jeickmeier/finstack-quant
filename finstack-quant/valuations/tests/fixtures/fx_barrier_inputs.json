@@ -26,6 +26,11 @@
           "currency": "EUR"
         },
         "option_type": "call",
+        "position": "long",
+        "spot_basis": {
+          "type": "cash"
+        },
+        "payment_date": "2026-07-30",
         "quote_currency": "USD",
         "rebate": null,
         "strike": 1.1,

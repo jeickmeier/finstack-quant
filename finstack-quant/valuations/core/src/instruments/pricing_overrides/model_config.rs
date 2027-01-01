@@ -420,6 +420,13 @@ pub struct ModelConfig {
     /// tests, benchmarks, and controlled revaluation, not as a market quote.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mc_paths: Option<usize>,
+    /// Explicit Monte Carlo time discretization density (steps per year) for
+    /// stochastic-volatility Monte Carlo pricers such as Heston QE.
+    ///
+    /// Must be finite and strictly positive when supplied. Required explicitly
+    /// by `EquityOption` Heston Monte Carlo (no implicit `252.0` default).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps_per_year: Option<f64>,
     /// Positive count of uniform base intervals for live rough equity Monte Carlo.
     /// Rough Bergomi adds interior strip ends before checking the history budget.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -567,6 +574,13 @@ impl ModelConfig {
             return Err(finstack_quant_core::Error::Validation(
                 "mc_paths must be greater than zero".to_string(),
             ));
+        }
+        if let Some(steps_per_year) = self.steps_per_year
+            && (!steps_per_year.is_finite() || steps_per_year <= 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "steps_per_year must be finite and positive, got {steps_per_year}"
+            )));
         }
         if let Some(target) = self.mc_target_ci_half_width
             && (!target.is_finite() || target <= 0.0)

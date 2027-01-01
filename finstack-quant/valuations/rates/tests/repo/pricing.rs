@@ -124,15 +124,19 @@ fn test_daycount_360_vs_365_difference() {
 fn test_zero_rate_interest() {
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "ZERO_RATE",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "ZERO_RATE".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.0,
-        date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+        repo_rate: 0.0,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     let interest = repo.interest_amount().unwrap();
@@ -149,15 +153,20 @@ fn test_zero_rate_interest() {
 fn test_high_rate_interest() {
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "HIGH_RATE",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        collateral,
-        0.25, // 25% annual rate
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+    id: "HIGH_RATE".into(),
+    cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    collateral,
+    repo_rate: 0.25,
+    start_date: // 25% annual rate
         date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+    maturity: date(2025, 4, 15),
+    haircut: 0.02,
+    day_count: finstack_quant_core::dates::DayCount::Act360,
+    business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+    calendar_id: "usny".into(),
+    discount_curve_id: "USD-OIS".into(),
+})
     .expect("Repo construction should succeed");
 
     let interest = repo.interest_amount().unwrap();
@@ -170,15 +179,19 @@ fn test_high_rate_interest() {
 fn test_total_repayment() {
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "REPAYMENT",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "REPAYMENT".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     let total = repo.total_repayment().unwrap();
@@ -199,15 +212,19 @@ fn test_pv_before_start() {
     let context = create_standard_market_context();
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "PV_BEFORE_START",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "PV_BEFORE_START".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     let valuation_date = date(2025, 1, 10); // Before start
@@ -223,15 +240,19 @@ fn test_pv_at_start() {
     let context = create_standard_market_context();
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "PV_AT_START",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "PV_AT_START".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     let pv = repo.value(&context, date(2025, 1, 15)).unwrap();
@@ -245,15 +266,19 @@ fn test_pv_mid_term() {
     let context = create_standard_market_context();
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "PV_MID",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "PV_MID".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     let mid_date = date(2025, 3, 1); // Mid-term
@@ -269,15 +294,19 @@ fn test_pv_at_maturity() {
     let context = create_standard_market_context();
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "PV_AT_MAT",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "PV_AT_MAT".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     let pv = repo.value(&context, date(2025, 4, 15)).unwrap();
@@ -354,26 +383,35 @@ fn test_special_collateral_uses_contractual_repo_rate_without_overlay() {
     let general_collateral = treasury_collateral();
     let special_collateral = special_collateral();
 
-    let repo_general = Repo::term(
-        "GENERAL",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        general_collateral,
-        0.05,
-        date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+    let repo_general = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "GENERAL".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+        collateral: general_collateral,
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
-    let repo_special = Repo::term(
-        "SPECIAL",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        special_collateral,
-        0.045, // Special basis already resolved into final contractual rate (Rec 15 Cl. 1)
+    let repo_special = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+    id: "SPECIAL".into(),
+    cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    collateral: special_collateral,
+    repo_rate: 0.045,
+    start_date: // Special basis already resolved into final contractual rate (Rec 15 Cl. 1)
         date(2025, 1, 15),
-        date(2025, 4, 15),
-        "USD-OIS",
-    )
+    maturity: date(2025, 4, 15),
+    haircut: 0.02,
+    day_count: finstack_quant_core::dates::DayCount::Act360,
+    business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+    calendar_id: "usny".into(),
+    discount_curve_id: "USD-OIS".into(),
+})
     .expect("Repo construction should succeed");
 
     let interest_general = repo_general.interest_amount().unwrap();
@@ -398,15 +436,18 @@ fn test_special_collateral_uses_contractual_repo_rate_without_overlay() {
 fn test_overnight_repo_minimal_interest() {
     let collateral = treasury_collateral();
 
-    let repo = Repo::overnight(
-        "OVERNIGHT",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::overnight(finstack_quant_valuations_rates::repo::OvernightRepoParams {
+        id: "OVERNIGHT".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date(2025, 1, 15),
-        "usny",    // Calendar ID for business day adjustment
-        "USD-OIS", // Discount curve ID
-    )
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .unwrap();
 
     let interest = repo.interest_amount().unwrap();
@@ -419,15 +460,23 @@ fn test_overnight_repo_minimal_interest() {
 fn test_long_term_repo_interest() {
     let collateral = treasury_collateral();
 
-    let repo = Repo::term(
-        "LONG_TERM",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "LONG_TERM".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date(2025, 1, 1),
-        date(2026, 1, 1), // 1 year (365 days)
-        "USD-OIS",
-    )
+        repo_rate: 0.05,
+        start_date: date(2025, 1, 1),
+        maturity: date(2026, 1, 1),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: (
+            // 1 year (365 days)
+            "USD-OIS"
+        )
+        .into(),
+    })
     .expect("Repo construction should succeed");
 
     let interest = repo.interest_amount().unwrap();

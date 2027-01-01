@@ -276,9 +276,11 @@ impl ListedFutureTerms {
 
     /// Variation-margin P&L for the lifecycle-appropriate mark.
     ///
-    /// Returns `0.0` once `as_of` is past `settlement_date`; otherwise
-    /// resolves the mark via [`Self::resolve_mark`] and applies
-    /// [`Self::mark_to_market`].
+    /// Resolves the mark via [`Self::resolve_mark`] (live quote or model mark
+    /// through `last_trading_date`; required official `settlement_price` after
+    /// `last_trading_date` without invoking `model_mark`) and applies
+    /// [`Self::mark_to_market`]. Does not return a date-only zero past
+    /// `settlement_date`.
     ///
     /// # Arguments
     ///
@@ -295,9 +297,6 @@ impl ListedFutureTerms {
         F: FnOnce() -> finstack_quant_core::Result<f64>,
     {
         self.validate()?;
-        if as_of > self.settlement_date {
-            return Ok(0.0);
-        }
         self.mark_to_market(self.resolve_mark(instrument_id, as_of, model_mark)?)
     }
 
@@ -407,15 +406,27 @@ mod tests {
             terms
                 .npv_from_model_price("TEST", date!(2026 - 07 - 05), || Ok(100.0))
                 .is_err(),
-            "post-settlement zero branch must validate terms first"
+            "post-settlement path must validate terms first"
         );
-        // Valid terms return 0.0 after settlement.
+        // Valid terms without an official settlement_price must error after
+        // settlement_date (no date-only zero and no model_mark call; Rec 01 §5).
         terms.contracts = 1.0;
+        let err = terms
+            .npv_from_model_price("TEST", date!(2026 - 07 - 05), || {
+                panic!("model_mark must not run after last_trading_date")
+            })
+            .expect_err("missing settlement_price after settlement must error");
+        assert!(err.to_string().contains("requires settlement_price"));
+        // With an official settlement_price, post-settlement mark-to-market uses
+        // the fixed final mark without invoking model_mark.
+        terms.settlement_price = Some(92.0);
         assert_eq!(
             terms
-                .npv_from_model_price("TEST", date!(2026 - 07 - 05), || Ok(100.0))
-                .expect("post-settlement zero"),
-            0.0
+                .npv_from_model_price("TEST", date!(2026 - 07 - 05), || {
+                    panic!("model_mark must not run when settlement_price is authoritative")
+                })
+                .expect("post-settlement fixed final mark"),
+            20.0
         );
         // Wire JSON omitting `settlement` must fail deserialization.
         let mut value = serde_json::to_value(&terms).expect("serialize");

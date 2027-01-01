@@ -212,7 +212,7 @@ fn m19_real_duration_requires_the_same_clean_quote_as_real_yield() {
         .market_quotes
         .quoted_clean_price_pct = None;
     let error = bond
-        .real_duration(date!(2025 - 01 - 15), 1.0)
+        .real_duration(date!(2025 - 01 - 15))
         .expect_err("real duration needs the clean quote");
     assert!(
         error
@@ -271,25 +271,29 @@ fn m21_uk_inflation_uses_a_registered_london_calendar() {
 }
 
 #[test]
-fn m23_repo_conveniences_reject_currencies_without_explicit_defaults() {
+fn m23_repo_conveniences_require_explicit_conventions_for_any_currency() {
     use finstack_quant_valuations::instruments::rates::repo::CollateralSpec;
     let collateral = CollateralSpec::new("GILT", 100.0, "GILT-PRICE");
     let as_of = date!(2025 - 01 - 15);
-    assert!(
-        Repo::term(
-            "GBP-REPO",
-            Money::from((100_000_i64, Currency::GBP)),
-            collateral.clone(),
-            0.05,
-            as_of,
-            date!(2025 - 01 - 22),
-            "GBP-OIS"
-        )
-        .is_err()
-    );
-    // Explicit contract terms remain available for the unsupported preset.
-    let repo = Repo::builder()
-        .id("GBP-EXPLICIT".into())
+    let term_repo = Repo::term(
+        finstack_quant_valuations::instruments::rates::repo::TermRepoParams {
+            id: "GBP-REPO".into(),
+            cash_amount: Money::from((100_000_i64, Currency::GBP)),
+            collateral: collateral.clone(),
+            repo_rate: 0.05,
+            start_date: as_of,
+            maturity: date!(2025 - 01 - 22),
+            haircut: 0.02,
+            day_count: DayCount::Act365F,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "gblo".into(),
+            discount_curve_id: "GBP-OIS".into(),
+        },
+    )
+    .expect("explicit GBP term repo should succeed without hidden currency defaults");
+    // Explicit contract terms via the builder match the explicit TermRepoParams helper.
+    let builder_repo = Repo::builder()
+        .id("GBP-REPO".into())
         .cash_amount(Money::from((100_000_i64, Currency::GBP)))
         .collateral(collateral)
         .repo_rate(Decimal::new(5, 2))
@@ -300,8 +304,11 @@ fn m23_repo_conveniences_reject_currencies_without_explicit_defaults() {
         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Following)
         .discount_curve_id("GBP-OIS".into())
         .calendar_id_opt(Some("gblo".into()))
-        .build();
-    assert!(repo.is_ok(), "{repo:?}");
+        .build()
+        .expect("builder GBP repo");
+    assert_eq!(term_repo.day_count, builder_repo.day_count);
+    assert_eq!(term_repo.calendar_id, builder_repo.calendar_id);
+    assert_eq!(term_repo.haircut, builder_repo.haircut);
 }
 
 #[test]

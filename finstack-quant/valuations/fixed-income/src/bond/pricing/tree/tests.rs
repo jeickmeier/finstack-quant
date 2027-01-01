@@ -696,18 +696,21 @@ fn bond_bdt_tree_reads_bdt_sigma() {
 fn risk_free_callable_frn(maturity: Date) -> Bond {
     let issue = Date::from_calendar_date(2025, Month::January, 15).expect("Valid test date");
     let call_date = Date::from_calendar_date(2027, Month::January, 15).expect("Valid test date");
-    let mut bond = Bond::floating(crate::bond::FloatingBondParams {
-        id: "RISK_FREE_CALLABLE_FRN".into(),
-        notional: Money::from((1000_i64, finstack_quant_core::currency::Currency::USD)),
-        forward_curve_id: "USD-SOFR-3M".into(),
-        spread_bp: 200.into(),
-        issue_date: issue,
-        maturity,
-        frequency: finstack_quant_core::dates::Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: finstack_quant_core::dates::DayCount::Act360,
-        discount_curve_id: "USD-OIS".into(),
-    })
+    let mut bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "RISK_FREE_CALLABLE_FRN".into(),
+            notional: Money::from((1000_i64, finstack_quant_core::currency::Currency::USD)),
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 200.into(),
+            issue_date: issue,
+            maturity,
+            frequency: finstack_quant_core::dates::Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+        crate::BondConvention::UsCorporate,
+    )
     .expect("floating bond builds");
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {

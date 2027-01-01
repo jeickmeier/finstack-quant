@@ -67,6 +67,7 @@ fn ng_swaption() -> (CommoditySwaption, MarketContext, Date) {
         .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
     (swaption, market, as_of)

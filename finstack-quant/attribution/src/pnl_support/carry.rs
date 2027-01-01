@@ -160,10 +160,13 @@ pub(crate) fn total_return_carry_inputs(
     let mut warnings = Vec::new();
     let mut num_repricings = 0;
 
-    let cash = collect_period_cash(instrument, market, as_of_t0, as_of_t1, currency)?;
+    let restated = instrument.recorded_at(as_of_t0);
+    let opening = restated.as_deref().unwrap_or(instrument);
+
+    let cash = collect_period_cash(opening, market, as_of_t0, as_of_t1, currency)?;
 
     num_repricings += 1;
-    let t0_metrics = instrument
+    let t0_metrics = opening
         .price_with_metrics(
             market,
             as_of_t0,

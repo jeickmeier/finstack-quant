@@ -505,7 +505,7 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
 
     let option = FxOption::builder()
         .spot_basis(FxSpotBasis::Cash)
-        .delivery(FxOptionDelivery::CashAtExpiry)
+        .delivery(FxOptionDelivery::cash_at_expiry())
         .id(InstrumentId::new("FX-DELTA-OPT"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
@@ -573,6 +573,8 @@ fn taylor_range_accrual_attributes_its_surface_once() {
         .collect::<Vec<_>>();
     let range = RangeAccrual::builder()
         .id("RANGE-EQ-1Y".into())
+        .position(finstack_quant_valuations::instruments::Position::Long)
+        .static_replication_bandwidth_opt(Some(1e-4))
         .terms(
             RangeAccrualTerms::builder()
                 .underlying_ticker("EQ".to_string())
@@ -610,8 +612,8 @@ fn taylor_range_accrual_attributes_its_surface_once() {
     let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
     let parallel = attribute_pnl(&AttributionMethod::Parallel, &request).unwrap();
     // Digital-spread coupon ledger. Eleven 28th-of-month observations,
-    // 1bp centred call spreads at 90 and 110, ACT/365 and discount at 5%.
-    let reference: f64 = -15_155.31736543;
+    // 1bp outer super-replicating call spreads at 90 and 110, ACT/365 and discount at 5%.
+    let reference: f64 = -15_158.00494176;
     assert!(
         (parallel.vol_pnl.amount() - reference).abs() < 0.01,
         "{}",
@@ -707,6 +709,8 @@ fn taylor_range_accrual_tilted_vol_move_is_repriced() {
         .collect::<Vec<_>>();
     let range = RangeAccrual::builder()
         .id("RANGE-EQ-1Y".into())
+        .position(finstack_quant_valuations::instruments::Position::Long)
+        .static_replication_bandwidth_opt(Some(1e-4))
         .terms(
             RangeAccrualTerms::builder()
                 .underlying_ticker("EQ".to_string())
@@ -736,8 +740,8 @@ fn taylor_range_accrual_tilted_vol_move_is_repriced() {
     let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
     let parallel = attribute_pnl(&AttributionMethod::Parallel, &request).unwrap();
     assert!(!parallel.result_invalid, "{:?}", parallel.meta.notes);
-    // Same coupon ledger with a 0.025 vol point per USD strike slope.
-    let reference: f64 = -20_132.03299096;
+    // Same outer-spread coupon ledger with a 0.025 vol point per USD strike slope.
+    let reference: f64 = -20_135.77366828;
     assert!(
         (parallel.vol_pnl.amount() - reference).abs() < 0.01,
         "{}",

@@ -157,15 +157,72 @@ fn quote_engine_seeds_from_japanese_simple_yield_without_street_ytm() {
 #[test]
 fn jgb_street_ytm_is_unchanged_and_distinct_from_simple_yield() {
     let as_of = date!(2025 - 01 - 15);
-    let mut bond = Bond::with_convention(
-        "JGB-STREET",
-        Money::new(100_000_000.0, Currency::JPY).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.02).expect("valid rate fixture"),
-        date!(2025 - 01 - 01),
-        date!(2030 - 01 - 01),
-        BondConvention::Jgb,
-        "JPY-JGB",
-    )
+    let mut bond = {
+        let __issue = date!(2025 - 01 - 01);
+        let __maturity = date!(2030 - 01 - 01);
+        let __conv: finstack_quant_valuations_fixed_income::BondConvention = BondConvention::Jgb;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.02).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: __conv.frequency(),
+                    day_count: __conv.day_count(),
+                    business_day_convention: __conv.business_day_convention(),
+                    calendar_id: Some(
+                        __conv
+                            .calendar_id()
+                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                            .into(),
+                    ),
+                    stub: __conv.stub_convention(),
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            finstack_quant_valuations_fixed_income::bond::Bond::builder()
+                .id("JGB-STREET".into())
+                .notional(Money::new(100_000_000.0, Currency::JPY).expect("valid money fixture"))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                        finstack_quant_cashflows::builder::FixedCouponSpec {
+                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                            rate: __dec_rate,
+                            schedule: __schedule,
+                        },
+                    ),
+                )
+                .quote_compounding(__conv.quote_compounding())
+                .discount_curve_id("JPY-JGB".into())
+                .settlement_convention(
+                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                        settlement_days: __conv.settlement_days(),
+                        settlement_calendar_id: match __conv {
+                            finstack_quant_valuations_fixed_income::BondConvention::UsTreasury
+                            | finstack_quant_valuations_fixed_income::BondConvention::UsAgency => {
+                                Some("ficc_gsd".into())
+                            }
+                            _ => None,
+                        },
+                        ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                        ex_coupon_after_record: __conv
+                            == finstack_quant_valuations_fixed_income::BondConvention::UkGilt,
+                        ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                    },
+                )
+                .build()
+        })
+    }
     .expect("JGB");
     bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.5);
@@ -263,7 +320,7 @@ fn quote_engine_japanese_simple_yield_rejects_frn() {
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve");
-    let bond = Bond::floating(
+    let bond = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "FRN-SIMPLE".into(),
             notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -276,6 +333,7 @@ fn quote_engine_japanese_simple_yield_rejects_frn() {
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .unwrap();
 

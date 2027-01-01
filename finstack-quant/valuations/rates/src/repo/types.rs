@@ -18,28 +18,69 @@ type ActiveDiscountInputs = (
     Vec<(Date, Money)>,
 );
 
-#[derive(Debug, Clone, Copy)]
-struct RepoDefaultSpecs {
-    haircut: f64,
-    calendar_id: &'static str,
-    day_count: DayCount,
-    business_day_convention: BusinessDayConvention,
+/// Explicit contractual inputs for [`Repo::overnight`].
+///
+/// Every overnight repo states its haircut, accrual day count, business-day
+/// convention, and settlement calendar explicitly; no currency defaults are
+/// inferred.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OvernightRepoParams {
+    /// Unique instrument identifier.
+    pub id: InstrumentId,
+    /// Cash amount being lent/borrowed.
+    pub cash_amount: Money,
+    /// Collateral specification.
+    pub collateral: CollateralSpec,
+    /// Annual simple repo rate as a decimal (e.g., `0.05` = 5%).
+    pub repo_rate: f64,
+    /// Nominal start date (adjusted on `calendar_id` using `business_day_convention`).
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub start_date: Date,
+    /// Haircut percentage as a decimal in `[0, 1)` (e.g., `0.02` = 2%).
+    pub haircut: f64,
+    /// Day-count convention for repo interest accrual.
+    pub day_count: DayCount,
+    /// Business-day convention for adjusting `start_date`.
+    pub business_day_convention: BusinessDayConvention,
+    /// Settlement calendar identifier (e.g., `"usny"`, `"target2"`).
+    pub calendar_id: CalendarId,
+    /// Discount curve identifier for valuation.
+    pub discount_curve_id: CurveId,
 }
 
-fn repo_defaults_for_currency(
-    currency: finstack_quant_core::currency::Currency,
-) -> Result<RepoDefaultSpecs> {
-    match currency {
-        finstack_quant_core::currency::Currency::USD => Ok(RepoDefaultSpecs {
-            haircut: 0.02,
-            calendar_id: "usny",
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::Following,
-        }),
-        _ => Err(Error::Validation(format!(
-            "No repo defaults for {currency}; use Repo::builder with explicit contract conventions"
-        ))),
-    }
+/// Explicit contractual inputs for [`Repo::term`].
+///
+/// Every term repo states its haircut, accrual day count, business-day
+/// convention, and settlement calendar explicitly; no currency defaults are
+/// inferred.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TermRepoParams {
+    /// Unique instrument identifier.
+    pub id: InstrumentId,
+    /// Cash amount being lent/borrowed.
+    pub cash_amount: Money,
+    /// Collateral specification.
+    pub collateral: CollateralSpec,
+    /// Annual simple repo rate as a decimal (e.g., `0.05` = 5%).
+    pub repo_rate: f64,
+    /// Start date of the repo.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub start_date: Date,
+    /// Maturity date of the repo.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub maturity: Date,
+    /// Haircut percentage as a decimal in `[0, 1)` (e.g., `0.02` = 2%).
+    pub haircut: f64,
+    /// Day-count convention for repo interest accrual.
+    pub day_count: DayCount,
+    /// Business-day convention for adjusting start and maturity dates.
+    pub business_day_convention: BusinessDayConvention,
+    /// Settlement calendar identifier (e.g., `"usny"`, `"target2"`).
+    pub calendar_id: CalendarId,
+    /// Discount curve identifier for valuation.
+    pub discount_curve_id: CurveId,
 }
 
 /// Classification of collateral for repos.
@@ -256,97 +297,112 @@ impl Repo {
         let collateral = CollateralSpec::new("UST-10Y", 10_000.0, "UST_10Y_PRICE");
         let start = time::macros::date!(2024 - 01 - 02);
         let maturity = time::macros::date!(2024 - 01 - 09);
-        Self::term(
-            "REPO-GC-7D",
-            Money::from((10_000_000_i64, finstack_quant_core::currency::Currency::USD)),
+        Self::term(TermRepoParams {
+            id: InstrumentId::new("REPO-GC-7D"),
+            cash_amount: Money::from((
+                10_000_000_i64,
+                finstack_quant_core::currency::Currency::USD,
+            )),
             collateral,
-            0.0525,
-            start,
+            repo_rate: 0.0525,
+            start_date: start,
             maturity,
-            "USD-OIS",
-        )
+            haircut: 0.02,
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::Following,
+            calendar_id: CalendarId::new("usny"),
+            discount_curve_id: CurveId::new("USD-OIS"),
+        })
     }
 
-    /// Create a new repo builder (provided by derive).
-    /// Create a standard overnight repo.
+    /// Create an overnight repo with explicit contractual conventions.
     ///
     /// # Arguments
     ///
-    /// * `id` - Unique instrument identifier
-    /// * `cash_amount` - Cash amount being lent/borrowed
-    /// * `collateral` - Collateral specification
-    /// * `repo_rate` - Repo rate (annual, as decimal)
-    /// * `start_date` - Start date of the repo (will be adjusted if not a business day)
-    /// * `calendar_id` - Calendar identifier for business day adjustments (e.g., "target2", "nyse")
-    /// * `discount_curve_id` - Discount curve identifier for valuation
+    /// * `params` - Complete contractual terms ([`OvernightRepoParams`])
+    ///   including haircut, day count, business-day convention, and settlement
+    ///   calendar.
     ///
     /// # Market Standard
     ///
-    /// The start date is business-day adjusted using the specified calendar, and
-    /// maturity is calculated as the next business day after the adjusted start.
-    pub fn overnight(
-        id: impl Into<InstrumentId>,
-        cash_amount: Money,
-        collateral: CollateralSpec,
-        repo_rate: f64,
-        start_date: Date,
-        calendar_id: impl Into<CalendarId>,
-        discount_curve_id: impl Into<CurveId>,
-    ) -> Result<Self> {
+    /// The start date is adjusted using `params.business_day_convention` on
+    /// `params.calendar_id`, and maturity is the next business day after the
+    /// adjusted start date.
+    pub fn overnight(params: OvernightRepoParams) -> Result<Self> {
         use finstack_quant_core::dates::calendar_by_id_strict;
 
-        let defaults = repo_defaults_for_currency(cash_amount.currency())?;
-        let cal_id = calendar_id.into();
-        let calendar = calendar_by_id_strict(&cal_id)?;
+        let OvernightRepoParams {
+            id,
+            cash_amount,
+            collateral,
+            repo_rate,
+            start_date,
+            haircut,
+            day_count,
+            business_day_convention,
+            calendar_id,
+            discount_curve_id,
+        } = params;
+        let calendar = calendar_by_id_strict(&calendar_id)?;
 
-        // Adjust start date to next business day if needed
-        let adj_start = adjust(start_date, BusinessDayConvention::Following, calendar)?;
-        // Maturity is next business day after adjusted start
+        // Adjust start date using the caller-specified business-day convention.
+        let adj_start = adjust(start_date, business_day_convention, calendar)?;
+        // Maturity is next business day after adjusted start.
         let maturity = adj_start.add_business_days(1, calendar)?;
 
         let repo_rate = finstack_quant_core::decimal::f64_to_decimal(repo_rate)?;
 
         Repo::builder()
-            .id(id.into())
+            .id(id)
             .cash_amount(cash_amount)
             .collateral(collateral)
             .repo_rate(repo_rate)
             .start_date(adj_start)
             .maturity(maturity)
-            .haircut(defaults.haircut)
-            .day_count(defaults.day_count)
-            .business_day_convention(defaults.business_day_convention)
-            .calendar_id_opt(Some(cal_id))
-            .discount_curve_id(discount_curve_id.into())
+            .haircut(haircut)
+            .day_count(day_count)
+            .business_day_convention(business_day_convention)
+            .calendar_id_opt(Some(calendar_id))
+            .discount_curve_id(discount_curve_id)
             .attributes(Attributes::default())
             .build()
     }
 
-    /// Create a term repo with specified maturity.
-    pub fn term(
-        id: impl Into<InstrumentId>,
-        cash_amount: Money,
-        collateral: CollateralSpec,
-        repo_rate: f64,
-        start_date: Date,
-        maturity: Date,
-        discount_curve_id: impl Into<CurveId>,
-    ) -> Result<Self> {
-        let defaults = repo_defaults_for_currency(cash_amount.currency())?;
+    /// Create a term repo with explicit contractual conventions and maturity.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Complete contractual terms ([`TermRepoParams`]) including
+    ///   start/maturity dates, haircut, day count, business-day convention,
+    ///   and settlement calendar.
+    pub fn term(params: TermRepoParams) -> Result<Self> {
+        let TermRepoParams {
+            id,
+            cash_amount,
+            collateral,
+            repo_rate,
+            start_date,
+            maturity,
+            haircut,
+            day_count,
+            business_day_convention,
+            calendar_id,
+            discount_curve_id,
+        } = params;
         let repo_rate = finstack_quant_core::decimal::f64_to_decimal(repo_rate)?;
 
         Repo::builder()
-            .id(id.into())
+            .id(id)
             .cash_amount(cash_amount)
             .collateral(collateral)
             .repo_rate(repo_rate)
             .start_date(start_date)
             .maturity(maturity)
-            .haircut(defaults.haircut)
-            .day_count(defaults.day_count)
-            .business_day_convention(defaults.business_day_convention)
-            .calendar_id_opt(Some(defaults.calendar_id.into()))
-            .discount_curve_id(discount_curve_id.into())
+            .haircut(haircut)
+            .day_count(day_count)
+            .business_day_convention(business_day_convention)
+            .calendar_id_opt(Some(calendar_id))
+            .discount_curve_id(discount_curve_id)
             .attributes(Attributes::default())
             .build()
     }
@@ -678,15 +734,19 @@ mod tests {
     #[test]
     fn required_collateral_includes_haircut() {
         let collateral = CollateralSpec::new("BOND", 100.0, "BOND_PX");
-        let repo = Repo::term(
-            "R",
-            Money::from((1_000_000_i64, Currency::USD)),
+        let repo = Repo::term(crate::repo::TermRepoParams {
+            id: "R".into(),
+            cash_amount: Money::from((1_000_000_i64, Currency::USD)),
             collateral,
-            0.05,
-            date(2025, 1, 1),
-            date(2025, 2, 1),
-            "USD-OIS",
-        )
+            repo_rate: 0.05,
+            start_date: date(2025, 1, 1),
+            maturity: date(2025, 2, 1),
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "usny".into(),
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect("test repo construction");
         let req = repo
             .required_collateral_value()
@@ -702,15 +762,20 @@ mod tests {
         // Jan 6, 2025 = Monday (business day)
         // Apr 7, 2025 = Monday (business day)
         // This gives ~91 days = 91/360 ≈ 0.2528 years
-        let repo = Repo::term(
-            "R",
-            Money::from((1_000_000_i64, Currency::USD)),
-            collateral,
-            0.12, // 12%
+        let repo = Repo::term(crate::repo::TermRepoParams {
+    id: "R".into(),
+    cash_amount: Money::from((1_000_000_i64, Currency::USD)),
+    collateral,
+    repo_rate: 0.12,
+    start_date: // 12%
             date(2025, 1, 6),
-            date(2025, 4, 7),
-            "USD-OIS",
-        )
+    maturity: date(2025, 4, 7),
+    haircut: 0.02,
+    day_count: finstack_quant_core::dates::DayCount::Act360,
+    business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+    calendar_id: "usny".into(),
+    discount_curve_id: "USD-OIS".into(),
+})
         .expect("test repo construction");
         let interest = repo
             .interest_amount()
@@ -726,15 +791,19 @@ mod tests {
     #[test]
     fn collateral_value_requires_currency_price() {
         let collateral = CollateralSpec::new("BOND", 100.0, "BOND_PX");
-        let repo = Repo::term(
-            "R",
-            Money::from((1_000_000_i64, Currency::USD)),
+        let repo = Repo::term(crate::repo::TermRepoParams {
+            id: "R".into(),
+            cash_amount: Money::from((1_000_000_i64, Currency::USD)),
             collateral,
-            0.05,
-            date(2025, 1, 1),
-            date(2025, 2, 1),
-            "USD-OIS",
-        )
+            repo_rate: 0.05,
+            start_date: date(2025, 1, 1),
+            maturity: date(2025, 2, 1),
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "usny".into(),
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect("test repo construction");
         let ctx = MarketContext::new().insert_price(
             "BOND_PX",
@@ -1057,15 +1126,18 @@ mod tests {
         let start_saturday = date(2025, 1, 4);
         let collateral = CollateralSpec::new("BOND", 100.0, "BOND_PX");
 
-        let repo = Repo::overnight(
-            "OVERNIGHT-TEST",
-            Money::from((1_000_000_i64, Currency::USD)),
+        let repo = Repo::overnight(crate::repo::OvernightRepoParams {
+            id: "OVERNIGHT-TEST".into(),
+            cash_amount: Money::from((1_000_000_i64, Currency::USD)),
             collateral,
-            0.05,
-            start_saturday,
-            "target2",
-            "USD-OIS",
-        )
+            repo_rate: 0.05,
+            start_date: start_saturday,
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "target2".into(),
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect("Overnight repo should build");
 
         // Verify the stored start_date is already adjusted (Monday Jan 6)
@@ -1111,34 +1183,41 @@ mod tests {
     fn overnight_repo_unknown_calendar_errors() {
         let collateral = CollateralSpec::new("BOND", 100.0, "BOND_PX");
 
-        let result = Repo::overnight(
-            "OVERNIGHT-BAD-CAL",
-            Money::from((1_000_000_i64, Currency::USD)),
+        let result = Repo::overnight(crate::repo::OvernightRepoParams {
+            id: "OVERNIGHT-BAD-CAL".into(),
+            cash_amount: Money::from((1_000_000_i64, Currency::USD)),
             collateral,
-            0.05,
-            date(2025, 1, 6),
-            "NONEXISTENT_CALENDAR",
-            "USD-OIS",
-        );
+            repo_rate: 0.05,
+            start_date: date(2025, 1, 6),
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "NONEXISTENT_CALENDAR".into(),
+            discount_curve_id: "USD-OIS".into(),
+        });
 
         assert!(result.is_err(), "Unknown calendar should error");
     }
 
     #[test]
-    fn repo_defaults_for_currency_usd_and_unsupported_currency() {
-        let usd = repo_defaults_for_currency(Currency::USD).expect("USD defaults");
-        assert_eq!(usd.haircut, 0.02);
-        assert_eq!(usd.calendar_id, "usny");
-        assert_eq!(usd.day_count, DayCount::Act360);
-        assert_eq!(
-            usd.business_day_convention,
-            BusinessDayConvention::Following
-        );
-
-        let eur = repo_defaults_for_currency(Currency::EUR);
-        assert!(
-            eur.is_err(),
-            "Non-USD defaults should require explicit builder"
-        );
+    fn explicit_term_repo_supports_non_usd_currency_without_defaults() {
+        let collateral = CollateralSpec::new("BUND", 100.0, "BUND_PX");
+        let repo = Repo::term(TermRepoParams {
+            id: InstrumentId::new("REPO-EUR"),
+            cash_amount: Money::from((1_000_000_i64, Currency::EUR)),
+            collateral,
+            repo_rate: 0.03,
+            start_date: date(2025, 1, 6),
+            maturity: date(2025, 4, 7),
+            haircut: 0.015,
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::Following,
+            calendar_id: CalendarId::new("target2"),
+            discount_curve_id: CurveId::new("EUR-ESTR"),
+        })
+        .expect("explicit EUR repo");
+        assert_eq!(repo.cash_amount.currency(), Currency::EUR);
+        assert_eq!(repo.haircut, 0.015);
+        assert_eq!(repo.calendar_id.as_deref(), Some("target2"));
     }
 }

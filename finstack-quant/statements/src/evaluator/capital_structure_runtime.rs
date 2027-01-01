@@ -409,7 +409,7 @@ fn build_waterfall_runtime_meta(
                     let zero = Money::from((0_i64, ccy));
                     let close_undrawn = breakdown.undrawn_capacity.unwrap_or(zero);
                     let next_limit = revolver.effective_limit_at(period.get_end());
-                    let next_lc = revolver.lc_outstanding_at(period.get_end());
+                    let next_lc = revolver.lc_outstanding_at(period.get_end())?;
                     let next_util = breakdown.debt_balance.checked_add(next_lc)?;
                     let next_undrawn = if next_limit.amount_decimal() > next_util.amount_decimal() {
                         next_limit.checked_sub(next_util)?

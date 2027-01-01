@@ -106,6 +106,7 @@ fn try_make_spread_option(
         .discount_curve_id(CurveId::new("USD-OIS"))
         .correlation(correlation)
         .day_count(DayCount::Act365F)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
 }
 

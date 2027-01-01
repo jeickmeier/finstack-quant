@@ -3,9 +3,14 @@
 //! The expired premium is the contractual cash amount.
 
 use super::helpers::*;
+use finstack_quant_models::closed_form::IvControls;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 use time::macros::date;
+
+fn iv_controls() -> IvControls {
+    IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8).expect("valid IvControls")
+}
 
 #[test]
 fn test_implied_vol_recovers_premium_vol() {
@@ -24,6 +29,7 @@ fn test_implied_vol_recovers_premium_vol() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     // Calculate implied vol
     let result = call
@@ -66,6 +72,7 @@ fn test_implied_vol_atm_option() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -102,6 +109,7 @@ fn test_implied_vol_itm_option() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -138,6 +146,7 @@ fn test_implied_vol_otm_option() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -174,6 +183,7 @@ fn test_implied_vol_short_dated() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -210,6 +220,7 @@ fn test_implied_vol_long_dated() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -246,6 +257,7 @@ fn test_implied_vol_high_volatility() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -283,6 +295,7 @@ fn test_implied_vol_low_volatility() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -324,6 +337,7 @@ fn test_implied_vol_rejects_expired() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let error = call
         .price_with_metrics(
@@ -386,6 +400,7 @@ fn test_implied_vol_with_dividends() {
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
+    call.metric_pricing_overrides.iv_controls = Some(iv_controls());
 
     let result = call
         .price_with_metrics(
@@ -405,4 +420,29 @@ fn test_implied_vol_with_dividends() {
         implied_vol
     );
     approx_eq(implied_vol, vol, 1e-5, "Implied vol with dividends");
+}
+
+#[test]
+fn test_implied_vol_requires_explicit_iv_controls() {
+    let as_of = date!(2024 - 01 - 01);
+    let expiry = date!(2025 - 01 - 01);
+    let mut call = create_call(as_of, expiry, 100.0);
+    let market = build_standard_market(as_of, 100.0, 0.31, 0.05, 0.02);
+    call.instrument_pricing_overrides
+        .market_quotes
+        .quoted_premium = Some(1303.8884301073);
+
+    let err = call
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::ImpliedVol],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect_err("missing metric_pricing_overrides.iv_controls must error");
+    assert!(
+        err.to_string()
+            .contains("metric_pricing_overrides.iv_controls"),
+        "{err}"
+    );
 }

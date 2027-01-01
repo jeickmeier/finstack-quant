@@ -62,13 +62,14 @@ fn fx01_follows_active_spot_and_forward_overrides() {
     let mut forward = FxForward::example().expect("forward");
     forward.maturity = maturity;
     forward.notional = Money::from((100_i64, Currency::EUR));
-    forward.contract_rate = Some(1.0);
+    forward.contract_rate = 1.0;
     forward.quoted_spot = Some(1.1);
     let mut spot = FxSpot::builder()
         .id("SPOT".into())
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
         .notional(Money::from((1_i64, Currency::EUR)))
+        .contract_rate(1.0)
         .quoted_spot(1.1)
         .settlement_date(maturity)
         .build()

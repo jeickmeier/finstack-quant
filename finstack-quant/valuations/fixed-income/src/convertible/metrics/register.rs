@@ -67,6 +67,7 @@ pub(crate) fn register_convertible_metrics(
             (Dividend01, super::dividend_risk::DividendRiskCalculator),
             (Conversion01, super::conversion01::Conversion01Calculator),
             (Oas, super::oas::OasCalculator),
+            (ImpliedHazardSpread, super::cs01::ImpliedHazardSpreadCalculator),
             (CrossGammaSpotVol, CrossFactorCalculator::new(make_spot_bumper, make_vol_bumper)),
             (CrossGammaSpotCredit, CrossFactorCalculator::new(make_spot_bumper, make_credit_bumper)),
             (CrossGammaRatesCredit, CrossFactorCalculator::new(make_rates_bumper, make_credit_bumper)),

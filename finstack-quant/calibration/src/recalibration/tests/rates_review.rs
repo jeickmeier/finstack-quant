@@ -351,7 +351,14 @@ fn projection_swap(
         rate,
         spread_decimal: None,
     };
-    let swap = crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F)?;
+    let mut swap = crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F)?;
     assert_eq!(swap.pillar_date, maturity);
+    let mut boxed = swap.instrument.clone_box();
+    boxed
+        .get_metric_pricing_overrides_mut()
+        .expect("IRS supports metric pricing overrides")
+        .bump_config
+        .use_rate_quote_replay = Some(true);
+    swap.instrument = Arc::from(boxed);
     Ok(swap.instrument)
 }

@@ -132,7 +132,6 @@ pub struct CommoditySpotOption {
     /// Option type (call or put).
     pub option_type: OptionType,
     /// Holder position direction (long or short); required on wire.
-    #[builder(default = Position::Long)]
     pub position: Position,
     /// Exercise style (European or American).
     #[serde(default)]

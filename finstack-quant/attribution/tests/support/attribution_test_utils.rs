@@ -216,7 +216,7 @@ pub fn eur_forward() -> std::sync::Arc<dyn Instrument> {
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-            .contract_rate_opt(Some(1.10))
+            .contract_rate(1.10)
             .attributes(Attributes::new())
             .build()
             .unwrap(),

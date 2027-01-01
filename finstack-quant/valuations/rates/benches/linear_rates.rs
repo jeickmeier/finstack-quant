@@ -300,7 +300,9 @@ fn fra(id: &str, start: Date, end: Date) -> ForwardRateAgreement {
         fixing_business_day_convention: None,
         observed_fixing: None,
         discount_curve_id: CurveId::new("USD-OIS"),
+        index_id: Some("USD-SOFR-3M".into()),
         forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        use_quote_replay: false,
         side: PayReceive::Receive,
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
@@ -372,7 +374,7 @@ fn interest_rate_cap(id: &str, maturity: Date) -> CapFloor {
         index_id: None,
         forward_curve_id: CurveId::new("USD-SOFR-3M"),
         vol_surface_id: CurveId::new("USD-CAP-VOL"),
-        vol_type: Default::default(),
+        vol_type: finstack_quant_valuations_rates::cap_floor::CapFloorVolType::Lognormal,
         vol_shift: 0.0,
         overnight_coupon: None,
         premium: None,
@@ -386,15 +388,19 @@ fn interest_rate_cap(id: &str, maturity: Date) -> CapFloor {
 
 fn term_repo() -> Repo {
     let collateral = CollateralSpec::new("TREASURY_BOND", 1_000_000.0, "TREASURY_BOND_PRICE");
-    Repo::term(
-        "REPO-BENCH",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "REPO-BENCH".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        date_support::date(2025, 1, 15),
-        date_support::date(2025, 4, 15),
-        "USD-OIS",
-    )
+        repo_rate: 0.05,
+        start_date: date_support::date(2025, 1, 15),
+        maturity: date_support::date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .unwrap()
 }
 

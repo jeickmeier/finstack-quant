@@ -186,6 +186,7 @@ fn instrument(case: &Case) -> (CommodityAsianOption, Date) {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::default())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("benchmark commodity Asian fixture");
     (option, as_of)

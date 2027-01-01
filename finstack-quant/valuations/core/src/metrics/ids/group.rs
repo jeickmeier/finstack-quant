@@ -116,6 +116,7 @@ impl MetricGroup {
                 MetricId::BondFloor,
                 MetricId::ZSpread,
                 MetricId::Oas,
+                MetricId::ImpliedHazardSpread,
                 MetricId::ISpread,
                 MetricId::GSpread,
                 MetricId::ASWPar,

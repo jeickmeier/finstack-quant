@@ -546,21 +546,25 @@ fn forward_starting_bond() -> (Date, MarketContext, Bond) {
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert discount curve");
-    let frn = Bond::floating(FloatingBondParams {
-        id: "FRN-UNSEASONED".into(),
-        notional: Money::from((100_i64, Currency::USD)),
-        forward_curve_id: "USD-SOFR-3M".into(),
-        spread_bp: finstack_quant_core::decimal::parse_decimal("100").expect("spread"),
-        issue_date: date!(2025 - 01 - 15),
-        maturity: date!(2027 - 01 - 01),
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Act360,
-        quote_compounding: finstack_quant_core::math::Compounding::Periodic(
-            std::num::NonZeroU32::MIN,
-        ),
-        discount_curve_id: "USD-OIS".into(),
-    })
-    .expect("unseasoned FRN");
+    let frn =
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating_with_convention(
+            FloatingBondParams {
+                id: "FRN-UNSEASONED".into(),
+                notional: Money::from((100_i64, Currency::USD)),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: finstack_quant_core::decimal::parse_decimal("100").expect("spread"),
+                issue_date: date!(2025 - 01 - 15),
+                maturity: date!(2027 - 01 - 01),
+                frequency: Tenor::quarterly(),
+                day_count: DayCount::Act360,
+                quote_compounding: finstack_quant_core::math::Compounding::Periodic(
+                    std::num::NonZeroU32::MIN,
+                ),
+                discount_curve_id: "USD-OIS".into(),
+            },
+            finstack_quant_valuations::instruments::fixed_income::BondConvention::UsCorporate,
+        )
+        .expect("unseasoned FRN");
     (origin, market, frn)
 }
 

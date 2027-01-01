@@ -120,6 +120,7 @@ pub struct CommoditySwaptionExercise {
 ///     .calendar_id_opt(Some("weekends_only".into()))
 ///     .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
 ///     .day_count(finstack_quant_core::dates::DayCount::Act365F)
+///     .position(finstack_quant_valuations_core::instruments::Position::Long)
 ///     .build()
 ///     .expect("Valid swaption");
 /// ```
@@ -142,7 +143,6 @@ pub struct CommoditySwaption {
     /// Option type (call = right to enter pay-fixed swap, put = right to enter receive-fixed swap).
     pub option_type: OptionType,
     /// Holder position direction (long or short); required on wire.
-    #[builder(default = Position::Long)]
     pub position: Position,
     /// Option expiry date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]

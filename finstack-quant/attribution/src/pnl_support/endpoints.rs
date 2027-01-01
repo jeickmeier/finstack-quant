@@ -415,10 +415,11 @@ pub(crate) fn endpoint_values(
         Some(endpoints) => endpoints,
         None => {
             let instrument = request.instrument.as_ref();
-            let deps = attribution_dependencies(instrument, request.market_t0)?;
+            let opening_t0 = recorded_instrument(&instrument_t0, request.as_of_t0);
+            let deps = attribution_dependencies(opening_t0.as_ref(), request.market_t0)?;
             let window = HorizonWindow::for_request(request, instrument, &deps);
             (
-                instrument_t0.value(request.market_t0, request.as_of_t0)?,
+                opening_t0.value(request.market_t0, request.as_of_t0)?,
                 window.value(instrument, request.market_t1, MarketRestoreFlags::empty())?,
             )
         }

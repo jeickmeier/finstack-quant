@@ -94,6 +94,7 @@ fn exercised_fx_call_moves_one_hundred_usd_per_pip_before_delivery() {
         date: date!(2026 - 12 - 09),
         position: FxOptionPosition::Long,
         exercised: Some(true),
+        payment_status: None,
     };
     let book = single_lot(option, as_of);
     let mut curves = MarketContext::new();

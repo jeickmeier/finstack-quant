@@ -389,9 +389,8 @@ fn a_refinancing_in_the_first_period_writes_off_the_fee_left() {
     let mut old = term_loan("OLD", 9_800_000, 0.06, date!(2024 - 01 - 01), MATURITY);
     old.upfront_fee = Some(UpfrontFee::FractionOfCommitment(0.02));
     old.oid_eir = Some(
-        finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
-            include_fees: true,
-        },
+        finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec::upfront_only(
+        ),
     );
     old.yield_basis = YieldBasis::Act365F;
     let mut builder = loans(old, new_loan(12_000_000, date!(2025 - 03 - 01)));
@@ -484,15 +483,53 @@ fn new_money_joins_the_cash_pool() {
 
 /// Fixed semi-annual bond on 30/360.
 fn bond(id: &str, amount: i64, rate: f64, issue: Date, maturity: Date) -> Bond {
-    Bond::fixed(
-        id,
-        usd(amount),
-        Rate::from_decimal(rate).expect("rate"),
-        issue,
-        maturity,
-        StubKind::None,
-        CurveId::from("USD-OIS"),
-    )
+    {
+    let __issue = issue;
+    let __maturity = maturity;
+    let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(rate).expect("rate");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: StubKind::None,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id((id).into())
+            .notional(usd(amount))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id(CurveId::from("USD-OIS"))
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
     .expect("bond")
 }
 
@@ -597,9 +634,7 @@ fn a_draw_cancelled_by_the_refinancing_has_no_discount() {
         for (on, q) in [(date!(2025 - 07 - 01), 2), (date!(2025 - 03 - 01), 0)] {
             let mut old = old_loan();
             old.oid_eir = Some(
-                finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
-                    include_fees: true,
-                },
+                finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec::upfront_only(),
             );
             old.ddtl = Some(drawn_on(
                 &[(ISSUE, half), (date!(2025 - 11 - 01), half)],
@@ -659,9 +694,7 @@ fn the_fee_is_spread_at_the_margin_the_new_loan_starts_on() {
     let spread = |rate: f64, step_bp: Option<i64>| {
         let mut new = new_loan(12_000_000, MATURITY);
         new.oid_eir = Some(
-            finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
-                include_fees: true,
-            },
+            finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec::upfront_only(),
         );
         new.rate = RateSpec::Fixed {
             rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),

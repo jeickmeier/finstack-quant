@@ -64,15 +64,56 @@ fn test_bond_builder_minimal() {
 
 #[test]
 fn test_bond_fixed_factory() {
-    let bond = Bond::fixed(
-        "BOND_FIXED",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.04).expect("valid rate fixture"),
-        date!(2025 - 01 - 01),
-        date!(2030 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-TREASURY",
-    )
+    let bond = {
+        let __issue = date!(2025 - 01 - 01);
+        let __maturity = date!(2030 - 01 - 01);
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.04).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: finstack_quant_core::dates::StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("BOND_FIXED".into())
+                .notional(Money::from((100_i64, Currency::USD)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-TREASURY".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: 1,
+                    settlement_calendar_id: None,
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: Some("usny".into()),
+                })
+                .build()
+        })
+    }
     .expect("Bond::fixed should succeed with valid parameters");
 
     assert_eq!(bond.id.as_str(), "BOND_FIXED");
@@ -100,15 +141,53 @@ fn fixed_constructor_preserves_every_stub_policy() {
         } else {
             date!(2025 - 03 - 01)
         };
-        let bond = Bond::fixed(
-            format!("BOND-{stub}"),
-            Money::from((100_i64, Currency::USD)),
-            finstack_quant_core::types::Rate::from_decimal(0.04).expect("valid rate fixture"),
-            issue,
-            date!(2030 - 01 - 15),
-            stub,
-            "USD-OIS",
-        )
+        let bond = {
+    let __issue = issue;
+    let __maturity = date!(2030 - 01 - 15);
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.04).expect("valid rate fixture");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        crate::bond::Bond::builder()
+            .id((format!("BOND-{stub}")).into())
+            .notional(Money::from((100_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(crate::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
         .expect("fixed bond");
         assert!(matches!(
             &bond.cashflow_spec,
@@ -119,15 +198,66 @@ fn fixed_constructor_preserves_every_stub_policy() {
 
 #[test]
 fn test_bond_with_convention_us_treasury() {
-    let bond = Bond::with_convention(
-        "UST-10Y",
-        Money::from((1000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture"),
-        date!(2025 - 01 - 01),
-        date!(2035 - 01 - 01),
-        BondConvention::UsTreasury,
-        "USD-TREASURY",
-    )
+    let bond = {
+        let __issue = date!(2025 - 01 - 01);
+        let __maturity = date!(2035 - 01 - 01);
+        let __conv: crate::BondConvention = BondConvention::UsTreasury;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: __conv.frequency(),
+                    day_count: __conv.day_count(),
+                    business_day_convention: __conv.business_day_convention(),
+                    calendar_id: Some(
+                        __conv
+                            .calendar_id()
+                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                            .into(),
+                    ),
+                    stub: __conv.stub_convention(),
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("UST-10Y".into())
+                .notional(Money::from((1000_i64, Currency::USD)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(__conv.quote_compounding())
+                .discount_curve_id("USD-TREASURY".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: __conv.settlement_days(),
+                    settlement_calendar_id: match __conv {
+                        crate::BondConvention::UsTreasury | crate::BondConvention::UsAgency => {
+                            Some("ficc_gsd".into())
+                        }
+                        _ => None,
+                    },
+                    ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                    ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
+                    ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                })
+                .build()
+        })
+    }
     .expect("Bond::with_convention should succeed for US Treasury");
 
     assert_eq!(bond.id.as_str(), "UST-10Y");
@@ -174,15 +304,68 @@ fn treasury_coupons_follow_the_dated_security_roll() {
             date!(2025 - 08 - 15),
         ),
     ] {
-        let bond = Bond::with_convention(
-            "UST",
-            Money::from((100_000_000_i64, Currency::USD)),
-            finstack_quant_core::types::Rate::from_decimal(0.04125).expect("valid coupon"),
-            issue,
-            maturity,
-            BondConvention::UsTreasury,
-            "USD-TREASURY",
-        )
+        let bond = {
+            let __issue = issue;
+            let __maturity = maturity;
+            let __conv: crate::BondConvention = BondConvention::UsTreasury;
+            let __rate: finstack_quant_core::types::Rate =
+                finstack_quant_core::types::Rate::from_decimal(0.04125).expect("valid coupon");
+            finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(
+                |__dec_rate| {
+                    let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                        finstack_quant_cashflows::builder::ScheduleParamsInput {
+                            frequency: __conv.frequency(),
+                            day_count: __conv.day_count(),
+                            business_day_convention: __conv.business_day_convention(),
+                            calendar_id: Some(
+                                __conv
+                                    .calendar_id()
+                                    .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                                    .into(),
+                            ),
+                            stub: __conv.stub_convention(),
+                            grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue)
+                                == __issue
+                                && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                                    == __maturity
+                            {
+                                finstack_quant_core::dates::GridMode::EndOfMonth
+                            } else {
+                                finstack_quant_core::dates::GridMode::Natural
+                            },
+                            payment_lag_days: 0,
+                            adjust_accrual_dates: false,
+                        },
+                    )?;
+                    crate::bond::Bond::builder()
+                        .id("UST".into())
+                        .notional(Money::from((100_000_000_i64, Currency::USD)))
+                        .issue_date(__issue)
+                        .maturity(__maturity)
+                        .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                            finstack_quant_cashflows::builder::FixedCouponSpec {
+                                coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                                rate: __dec_rate,
+                                schedule: __schedule,
+                            },
+                        ))
+                        .quote_compounding(__conv.quote_compounding())
+                        .discount_curve_id("USD-TREASURY".into())
+                        .settlement_convention(crate::bond::BondSettlementConvention {
+                            settlement_days: __conv.settlement_days(),
+                            settlement_calendar_id: match __conv {
+                                crate::BondConvention::UsTreasury
+                                | crate::BondConvention::UsAgency => Some("ficc_gsd".into()),
+                                _ => None,
+                            },
+                            ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                            ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
+                            ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                        })
+                        .build()
+                },
+            )
+        }
         .expect("valid Treasury");
         let schedule = bond
             .full_cashflow_schedule(&MarketContext::new(), bond.issue_date)
@@ -202,15 +385,66 @@ fn treasury_coupons_follow_the_dated_security_roll() {
 
 #[test]
 fn test_bond_with_convention_uk_gilt() {
-    let bond = Bond::with_convention(
-        "GILT-10Y",
-        Money::from((1000_i64, Currency::GBP)),
-        finstack_quant_core::types::Rate::from_decimal(0.025).expect("valid rate fixture"),
-        date!(2025 - 01 - 01),
-        date!(2035 - 01 - 01),
-        BondConvention::UkGilt,
-        "GBP-GILTS",
-    )
+    let bond = {
+        let __issue = date!(2025 - 01 - 01);
+        let __maturity = date!(2035 - 01 - 01);
+        let __conv: crate::BondConvention = BondConvention::UkGilt;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.025).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: __conv.frequency(),
+                    day_count: __conv.day_count(),
+                    business_day_convention: __conv.business_day_convention(),
+                    calendar_id: Some(
+                        __conv
+                            .calendar_id()
+                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                            .into(),
+                    ),
+                    stub: __conv.stub_convention(),
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("GILT-10Y".into())
+                .notional(Money::from((1000_i64, Currency::GBP)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(__conv.quote_compounding())
+                .discount_curve_id("GBP-GILTS".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: __conv.settlement_days(),
+                    settlement_calendar_id: match __conv {
+                        crate::BondConvention::UsTreasury | crate::BondConvention::UsAgency => {
+                            Some("ficc_gsd".into())
+                        }
+                        _ => None,
+                    },
+                    ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                    ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
+                    ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                })
+                .build()
+        })
+    }
     .expect("Bond::with_convention should succeed for UK Gilt");
 
     assert_eq!(
@@ -233,15 +467,66 @@ fn test_bond_with_convention_uk_gilt() {
 
 #[test]
 fn test_bond_with_convention_sets_end_of_month() {
-    let bond = Bond::with_convention(
-        "EOM-UST",
-        Money::from((1000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture"),
-        date!(2025 - 01 - 31),
-        date!(2030 - 01 - 31),
-        BondConvention::UsTreasury,
-        "USD-TREASURY",
-    )
+    let bond = {
+        let __issue = date!(2025 - 01 - 31);
+        let __maturity = date!(2030 - 01 - 31);
+        let __conv: crate::BondConvention = BondConvention::UsTreasury;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: __conv.frequency(),
+                    day_count: __conv.day_count(),
+                    business_day_convention: __conv.business_day_convention(),
+                    calendar_id: Some(
+                        __conv
+                            .calendar_id()
+                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                            .into(),
+                    ),
+                    stub: __conv.stub_convention(),
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("EOM-UST".into())
+                .notional(Money::from((1000_i64, Currency::USD)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(__conv.quote_compounding())
+                .discount_curve_id("USD-TREASURY".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: __conv.settlement_days(),
+                    settlement_calendar_id: match __conv {
+                        crate::BondConvention::UsTreasury | crate::BondConvention::UsAgency => {
+                            Some("ficc_gsd".into())
+                        }
+                        _ => None,
+                    },
+                    ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                    ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
+                    ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                })
+                .build()
+        })
+    }
     .expect("Bond::with_convention should succeed for EOM bond");
 
     if let CashflowSpec::Fixed(spec) = &bond.cashflow_spec {
@@ -595,15 +880,56 @@ fn test_bond_different_currencies() {
 
 #[test]
 fn test_bond_instrument_trait() {
-    let bond = Bond::fixed(
-        "TRAIT_TEST",
-        Money::from((1000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        date!(2025 - 01 - 01),
-        date!(2030 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    let bond = {
+        let __issue = date!(2025 - 01 - 01);
+        let __maturity = date!(2030 - 01 - 01);
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: finstack_quant_core::dates::StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("TRAIT_TEST".into())
+                .notional(Money::from((1000_i64, Currency::USD)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: 1,
+                    settlement_calendar_id: None,
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: Some("usny".into()),
+                })
+                .build()
+        })
+    }
     .expect("Bond::fixed should succeed with valid parameters");
 
     let inst: &dyn Instrument = &bond;
@@ -614,15 +940,56 @@ fn test_bond_instrument_trait() {
 
 #[test]
 fn test_bond_clone_and_equality() {
-    let bond1 = Bond::fixed(
-        "CLONE_TEST",
-        Money::from((1000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        date!(2025 - 01 - 01),
-        date!(2030 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    let bond1 = {
+        let __issue = date!(2025 - 01 - 01);
+        let __maturity = date!(2030 - 01 - 01);
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: finstack_quant_core::dates::StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("CLONE_TEST".into())
+                .notional(Money::from((1000_i64, Currency::USD)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: 1,
+                    settlement_calendar_id: None,
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: Some("usny".into()),
+                })
+                .build()
+        })
+    }
     .expect("Bond::fixed should succeed with valid parameters");
 
     let bond2 = bond1.clone();
@@ -637,15 +1004,56 @@ fn test_bond_near_maturity() {
     let issue = date!(2025 - 01 - 01);
     let maturity = date!(2025 - 02 - 01); // 1 month
 
-    let bond = Bond::fixed(
-        "SHORT_TERM",
-        Money::from((1000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture"),
-        issue,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    let bond = {
+        let __issue = issue;
+        let __maturity = maturity;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: finstack_quant_core::dates::StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("SHORT_TERM".into())
+                .notional(Money::from((1000_i64, Currency::USD)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: 1,
+                    settlement_calendar_id: None,
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: Some("usny".into()),
+                })
+                .build()
+        })
+    }
     .expect("Bond::fixed should succeed with valid parameters");
 
     assert!(bond.maturity > bond.issue_date);
@@ -658,15 +1066,56 @@ fn test_bond_long_maturity() {
     let issue = date!(2025 - 01 - 01);
     let maturity = date!(2055 - 01 - 01); // 30 years
 
-    let bond = Bond::fixed(
-        "LONG_TERM",
-        Money::from((1000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.045).expect("valid rate fixture"),
-        issue,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    let bond = {
+        let __issue = issue;
+        let __maturity = maturity;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_decimal(0.045).expect("valid rate fixture");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: finstack_quant_core::dates::StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            crate::bond::Bond::builder()
+                .id("LONG_TERM".into())
+                .notional(Money::from((1000_i64, Currency::USD)))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(crate::bond::CashflowSpec::Fixed(
+                    finstack_quant_cashflows::builder::FixedCouponSpec {
+                        coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                        rate: __dec_rate,
+                        schedule: __schedule,
+                    },
+                ))
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(crate::bond::BondSettlementConvention {
+                    settlement_days: 1,
+                    settlement_calendar_id: None,
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: Some("usny".into()),
+                })
+                .build()
+        })
+    }
     .expect("Bond::fixed should succeed with valid parameters");
 
     let years_to_maturity = bond

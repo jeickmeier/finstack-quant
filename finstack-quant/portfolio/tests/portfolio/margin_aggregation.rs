@@ -32,13 +32,19 @@ use time::macros::date;
 
 fn usd_repo(id: &str, principal: i64) -> Repo {
     Repo::term(
-        id,
-        Money::from((principal, Currency::USD)),
-        CollateralSpec::new("UST-10Y", 300_000.0, "UST_10Y_PRICE"),
-        0.06,
-        date!(2024 - 01 - 02),
-        date!(2024 - 02 - 01),
-        "USD",
+        finstack_quant_valuations::instruments::rates::repo::TermRepoParams {
+            id: id.into(),
+            cash_amount: Money::from((principal, Currency::USD)),
+            collateral: CollateralSpec::new("UST-10Y", 300_000.0, "UST_10Y_PRICE"),
+            repo_rate: 0.06,
+            start_date: date!(2024 - 01 - 02),
+            maturity: date!(2024 - 02 - 01),
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "usny".into(),
+            discount_curve_id: "USD".into(),
+        },
     )
     .expect("USD term repo")
 }

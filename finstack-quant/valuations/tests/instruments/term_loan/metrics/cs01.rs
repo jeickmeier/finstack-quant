@@ -22,6 +22,9 @@ fn credit_loan_and_market() -> (TermLoan, MarketContext) {
     loan.instrument_pricing_overrides
         .model_config
         .hazard_mean_reversion = Some(0.0);
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     let discount = flat_discount(
         "USD-OIS",
         as_of,

@@ -66,6 +66,7 @@ fn test_commodity_spot_option_core_greeks_registered() -> finstack_quant_core::R
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -176,6 +177,7 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -281,6 +283,7 @@ fn atm_commodity_spot_option(
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations::instruments::Position::Long)
         .build()
         .expect("should build");
     (option, market, as_of)
@@ -469,12 +472,22 @@ fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_qu
 
 #[test]
 fn resolved_delivery_greeks_are_independent_of_selected_optional_model() {
+    use finstack_quant_models::monte_carlo::process::schwartz_smith::SchwartzSmithParams;
     use finstack_quant_valuations::instruments::PricingOptions;
-    use finstack_quant_valuations::instruments::commodity::commodity_spot_option::CommoditySpotOptionExercise;
+    use finstack_quant_valuations::instruments::commodity::commodity_spot_option::{
+        CommodityMcParams, CommoditySpotOptionExercise,
+    };
     use finstack_quant_valuations::pricer::ModelKey;
     let (mut option, market, as_of) = atm_commodity_spot_option(OptionType::Call);
     let delivery = as_of + time::Duration::days(10);
     option.exercise_style = ExerciseStyle::American;
+    option.mc_params = Some(CommodityMcParams {
+        params: SchwartzSmithParams::new(1.5, 0.25, 0.15, 0.3, 0.0, 0.0)
+            .expect("valid Schwartz-Smith params"),
+        initial_short_deviation: 0.0,
+        num_paths: 1_000,
+        seed: 42,
+    });
     option.exercise = Some(CommoditySpotOptionExercise {
         date: as_of,
         spot: 110.0,

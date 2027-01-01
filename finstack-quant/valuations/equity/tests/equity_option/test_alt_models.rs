@@ -62,6 +62,12 @@ fn price_call(
     strike: f64,
 ) -> f64 {
     let mut call = create_call(as_of, expiry, strike);
+    if model == ModelKey::MonteCarloHeston {
+        let config = &mut call.instrument_pricing_overrides.model_config;
+        config.mc_paths = Some(100_000);
+        config.steps_per_year = Some(252.0);
+        config.mc_seed_scenario = Some("base".into());
+    }
     if model == ModelKey::MonteCarloRoughHeston {
         let config = &mut call.instrument_pricing_overrides.model_config;
         config.mc_paths = Some(100_000);

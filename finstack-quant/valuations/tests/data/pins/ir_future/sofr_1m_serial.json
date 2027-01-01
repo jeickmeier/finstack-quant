@@ -134,6 +134,7 @@
           "convexity_adjustment": 0.0
         },
         "discount_curve_id": "USD-OIS",
+        "index_id": "USD-SOFR-3M",
         "forward_curve_id": "USD-SOFR-3M",
         "compounding": "simple",
         "vol_surface_id": null,

@@ -82,6 +82,7 @@ fn atm_asian_option(option_type: OptionType) -> (CommodityAsianOption, MarketCon
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
     (option, market, as_of)

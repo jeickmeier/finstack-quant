@@ -77,6 +77,7 @@ fn spread_call() -> (CommoditySpreadOption, MarketContext, Date) {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .correlation(0.3)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
     (option, market, as_of)
@@ -405,6 +406,7 @@ fn commodity_spread_leg_deltas_resample_native_atm_smile() -> finstack_quant_cor
         .discount_curve_id(CurveId::new("USD-OIS"))
         .correlation(0.45)
         .day_count(DayCount::Act365F)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()?;
     let res = opt.price_with_metrics(
         &market,

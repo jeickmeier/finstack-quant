@@ -444,7 +444,7 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Attributes;
     use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
-    use finstack_quant_valuations_fixed_income::bond::Bond;
+
     use finstack_quant_valuations_fixed_income::inflation_linked_bond::{
         DeflationProtection, IndexationMethod, InflationLinkedBond,
     };
@@ -452,15 +452,59 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
     let as_of = d(2025, 1, 15);
     let maturity = d(2035, 1, 15);
 
-    let mut benchmark = Bond::fixed(
-        "NOM-10Y-3PCT-ANNUAL",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        Rate::from_percent(3.0).expect("rate"),
-        as_of,
-        maturity,
-        StubKind::None,
-        "USD-OIS",
-    )
+    let mut benchmark = {
+        let __issue = as_of;
+        let __maturity = maturity;
+        let __rate: finstack_quant_core::types::Rate = Rate::from_percent(3.0).expect("rate");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: StubKind::None,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            finstack_quant_valuations_fixed_income::bond::Bond::builder()
+                .id("NOM-10Y-3PCT-ANNUAL".into())
+                .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                        finstack_quant_cashflows::builder::FixedCouponSpec {
+                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                            rate: __dec_rate,
+                            schedule: __schedule,
+                        },
+                    ),
+                )
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(
+                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                        settlement_days: 1,
+                        settlement_calendar_id: None,
+                        ex_coupon_days: 0,
+                        ex_coupon_after_record: false,
+                        ex_coupon_calendar_id: Some("usny".into()),
+                    },
+                )
+                .build()
+        })
+    }
     .expect("nominal benchmark");
     benchmark.settlement_convention = None;
     benchmark.quote_compounding = finstack_quant_core::math::Compounding::ANNUAL;

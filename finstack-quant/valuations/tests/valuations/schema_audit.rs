@@ -45,6 +45,9 @@ mod schema_roundtrip {
             CmoTranche::sequential("B", Money::from((30_000_000_i64, Currency::USD)), 0.04, 2),
             z,
         ];
+        let mut collateral = AgencyCmo::example().expect("cmo example").collateral;
+        collateral.id = InstrumentId::new("FNR-2024-3-COLLATERAL");
+        collateral.pool_id = "FNR 2024-3-POOL".into();
         AgencyCmo::builder()
             .id(InstrumentId::new("FNR-2024-3-Z"))
             .deal_name("FNR 2024-3".into())
@@ -52,9 +55,7 @@ mod schema_roundtrip {
             .issue_date(date!(2024 - 01 - 01))
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("Z".to_string())
-            .collateral_wac(0.045)
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(collateral)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
             .expect("cmo accrual example")

@@ -61,15 +61,73 @@ pub fn sample_tips() -> InflationLinkedBond {
         .market_quotes
         .quoted_clean_price_pct = Some(100.0);
     bond.index_ratio_reference_date = Some(d(2025, 1, 2));
-    let mut benchmark = finstack_quant_valuations_fixed_income::bond::Bond::with_convention(
-        "UST-10Y-BENCHMARK",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_percent(3.5).expect("valid rate"),
-        d(2020, 1, 15),
-        d(2030, 1, 15),
-        finstack_quant_valuations_fixed_income::BondConvention::UsTreasury,
-        "USD-OIS",
-    )
+    let mut benchmark = {
+        let __issue = d(2020, 1, 15);
+        let __maturity = d(2030, 1, 15);
+        let __conv: finstack_quant_valuations_fixed_income::BondConvention =
+            finstack_quant_valuations_fixed_income::BondConvention::UsTreasury;
+        let __rate: finstack_quant_core::types::Rate =
+            finstack_quant_core::types::Rate::from_percent(3.5).expect("valid rate");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: __conv.frequency(),
+                    day_count: __conv.day_count(),
+                    business_day_convention: __conv.business_day_convention(),
+                    calendar_id: Some(
+                        __conv
+                            .calendar_id()
+                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                            .into(),
+                    ),
+                    stub: __conv.stub_convention(),
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            finstack_quant_valuations_fixed_income::bond::Bond::builder()
+                .id("UST-10Y-BENCHMARK".into())
+                .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                        finstack_quant_cashflows::builder::FixedCouponSpec {
+                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                            rate: __dec_rate,
+                            schedule: __schedule,
+                        },
+                    ),
+                )
+                .quote_compounding(__conv.quote_compounding())
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(
+                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                        settlement_days: __conv.settlement_days(),
+                        settlement_calendar_id: match __conv {
+                            finstack_quant_valuations_fixed_income::BondConvention::UsTreasury
+                            | finstack_quant_valuations_fixed_income::BondConvention::UsAgency => {
+                                Some("ficc_gsd".into())
+                            }
+                            _ => None,
+                        },
+                        ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
+                        ex_coupon_after_record: __conv
+                            == finstack_quant_valuations_fixed_income::BondConvention::UkGilt,
+                        ex_coupon_calendar_id: __conv.calendar_id().map(Into::into),
+                    },
+                )
+                .build()
+        })
+    }
     .expect("valid nominal benchmark bond");
     benchmark.settlement_convention = None;
     benchmark

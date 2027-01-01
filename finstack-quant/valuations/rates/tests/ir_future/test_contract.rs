@@ -88,12 +88,22 @@ fn ir_future_respects_explicit_date_overrides() {
 }
 
 #[test]
-fn term_future_has_no_value_after_settlement_even_before_reference_period_end() {
-    let future = InterestRateFuture::example().expect("example future");
+fn term_future_requires_official_settlement_after_settlement_date() {
+    let mut future = InterestRateFuture::example().expect("example future");
+    let err = future
+        .npv_raw(&MarketContext::new(), date!(2025 - 03 - 18))
+        .expect_err("post-settlement without official settlement_price must error (Rec 01 §5)");
+    assert!(
+        err.to_string().contains("requires settlement_price"),
+        "{err}"
+    );
+
+    future.terms.settlement_price = Some(96.0);
     let value = future
         .npv_raw(&MarketContext::new(), date!(2025 - 03 - 18))
-        .expect("expired term future");
-    assert_eq!(value, 0.0);
+        .expect("post-settlement fixed final mark uses settlement_price without model curves");
+    // Entry 95.50 -> settlement 96.00: +0.50 points * 1 contract * 2500 = +1250.
+    assert!((value - 1_250.0).abs() < 1.0e-12, "got {value}");
 }
 
 #[test]

@@ -265,6 +265,7 @@ fn vol_surface_strike_and_maturity_skew_qualification_and_clock_bridge() {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .vol_surface_id(CurveId::new("WTI-VOL"))
             .day_count(DayCount::Act365F)
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .expect("opt");
         let pv_skew = opt.value(&mkt_skew, as_of).expect("skew pv").amount();
@@ -348,6 +349,7 @@ fn vol_surface_strike_and_maturity_skew_qualification_and_clock_bridge() {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("WTI-VOL"))
         .day_count(DayCount::Act365F)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("1y");
     let pv_1y = opt_1y.value(&mkt_mat, as_of).expect("1y pv").amount();
@@ -687,6 +689,7 @@ fn commodity_asian_model_keys_reject_mismatched_averaging_method() {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("WTI-VOL"))
         .day_count(DayCount::Act365F)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("arith option");
 

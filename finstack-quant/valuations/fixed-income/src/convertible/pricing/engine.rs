@@ -1019,6 +1019,58 @@ pub(crate) fn crr_domain_lower_bound(
     Ok(min_vol)
 }
 
+/// Compute the maximum additive annual hazard intensity shift that keeps every
+/// step of the aligned convertible lattice inside the CRR support domain
+/// `|b_i| < sigma * sqrt(h_i)` (Rec 03 §5).
+///
+/// Under `TsiveriotisFernandes`, hazard intensity does not enter the stock
+/// drift `b_i`, so this returns `Ok(f64::INFINITY)`.
+pub(crate) fn crr_max_hazard_shift(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    model: ConvertibleModel,
+) -> Result<f64> {
+    if !matches!(model, ConvertibleModel::DefaultableEquity) {
+        return Ok(f64::INFINITY);
+    }
+    bond.validate_for_pricing()?;
+    let steps = tree_steps(bond)?;
+    if as_of >= bond.maturity {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': CRR hazard domain bound is undefined on or after maturity ({})",
+            bond.id, bond.maturity
+        )));
+    }
+    let inputs = prepare_for_pricing(bond, market, as_of)?;
+    if inputs.volatility == 0.0 {
+        return Ok(f64::INFINITY);
+    }
+    let valuator = ConvertibleBondValuator::new(bond, &inputs, steps, as_of, market, model)?;
+    let aligned_steps = valuator.rf_step_dfs.len();
+    let dt = inputs.time_to_maturity / aligned_steps as f64;
+    let sqrt_dt = dt.sqrt();
+    if !sqrt_dt.is_finite() || sqrt_dt <= 0.0 {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': invalid lattice step length {dt}",
+            bond.id
+        )));
+    }
+    let limit = inputs.volatility * sqrt_dt;
+    let mut max_shift = f64::INFINITY;
+    for (&df, &survival) in valuator.rf_step_dfs.iter().zip(&valuator.survival_factors) {
+        if df <= 0.0 || !df.is_finite() || survival <= 0.0 || !survival.is_finite() {
+            return Err(Error::Validation(
+                "convertible tree requires positive per-step discount and survival factors".into(),
+            ));
+        }
+        let b = -df.ln() - survival.ln() - inputs.dividend_yield * dt;
+        let step_max = (limit - b) / dt;
+        max_shift = max_shift.min(step_max);
+    }
+    Ok(max_shift)
+}
+
 /// Price a convertible on the default jump-to-default equity tree.
 /// Select [`ModelKey::TsiveriotisFernandes`] through the pricer registry
 /// for separate cash and equity discounting.

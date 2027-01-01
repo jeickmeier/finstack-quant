@@ -17,12 +17,14 @@ mod tests {
     use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
     use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations::instruments::equity::autocallable::{AutocallRow, Autocallable};
-    use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
+    use finstack_quant_valuations::instruments::exotics::asian_option::{
+        AsianMcEstimator, AsianOption,
+    };
     use finstack_quant_valuations::instruments::exotics::barrier_option::BarrierOption;
     use finstack_quant_valuations::instruments::exotics::lookback_option::{
         LookbackOption, LookbackType,
     };
-    use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations::instruments::{Instrument, Position, PricingOptions};
     use finstack_quant_valuations::metrics::MetricId;
     use finstack_quant_valuations::pricer::{ModelKey, STANDARD};
     use time::macros::date;
@@ -121,27 +123,24 @@ mod tests {
         let expiry = date!(2025 - 01 - 01);
 
         // Use a simple Asian option configuration for fast execution
-        let mut option = AsianOption {
-            id: "MC_DETERMINISM_LIGHTWEIGHT".into(),
-            underlying_ticker: "SPOT".to_string(),
-            spot_id: "SPOT".into(),
-            strike: 100.0,
-            option_type: OptionType::Call,
-            expiry,
-            quantity: 1.0,
-            currency: Currency::USD,
-            averaging_method: AveragingMethod::Arithmetic,
-            fixing_dates: vec![date!(2024 - 07 - 01), date!(2025 - 01 - 01)],
-            day_count: DayCount::Act365F,
-            discount_curve_id: "USD-OIS".into(),
-            vol_surface_id: "SPOT_VOL".into(),
-            div_yield_id: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            past_fixings: vec![],
-        };
+        let mut option = AsianOption::builder()
+            .id("MC_DETERMINISM_LIGHTWEIGHT".into())
+            .underlying_ticker("SPOT".to_string())
+            .spot_id("SPOT".into())
+            .strike(100.0)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .mc_estimator(AsianMcEstimator::PlainGbm)
+            .expiry(expiry)
+            .quantity(1.0)
+            .currency(Currency::USD)
+            .averaging_method(AveragingMethod::Arithmetic)
+            .fixing_dates(vec![date!(2024 - 07 - 01), date!(2025 - 01 - 01)])
+            .day_count(DayCount::Act365F)
+            .discount_curve_id("USD-OIS".into())
+            .vol_surface_id("SPOT_VOL".into())
+            .build()
+            .expect("valid AsianOption");
 
         let market = create_mc_market(as_of, 100.0);
         let delta = test_metric_determinism(&option, &market, as_of, MetricId::Delta, 3);
@@ -172,32 +171,29 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
 
-        let option = AsianOption {
-            id: "ASIAN_DELTA_TEST".into(),
-            underlying_ticker: "SPOT".to_string(),
-            spot_id: "SPOT".into(),
-            strike: 100.0,
-            option_type: OptionType::Call,
-            expiry,
-            quantity: 1.0,
-            currency: Currency::USD,
-            averaging_method: AveragingMethod::Arithmetic,
-            fixing_dates: vec![
+        let option = AsianOption::builder()
+            .id("ASIAN_DELTA_TEST".into())
+            .underlying_ticker("SPOT".to_string())
+            .spot_id("SPOT".into())
+            .strike(100.0)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .mc_estimator(AsianMcEstimator::PlainGbm)
+            .expiry(expiry)
+            .quantity(1.0)
+            .currency(Currency::USD)
+            .averaging_method(AveragingMethod::Arithmetic)
+            .fixing_dates(vec![
                 date!(2024 - 04 - 01),
                 date!(2024 - 07 - 01),
                 date!(2024 - 10 - 01),
                 date!(2025 - 01 - 01),
-            ],
-            day_count: DayCount::Act365F,
-            discount_curve_id: "USD-OIS".into(),
-            vol_surface_id: "SPOT_VOL".into(),
-            div_yield_id: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            past_fixings: vec![],
-        };
+            ])
+            .day_count(DayCount::Act365F)
+            .discount_curve_id("USD-OIS".into())
+            .vol_surface_id("SPOT_VOL".into())
+            .build()
+            .expect("valid AsianOption");
 
         let market = create_mc_market(as_of, 100.0);
         test_metric_determinism(&option, &market, as_of, MetricId::Delta, 10);
@@ -208,32 +204,29 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
 
-        let option = AsianOption {
-            id: "ASIAN_VEGA_TEST".into(),
-            underlying_ticker: "SPOT".to_string(),
-            spot_id: "SPOT".into(),
-            strike: 100.0,
-            option_type: OptionType::Call,
-            expiry,
-            quantity: 1.0,
-            currency: Currency::USD,
-            averaging_method: AveragingMethod::Arithmetic,
-            fixing_dates: vec![
+        let option = AsianOption::builder()
+            .id("ASIAN_VEGA_TEST".into())
+            .underlying_ticker("SPOT".to_string())
+            .spot_id("SPOT".into())
+            .strike(100.0)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .mc_estimator(AsianMcEstimator::PlainGbm)
+            .expiry(expiry)
+            .quantity(1.0)
+            .currency(Currency::USD)
+            .averaging_method(AveragingMethod::Arithmetic)
+            .fixing_dates(vec![
                 date!(2024 - 04 - 01),
                 date!(2024 - 07 - 01),
                 date!(2024 - 10 - 01),
                 date!(2025 - 01 - 01),
-            ],
-            day_count: DayCount::Act365F,
-            discount_curve_id: "USD-OIS".into(),
-            vol_surface_id: "SPOT_VOL".into(),
-            div_yield_id: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            past_fixings: vec![],
-        };
+            ])
+            .day_count(DayCount::Act365F)
+            .discount_curve_id("USD-OIS".into())
+            .vol_surface_id("SPOT_VOL".into())
+            .build()
+            .expect("valid AsianOption");
 
         let market = create_mc_market(as_of, 100.0);
         test_metric_determinism(&option, &market, as_of, MetricId::Vega, 10);
@@ -244,32 +237,29 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
 
-        let option = AsianOption {
-            id: "ASIAN_ALL_GREEKS".into(),
-            underlying_ticker: "SPOT".to_string(),
-            spot_id: "SPOT".into(),
-            strike: 100.0,
-            option_type: OptionType::Call,
-            expiry,
-            quantity: 1.0,
-            currency: Currency::USD,
-            averaging_method: AveragingMethod::Arithmetic,
-            fixing_dates: vec![
+        let option = AsianOption::builder()
+            .id("ASIAN_ALL_GREEKS".into())
+            .underlying_ticker("SPOT".to_string())
+            .spot_id("SPOT".into())
+            .strike(100.0)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .mc_estimator(AsianMcEstimator::PlainGbm)
+            .expiry(expiry)
+            .quantity(1.0)
+            .currency(Currency::USD)
+            .averaging_method(AveragingMethod::Arithmetic)
+            .fixing_dates(vec![
                 date!(2024 - 04 - 01),
                 date!(2024 - 07 - 01),
                 date!(2024 - 10 - 01),
                 date!(2025 - 01 - 01),
-            ],
-            day_count: DayCount::Act365F,
-            discount_curve_id: "USD-OIS".into(),
-            vol_surface_id: "SPOT_VOL".into(),
-            div_yield_id: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            past_fixings: vec![],
-        };
+            ])
+            .day_count(DayCount::Act365F)
+            .discount_curve_id("USD-OIS".into())
+            .vol_surface_id("SPOT_VOL".into())
+            .build()
+            .expect("valid AsianOption");
 
         let market = create_mc_market(as_of, 100.0);
 
@@ -287,40 +277,34 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
 
-        let option = BarrierOption {
-            id: "BARRIER_TEST".into(),
-            underlying_ticker: "SPOT".to_string(),
-            spot_id: "SPOT".into(),
-            strike: 100.0,
-            barrier: 120.0,
-            barrier_type: BarrierType::UpAndOut,
-            option_type: OptionType::Call,
-            expiry,
-            expiry_fixing: None,
-            monitoring_start_date: Some(as_of),
-            at_hit_payment: None,
-            observed_barrier_breached: None,
-            quantity: 1.0,
-            currency: Currency::USD,
-            day_count: DayCount::Act365F,
-            monitoring: finstack_quant_valuations::instruments::Monitoring::Discrete {
-                observation_dates: vec![
-                    date!(2024 - 04 - 01),
-                    date!(2024 - 07 - 01),
-                    date!(2024 - 10 - 01),
-                    expiry,
-                ],
-            },
-            discount_curve_id: "USD-OIS".into(),
-            vol_surface_id: "SPOT_VOL".into(),
-            div_yield_id: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            rebate: None,
-            rebate_timing: None,
-        };
+        let option = BarrierOption::builder()
+            .id("BARRIER_TEST".into())
+            .underlying_ticker("SPOT".to_string())
+            .spot_id("SPOT".into())
+            .strike(100.0)
+            .barrier(120.0)
+            .barrier_type(BarrierType::UpAndOut)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .expiry(expiry)
+            .monitoring_start_date(as_of)
+            .quantity(1.0)
+            .currency(Currency::USD)
+            .day_count(DayCount::Act365F)
+            .monitoring(
+                finstack_quant_valuations::instruments::Monitoring::Discrete {
+                    observation_dates: vec![
+                        date!(2024 - 04 - 01),
+                        date!(2024 - 07 - 01),
+                        date!(2024 - 10 - 01),
+                        expiry,
+                    ],
+                },
+            )
+            .discount_curve_id("USD-OIS".into())
+            .vol_surface_id("SPOT_VOL".into())
+            .build()
+            .expect("valid BarrierOption");
 
         let market = create_mc_market(as_of, 100.0);
         test_metric_determinism(&option, &market, as_of, MetricId::Delta, 10);
@@ -332,30 +316,24 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
 
-        let mut option = LookbackOption {
-            id: "LOOKBACK_TEST".into(),
-            monitoring_start: Some(as_of),
-            underlying_ticker: "SPOT".to_string(),
-            spot_id: "SPOT".into(),
-            strike: Some(100.0),
-            lookback_type: LookbackType::FixedStrike,
-            option_type: OptionType::Call,
-            expiry,
-            expiry_fixing: None,
-            quantity: 1.0,
-            currency: Currency::USD,
-            day_count: DayCount::Act365F,
-            discount_curve_id: "USD-OIS".into(),
-            vol_surface_id: "SPOT_VOL".into(),
-            div_yield_id: None,
-            observed_min: None,
-            observed_max: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            monitoring: finstack_quant_valuations::instruments::Monitoring::Continuous,
-        };
+        let mut option = LookbackOption::builder()
+            .id("LOOKBACK_TEST".into())
+            .monitoring_start(as_of)
+            .underlying_ticker("SPOT".to_string())
+            .spot_id("SPOT".into())
+            .strike(100.0)
+            .lookback_type(LookbackType::FixedStrike)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .expiry(expiry)
+            .quantity(1.0)
+            .currency(Currency::USD)
+            .day_count(DayCount::Act365F)
+            .discount_curve_id("USD-OIS".into())
+            .vol_surface_id("SPOT_VOL".into())
+            .monitoring(finstack_quant_valuations::instruments::Monitoring::Continuous)
+            .build()
+            .expect("valid LookbackOption");
 
         // Ten full replays of both Greeks, each using several parallel
         // chunks on the production daily bridge grid.
@@ -431,27 +409,24 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
 
-        let option = AsianOption {
-            id: "CRN_SMOOTHNESS_TEST".into(),
-            underlying_ticker: "SPOT".to_string(),
-            spot_id: "SPOT".into(),
-            strike: 100.0,
-            option_type: OptionType::Call,
-            expiry,
-            quantity: 1.0,
-            currency: Currency::USD,
-            averaging_method: AveragingMethod::Arithmetic,
-            fixing_dates: vec![date!(2024 - 07 - 01), date!(2025 - 01 - 01)],
-            day_count: DayCount::Act365F,
-            discount_curve_id: "USD-OIS".into(),
-            vol_surface_id: "SPOT_VOL".into(),
-            div_yield_id: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            past_fixings: vec![],
-        };
+        let option = AsianOption::builder()
+            .id("CRN_SMOOTHNESS_TEST".into())
+            .underlying_ticker("SPOT".to_string())
+            .spot_id("SPOT".into())
+            .strike(100.0)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .mc_estimator(AsianMcEstimator::PlainGbm)
+            .expiry(expiry)
+            .quantity(1.0)
+            .currency(Currency::USD)
+            .averaging_method(AveragingMethod::Arithmetic)
+            .fixing_dates(vec![date!(2024 - 07 - 01), date!(2025 - 01 - 01)])
+            .day_count(DayCount::Act365F)
+            .discount_curve_id("USD-OIS".into())
+            .vol_surface_id("SPOT_VOL".into())
+            .build()
+            .expect("valid AsianOption");
 
         // Independently integrated the two-fixing arithmetic average by
         // conditioning on the second lognormal increment. The references

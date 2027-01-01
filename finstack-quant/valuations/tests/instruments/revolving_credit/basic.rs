@@ -66,6 +66,10 @@ fn test_revolving_credit_basic_pricing() {
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
+        .attributes(
+            finstack_quant_core::types::Attributes::new()
+                .with_meta("reporting_horizon_date", maturity_date.to_string()),
+        )
         .build()
         .unwrap();
 
@@ -131,6 +135,10 @@ fn test_revolving_credit_with_draws_and_repayments() {
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
+        .attributes(
+            finstack_quant_core::types::Attributes::new()
+                .with_meta("reporting_horizon_date", maturity_date.to_string()),
+        )
         .build()
         .unwrap();
 
@@ -176,6 +184,10 @@ fn test_revolving_credit_utilization_metrics() {
         .recovery_rate(0.0)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .attributes(
+            finstack_quant_core::types::Attributes::new()
+                .with_meta("reporting_horizon_date", maturity_date.to_string()),
         )
         .build()
         .unwrap();
@@ -244,6 +256,12 @@ fn test_revolving_credit_standard_metrics() {
         .recovery_rate(0.40)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .instrument_pricing_overrides(
+            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(1_000)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
         )
         .build()
         .unwrap();
@@ -343,10 +361,13 @@ fn test_revolving_credit_cs01_z_spread_fallback_without_credit_curve() {
         .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
-        // No credit_curve_id → z-spread fallback path.
+        // No credit_curve_id → explicit z-spread experiment path.
         .recovery_rate(0.0)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .attributes(
+            finstack_quant_core::types::Attributes::new().with_meta("cs01_experiment", "z_spread"),
         )
         .build()
         .unwrap();
@@ -422,6 +443,12 @@ fn test_revolving_credit_cs01_stochastic_without_credit_curve_errors() {
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
+        .instrument_pricing_overrides(
+            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(1_000)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        )
         .build()
         .unwrap();
 
@@ -469,6 +496,12 @@ fn test_revolving_credit_bucketed_dv01() {
         .recovery_rate(0.0)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .instrument_pricing_overrides(
+            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(1_000)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
         )
         .build()
         .unwrap();
@@ -800,9 +833,10 @@ fn test_deterministic_with_credit_risk() {
 
     // Independent quarterly ACT/365F cash ledger with modified-following
     // weekend payments (QuantLib 1.43). Flat continuous 4% ACT/360, log-linear
-    // survival and 40% of drawn principal on a monthly recovery grid. USD.
+    // survival and 40% of drawn principal integrated via exact piecewise
+    // exponential recovery (60-digit Python Decimal). USD.
     assert!((npv_risk_free.amount() - 3_282_484.821_135_736).abs() < 1e-6);
-    assert!((npv_risky.amount() - 3_142_511.189_759_51).abs() < 1e-6);
+    assert!((npv_risky.amount() - 3_142_511.143_754_782).abs() < 1e-6);
 }
 
 #[test]
@@ -892,6 +926,12 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
+        .instrument_pricing_overrides(
+            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(1_000)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        )
         .build()
         .unwrap();
 
@@ -915,10 +955,10 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
     let npv_stoch = facility_stoch
         .value(&market, val_date)
         .expect("default stochastic pricing");
-    // Same independently prepared ledger as above at 5.5%. The 2.5%
-    // convergence bound allows the market-anchored CIR term structure
+    // Same independently prepared 60-digit exact continuous-recovery ledger as above at 5.5%.
+    // The 2.5% convergence bound allows the market-anchored CIR term structure
     // to differ from the piecewise deterministic survival curve.
-    let expected = 3_207_668.773_381_228;
+    let expected = 3_207_668.727_376_5;
     assert!((npv_det.amount() - expected).abs() < 1e-6);
     assert!((npv_stoch.amount() - expected).abs() < 0.025 * expected);
 
@@ -927,7 +967,9 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
     let paired = facility_stoch.to_builder()
         .instrument_pricing_overrides(
             finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_antithetic(true),
+                .with_mc_paths(1_000)
+                .with_mc_antithetic(true)
+                .with_mc_seed_scenario("base"),
         )
         .build().expect("paired estimator fixture");
     assert!(matches!(

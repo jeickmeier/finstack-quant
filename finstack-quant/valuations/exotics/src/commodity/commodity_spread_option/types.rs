@@ -89,6 +89,7 @@ pub struct CommoditySpreadObservedFixing {
 ///     .discount_curve_id(CurveId::new("USD-OIS"))
 ///     .correlation(0.85)
 ///     .day_count(finstack_quant_core::dates::DayCount::Act365F)
+///     .position(finstack_quant_valuations_core::instruments::Position::Long)
 ///     .build()
 ///     .expect("Valid spread option");
 /// ```
@@ -111,7 +112,6 @@ pub struct CommoditySpreadOption {
     /// Option type (call or put on the spread S1 - S2).
     pub option_type: OptionType,
     /// Holder position direction (long or short); required on wire.
-    #[builder(default = Position::Long)]
     pub position: Position,
     /// Option expiry/fixing date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]

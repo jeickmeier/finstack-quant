@@ -2288,7 +2288,7 @@
     {
       "id": "USD-CAPFLOOR-VOL",
       "expiries": [
-        0.01,
+        0.001,
         1,
         40
       ],

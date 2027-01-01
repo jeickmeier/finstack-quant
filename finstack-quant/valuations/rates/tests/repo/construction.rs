@@ -13,15 +13,18 @@ fn test_overnight_repo_factory() {
     let collateral = treasury_collateral();
     let start_date = date(2025, 1, 15);
 
-    let repo = Repo::overnight(
-        "REPO_ON_001",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::overnight(finstack_quant_valuations_rates::repo::OvernightRepoParams {
+        id: "REPO_ON_001".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
+        repo_rate: 0.05,
         start_date,
-        "usny",    // Calendar ID for business day adjustment
-        "USD-OIS", // Discount curve ID
-    )
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .unwrap();
 
     assert_eq!(repo.id.as_str(), "REPO_ON_001");
@@ -41,15 +44,19 @@ fn test_term_repo_factory() {
     let start_date = date(2025, 1, 15);
     let maturity = date(2025, 4, 15);
 
-    let repo = Repo::term(
-        "REPO_TERM_001",
-        Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+        id: "REPO_TERM_001".into(),
+        cash_amount: Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.045,
+        repo_rate: 0.045,
         start_date,
         maturity,
-        "USD-OIS",
-    )
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     assert_eq!(repo.id.as_str(), "REPO_TERM_001");
@@ -172,15 +179,19 @@ fn test_validation_same_day_maturity() {
             "must precede adjusted maturity",
         ),
     ] {
-        let error = Repo::term(
-            "SAME_DAY",
-            Money::from((1_000_000_i64, Currency::USD)),
-            treasury_collateral(),
-            0.05,
-            start,
-            end,
-            "USD-OIS",
-        )
+        let error = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
+            id: "SAME_DAY".into(),
+            cash_amount: Money::from((1_000_000_i64, Currency::USD)),
+            collateral: treasury_collateral(),
+            repo_rate: 0.05,
+            start_date: start,
+            maturity: end,
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "usny".into(),
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect_err("a repo requires distinct funding and repayment days");
         assert!(error.to_string().contains(message), "{error}");
     }
@@ -245,15 +256,18 @@ fn test_overnight_repo_business_day_adjustment() {
     // Friday Jan 17, 2025
     let friday = date(2025, 1, 17);
 
-    let repo = Repo::overnight(
-        "REPO_WEEKEND",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+    let repo = Repo::overnight(finstack_quant_valuations_rates::repo::OvernightRepoParams {
+        id: "REPO_WEEKEND".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05,
-        friday,
-        "usny",    // Calendar ID for business day adjustment
-        "USD-OIS", // Discount curve ID
-    )
+        repo_rate: 0.05,
+        start_date: friday,
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .unwrap();
 
     // Should mature on Tuesday Jan 21 (skipping weekend AND MLK Day on Jan 20)

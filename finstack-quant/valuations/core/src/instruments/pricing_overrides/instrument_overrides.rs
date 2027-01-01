@@ -238,6 +238,17 @@ impl InstrumentPricingOverrides {
         self
     }
 
+    /// Set the Monte Carlo time discretization density in steps per year.
+    ///
+    /// # Arguments
+    ///
+    /// * `steps_per_year` - Positive finite discretization density (e.g. `252.0`).
+    #[must_use]
+    pub fn with_steps_per_year(mut self, steps_per_year: f64) -> Self {
+        self.model_config.steps_per_year = Some(steps_per_year);
+        self
+    }
+
     /// Enable or disable antithetic variates for Monte Carlo pricing.
     ///
     /// # Arguments

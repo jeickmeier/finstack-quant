@@ -61,6 +61,7 @@ fn test_black76_futures_based_pricing() {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -126,6 +127,7 @@ fn test_flat_forward_spot_american_close_to_european() {
             .day_count(DayCount::Act365F)
             .instrument_pricing_overrides(InstrumentPricingOverrides::default())
             .attributes(Attributes::new())
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .expect("should build")
     };
@@ -196,6 +198,7 @@ fn test_spot_bermudan_prices_between_european_and_american() {
             .day_count(DayCount::Act365F)
             .instrument_pricing_overrides(InstrumentPricingOverrides::default())
             .attributes(Attributes::new())
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .expect("should build")
     };
@@ -278,6 +281,7 @@ fn bermudan_put_prices_on_an_even_event_grid() {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
     let pv = option.value(&market, as_of).expect("Bermudan put").amount();
@@ -334,6 +338,7 @@ fn test_spot_based_american_put_above_european() {
             .day_count(DayCount::Act365F)
             .instrument_pricing_overrides(InstrumentPricingOverrides::default())
             .attributes(Attributes::new())
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .expect("should build")
     };
@@ -399,6 +404,7 @@ fn test_post_expiry_returns_zero() {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -444,6 +450,7 @@ fn test_post_expiry_returns_zero() {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -502,6 +509,7 @@ fn test_at_expiry_returns_intrinsic() {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -538,6 +546,7 @@ fn test_at_expiry_returns_intrinsic() {
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -614,6 +623,7 @@ fn test_put_call_parity_european() {
                 .day_count(DayCount::Act365F)
                 .instrument_pricing_overrides(InstrumentPricingOverrides::default())
                 .attributes(Attributes::new())
+                .position(finstack_quant_valuations_core::instruments::Position::Long)
                 .build()
                 .expect("should build")
         };
@@ -720,6 +730,7 @@ fn test_non_flat_vol_surface_skew() {
             .day_count(DayCount::Act365F)
             .instrument_pricing_overrides(InstrumentPricingOverrides::default())
             .attributes(Attributes::new())
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .expect("should build")
     };

@@ -142,18 +142,21 @@ mod tests {
         let as_of = date!(2025 - 01 - 01);
 
         // Valid FRN that references the "USD-SOFR-3M" projection curve.
-        let bond = crate::bond::Bond::floating(crate::bond::FloatingBondParams {
-            id: "DM-UNIT-MISSING-FWD".into(),
-            notional: Money::from((1_000_000_i64, Currency::USD)),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp: 200.into(),
-            issue_date: as_of,
-            maturity: date!(2030 - 01 - 01),
-            frequency: finstack_quant_core::dates::Tenor::quarterly(),
-            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-            day_count: finstack_quant_core::dates::DayCount::Act360,
-            discount_curve_id: "USD-OIS".into(),
-        })
+        let bond = crate::bond::Bond::floating_with_convention(
+            crate::bond::FloatingBondParams {
+                id: "DM-UNIT-MISSING-FWD".into(),
+                notional: Money::from((1_000_000_i64, Currency::USD)),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: 200.into(),
+                issue_date: as_of,
+                maturity: date!(2030 - 01 - 01),
+                frequency: finstack_quant_core::dates::Tenor::quarterly(),
+                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
+                discount_curve_id: "USD-OIS".into(),
+            },
+            crate::BondConvention::UsCorporate,
+        )
         .expect("bond construction should succeed");
 
         // Market with only the discount curve — forward curve intentionally absent so
@@ -202,18 +205,21 @@ mod tests {
         use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 
         let as_of = date!(2025 - 01 - 01);
-        let mut bond = crate::bond::Bond::floating(crate::bond::FloatingBondParams {
-            id: "FRN-CALLABLE-DM".into(),
-            notional: Money::from((1_000_000_i64, Currency::USD)),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp: 150.into(),
-            issue_date: as_of,
-            maturity: date!(2029 - 01 - 01),
-            frequency: Tenor::quarterly(),
-            quote_compounding: Compounding::QUARTERLY,
-            day_count: finstack_quant_core::dates::DayCount::Act360,
-            discount_curve_id: "USD-OIS".into(),
-        })
+        let mut bond = crate::bond::Bond::floating_with_convention(
+            crate::bond::FloatingBondParams {
+                id: "FRN-CALLABLE-DM".into(),
+                notional: Money::from((1_000_000_i64, Currency::USD)),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: 150.into(),
+                issue_date: as_of,
+                maturity: date!(2029 - 01 - 01),
+                frequency: Tenor::quarterly(),
+                quote_compounding: Compounding::QUARTERLY,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
+                discount_curve_id: "USD-OIS".into(),
+            },
+            crate::BondConvention::UsCorporate,
+        )
         .expect("frn");
         bond.call_put = Some(crate::bond::CallPutSchedule {
             calls: vec![CallPut {

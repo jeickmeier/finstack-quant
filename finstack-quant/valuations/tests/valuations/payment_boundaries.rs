@@ -139,7 +139,8 @@ fn fra_drops_settled_cash_and_fx_trades_keep_cash_due_today() {
     let swap = FxSwap::example().expect("FX swap");
     let mut spot = FxSpot::example().expect("FX spot");
     let mut ndf = Ndf::example().expect("NDF");
-    spot.settlement_date = Some(swap.near_date);
+    spot.settlement_date = swap.near_date;
+    spot.quoted_spot = None;
     ndf.observed_fixing = Some(7.40);
     let base = swap.near_date.previous_day().expect("base date");
     let provider = Arc::new(SimpleFxProvider::new());
@@ -594,7 +595,7 @@ fn agency_cmo_rolls_the_collateral_and_tranche_balances_after_payment() {
     let mut tranche = CmoTranche::sequential("A", pool.original_face, pool.coupon, 1);
     tranche.current_face = pool.current_face;
     cmo.waterfall = CmoWaterfall::new(vec![tranche]);
-    cmo.collateral = Some(Box::new(pool.clone()));
+    *cmo.collateral = pool.clone();
     assert_cash_conservation(&cmo, &market, previous, payment);
 
     let opening = cmo.value(&market, payment).expect("PV before remittance");
@@ -605,10 +606,11 @@ fn agency_cmo_rolls_the_collateral_and_tranche_balances_after_payment() {
     let closing_face = Money::new(projection[0].ending_balance, opening.currency())
         .expect("balance after payment");
     pool.current_face = closing_face;
+    pool.factor_vintage = None;
     pool.wam_months -= 1;
     pool.last_paid_accrual_end = Some(date!(2024 - 01 - 31));
     cmo.waterfall.tranches[0].current_face = closing_face;
-    cmo.collateral = Some(Box::new(pool));
+    *cmo.collateral = pool;
     let closing = cmo.value(&market, next).expect("PV after remittance");
     assert!((opening.amount() - closing.amount() - cash.total.amount()).abs() < CASH_TOLERANCE);
 }
@@ -669,7 +671,7 @@ fn commodity_forward_and_swap_keep_cash_due_today() {
     let base = date!(2025 - 01 - 01);
     let mut forward = CommodityForward::example().expect("commodity forward");
     forward.quoted_forward = Some(75.0);
-    forward.contract_price = Some(72.0);
+    forward.contract_price = 72.0;
     let mut swap = CommoditySwap::example().expect("commodity swap");
     swap.past_fixings = (0..365)
         .map(|offset| (base + Duration::days(offset), 4.0))

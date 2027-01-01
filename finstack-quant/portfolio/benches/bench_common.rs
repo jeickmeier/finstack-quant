@@ -660,15 +660,53 @@ fn institutional_portfolio(
             "USD-OIS"
         };
         let bond_id = format!("BOND_{}", i);
-        let bond = Bond::fixed(
-            bond_id.clone(),
-            Money::new(1_000_000.0, ccy).expect("valid money fixture"),
-            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-            base,
-            maturity_5y(),
-            finstack_quant_core::dates::StubKind::ShortFront,
-            discount_curve_id,
-        )
+        let bond = {
+    let __issue = base;
+    let __maturity = maturity_5y();
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id((bond_id.clone()).into())
+            .notional(Money::new(1_000_000.0, ccy).expect("valid money fixture"))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id((discount_curve_id).into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
         .expect("Bond::fixed should succeed with valid parameters");
         let entity_id = format!("FUND_{}", (i % 5) + 1);
         builder = builder.position(
@@ -888,13 +926,20 @@ fn institutional_portfolio(
             market_value_id: format!("BOND_{}_PRICE", i).into(),
         };
         let repo = Repo::term(
-            repo_id.clone(),
-            Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"),
-            collateral,
-            0.03,
-            base,
-            maturity_2y(),
-            "USD-OIS",
+            finstack_quant_valuations::instruments::rates::repo::TermRepoParams {
+                id: (repo_id.clone()).into(),
+                cash_amount: Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"),
+                collateral,
+                repo_rate: 0.03,
+                start_date: base,
+                maturity: maturity_2y(),
+                haircut: 0.02,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
+                business_day_convention:
+                    finstack_quant_core::dates::BusinessDayConvention::Following,
+                calendar_id: "usny".into(),
+                discount_curve_id: "USD-OIS".into(),
+            },
         )
         .unwrap();
         let entity_id = format!("FUND_{}", (i % 5) + 1);
@@ -982,7 +1027,9 @@ fn institutional_portfolio(
         let fx_option_id = format!("FXOPTION_{}", i);
         let fx_option = FxOption::builder()
             .spot_basis(finstack_quant_valuations::instruments::fx::FxSpotBasis::Cash)
-            .delivery(finstack_quant_valuations::instruments::fx::fx_option::FxOptionDelivery::CashAtExpiry)
+            .delivery(
+                finstack_quant_valuations::instruments::fx::fx_option::FxOptionDelivery::cash_at_expiry(),
+            )
             .id(fx_option_id.clone().into())
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)

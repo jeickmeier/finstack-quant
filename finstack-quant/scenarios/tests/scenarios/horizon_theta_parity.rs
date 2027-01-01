@@ -326,7 +326,7 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         .insert_surface(flat_vol_surface(
             "EURUSD-VOL",
             as_of,
-            &[0.25, 1.0, 2.0],
+            &[0.001, 0.25, 1.0, 2.0],
             0.12,
         ))
         .insert_price("EURUSD", MarketScalar::unitless(1.10).expect("fx spot"));

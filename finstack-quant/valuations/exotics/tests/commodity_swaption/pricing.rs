@@ -40,6 +40,7 @@ fn base_swaption_builder() -> CommoditySwaptionBuilder {
         .vol_surface_id(CurveId::new("NG-VOL"))
         .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
 }
 
@@ -50,6 +51,7 @@ fn validation_valid_swaption_builds_ok() {
             .business_day_convention(
                 finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing
             )
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .is_ok()
     );
@@ -276,6 +278,7 @@ fn w02_forward_swap_rate_uses_period_average_not_payment_date() {
         .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("swaption");
 
@@ -364,6 +367,7 @@ fn zero_vol_itm_swaption_matches_underlying_swap_pv_on_sloped_curve() {
         .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("swaption");
 
@@ -485,6 +489,7 @@ fn base_swaption(option_type: OptionType, fixed_price: f64) -> CommoditySwaption
         .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build")
 }

@@ -60,13 +60,13 @@ fn production_barrier_ndf_reciprocal_quotes_keep_long_base_payoff() {
     inverse.notional = Money::from((7_000_000_i64, Currency::CNY));
     inverse.fixing_date = date!(2024 - 06 - 28);
     inverse.maturity = date!(2024 - 07 - 02);
-    inverse.contract_rate = Some(7.0);
+    inverse.contract_rate = 7.0;
     inverse.observed_fixing = Some(8.0);
     inverse.domestic_discount_curve_id = "USD-OIS".into();
     inverse.quote_convention = NdfQuoteConvention::BasePerSettlement;
     let mut direct = inverse.clone();
     direct.quote_convention = NdfQuoteConvention::SettlementPerBase;
-    direct.contract_rate = Some(0.142_857_142_857_142_85);
+    direct.contract_rate = 0.142_857_142_857_142_85;
     direct.observed_fixing = Some(0.125);
     // Long 7m CNY loses USD value when CNY weakens from 7 to 8 per USD:
     // 7m / 8 - 7m / 7 = -125,000 USD in either quotation convention.
@@ -183,6 +183,7 @@ fn production_barrier_ndf_quanto_uses_asset_financing_and_payoff_discounting() {
                 .expect("FX volatility"),
         );
     let mut note = RangeAccrual::example().expect("example");
+    note.static_replication_bandwidth = Some(1e-6);
     note.instrument_pricing_overrides
         .model_config
         .vol_surface_extrapolation =
@@ -280,6 +281,7 @@ fn production_barrier_ndf_all_engines_keep_known_rebate_units_and_lifecycle() {
         .mc_seed_scenario = Some("base".into());
     option.observed_barrier_breached = Some(true);
     option.expiry_fixing = Some(100.0);
+    option.payment_date = Some(date!(2025 - 01 - 03));
     for model in [
         ModelKey::BarrierBSContinuous,
         ModelKey::MonteCarloGBM,
@@ -287,6 +289,11 @@ fn production_barrier_ndf_all_engines_keep_known_rebate_units_and_lifecycle() {
         ModelKey::PdeCrankNicolson1D,
     ] {
         for as_of in [date!(2024 - 01 - 02), option.expiry, date!(2025 - 01 - 03)] {
+            option.payment_status = if as_of >= date!(2025 - 01 - 03) {
+                Some(finstack_quant_valuations::instruments::PaymentDisposition::Pending)
+            } else {
+                None
+            };
             option.rebate_timing = Some(PayoutTiming::AtExpiry);
             option.at_hit_payment = None;
             assert!(

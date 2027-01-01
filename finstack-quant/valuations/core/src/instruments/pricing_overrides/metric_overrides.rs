@@ -139,6 +139,11 @@ pub struct MetricPricingOverrides {
     /// cost); never inferred from `base_value` or repo-curve presence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub carry_funding_amount: Option<Money>,
+    /// Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,
+    /// `max_iterations`, `price_abs_tol`, `price_rel_tol`) required by
+    /// registered `MetricId::ImpliedVol` on European equity options.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iv_controls: Option<finstack_quant_models::closed_form::IvControls>,
 }
 
 impl MetricPricingOverrides {
@@ -182,6 +187,7 @@ impl MetricPricingOverrides {
             theta_day_basis,
             var_config,
             carry_funding_amount,
+            iv_controls,
         } = defaults;
         let bump = &mut self.bump_config;
         bump.ytm_bump_bp = bump.ytm_bump_bp.or(*ytm_bump_bp);
@@ -199,6 +205,7 @@ impl MetricPricingOverrides {
             self.var_config.clone_from(var_config);
         }
         self.carry_funding_amount = self.carry_funding_amount.or(*carry_funding_amount);
+        self.iv_controls = self.iv_controls.or(*iv_controls);
     }
 
     /// Days per year dividing annual analytic theta: the configured
@@ -276,6 +283,20 @@ impl MetricPricingOverrides {
     /// * `config` - Target parameter and solver mode for breakeven analytics.
     pub fn with_breakeven_config(mut self, config: BreakevenConfig) -> Self {
         self.breakeven_config = Some(config);
+        self
+    }
+
+    /// Set explicit implied-volatility solver controls for registered `ImpliedVol`.
+    ///
+    /// # Arguments
+    ///
+    /// * `controls` - Validated search bracket, iteration cap, and premium
+    ///   replay tolerances ([`finstack_quant_models::closed_form::IvControls`]).
+    pub fn with_iv_controls(
+        mut self,
+        controls: finstack_quant_models::closed_form::IvControls,
+    ) -> Self {
+        self.iv_controls = Some(controls);
         self
     }
 }

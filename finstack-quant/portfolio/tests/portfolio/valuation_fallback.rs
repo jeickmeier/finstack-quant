@@ -301,7 +301,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
         let table = finstack_quant_portfolio::dataframe::positions_to_table(report).unwrap();
         for (name, key) in [
             ("failed_metric", "equity_forward_price"),
-            ("risk_error_kind", "not_found"),
+            ("risk_error_kind", "validation"),
         ] {
             assert_eq!(
                 table.column(name).unwrap().data,
@@ -328,12 +328,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
             let row = report.get_position_value(id).unwrap();
             assert_eq!(row.value_native.amount(), value);
             assert!(!row.risk_metrics_complete);
-            assert!(
-                row.risk_error
-                    .as_deref()
-                    .unwrap()
-                    .contains("MISSING-FORWARD-DISCOUNT")
-            );
+            assert!(row.risk_error.as_deref().unwrap().contains("delivery_date"));
             assert_eq!(row.inapplicable_metrics, [MetricId::Ytm]);
             let result = row.valuation_result.as_ref().unwrap();
             assert!(
@@ -349,7 +344,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
                 Some(failure)
             );
             assert_eq!(failure.metric_id, Some(MetricId::EquityForwardPrice));
-            assert_eq!(failure.cause, finstack_quant_core::ErrorKind::NotFound);
+            assert_eq!(failure.cause, finstack_quant_core::ErrorKind::Validation);
             assert_eq!(
                 failure.withheld_metrics,
                 [MetricId::EquityShares, MetricId::EquityPricePerShare]
@@ -358,10 +353,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
     }
     options.strict_risk = true;
     let error = value_portfolio(&book, &market, &config, &options).unwrap_err();
-    assert!(
-        error.to_string().contains("LONG")
-            && error.to_string().contains("MISSING-FORWARD-DISCOUNT")
-    );
+    assert!(error.to_string().contains("LONG") && error.to_string().contains("delivery_date"));
     assert_eq!(probe.metric_calls.load(Ordering::SeqCst), 2);
     assert_eq!(probe.base_calls.load(Ordering::SeqCst), 0);
     options.metrics =

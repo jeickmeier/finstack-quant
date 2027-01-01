@@ -155,13 +155,19 @@ fn repo_starting_on_the_valuation_date_carries_its_interest_not_its_notional() {
     // Master leaves the funding leg out and books about +1mm.
     let as_of = date!(2025 - 01 - 06);
     let repo = Repo::term(
-        "REPO-1W",
-        Money::from((1_000_000_i64, Currency::USD)),
-        CollateralSpec::new("BOND", 100.0, "BOND-PX"),
-        0.05,
-        as_of,
-        date!(2025 - 04 - 07),
-        "USD-OIS",
+        finstack_quant_valuations::instruments::rates::repo::TermRepoParams {
+            id: "REPO-1W".into(),
+            cash_amount: Money::from((1_000_000_i64, Currency::USD)),
+            collateral: CollateralSpec::new("BOND", 100.0, "BOND-PX"),
+            repo_rate: 0.05,
+            start_date: as_of,
+            maturity: date!(2025 - 04 - 07),
+            haircut: 0.02,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
+            business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+            calendar_id: "usny".into(),
+            discount_curve_id: "USD-OIS".into(),
+        },
     )
     .expect("repo");
     let mut market = usd_market(as_of).insert_price(
@@ -299,10 +305,9 @@ fn equity_option_carry_holds_the_opening_vol() {
 
 #[test]
 fn option_expiring_inside_the_roll_is_valued_at_expiry() {
-    // In-the-money call (spot 110) expiring 3 days into the week. It is
-    // valued at expiry on the held spot, worth its payoff 100 * 10 = 1,000,
-    // and the roll ends its life there:
-    //   carry = 1,000 - C(3d, 30%)
+    // Per VALUATIONS-EQUITY-06 §6, rolling an EquityOption across expiry must
+    // not synthesize a held-spot exercise decision; the future recorded exercise
+    // is stripped from held-market carry and horizon valuation fails closed.
     let as_of = date!(2025 - 01 - 01);
     let (mut option, mut market) = option_and_market(
         as_of,
@@ -320,6 +325,13 @@ fn option_expiring_inside_the_roll_is_valued_at_expiry() {
         .with_discharged(true),
     );
     let report = roll_1w(&mut market, as_of, Box::new(option));
-    let expected = -0.01639616681222833;
-    assert_carry(&report, "SPX-CALL-4500", Currency::USD, expected);
+    assert_eq!(report.failed_instruments.len(), 1);
+    assert_eq!(report.failed_instruments[0].0, "SPX-CALL-4500");
+    assert!(
+        report.failed_instruments[0]
+            .1
+            .contains("requires an exercise/expiry observation"),
+        "unexpected error: {:?}",
+        report.failed_instruments[0]
+    );
 }

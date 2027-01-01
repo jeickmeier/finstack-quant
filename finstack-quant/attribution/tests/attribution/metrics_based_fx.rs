@@ -117,7 +117,7 @@ fn metrics_based_fx_option_attributes_fx_spot_move() {
     let as_of_t1 = date!(2025 - 01 - 03);
     let option = FxOption::builder()
         .spot_basis(FxSpotBasis::Cash)
-        .delivery(FxOptionDelivery::CashAtExpiry)
+        .delivery(FxOptionDelivery::cash_at_expiry())
         .id(InstrumentId::new("FXO-ATTR"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)

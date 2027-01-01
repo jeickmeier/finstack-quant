@@ -75,7 +75,6 @@ pub struct CommodityAsianOption {
     /// Option type (call or put).
     pub option_type: OptionType,
     /// Holder position direction (long or short); required on wire.
-    #[builder(default = Position::Long)]
     pub position: Position,
     /// Averaging method (arithmetic or geometric).
     pub averaging_method: AveragingMethod,

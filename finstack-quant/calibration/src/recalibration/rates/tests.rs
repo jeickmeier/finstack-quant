@@ -270,7 +270,7 @@ fn registered_linked_ois_dv01_replays_each_source_quote_once() {
     let (market, source, alias, _) = linked_single_curve_ois_market();
     let discount = market.get_discount(&source).unwrap();
     let as_of = discount.base_date();
-    let swap = InterestRateSwap::from_conventions(ConventionSwapParams {
+    let mut swap = InterestRateSwap::from_conventions(ConventionSwapParams {
         id: "LINKED-OIS-DV01".into(),
         notional: Money::from((1_000_000_i64, Currency::USD)),
         side: PayReceive::Pay,
@@ -282,6 +282,9 @@ fn registered_linked_ois_dv01_replays_each_source_quote_once() {
         forward_curve_id: alias.clone(),
     })
     .unwrap();
+    swap.metric_pricing_overrides
+        .bump_config
+        .use_rate_quote_replay = Some(true);
     let result = swap
         .price_with_metrics(
             &market,

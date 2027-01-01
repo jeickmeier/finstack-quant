@@ -162,8 +162,17 @@ fn fx_forward_still_computes_its_supported_metrics() {
 /// not be recomputed into a second, disagreeing number.
 #[test]
 fn structured_credit_expected_loss_comes_from_the_pricer() {
+    let mut sc_json: serde_json::Value =
+        serde_json::from_str(STRUCTURED_CREDIT).expect("valid structured_credit JSON");
+    sc_json["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"] = serde_json::json!({
+        "mc_paths": 64,
+        "mc_antithetic": true,
+        "mc_seed_scenario": "base"
+    });
+    let sc_str = serde_json::to_string(&sc_json).expect("serialize structured_credit");
+
     let published = price_with_model(
-        STRUCTURED_CREDIT,
+        &sc_str,
         STRUCTURED_CREDIT_AS_OF,
         STRUCTURED_CREDIT_MODEL,
         &[],
@@ -173,7 +182,7 @@ fn structured_credit_expected_loss_comes_from_the_pricer() {
     .expect("the stochastic pricer publishes `expected_loss` without being asked");
 
     let requested = price_with_model(
-        STRUCTURED_CREDIT,
+        &sc_str,
         STRUCTURED_CREDIT_AS_OF,
         STRUCTURED_CREDIT_MODEL,
         &["expected_loss"],

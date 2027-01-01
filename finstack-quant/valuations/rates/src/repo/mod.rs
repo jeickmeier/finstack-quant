@@ -28,6 +28,8 @@ mod marginable;
 pub(crate) mod metrics;
 mod types;
 
-pub use types::{CollateralSpec, CollateralType, Repo, RepoBuilder};
+pub use types::{
+    CollateralSpec, CollateralType, OvernightRepoParams, Repo, RepoBuilder, TermRepoParams,
+};
 
 // Builder is generated via derive on `Repo`.

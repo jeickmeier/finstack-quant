@@ -7,7 +7,6 @@ use finstack_quant_core::dates::{Date, DateExt, DayCount, StubKind};
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
-use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -21,12 +20,12 @@ thread_local! {
     pub(crate) static SCHEDULE_PROJECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Terms of a floating-rate note built by [`Bond::floating`] and
-/// [`Bond::floating_with_convention`].
+/// Terms of a floating-rate note built by [`Bond::floating_with_convention`].
 ///
 /// The coupon pays the projected index rate plus `spread_bp`, accrued with
 /// `day_count` over periods of `frequency`; settlement, calendar and
-/// business-day convention come from the regional bond convention.
+/// business-day convention come from the explicitly supplied regional bond
+/// convention.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FloatingBondParams {
@@ -65,246 +64,39 @@ impl Bond {
     ///
     /// Returns a 10-year USD Treasury-style bond with realistic parameters.
     pub fn example() -> finstack_quant_core::Result<Self> {
-        Self::with_convention(
-            "US912828XG33",
-            Money::from((1_000_000_i64, Currency::USD)),
-            Rate::from_decimal(0.0425)?,
-            date!(2024 - 01 - 15),
-            date!(2034 - 01 - 15),
-            crate::BondConvention::UsTreasury,
-            "USD-TREASURY",
-        )
-    }
+        use finstack_quant_cashflows::builder::{
+            CouponType, FixedCouponSpec, ScheduleParams, ScheduleParamsInput,
+        };
+        use finstack_quant_core::dates::{BusinessDayConvention, GridMode, Tenor};
 
-    /// Create a standard fixed-rate bond (most common use case).
-    ///
-    /// Delegates to [`Self::with_convention`] with
-    /// [`crate::BondConvention::UsCorporate`]:
-    /// 30/360, semi-annual, T+1, Modified Following, `usny`. For EUR corporates
-    /// use `BondConvention::EurCorporate` (ACT/ACT ICMA, annual, T+2, TARGET2).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Unique identifier for the bond
-    /// * `notional` - Principal amount of the bond
-    /// * `coupon_rate` - Annual coupon rate as a typed `Rate`
-    /// * `issue_date` - Issue date of the bond
-    /// * `maturity` - Maturity date of the bond
-    /// * `stub` - Stub placement for irregular coupon schedules
-    /// * `discount_curve_id` - Discount curve identifier for pricing
-    ///
-    /// # Returns
-    ///
-    /// A `Bond` instance with semi-annual 30/360 conventions.
-    ///
-    /// # Panics
-    ///
-    /// Panics if bond construction fails (should not occur with valid inputs).
-    ///
-    /// # Regional Bond Conventions
-    ///
-    /// ## US Corporate (use `BondConvention::UsCorporate`)
-    /// - **Day Count:** 30/360 (US Bond Basis)
-    /// - **Tenor:** Semi-annual
-    /// - **Settlement:** T+1 (SIFMA May 2024)
-    /// - **BDC:** Modified Following
-    /// - **Calendar:** USNY
-    ///
-    /// ## EUR Corporate (use `BondConvention::EurCorporate`)
-    /// - **Day Count:** ACT/ACT ICMA
-    /// - **Tenor:** Annual
-    /// - **Settlement:** T+2
-    /// - **BDC:** Modified Following
-    /// - **Calendar:** TARGET2
-    ///
-    /// ## US Treasury (use `BondConvention::UsTreasury`)
-    /// - **Day Count:** ACT/ACT ICMA
-    /// - **Tenor:** Semi-annual
-    /// - **Settlement:** T+1
-    /// - **Calendars:** New York Federal Reserve payments, FICC GSD settlement
-    ///
-    /// ## US Agency (use `BondConvention::UsAgency`)
-    /// - **Day Count:** 30/360 (US Bond Basis)
-    /// - **Tenor:** Semi-annual
-    /// - **Settlement:** T+1
-    /// - **Calendars:** New York Federal Reserve payments for USD book-entry debt, FICC GSD settlement
-    ///
-    /// ## United Kingdom (use `BondConvention::UkGilt`)
-    /// - **Day Count:** ACT/ACT ICMA
-    /// - **Tenor:** Semi-annual
-    /// - **Settlement:** T+1
-    /// - **Coupon record date:** 7 business days before payment, with first ex-dividend settlement on the next business day
-    /// - **Calendar:** UK (London holidays)
-    ///
-    /// ## Europe (use `BondConvention::GermanBund` or `BondConvention::FrenchOat`)
-    /// - **Day Count:** ACT/ACT ICMA
-    /// - **Tenor:** Annual
-    /// - **Settlement:** T+2
-    /// - **Calendar:** TARGET2
-    ///
-    /// ## Japan (use `BondConvention::Jgb`)
-    /// - **Day Count:** ACT/365 Fixed
-    /// - **Tenor:** Semi-annual
-    /// - **Settlement:** T+2 (cross-border; domestic is T+1 since May 2018)
-    /// - **Calendar:** Japan holidays
-    /// - **Quoted yield:** Japanese simple yield (`japanese_simple_yield`, 単利).
-    ///   Street `ytm` remains the secondary-market IRR and is not switched.
-    ///
-    /// # Example
-    /// ```
-    /// use finstack_quant_cashflows::CashflowProvider;
-    /// use finstack_quant_valuations_fixed_income::bond::Bond;
-    /// use finstack_quant_core::money::Money;
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::StubKind;
-    /// use time::macros::date;
-    ///
-    /// // US Corporate bond (default)
-    /// let notional = Money::from((1_000_000_i64, Currency::USD));
-    /// let issue_date = date!(2025-01-15);
-    /// let maturity = date!(2030-01-15);
-    /// let corp_bond = Bond::fixed(
-    ///     "CORP-001",
-    ///     notional,
-    ///     finstack_quant_core::types::Rate::from_percent(5.0).expect("valid rate fixture"),
-    ///     issue_date,
-    ///     maturity,
-    ///     StubKind::None,
-    ///     "USD-OIS",
-    /// )
-    /// .unwrap();
-    /// # let _ = corp_bond;
-    ///
-    /// // For US Treasury, use with_convention:
-    /// // let treasury = Bond::with_convention("UST-001", notional,
-    /// //     finstack_quant_core::types::Rate::from_percent(4.0).expect("valid rate fixture"), issue_date, maturity,
-    /// //                                       BondConvention::UsTreasury, "USD-TREASURY").unwrap();
-    /// ```
-    /// # Errors
-    ///
-    /// Returns an error if the builder fails validation.
-    pub fn fixed(
-        id: impl Into<InstrumentId>,
-        notional: Money,
-        coupon_rate: impl Into<Rate>,
-        issue_date: Date,
-        maturity: Date,
-        stub: StubKind,
-        discount_curve_id: impl Into<CurveId>,
-    ) -> finstack_quant_core::Result<Self> {
-        let bond = Self::with_convention(
-            id,
-            notional,
-            coupon_rate,
-            issue_date,
-            maturity,
-            crate::BondConvention::UsCorporate,
-            discount_curve_id,
-        )?;
-        Ok(bond.with_stub(stub))
-    }
+        let cashflow_spec = CashflowSpec::Fixed(FixedCouponSpec {
+            coupon_type: CouponType::Cash,
+            rate: finstack_quant_core::decimal::f64_to_decimal(0.0425)?,
+            schedule: ScheduleParams::new(ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::ActActIsma,
+                business_day_convention: BusinessDayConvention::Following,
+                calendar_id: Some("usny".into()),
+                stub: StubKind::ShortFront,
+                grid: GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            })?,
+        });
 
-    /// Create a bond with standard market conventions.
-    ///
-    /// Prefer typed rates for clarity and unit safety.
-    ///
-    /// Applies region-specific conventions for day count, frequency, and
-    /// calendar adjustments. For full customization, use `::builder()`.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Unique identifier for the bond
-    /// * `notional` - Principal amount of the bond
-    /// * `coupon_rate` - Annual coupon rate as a typed `Rate`
-    /// * `issue_date` - Issue date of the bond
-    /// * `maturity` - Maturity date of the bond
-    /// * `convention` - Regional bond convention (e.g., `BondConvention::UsTreasury`)
-    /// * `discount_curve_id` - Discount curve identifier for pricing
-    ///
-    /// # Returns
-    ///
-    /// A `Bond` instance with conventions matching the specified regional standard.
-    ///
-    /// # Panics
-    ///
-    /// Panics if bond construction fails (should not occur with valid inputs).
-    ///
-    /// # Example
-    /// ```
-    /// use finstack_quant_valuations_fixed_income::bond::Bond;
-    /// use finstack_quant_valuations_fixed_income::BondConvention;
-    /// use finstack_quant_core::money::Money;
-    /// use finstack_quant_core::currency::Currency;
-    /// use time::macros::date;
-    ///
-    /// let notional = Money::from((1_000_000_i64, Currency::USD));
-    /// let issue_date = date!(2025-01-15);
-    /// let maturity = date!(2030-01-15);
-    /// let treasury = Bond::with_convention(
-    ///     "UST-5Y",
-    ///     notional,
-    ///     finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture"),
-    ///     issue_date,
-    ///     maturity,
-    ///     BondConvention::UsTreasury,
-    ///     "USD-TREASURY"
-    /// );
-    /// # let _ = treasury;
-    /// ```
-    /// # Errors
-    ///
-    /// Returns an error if the builder fails validation.
-    pub fn with_convention(
-        id: impl Into<InstrumentId>,
-        notional: Money,
-        coupon_rate: impl Into<Rate>,
-        issue_date: Date,
-        maturity: Date,
-        convention: crate::BondConvention,
-        discount_curve_id: impl Into<CurveId>,
-    ) -> finstack_quant_core::Result<Self> {
-        let coupon_rate = coupon_rate.into();
-        let mut cashflow_spec = CashflowSpec::fixed(
-            coupon_rate.as_decimal(),
-            convention.frequency(),
-            convention.day_count(),
-        )?;
-        if let CashflowSpec::Fixed(spec) = &mut cashflow_spec {
-            spec.schedule.update(|input| {
-                input.stub = convention.stub_convention();
-                input.business_day_convention = convention.business_day_convention();
-                input.calendar_id = Some(
-                    convention
-                        .calendar_id()
-                        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
-                        .into(),
-                );
-                input.grid = if issue_date.end_of_month() == issue_date
-                    && maturity.end_of_month() == maturity
-                {
-                    finstack_quant_core::dates::GridMode::EndOfMonth
-                } else {
-                    finstack_quant_core::dates::GridMode::Natural
-                };
-            })?;
-        }
         Self::builder()
-            .id(id.into())
-            .notional(notional)
-            .issue_date(issue_date)
-            .maturity(maturity)
+            .id(InstrumentId::new("US912828XG33"))
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .issue_date(date!(2024 - 01 - 15))
+            .maturity(date!(2034 - 01 - 15))
             .cashflow_spec(cashflow_spec)
-            .quote_compounding(convention.quote_compounding())
-            .discount_curve_id(discount_curve_id.into())
-            .settlement_convention(convention_settlement(convention))
+            .quote_compounding(Compounding::SEMI_ANNUAL)
+            .discount_curve_id(CurveId::new("USD-TREASURY"))
+            .settlement_convention(convention_settlement(crate::BondConvention::UsTreasury))
             .build()
     }
 
     /// Set the coupon-schedule stub convention.
-    ///
-    /// This is required for irregular schedules created through
-    /// [`Self::with_convention`]. Regular schedules may retain
-    /// [`StubKind::None`].
     ///
     /// # Arguments
     ///
@@ -312,83 +104,11 @@ impl Bond {
     ///
     /// # Returns
     ///
-    /// The bond with the fixed coupon schedule configured to use `stub`.
+    /// The bond with the coupon schedule configured to use `stub`.
     #[must_use]
     pub fn with_stub(mut self, stub: StubKind) -> Self {
         self.cashflow_spec.schedule_mut().set_stub(stub);
         self
-    }
-
-    /// Create a floating-rate bond (FRN).
-    ///
-    /// Creates a bond with floating-rate coupons linked to a forward index
-    /// (e.g., SOFR, EURIBOR) plus a margin. Settlement, calendar, and
-    /// business-day convention come from a currency →
-    /// [`crate::BondConvention`] map:
-    ///
-    /// - `USD` → `UsCorporate` (T+1, Modified Following, `usny`)
-    /// - `EUR` → `EurCorporate` (T+2, Modified Following, `target2`)
-    /// - `GBP` → `UkGilt` (T+1, Following, `gblo`)
-    /// - `JPY` → `Jgb` (T+2, Following, `jpto`)
-    ///
-    /// Coupon frequency and day count remain caller-supplied. Unmapped
-    /// currencies return a validation error; use
-    /// [`Self::floating_with_convention`] to supply the convention.
-    ///
-    /// # Arguments
-    ///
-    /// * `params` - Identifier, notional, index curve, spread, dates, coupon
-    ///   frequency, day count and discount curve of the note; the notional
-    ///   currency selects the settlement convention.
-    ///
-    /// # Returns
-    ///
-    /// A `Bond` instance configured as a floating-rate note.
-    ///
-    /// # Example
-    /// ```
-    /// use finstack_quant_valuations_fixed_income::bond::{Bond, FloatingBondParams};
-    /// use finstack_quant_core::dates::{Tenor, DayCount};
-    /// use finstack_quant_core::money::Money;
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::types::{CurveId, InstrumentId};
-    /// use time::macros::date;
-    ///
-    /// // 3M SOFR + 200bps, quarterly payments
-    /// let frn = Bond::floating(FloatingBondParams {
-    ///     id: InstrumentId::new("FRN-001"),
-    ///     notional: Money::from((1_000_000_i64, Currency::USD)),
-    ///     forward_curve_id: CurveId::new("USD-SOFR-3M"),
-    ///     spread_bp: 200.into(),
-    ///     issue_date: date!(2025-01-15),
-    ///     maturity: date!(2030-01-15),
-    ///     frequency: Tenor::quarterly(),
-    ///     quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-    ///     day_count: DayCount::Act360,
-    ///     discount_curve_id: CurveId::new("USD-OIS"),
-    /// });
-    /// # let _ = frn;
-    /// ```
-    /// # Errors
-    ///
-    /// Returns an error if the notional currency has no mapped settlement
-    /// convention, or if the builder fails validation.
-    pub fn floating(params: FloatingBondParams) -> finstack_quant_core::Result<Self> {
-        use crate::BondConvention;
-        let convention = match params.notional.currency() {
-            Currency::USD => BondConvention::UsCorporate,
-            Currency::EUR => BondConvention::EurCorporate,
-            Currency::GBP => BondConvention::UkGilt,
-            Currency::JPY => BondConvention::Jgb,
-            other => {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Bond::floating has no settlement convention for {other}; \
-                     use Bond::floating_with_convention to supply settlement, \
-                     calendar, and business-day convention"
-                )));
-            }
-        };
-        Self::floating_with_convention(params, convention)
     }
 
     /// Create a floating-rate bond using a regional settlement and calendar template.
@@ -488,8 +208,8 @@ impl Bond {
     ///
     /// # Returns
     ///
-    /// A zero-coupon `Bond` with no settlement convention. Use the builder
-    /// directly or `::with_convention()` for market-specific settlement rules.
+    /// A zero-coupon `Bond` with no settlement convention. Use [`Self::builder`]
+    /// directly for market-specific settlement rules.
     ///
     /// # Example
     /// ```
@@ -534,237 +254,10 @@ impl Bond {
             .build()
     }
 
-    /// Create a bond from a pre-built cashflow schedule.
-    ///
-    /// This extracts key bond parameters from the cashflow schedule and creates
-    /// a bond that will use these custom cashflows for all calculations.
-    /// Use this for complex structures like PIK bonds, fixed-to-floating, or
-    /// custom amortization schedules.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Unique identifier for the bond
-    /// * `schedule` - Validated classified cashflows with an explicit opening principal and
-    ///   inclusive principal coverage. The opening balance supplies the bond face and currency.
-    /// * `quote_day_count` - Day-count convention for bond quotations. Accrual on each
-    ///   contractual coupon retains its own period and day-count convention.
-    /// * `quote_compounding` - Compounding of the bond's z-spread quotes
-    ///   (O6); required, never derived from the inferred coupon frequency.
-    /// * `discount_curve_id` - Discount curve identifier for pricing
-    /// * `quoted_clean_price_pct` - Optional quoted clean price in percent of par
-    ///   (99.5 = 99.5%), stored as
-    ///   `instrument_pricing_overrides.market_quotes.quoted_clean_price_pct`
-    ///
-    /// # Returns
-    ///
-    /// A `Bond` instance configured to use the provided custom cashflow schedule.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err` when:
-    /// - Schedule lacks tracked principal or has fewer than 2 dates
-    /// - Bond construction fails
-    ///
-    /// # Example
-    /// ```
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
-    /// use finstack_quant_core::money::Money;
-    /// use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams};
-    /// use finstack_quant_valuations_fixed_income::bond::Bond;
-    /// use rust_decimal_macros::dec;
-    /// use time::macros::date;
-    ///
-    /// # fn main() -> finstack_quant_core::Result<()> {
-    /// // Build a custom schedule (PIK, step-ups, amortization, etc.) with `CashFlowSchedule::builder()`.
-    /// let issue_date = date!(2025-01-15);
-    /// let maturity = date!(2027-01-15);
-    /// let fixed_spec = FixedCouponSpec {
-    ///     coupon_type: CouponType::Cash,
-    ///     rate: dec!(0.06),
-    ///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-    ///         frequency: Tenor::semi_annual(),
-    ///         day_count: DayCount::Act365F,
-    ///         business_day_convention: BusinessDayConvention::Following,
-    ///         calendar_id: Some("weekends_only".into()),
-    ///         stub: StubKind::None,
-    ///         grid: finstack_quant_core::dates::GridMode::Natural,
-    ///         payment_lag_days: 0,
-    ///         adjust_accrual_dates: false,
-    ///     }).expect("valid schedule conventions"),
-    /// };
-    /// let schedule = CashFlowSchedule::builder()
-    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue_date, issue_date, maturity)?
-    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)?
-    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?
-    ///     .fixed_cf(fixed_spec)?
-    ///     .build(None, None)?;
-    ///
-    /// let bond = Bond::from_cashflows("PIK-001", schedule, DayCount::Act365F, finstack_quant_core::math::Compounding::SEMI_ANNUAL, "USD-HY", Some(95.0))?;
-    /// # let _ = bond;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn from_cashflows(
-        id: impl Into<InstrumentId>,
-        schedule: CashFlowSchedule,
-        quote_day_count: DayCount,
-        quote_compounding: Compounding,
-        discount_curve_id: impl Into<CurveId>,
-        quoted_clean_price_pct: Option<f64>,
-    ) -> finstack_quant_core::Result<Self> {
-        schedule.validate()?;
-        let notional = schedule
-            .get_opening()
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation("tracked principal required".into())
-            })?
-            .balance;
-
-        let dates = schedule.dates();
-        if dates.len() < 2 {
-            return Err(finstack_quant_core::InputError::TooFewPoints.into());
-        }
-        let issue_date = schedule.get_meta().issue_date.unwrap_or(dates[0]);
-        let maturity = schedule.get_meta().maturity.unwrap_or(
-            dates
-                .last()
-                .copied()
-                .ok_or(finstack_quant_core::InputError::TooFewPoints)?,
-        );
-        if issue_date >= maturity {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "custom bond issue_date date {} must be before maturity date {}",
-                issue_date, maturity
-            )));
-        }
-
-        // Infer a representative coupon frequency from the schedule's coupon dates.
-        //
-        // This is used only for yield/duration conventions; the actual cashflows
-        // always come from `custom_cashflows`.
-        //
-        // We compute the mode (most frequent) interval across all consecutive
-        // coupon dates, ignoring potential stubs at the front or back. This is
-        // more robust than using just the first interval, which may be a stub.
-        use finstack_quant_core::cashflow::CFKind;
-        use finstack_quant_core::dates::Tenor;
-        use std::collections::BTreeMap;
-
-        let mut coupon_dates: Vec<Date> = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                matches!(
-                    cf.get_kind(),
-                    CFKind::Fixed | CFKind::Stub | CFKind::Floating
-                )
-            })
-            .map(|cf| cf.get_date())
-            .collect();
-        coupon_dates.sort();
-        coupon_dates.dedup();
-
-        let inferred_frequency = if coupon_dates.len() < 2 {
-            // Fallback to annual if we cannot infer a pattern
-            Tenor::annual()
-        } else {
-            let mut interval_counts: BTreeMap<i64, usize> = BTreeMap::new();
-            for window in coupon_dates.windows(2) {
-                let d0 = window[0];
-                let d1 = window[1];
-                let days = (d1 - d0).whole_days().abs();
-                // Bucket into standard frequency ranges for robust mode detection.
-                // Ranges are widened to account for business-day convention shifts
-                // (±3-5 days) that can occur with Modified Following, month-end
-                // rolls, and holiday-heavy calendars.
-                let bucket = match days {
-                    355..=375 => 365, // Annual
-                    175..=192 => 182, // Semi-annual
-                    85..=98 => 91,    // Quarterly
-                    55..=68 => 60,    // Bimonthly
-                    25..=37 => 30,    // Monthly
-                    5..=9 => 7,       // Weekly
-                    _ => days,        // Non-standard interval
-                };
-                *interval_counts.entry(bucket).or_insert(0) += 1;
-            }
-
-            // Equal counts choose the shorter interval deterministically.
-            let (mode_days, _mode_count) = interval_counts
-                .iter()
-                .max_by_key(|(days, count)| (**count, std::cmp::Reverse(**days)))
-                .map(|(days, count)| (*days, *count))
-                .unwrap_or((365, 1));
-
-            // Map bucketed mode to standard Tenor
-            match mode_days {
-                365 => Tenor::annual(),
-                182 => Tenor::semi_annual(),
-                91 => Tenor::quarterly(),
-                60 => Tenor::new(2, finstack_quant_core::dates::TenorUnit::Months)?,
-                30 => Tenor::monthly(),
-                7 => Tenor::weekly(),
-                _ => finstack_quant_core::dates::Tenor::new(
-                    mode_days as u32,
-                    finstack_quant_core::dates::TenorUnit::Days,
-                )?,
-            }
-        };
-
-        let cashflow_spec = CashflowSpec::fixed(0.0, inferred_frequency, quote_day_count)?;
-
-        let pricing_overrides = if let Some(price) = quoted_clean_price_pct {
-            InstrumentPricingOverrides::default().with_quoted_clean_price_pct(price)
-        } else {
-            InstrumentPricingOverrides::default()
-        };
-        pricing_overrides.validate()?;
-
-        Self::builder()
-            .id(id.into())
-            .notional(notional)
-            .issue_date(issue_date)
-            .maturity(maturity)
-            .cashflow_spec(cashflow_spec)
-            .quote_compounding(quote_compounding)
-            .discount_curve_id(discount_curve_id.into())
-            .instrument_pricing_overrides(pricing_overrides)
-            .custom_cashflows_opt(Some(schedule))
-            .build()
-    }
-
-    /// Set custom cashflows for this bond.
-    ///
-    /// When custom cashflows are set, they will be used instead of generating
-    /// cashflows from the bond's coupon and amortization specifications.
-    ///
-    /// # Arguments
-    ///
-    /// * `schedule` - Custom cashflow schedule to use for pricing and metrics
-    ///
-    /// # Returns
-    ///
-    /// The bond instance with custom cashflows set.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use finstack_quant_valuations_fixed_income::bond::Bond;
-    /// use finstack_quant_cashflows::builder::CashFlowSchedule;
-    /// use finstack_quant_core::money::Money;
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
-    ///
-    /// # let bond = Bond::example().unwrap();
-    /// # let schedule = CashFlowSchedule::builder()
-    /// #     .principal(Money::from((1_000_000_i64, Currency::USD)), Date::from_calendar_date(2024, time::Month::January, 1).unwrap(), Date::from_calendar_date(2024, time::Month::January, 1).unwrap(), Date::from_calendar_date(2034, time::Month::January, 1).unwrap()).expect("valid principal")
-    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange")
-    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
-    /// #     .build(None, None).unwrap();
-    /// let bond_with_custom = bond.with_custom_cashflows(schedule);
-    /// ```
-    pub fn with_custom_cashflows(mut self, schedule: CashFlowSchedule) -> Self {
+    /// Crate-internal helper to attach an already-compiled cashflow schedule
+    /// onto a cloned bond during repricing/caching without exposing unchecked
+    /// public attachment.
+    pub(crate) fn with_cached_schedule(mut self, schedule: CashFlowSchedule) -> Self {
         self.custom_cashflows = Some(schedule);
         self
     }

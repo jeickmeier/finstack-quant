@@ -255,6 +255,7 @@ mod tests {
             .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
             .correlation(0.5)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .expect("spread");
         let res = opt
@@ -322,6 +323,7 @@ mod tests {
             .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
             .correlation(0.5)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .position(finstack_quant_valuations_core::instruments::Position::Long)
             .build()
             .expect("spread");
         let res = opt

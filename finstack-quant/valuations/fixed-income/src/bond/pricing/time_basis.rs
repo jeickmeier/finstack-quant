@@ -442,7 +442,7 @@ mod tests {
                 flow.date = bond.maturity;
             }
         });
-        let custom_bond = bond.clone().with_custom_cashflows(custom.clone());
+        let custom_bond = bond.clone().with_cached_schedule(custom.clone());
         let custom_periods = bond_coupon_periods(&custom_bond).expect("explicit coupon periods");
         assert_eq!(custom_periods, periods);
         assert!(
@@ -523,7 +523,7 @@ mod tests {
                 flow.accrual = None;
             }
         });
-        assert!(bond_coupon_periods(&bond.clone().with_custom_cashflows(bare)).is_err());
+        assert!(bond_coupon_periods(&bond.clone().with_cached_schedule(bare)).is_err());
         let overlap = with_edited_rows(&custom, |flow| {
             if let Some(accrual) = &mut flow.accrual
                 && accrual.get_start() == bond.issue_date
@@ -532,7 +532,7 @@ mod tests {
                     .expect("coupon period");
             }
         });
-        assert!(bond_coupon_periods(&bond.with_custom_cashflows(overlap)).is_err());
+        assert!(bond_coupon_periods(&bond.with_cached_schedule(overlap)).is_err());
     }
 
     #[test]

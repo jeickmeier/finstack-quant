@@ -510,6 +510,9 @@ fn delivered_inflation_curve_reprices_with_explicit_contract_lag() {
                 )
                 .discount_curve_id("GBP-SONIA".into())
                 .day_count(DayCount::OneOne)
+                .business_day_convention(
+                    finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                )
                 .side(PayReceive::Pay)
                 .base_cpi(100.0)
                 .interpolation(SeriesInterpolation::Step)

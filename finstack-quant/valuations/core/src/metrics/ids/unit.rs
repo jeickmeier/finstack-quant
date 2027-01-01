@@ -289,6 +289,7 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "xirr_to_worst"
         | "z_spread"
         | "oas"
+        | "implied_hazard_spread"
         | "i_spread"
         | "g_spread"
         | "asw_par"

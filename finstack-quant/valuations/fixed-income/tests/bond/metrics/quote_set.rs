@@ -58,15 +58,59 @@ fn market() -> MarketContext {
 
 /// Seasoned, so accrued interest separates the clean and dirty paths.
 fn settled() -> Bond {
-    Bond::fixed(
-        "QS-SETTLED",
-        Money::new(1_000_000.0, Currency::USD).expect("money"),
-        Rate::from_decimal(0.06).expect("rate"),
-        date!(2024 - 03 - 15),
-        date!(2032 - 03 - 15),
-        StubKind::ShortFront,
-        "USD-OIS",
-    )
+    {
+        let __issue = date!(2024 - 03 - 15);
+        let __maturity = date!(2032 - 03 - 15);
+        let __rate: finstack_quant_core::types::Rate = Rate::from_decimal(0.06).expect("rate");
+        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("usny".into()),
+                    stub: StubKind::ShortFront,
+                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
+                            == __maturity
+                    {
+                        finstack_quant_core::dates::GridMode::EndOfMonth
+                    } else {
+                        finstack_quant_core::dates::GridMode::Natural
+                    },
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?;
+            finstack_quant_valuations_fixed_income::bond::Bond::builder()
+                .id("QS-SETTLED".into())
+                .notional(Money::new(1_000_000.0, Currency::USD).expect("money"))
+                .issue_date(__issue)
+                .maturity(__maturity)
+                .cashflow_spec(
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
+                        finstack_quant_cashflows::builder::FixedCouponSpec {
+                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                            rate: __dec_rate,
+                            schedule: __schedule,
+                        },
+                    ),
+                )
+                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                .discount_curve_id("USD-OIS".into())
+                .settlement_convention(
+                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                        settlement_days: 1,
+                        settlement_calendar_id: None,
+                        ex_coupon_days: 0,
+                        ex_coupon_after_record: false,
+                        ex_coupon_calendar_id: Some("usny".into()),
+                    },
+                )
+                .build()
+        })
+    }
     .expect("bond")
 }
 
@@ -108,7 +152,7 @@ fn callable() -> Bond {
 
 /// Issued on the valuation date, so no fixing is needed.
 fn frn() -> Bond {
-    let mut bond = Bond::floating(
+    let mut bond = finstack_quant_valuations_fixed_income::bond::Bond::floating_with_convention(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
             id: "QS-FRN".into(),
             notional: Money::new(1_000_000.0, Currency::USD).expect("money"),
@@ -121,6 +165,7 @@ fn frn() -> Bond {
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
         },
+        finstack_quant_valuations_fixed_income::BondConvention::UsCorporate,
     )
     .expect("frn");
     bond.settlement_convention = None;

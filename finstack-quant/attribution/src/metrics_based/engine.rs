@@ -98,7 +98,7 @@ pub fn attribute_pnl_metrics_based(
     as_of_t1: Date,
 ) -> Result<PnlAttribution> {
     attribute_measures(
-        &recorded_instrument(instrument, as_of_t0),
+        instrument,
         (market_t0, market_t1),
         (val_t0, val_t1),
         (as_of_t0, as_of_t1),
@@ -150,8 +150,9 @@ fn attribute_measures(
     // breach. Mirrors `apply_total_return_carry` on the reprice-based paths;
     // carry itself is NOT adjusted here because the metrics already carry the
     // cashflow component.
+    let opening = recorded_instrument(instrument, as_of_t0);
     let projected_period_cash = collect_period_cash(
-        instrument.as_ref(),
+        opening.as_ref(),
         market_t0,
         as_of_t0,
         as_of_t1,
@@ -259,12 +260,13 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
         ..
     } = *request;
     let instrument_t0 = instrument_at_t0(instrument, model_params_t0)?;
-    let deps = crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
+    let opening_t0 = recorded_instrument(&instrument_t0, as_of_t0);
+    let deps = crate::pnl_support::attribution_dependencies(opening_t0.as_ref(), market_t0)?;
     let window = HorizonWindow::for_request(request, instrument.as_ref(), &deps);
     let (val_t0, val_t1, menu_note, repricings) = match request.prepared_measures {
         Some((val_t0, val_t1)) => (Cow::Borrowed(val_t0), Cow::Borrowed(val_t1), None, 0),
         None => {
-            let (val_t0, menu_note) = price_measures(request, instrument_t0.as_ref(), &deps)?;
+            let (val_t0, menu_note) = price_measures(request, opening_t0.as_ref(), &deps)?;
             let closing = window.closing_state(instrument.as_ref(), MarketRestoreFlags::empty())?;
             let val_t1 = closing
                 .as_deref()

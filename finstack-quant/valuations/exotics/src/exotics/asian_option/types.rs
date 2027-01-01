@@ -477,6 +477,34 @@ impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
             >))
     }
 
+    fn recorded_at(
+        &self,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>> {
+        let filtered: Vec<_> = self
+            .past_fixings
+            .iter()
+            .copied()
+            .filter(|(date, _)| *date <= as_of)
+            .collect();
+        let next_payment_status = if as_of < self.effective_payment_date() {
+            None
+        } else {
+            self.payment_status
+        };
+        if filtered.len() == self.past_fixings.len() && next_payment_status == self.payment_status {
+            return None;
+        }
+        Some(Box::new(Self {
+            past_fixings: filtered,
+            payment_status: next_payment_status,
+            ..self.clone()
+        })
+            as Box<
+                dyn finstack_quant_valuations_core::instruments::Instrument,
+            >)
+    }
+
     fn has_settlement_record(&self) -> bool {
         self.fixing_dates
             .iter()

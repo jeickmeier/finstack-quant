@@ -433,12 +433,12 @@ fn linear_breakeven_preserves_positive_and_negative_carry() {
     let as_of = date!(2025 - 01 - 15);
     let bond = breakeven_bond("SIGNED", BreakevenTarget::ZSpread, BreakevenMode::Linear);
     // Same six-month DCF references as below, including a negative-rate
-    // case in which the holding-period return is negative. Per Record 13 §10,
-    // Linear breakeven divides -carry by the horizon slope m_H (6M shorter),
-    // computed independently in Python over the USNY payment schedule.
+    // case in which the holding-period return is negative. Per VALUATIONS-BONDS-19
+    // and Record 13 §10, ZSpread bumps in `bond.quote_compounding` (Periodic(2))
+    // carried back to `rolled_date` via `quote_dirty_at_as_of` (60-digit Python Decimal).
     for (rate, carry, cs01, shift) in [
-        (0.04, 2.089433474901, -0.045975475327, 49.042348269553),
-        (-0.01, -0.647167161215, -0.059962560905, -12.218562255934),
+        (0.04, 2.089433474901, -0.045975475327, 50.066515581888),
+        (-0.01, -0.647167161215, -0.059962560905, -12.165656640783),
     ] {
         let market = MarketContext::new()
             .insert(flat_discount_curve("USD-OIS", rate, as_of))
@@ -492,15 +492,53 @@ fn test_missing_config_returns_error() {
 /// of the semiannual zero rates as of Jan 16 (T+1).
 fn plain_bond(id: &str) -> Bond {
     let as_of = date!(2025 - 01 - 15);
-    Bond::fixed(
-        id,
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
+    {
+    let __issue = as_of;
+    let __maturity = date!(2030 - 01 - 15);
+    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
+    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
+        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                calendar_id: Some("usny".into()),
+                stub: finstack_quant_core::dates::StubKind::ShortFront,
+                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
+                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )?;
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+            .id((id).into())
+            .notional(Money::from((100_i64, Currency::USD)))
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: __dec_rate,
+                    schedule: __schedule,
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: None,
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: Some("usny".into()),
+            })
+            .build()
+    })
+}
     .expect("bond")
 }
 
@@ -543,7 +581,7 @@ fn test_breakeven_is_independent_of_request_order() {
     let breakeven_first = breakeven_for(&[MetricId::Breakeven, MetricId::Cs01]);
     let breakeven_alone = breakeven_for(&[MetricId::Breakeven]);
 
-    assert!((sensitivity_first - 49.042348269553).abs() < 1e-8);
+    assert!((sensitivity_first - 50.066515581888).abs() < 1e-8);
     assert_eq!(sensitivity_first, breakeven_first);
     assert_eq!(sensitivity_first, breakeven_alone);
 }
@@ -623,8 +661,8 @@ fn test_iterative_breakeven_zeroes_the_horizon_pnl() {
         .expect("insert market curve");
 
     for (mode, expected_bp) in [
-        (BreakevenMode::Linear, 49.042348269553),
-        (BreakevenMode::Iterative, 49.5723952557),
+        (BreakevenMode::Linear, 50.066515581888),
+        (BreakevenMode::Iterative, 50.670485989689),
     ] {
         let result = breakeven_bond("BE", BreakevenTarget::ZSpread, mode)
             .price_with_metrics(
@@ -731,8 +769,8 @@ fn test_breakeven_horizon_matches_carry_horizon() {
     // The July holding period includes the first USD 2.50 coupon.
     // Linear breakeven uses the matched horizon slope m_H (Record 13 §10).
     for (period, expected_carry, expected_bp) in [
-        (Tenor::monthly(), 0.354923873571, 7.680542159671),
-        (Tenor::semi_annual(), 2.089433474901, 49.042348269553),
+        (Tenor::monthly(), 0.354923873571, 7.850311529171),
+        (Tenor::semi_annual(), 2.089433474901, 50.066515581888),
     ] {
         let mut bond = breakeven_bond("HORIZON", BreakevenTarget::ZSpread, BreakevenMode::Linear);
         bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_theta_period(period);

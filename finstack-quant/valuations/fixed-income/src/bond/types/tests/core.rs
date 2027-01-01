@@ -64,14 +64,43 @@ fn test_bond_with_custom_cashflows() {
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     // Create bond from custom cashflows
-    let bond = Bond::from_cashflows(
-        "CUSTOM_STEPUP_BOND",
-        custom_schedule.clone(),
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-        "USD-OIS",
-        Some(98.5),
-    )
+    let bond = {
+    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = custom_schedule.clone();
+    __schedule.validate().and_then(|()| {
+        let __notional = __schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("tracked principal required".into())
+        })?.balance;
+        let __dates = __schedule.dates();
+        if __dates.len() < 2 {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
+        let __maturity = __schedule.get_meta().maturity.unwrap_or(
+            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
+        );
+        let __spec = crate::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?;
+        let __overrides = match Some(98.5) {
+            Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
+            None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
+        };
+        __overrides.validate()?;
+        crate::bond::Bond::builder()
+            .id("CUSTOM_STEPUP_BOND".into())
+            .notional(__notional)
+            .issue_date(__issue)
+            .maturity(__maturity)
+            .cashflow_spec(__spec)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .instrument_pricing_overrides(__overrides)
+            .custom_cashflows_opt(Some(__schedule))
+            .build()
+    })
+}
     .expect("Bond::from_cashflows should succeed with valid test data");
 
     // Verify bond properties
@@ -260,7 +289,7 @@ fn test_bond_with_cashflows_method() {
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     // Apply custom cashflows
-    bond = bond.with_custom_cashflows(custom_schedule);
+    bond.custom_cashflows = Some(custom_schedule);
 
     assert!(bond.custom_cashflows.is_some());
     // The original cashflow_spec is preserved but custom_cashflows takes precedence
@@ -330,7 +359,8 @@ fn test_custom_cashflows_override_regular_generation() {
         .build(None, None)
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
-    let custom_bond = regular_bond.clone().with_custom_cashflows(custom_schedule);
+    let mut custom_bond = regular_bond.clone();
+    custom_bond.custom_cashflows = Some(custom_schedule);
 
     // Create curves
     let disc_curve = DiscountCurve::builder("USD-OIS")
@@ -410,18 +440,21 @@ fn test_bond_floating_value() {
             &[(time::macros::date!(2024 - 12 - 30), 0.05)],
         ));
 
-    let bond = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-TEST".into(),
-        notional,
-        forward_curve_id: "USD-SOFR-3M".into(),
-        spread_bp: 150.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "USD-OIS".into(),
-    })
+    let bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-TEST".into(),
+            notional,
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 150.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+        crate::BondConvention::UsCorporate,
+    )
     .unwrap();
 
     // Price should be finite and positive under positive forwards
@@ -484,18 +517,21 @@ fn test_bond_frn_ex_coupon_accrual_negative_in_window() {
             &[(time::macros::date!(2024 - 12 - 30), 0.05)],
         ));
 
-    let mut bond = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-EX-COUPON".into(),
-        notional,
-        forward_curve_id: "USD-SOFR-3M".into(),
-        spread_bp: 150.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "USD-OIS".into(),
-    })
+    let mut bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-EX-COUPON".into(),
+            notional,
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 150.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+        crate::BondConvention::UsCorporate,
+    )
     .unwrap();
     bond.settlement_convention = Some(BondSettlementConvention {
         ex_coupon_days: 5,
@@ -714,18 +750,21 @@ fn test_bond_frn_dated_cashflows_uses_builder() {
     let maturity = Date::from_calendar_date(2026, Month::January, 1).expect("Valid test date");
 
     // Create FRN
-    let frn = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-BUILDER-TEST".into(),
-        notional: Money::from((1_000_000_i64, Currency::USD)),
-        forward_curve_id: "USD-SOFR".into(),
-        spread_bp: 100.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "USD-OIS".into(),
-    })
+    let frn = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-BUILDER-TEST".into(),
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            forward_curve_id: "USD-SOFR".into(),
+            spread_bp: 100.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+        crate::BondConvention::UsCorporate,
+    )
     .unwrap();
 
     // Create market with forward curve
@@ -1075,18 +1114,21 @@ fn floating_test_dates() -> (Date, Date) {
 #[test]
 fn bond_floating_usd_uses_us_corporate_settlement() {
     let (issue, maturity) = floating_test_dates();
-    let bond = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-USD".into(),
-        notional: Money::from((1000000_i64, Currency::USD)),
-        forward_curve_id: "USD-SOFR-3M".into(),
-        spread_bp: 100.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "USD-OIS".into(),
-    })
+    let bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-USD".into(),
+            notional: Money::from((1000000_i64, Currency::USD)),
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 100.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+        crate::BondConvention::UsCorporate,
+    )
     .expect("USD FRN");
     assert_eq!(bond.settlement_days(), Some(1));
     let CashflowSpec::Floating(spec) = &bond.cashflow_spec else {
@@ -1105,18 +1147,21 @@ fn bond_floating_usd_uses_us_corporate_settlement() {
 #[test]
 fn bond_floating_eur_uses_eur_corporate_settlement() {
     let (issue, maturity) = floating_test_dates();
-    let bond = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-EUR".into(),
-        notional: Money::from((1000000_i64, Currency::EUR)),
-        forward_curve_id: "EUR-EURIBOR-3M".into(),
-        spread_bp: 100.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "EUR-OIS".into(),
-    })
+    let bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-EUR".into(),
+            notional: Money::from((1000000_i64, Currency::EUR)),
+            forward_curve_id: "EUR-EURIBOR-3M".into(),
+            spread_bp: 100.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "EUR-OIS".into(),
+        },
+        crate::BondConvention::EurCorporate,
+    )
     .expect("EUR FRN");
     assert_eq!(bond.settlement_days(), Some(2));
     let CashflowSpec::Floating(spec) = &bond.cashflow_spec else {
@@ -1135,18 +1180,21 @@ fn bond_floating_eur_uses_eur_corporate_settlement() {
 #[test]
 fn bond_floating_gbp_uses_uk_gilt_t1_not_t2() {
     let (issue, maturity) = floating_test_dates();
-    let bond = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-GBP".into(),
-        notional: Money::from((1000000_i64, Currency::GBP)),
-        forward_curve_id: "GBP-SONIA".into(),
-        spread_bp: 100.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act365F,
-        discount_curve_id: "GBP-SONIA".into(),
-    })
+    let bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-GBP".into(),
+            notional: Money::from((1000000_i64, Currency::GBP)),
+            forward_curve_id: "GBP-SONIA".into(),
+            spread_bp: 100.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act365F,
+            discount_curve_id: "GBP-SONIA".into(),
+        },
+        crate::BondConvention::UkGilt,
+    )
     .expect("GBP FRN");
     assert_eq!(bond.settlement_days(), Some(1));
     let CashflowSpec::Floating(spec) = &bond.cashflow_spec else {
@@ -1217,18 +1265,21 @@ fn bond_floating_overnight_index_compounds_the_published_daily_rates() {
     use time::macros::date;
 
     let (issue, maturity) = (date!(2024 - 09 - 16), date!(2024 - 10 - 16));
-    let bond = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-SOFR".into(),
-        notional: Money::from((1_000_000_i64, Currency::USD)),
-        forward_curve_id: "USD-SOFR".into(),
-        spread_bp: 0.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::monthly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "USD-OIS".into(),
-    })
+    let bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-SOFR".into(),
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            forward_curve_id: "USD-SOFR".into(),
+            spread_bp: 0.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::monthly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+        crate::BondConvention::UsCorporate,
+    )
     .expect("overnight FRN");
     let CashflowSpec::Floating(spec) = &bond.cashflow_spec else {
         panic!("expected floating spec");
@@ -1298,18 +1349,21 @@ fn bond_floating_overnight_index_compounds_the_published_daily_rates() {
 fn bond_floating_overnight_terms_follow_the_index_registry() {
     let (issue, maturity) = floating_test_dates();
     let rate_spec = |currency, index: &str, day_count| {
-        let bond = Bond::floating(crate::bond::FloatingBondParams {
-            id: "FRN-TERMS".into(),
-            notional: Money::from((1_000_000_i64, currency)),
-            forward_curve_id: index.into(),
-            spread_bp: 100.into(),
-            issue_date: issue,
-            maturity,
-            frequency: Tenor::quarterly(),
-            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-            day_count,
-            discount_curve_id: index.into(),
-        })
+        let bond = crate::bond::Bond::floating_with_convention(
+            crate::bond::FloatingBondParams {
+                id: "FRN-TERMS".into(),
+                notional: Money::from((1_000_000_i64, currency)),
+                forward_curve_id: index.into(),
+                spread_bp: 100.into(),
+                issue_date: issue,
+                maturity,
+                frequency: Tenor::quarterly(),
+                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+                day_count,
+                discount_curve_id: index.into(),
+            },
+            crate::BondConvention::UsCorporate,
+        )
         .expect("FRN");
         match bond.cashflow_spec {
             CashflowSpec::Floating(spec) => spec.rate_spec,
@@ -1362,23 +1416,24 @@ fn every_registered_overnight_index_builds_a_floating_schedule() {
 }
 
 #[test]
-fn bond_floating_unmapped_currency_requires_convention() {
+fn bond_floating_with_explicit_convention_accepts_non_usd_currency() {
     let (issue, maturity) = floating_test_dates();
-    let err = Bond::floating(crate::bond::FloatingBondParams {
-        id: "FRN-CHF".into(),
-        notional: Money::from((1000000_i64, Currency::CHF)),
-        forward_curve_id: "CHF-SARON".into(),
-        spread_bp: 100.into(),
-        issue_date: issue,
-        maturity,
-        frequency: Tenor::quarterly(),
-        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-        day_count: DayCount::Act360,
-        discount_curve_id: "CHF-SARON".into(),
-    })
-    .expect_err("CHF has no mapped FRN convention");
-    assert!(
-        err.to_string().contains("floating_with_convention"),
-        "unexpected error: {err}"
-    );
+    let bond = crate::bond::Bond::floating_with_convention(
+        crate::bond::FloatingBondParams {
+            id: "FRN-CHF".into(),
+            notional: Money::from((1000000_i64, Currency::CHF)),
+            forward_curve_id: "CHF-SARON".into(),
+            spread_bp: 100.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "CHF-SARON".into(),
+        },
+        crate::BondConvention::EurCorporate,
+    )
+    .expect("explicit convention constructs CHF FRN without currency-default inference");
+    assert_eq!(bond.notional.currency(), Currency::CHF);
+    assert_eq!(bond.settlement_days(), Some(2));
 }

@@ -73,6 +73,7 @@ fn build_commodity_spot_option(strike: f64, option_type: OptionType) -> Commodit
         .day_count(DayCount::Act365F)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build commodity option")
 }
