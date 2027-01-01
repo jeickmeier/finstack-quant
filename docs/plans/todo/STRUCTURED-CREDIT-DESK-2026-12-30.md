@@ -33,7 +33,7 @@ extension points align as follows:
 | `G4.4` `cre_underwriting_summary` & `G4.5` `cmbs_proceeds_sizing` | `S3.3` `PropertyBalloonModel`, A/B notes, rake bonds, defeasance | Pairs static underwriting/proceeds sizing with dynamic NOI/cap-rate balloon refi failure and ARA/ASER inside CMBS simulation |
 | [VALUATIONS-STRUCTURED-CREDIT-02](../../decisions/financial/valuations-structured-credit/02-pool-normalization-and-statistics.md) (#5, #6) | `S0.3`, `S1.5` | Reconciles effective obligor labeling, identified-par fraction and genuine pari-passu loss bands |
 | [VALUATIONS-STRUCTURED-CREDIT-12](../../decisions/financial/valuations-structured-credit/12-coverage-and-cures.md) (#3) | `S0.2` | Reconciles lowest-market-value Excess-CCC allocation and single-lowest carrying value without double-haircutting |
-| [VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md) (#1, #4, #6) | `S0.0`, `S0.1` | Reconciles draw capacity, zero-drawn commitments, removal of the 1.0 draw threshold, and intra-period commitment fees inside the waterfall. `S2.2` needs a decision that amends items #1–#3 before it starts. |
+| [VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md) (#1, #4, #6) | `S0.0`, `S0.1` | Reconciles draw capacity, zero-drawn commitments, a drawn balance at or above the collateral, removal of the 1.0 draw threshold, and intra-period commitment fees inside the waterfall. `S2.2` needs a decision that amends items #1–#3 before it starts. |
 | [SHAPLEY-2026-12-30-CHANGES.md](SHAPLEY-2026-12-30-CHANGES.md) (`C7`) | `S0`–`S4` | Downstream consumer: `C7` (stochastic/structured-credit Shapley attribution in `pricing_methods.rs` with CRN) runs only after the relevant engines qualify |
 
 ## Strict non-proprietary methodology policy
@@ -134,7 +134,8 @@ owning financial ADR before implementing each slice.
 1. **Immediate reconciliations (`S0`).** Confirm what happens to a draw above
    capacity, commitment-fee payer default and intra-period accrual split, CCC
    missing-price handling and single-lowest carrying value, and
-   `effective_obligor_count` semantics.
+   `effective_obligor_count` semantics. Confirm how the residual is represented
+   when a facility is drawn at or above its collateral.
 2. **Custom waterfall and tranche semantics (`S1`).** Confirm patch ordering,
    expression namespace bounds, stepped diversion targets, named account
    conservation rules, notional-IO loss-stack exclusion, pari-passu allocation
@@ -206,7 +207,7 @@ owning financial ADR before implementing each slice.
 | Slice | Scope | Depends on | Owning crate(s) | Release evidence |
 | --- | --- | --- | --- | --- |
 | `S0.0` | Facility draws and re-advances share one capacity limit | Review gate 1 (over-capacity draw) | `valuations/structured-credit` | `85` shared-capacity and `70` commitment pins |
-| `S0.1` | ABF commitment fee inside waterfall, intra-period split, draws on their own dates, `drawn == 0`, remove `1.0` threshold | `S0.0`, Review gate 1 | `valuations/structured-credit` | Waterfall fee deduction and 15d/15d split pins |
+| `S0.1` | ABF commitment fee inside waterfall, intra-period split, draws on their own dates, `drawn == 0`, drawn at or above collateral, remove `1.0` threshold | `S0.0`, Review gate 1 | `valuations/structured-credit` | Waterfall fee deduction, 15d/15d split and drawn-above-collateral pins |
 | `S0.2` | Excess-CCC lowest-MV ordering and single-lowest non-double-haircut OC rule | Review gate 1 | `valuations/structured-credit` | Record 12 `938.75` and discount-below-MV `933.75` pins |
 | `S0.3` | `effective_obligor_count` labeling and identified-par fraction | Review gate 1 | `valuations/structured-credit` | Equal `4.000000`, unequal `3.571429` and partial `2.666667` pins |
 | `S1.1` | `Waterfall::from_standard` and `WaterfallPatch` template-plus-patch builder | Review gate 2 | `valuations/structured-credit` | Patch-equals-manual waterfall identity check |

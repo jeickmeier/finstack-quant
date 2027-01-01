@@ -499,8 +499,15 @@ Key behavioral contracts:
    - If the prior YTD / prior discrete quarters are incomplete, leave
      `discrete[Pk]` unavailable and emit `RollForwardWarning::YtdIncompleteWindow`
      — never infer an annual average or split.
-   - Record `meta["source"]["derived_from_ytd"] = true` and verify against
-     `tie_out.ytd.*` automatically.
+   - Record `meta["source"]["derived_from_ytd"] = true`. Do not count
+     `tie_out.ytd.*` as proof of a derived quarter. That quarter was calculated
+     from the same year-to-date figure, so the check always passes. Report the
+     check for that period as not checkable, the state the tie-out already uses
+     for an incomplete period. Later periods that report their own quarter stay
+     checkable.
+   - Check a derived quarter against a figure it was not built from, where the
+     filing has one: `tie_out.cash_roll_forward`, a row marked `total_of`, or the
+     discrete quarter in a later filing.
 4. **Forecast & capital-structure roll-forward audit.** Inspect every
    `ForecastSpec` and `RefinancingGroupSpec` against the new `forecast_start`:
    - `ExplicitStartPinned`: warn when `forecast.start().is_some()`; clear
@@ -543,7 +550,8 @@ Key behavioral contracts:
   tie-outs.
 - A 9M YTD-only cash flow column derives `2025Q3` discrete `cfo` and `capex`
   under `DeriveDiscrete` and leaves `2025Q3` empty with a warning when `2025Q2`
-  YTD/discrete is absent.
+  YTD/discrete is absent. The `2025Q3` year-to-date check on those rows reads
+  not checkable, never passed.
 - Revenue with reported discrete figures for `2025Q1..Q3` and only a full-year
   figure for 2025 derives `2025Q4` and leaves the three reported quarters
   unchanged. Its availability date is that of the annual report.

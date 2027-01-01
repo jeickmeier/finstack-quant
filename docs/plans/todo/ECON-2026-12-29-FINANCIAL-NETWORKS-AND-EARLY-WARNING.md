@@ -1,6 +1,6 @@
 # Econ 9.10–9.15 · Financial networks, bubbles and early warning
 
-29 December 2026 · **Research · No date** · Extension to
+29 December 2026 · **Proposed** · Extension to
 [Stage 9](../partial/ECON-2026-12-13-09-TIME-SERIES.md) ·
 [Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
 [Econ crate plan](ECON-CRATE-SPLIT-2026-12-31.md).
@@ -8,20 +8,19 @@ Track these milestones separately from the
 [remaining Econ validation](ECON-2026-12-31-VALIDATION.md) and its
 [fixed inventory](../complete/ECON-2026-12-13-COVERAGE.csv).
 
-This is research. It has no date in the
-[master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md#waiting-list).
-A milestone becomes an implementation slice only when it has:
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts the 9.15
+baseline in Wave 3 and the other milestones in Wave 5. Each milestone starts by
+writing down two things this plan does not have yet:
 
-1. a named user and a decision the result would change;
-2. passing [Econ evidence](ECON-2026-12-31-VALIDATION.md) for each input
-   method, including the relevant bubble, DCC and regime models;
-3. Rust, Python and WASM signatures with units and error behaviour;
-4. a named R or Python reference, or a published example where none exists.
+1. Rust, Python and WASM signatures with units and error behaviour;
+2. a named R or Python reference, or a published example where none exists.
 
-None of 9.10–9.15 meets items 1, 3 and 4 today. When work starts, freeze the
-9.15 event labels, baseline forecasts and holdout first. Then run 9.10 → 9.11,
-9.12, 9.13 and 9.14 independently. Reserve the holdout for the final
-comparison. New methods go into the existing `econ` crate.
+Each also needs passing [Econ evidence](ECON-2026-12-31-VALIDATION.md) for its
+input methods, including the relevant bubble, DCC and regime models.
+
+Freeze the 9.15 event labels, baseline forecasts and holdout first. Then run
+9.10 → 9.11, 9.12, 9.13 and 9.14 independently. Reserve the holdout for the
+final comparison. New methods go into the existing `econ` crate.
 
 ## Objective and delivery order
 

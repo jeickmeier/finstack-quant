@@ -1,13 +1,14 @@
 # Pairs, baskets and mean reversion · Extensions
 
-29 December 2026 · **Research · No date** · [Methodology and existing coverage](../../../finstack-quant/econ/PAIRS_AND_BASKETS.md) ·
+29 December 2026 · **Proposed** · [Methodology and existing coverage](../../../finstack-quant/econ/PAIRS_AND_BASKETS.md) ·
 [Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
 [Econ crate plan](ECON-CRATE-SPLIT-2026-12-31.md)
 
-These six items are research proposals with no date. Start one only when a
-named user needs it. `PAIR-1` comes before `PAIR-2`, which also needs
-`PC-G5.1` and `PC-G5.5`. `PAIR-3` has its own stopping-policy decision, and `PAIR-4` to
-`PAIR-6` are independent. All of them extend the existing `econ` crate.
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts `PAIR-1`
+in Wave 3, `PAIR-2` and `PAIR-3` in Wave 4, and `PAIR-4` to `PAIR-6` in Wave 5.
+`PAIR-2` needs `PAIR-1`, `PC-G5.1` and `PC-G5.5`. `PAIR-3` has its own
+stopping-policy decision, and `PAIR-4` to `PAIR-6` are independent. All of them
+extend the existing `econ` crate.
 
 Before implementation, review each open financial choice, write the API
 signatures and name an R or Python reference for the
@@ -47,7 +48,7 @@ and realized performance. None of these items requires that crate.
   Check boundary decisions and the terminal state against an independent
   reference. Compare to the existing cycle only under matching assumptions.
 
-## Optional · Copula models
+## Copula models
 
 The [mixed C-vine](../../../finstack-quant/econ/src/baskets/vine/mixed.rs)
 already supports prescribed families and training-only AIC selection per

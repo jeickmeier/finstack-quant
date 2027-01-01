@@ -35,9 +35,6 @@ All names above are proposals. Every inbound wire struct uses
 
 ## G3.1 · Joint Default Analysis (JDA) probabilistic support engine
 
-**Deferred** until a caller asks for it. The
-[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
-
 ### Specification
 
 Add `finstack-quant/models/src/credit/jda.rs` implementing closed-form JDA
@@ -84,9 +81,6 @@ audit rows in `JdaSupportReport::to_table()`.
   `0.005`: `sqrt(0.001 * 0.005) = 0.0022360680`.
 
 ## G3.2 · Generic Liability-Waterfall / Loss-Given-Failure (LGF) and hybrid notching
-
-**Deferred** until a caller asks for it. The
-[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
 
 ### Specification
 

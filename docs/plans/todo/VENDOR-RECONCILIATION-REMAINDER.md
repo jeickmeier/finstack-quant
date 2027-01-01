@@ -14,6 +14,10 @@ The [discrepancy ledger](../../../goldens/known_discrepancies.json) records
 each as a known difference with these bounds: B1 USD 266.30, B2 `6.599e-05`,
 C1 USD 492.95 and S1 USD 24.27.
 
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts the
+preparation in Wave 1. List the exact evidence to request for each comparison
+from the table below. The comparisons start when it arrives.
+
 Before comparing anything:
 
 - **Record new baselines.** The fixtures changed after the comparisons were

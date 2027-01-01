@@ -56,8 +56,8 @@ Cross-references:
 | Beta / ZOIB regression | `econ::beta_regression` | `econ.beta_regression` | `econ.betaRegression` |
 | Turning-point cycle dating | `econ::cycle_dating` | `econ.cycle_dating` | `econ.cycleDating` |
 | AIC and BIC on $K$-state Markov switching | fields on the existing `econ::markov_switching` result | same | same |
-| Frye–Jacobs LGD *(deferred)* | `models::credit::lgd::frye_jacobs_lgd` | `models.credit.lgd.frye_jacobs_lgd` | `models.credit.lgd.fryeJacobsLgd` |
-| PD–LGD probit regression *(deferred)* | `econ::pd_lgd_cycle` | `econ.pd_lgd_cycle` | `econ.pdLgdCycle` |
+| Frye–Jacobs LGD | `models::credit::lgd::frye_jacobs_lgd` | `models.credit.lgd.frye_jacobs_lgd` | `models.credit.lgd.fryeJacobsLgd` |
+| PD–LGD probit regression | `econ::pd_lgd_cycle` | `econ.pd_lgd_cycle` | `econ.pdLgdCycle` |
 
 All names above are proposals. Every inbound wire struct carries
 `#[serde(deny_unknown_fields)]` and `schemars::JsonSchema`.
@@ -466,8 +466,6 @@ Part Three (distressed recovery distributions) inside `finstack-quant-econ`.
 fixed series, after matching their parameter counts.
 
 ### C5.4 · PD–LGD coupling
-
-**Deferred** until a caller asks for it.
 
 - Two separate functions, because one is a closed-form credit formula and the
   other is an estimator:

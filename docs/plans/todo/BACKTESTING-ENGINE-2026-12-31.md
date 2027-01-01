@@ -66,7 +66,8 @@ The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts `BT0` in
 Wave 2, `BT1` for the approved subset in Wave 3, and `BT2` then `BT3` in Wave 4.
 Optimizer sizing in `BT2` requires `PM1.1` and `PM1.2`.
 
-Propose a new top-level crate **`finstack-quant/backtest`** (package
+**The engine gets its own crate,** as the owner decided on 1 January 2027. Add a
+new top-level crate **`finstack-quant/backtest`** (package
 `finstack-quant-backtest`), re-exported as `finstack_quant::backtest`, Python
 `finstack_quant.backtest`, and WASM `finstack.backtest`.
 
@@ -74,8 +75,13 @@ It sits at the top of the workspace DAG and depends on `portfolio`,
 `scenarios`, `valuations`, `analytics`, `margin`, `models`, `features`,
 `cashflows`, and `core`. Placing it outside `portfolio` avoids inflating
 `portfolio` further and keeps `portfolio` free of dependencies on `analytics`
-and `features`. No dependency cycles are introduced. The owner decides the
-placement in step 1 of the [review order](#methodology-review-order-record-in-financial-adr-before-coding).
+and `features`. No dependency cycles are introduced. This is a new crate, not a
+split of an existing one.
+
+**Every price comes from that day's market,** as the owner decided on
+1 January 2027. Each feed date has one `MarketContext`. Marks, fill prices and
+FX rates for a date are all calculated from it. There is no separate source of
+opening or closing prices.
 
 All financial logic delegates to existing canonical owners:
 
@@ -147,8 +153,9 @@ Start BT1 with fixed cash bonds and event-free spot equity. Reject unknown
 coverage, missing fixings, late or conflicting events and unsupported
 instruments before changing state. Use stable event identities to prevent
 duplicate posting. Freeze ledger and event histories for boundary dates,
-a sale after entitlement, skipped dates, final redemption, missing opening
-marks and rejected replay. Record any unfilled orders at the end of the feed.
+a sale after entitlement, skipped dates, final redemption, a market that cannot
+price a held or ordered instrument, and rejected replay. Record any unfilled
+orders at the end of the feed.
 
 ## Two-layer architecture specification
 
@@ -163,14 +170,14 @@ for each snapshot in feed:
   1. state = session.advance(snapshot)
        ├── Walk dated events in order, accruing on balances held between events
        ├── Apply entitlements, settlements and retirements at their effective times
-       ├── At the open fill prior NextOpen intents with opening inputs only
-       ├── Apply FX policy to settlements and fills at the applicable timestamp
-       └── Mark at close via portfolio::valuation (reusing DependencyIndex)
+       ├── Fill queued intents that are due, at prices from this date's market
+       ├── Apply FX policy to settlements and fills at this date's rates
+       └── Mark via portfolio::valuation (reusing DependencyIndex)
   2. stress = session.evaluate_stress(scenarios, options)   // optional / cadenced
   3. intents = decide(state, stress)                        // pure pipeline OR user code
   4. report = session.execute(intents, snapshot)
-       ├── ExecutionTiming::NextOpen (default): validate & queue intents for next snapshot
-       └── ExecutionTiming::SameClose (opt-in): fill, settle, apply FX and remark
+       ├── execution_lag = 1 (proposed default): validate & queue for the next date
+       └── execution_lag = 0 (opt-in): fill, settle, apply FX and remark
   5. Record final step balances, costs and NAV
 result = session.finish()                                   // once after the loop
 ```
@@ -180,15 +187,14 @@ result = session.finish()                                   // once after the lo
 1. **`MarketFeed` trait & `MarketSnapshot`**
    - Single-method streaming trait:
      `fn next_snapshot(&mut self) -> Result<Option<MarketSnapshot>>;`
-   - `MarketSnapshot` carries one date, closing `MarketContext`, dated
-     liquidity inputs and distinct timestamped opening inputs for
-     `NextOpen`. Supply opening marks, FX and execution quotes as required
-     by the order. No decision at the open may read a closing value.
-   - `ReplayTimeline` holds one closing market per date and has no opening
-     prices. The adapter therefore requires opening inputs from another
-     source for `NextOpen`. Reject missing data and never infer an open from
-     a close. `BT0` decides who supplies opening prices for each eligible
-     instrument. An instrument without a source cannot use the default.
+   - `MarketSnapshot` carries one date, that date's `MarketContext` and any
+     dated liquidity inputs the cost model needs, such as volume and bid/ask
+     spreads. Liquidity inputs set trading costs, never the price itself.
+   - `ReplayTimeline` already holds one market per date, so its adapter needs no
+     other price source.
+   - A decision on date `t` may read only the snapshots for `t` and earlier.
+   - If a date's market cannot price a held or ordered instrument, return an
+     error and leave the session unchanged. Never reuse an earlier price.
    - Strict invariant: dates must be strictly ascending (duplicate or
      out-of-order dates return `Error::InvalidInput`).
 
@@ -214,21 +220,25 @@ result = session.finish()                                   // once after the lo
      in the backtest. Use entitled holdings and apply scaling once.
    - Split the window at changes in entitlement. Retain outstanding
      receivables after sale. Apply noncash events separately and retire
-     positions only after final settlement. Specify same-time ordering,
-     including openings, payments and accrued balances, in BT0.
+     positions only after final settlement. Specify same-date ordering of
+     fills, payments and accrued balances in BT0.
 
-4. **`ExecutionTiming` and `FillModel`**
-   - `ExecutionTiming`:
-     - `NextOpen` (proposed default) queues the intent at the close
-       and sizes and fills using the following session's opening inputs.
-     - `SameClose` is an explicit stylized assumption. Flag reports using
-       the decision close as the execution price.
+4. **`execution_lag` and `FillModel`**
+   - `execution_lag` counts feed dates from the decision to the fill. `PM3.1`
+     uses the same name but requires at least 1. Accept 0 or 1 here and reject
+     other values. Both the quantity and the price of a fill use the fill date's
+     market.
+     - `1` (proposed default) fills on the next feed date, so a decision never
+       trades on a price it has already seen.
+     - `0` fills on the decision date. Label every report that uses it, because
+       the decision and the fill share one market.
    - `FillModel`:
-     - `Mid` uses the instrument value at the selected execution timestamp.
+     - `Mid` uses the instrument value calculated from the fill date's market.
      - `FixedBps { half_spread_bps, commission_bps }` charges basis points
        on gross traded notional.
-     - `QuoteSpread` fills buys at ask and sells at bid. Require an
-       execution-time quote for the requested side.
+     - `QuoteSpread` adds the snapshot's ask spread to the calculated price for
+       buys and subtracts its bid spread for sells. Require a dated spread for
+       the side traded.
      - `AlmgrenChriss`: linear half-spread plus temporary/permanent impact
        parameterized by `finstack_quant_models::liquidity::AlmgrenChrissModel`.
 
@@ -333,8 +343,8 @@ NautilusTrader without rewriting domain logic:
 
 | Phase | Scope | Key deliverables |
 | --- | --- | --- |
-| **`BT0` · Eligibility** | Approve the first instrument and event matrix and the source of opening prices | Dated event sources, ownership, settlement and failure rules, fixed examples and shared PM cost conventions |
-| **`BT1` · Core kernel & ledger** | Fixed cash bonds and event-free spot equity | `finstack-quant/backtest` crate; `MarketFeed` + `ReplayTimeline` adapter; `Decimal` `CashLedger` + `FxSweepPolicy`; cashflow/maturity settlement; `ExecutionTiming` (`NextOpen` / `SameClose`); `FillModel` (`Mid`, `FixedBps`); `BacktestSession` (`advance`, `evaluate_stress`, `execute`, `finish`); `FillRecord` and `NavStep` in `portfolio`; `BacktestResult` with NAV/TWRR, fills, `CashEvent`, `TableEnvelope`; Rust/Python/WASM bindings |
+| **`BT0` · Eligibility** | Approve the first instrument and event matrix | Dated event sources, ownership, settlement and failure rules, fixed examples and shared PM cost conventions |
+| **`BT1` · Core kernel & ledger** | Fixed cash bonds and event-free spot equity | `finstack-quant/backtest` crate; `MarketFeed` + `ReplayTimeline` adapter; `Decimal` `CashLedger` + `FxSweepPolicy`; cashflow/maturity settlement; `execution_lag` (`1` / `0`); `FillModel` (`Mid`, `FixedBps`); `BacktestSession` (`advance`, `evaluate_stress`, `execute`, `finish`); `FillRecord` and `NavStep` in `portfolio`; `BacktestResult` with NAV/TWRR, fills, `CashEvent`, `TableEnvelope`; Rust/Python/WASM bindings |
 | **`BT2` · `bt`-style pipeline & stress gates** | Declarative strategy execution & risk gating | `BacktestSpec`, `run_backtest`, `Step` stack (`Trigger`, `Select`, `Size`, `Rebalance`); `StressGate` (with `ScaleDown` / `RejectRiskIncreasing` / `TriggerHedgeOverlay`) + cadenced stress monitoring; `MarginGate`; `MetricLimit`; JSON schemas & full binding parity |
 | **`BT3` · Rolling, impact, books & Nautilus bridge** | Production multi-asset ergonomics | `InstrumentRollRule` parametric templates (bonds, par swaps, IMM CDS/CDX, constant-maturity options); `QuoteSpread` & `AlmgrenChriss` fill models; cash yield / short-borrow / VM accrual; multi-book strategy-of-strategies allocation; Python cookbook showing `OrderIntent` → NautilusTrader `Strategy` adapter |
 
@@ -366,7 +376,7 @@ explicit inputs, production code only, exact independently derived outputs.
 ### Pin 1 — Single coupon-paying bond with cash settlement and bps cost
 
 - Opening state (`t0 = 2026-01-02`): `CashLedger = {USD: 1,000,000.00}`, zero
-  positions, `FxSweepPolicy::HoldNative`, `ExecutionTiming::SameClose`,
+  positions, `FxSweepPolicy::HoldNative`, `execution_lag = 0`,
   `FillModel::FixedBps { half_spread_bps: 10.0, commission_bps: 0.0 }`.
 - At `t0`, execute `OpenInstrument` for 1 bond lot valued at
   `USD 100,000.00`:
@@ -383,22 +393,22 @@ explicit inputs, production code only, exact independently derived outputs.
   - Step `t0 → t1` net return (from post-trade `999,900.00`) =
     `2,700.00 / 999,900.00 = 0.002700270027...`.
 
-### Pin 2 — Anti-lookahead execution timing (`NextOpen` vs. `SameClose`)
+### Pin 2 — Anti-lookahead execution timing (`execution_lag` 1 vs. 0)
 
 - At `t0` register tradable `EQ_A` with zero shares and USD 100,000
-  cash. Costs are zero. The `t0` close is 100, the `t1` open and close
-  are both 125 and the `t2` close is 150.
+  cash. Costs are zero. The markets for `t0`, `t1` and `t2` price it at 100,
+  125 and 150.
 - Submit `TargetWeight { client_order_id: "A1", position_id: "EQ_A", target_weight: 1.0, order_type: Market }`
-  at the `t0` close. Allow registered flat instruments. Reject unknown IDs.
-- Add a second case where `t1` opens at 125 and closes at 130. The queued
-  order still buys 800 shares and closes at USD 104,000 NAV. Missing
-  opening data must fail with no fill. The original path follows.
-- **`NextOpen` (default):**
+  on `t0`. Allow registered flat instruments. Reject unknown IDs.
+- Add two failure cases. If the `t1` market cannot price `EQ_A`, `advance`
+  returns an error with no fill and an unchanged ledger. If the feed ends at
+  `t0`, the result lists `A1` as unfilled.
+- **`execution_lag = 1` (default):**
   - `t0`: 0 shares, cash `USD 100,000.00`, NAV `USD 100,000.00`.
   - `t1`: fills at `125.00` → buys `800` shares (`USD 100,000.00`), cash `0.00`,
     NAV `USD 100,000.00` (`0.00%` of the `t0 → t1` move captured).
   - `t2`: `800 × 150.00 = USD 120,000.00` (`+20.00%` total return).
-- **`SameClose`:**
+- **`execution_lag = 0`:**
   - `t0`: fills at `100.00` → buys `1,000` shares (`USD 100,000.00`), cash
     `0.00`, NAV `USD 100,000.00`.
   - `t1`: `1,000 × 125.00 = USD 125,000.00` (`+25.00%`).
@@ -439,26 +449,25 @@ explicit inputs, production code only, exact independently derived outputs.
 
 ### Methodology review order (record in financial ADR before coding)
 
-1. Confirm crate placement (`finstack-quant/backtest`) and workspace umbrella
-   export (`finstack_quant::backtest`).
-2. Confirm `CashLedger` `Decimal` precision, rounding boundary, and
+1. Confirm `CashLedger` `Decimal` precision, rounding boundary, and
    `FxSweepPolicy` behavior (`INVARIANTS.md` §1.1 & §1.3).
-3. Confirm cashflow window semantics `(prev_date, date]`, same-day maturity
+2. Confirm cashflow window semantics `(prev_date, date]`, same-day maturity
    ordering, and non-cash lifecycle event treatment.
-4. Choose the source of opening prices for each eligible instrument, then
-   confirm the `ExecutionTiming::NextOpen` default. If no source covers the
-   first instruments, decide whether `SameClose` is acceptable as a labelled
-   assumption for `BT1`. Confirm `FillModel` cost-deduction timing and the
-   `StressGate` nonlinear re-evaluation rule.
-5. Confirm `OrderIntent` / `FillRecord` wire schema stability for the
+3. Confirm the default `execution_lag` of 1, which fills on the next feed date
+   and is allowed by `PM3.1`. Confirm whether `0`, which `PM3.1` rejects, is
+   offered as a labelled option.
+   Confirm `FillModel` cost-deduction timing and the `StressGate` nonlinear
+   re-evaluation rule.
+4. Confirm `OrderIntent` / `FillRecord` wire schema stability for the
    NautilusTrader adapter seam and shared table alignment with `PM3.1`–`PM3.3`.
 
 ### Schema, binding and gate checklist
 
 - Add `finstack-quant/backtest` to root `Cargo.toml` (`members` and
   `default-members`), umbrella `finstack-quant/Cargo.toml` / `src/lib.rs`, and
-  `ARCHITECTURE.md`. Add no Cargo feature for it. The
-  [feature-flag plan](FEATURE-FLAGS-2026-12-31.md) is parked.
+  `ARCHITECTURE.md`. Add its WASM module and schemas to the `portfolio` and
+  `full` profiles of the [feature-flag plan](FEATURE-FLAGS-2026-12-31.md) if
+  they exist by then.
 - Register the backtest wire structs in
   `finstack-quant/backtest/src/bin/gen_schemas.rs`, and `FillRecord` and
   `NavStep` in the `portfolio` generator. Then run `mise run gen-write && mise run gen-check`.

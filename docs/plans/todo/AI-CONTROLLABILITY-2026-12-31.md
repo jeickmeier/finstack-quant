@@ -9,8 +9,8 @@ reliably directly through its Rust, Python, and WASM APIs and JSON contracts.
 It targets six library properties: token-efficient schema discovery,
 machine-readable error self-correction, one-shot preflight and market-dependency
 audits, deterministic execution budgets, compact result summaries with uniform
-provenance receipts, and generated `llms.txt` documentation. JSON twins for
-callback-only entry points (S4) are deferred.
+provenance receipts, and generated `llms.txt` documentation. It also adds JSON
+twins for entry points that accept only a callback (S4).
 
 All new names, profiles, structs, and defaults below are proposals. Existing
 [accepted decisions](../../decisions/README.md) and
@@ -37,7 +37,7 @@ is approved and implemented.
 | Schema & type footprint | **1,087** indexed schemas across 17 crates (`513` input, `453` output, `121` component; **1,087 / 1,087** carry CI-validated `examples`), totaling **44.1 MB (~11.0M tokens)**. Median per-instrument schema is **103 KB** (`equity.schema.json`: 77 KB; `bond.schema.json`: 244 KB; `structured_credit.schema.json`: 564 KB; `instrument.schema.json`, `portfolio_spec.schema.json`, `attribution.schema.json`: **1.18–1.39 MB**). Python `.pyi` stubs total **12.6 MB** (400 files); WASM `index.d.ts` totals **1.33 MB**. | [compact.rs](../../../finstack-quant/core/src/schema/compact.rs) only truncates `description` fields to 240 Unicode scalars; it does not collapse large shared `$defs` (`DayCount` 15.7 KB, `ModelConfig` 13.2 KB, `Currency` 11.8 KB, `CFKind` 9.4 KB) or prune the 79-variant `InstrumentJson` union. No `schema.example(selector)` or `schema.search(...)` exists. |
 | Schema validation pointers | [codec.mjs](../../../finstack-quant-wasm/codec/codec.mjs) narrows tagged-union failures to the selected branch path. | [validator.rs](../../../finstack-quant/core/src/schema/validator.rs) reports `/instrument` on nested tagged-union errors instead of the leaf RFC 6901 JSON Pointer. |
 | Envelope versioning | [CONTRACTS.md](../../CONTRACTS.md) mixes three header conventions: `schema: "finstack_quant.<contract>/1"`, numeric `schema_version: 1`, and bare unversioned specs. | `SchemaIndex` rows do not expose the required envelope marker, forcing agents to guess headers or load full schemas. |
-| Error payloads | [`core::Error`](../../../finstack-quant/core/src/error/types.rs) and [`InputError`](../../../finstack-quant/core/src/error/inputs.rs) derive `serde::Serialize` and hold structured context (`CurrencyMismatch`, `UnknownMetric`, `MetricNotApplicable`, `CalendarNotFound`, `MissingCurve`). [suggestions.rs](../../../finstack-quant/core/src/error/suggestions.rs) provides bounded Levenshtein matching. | [`core_to_py`](../../../finstack-quant-py/src/errors.rs) and [`to_js_err`](../../../finstack-quant-wasm/src/utils/error.rs) flatten almost all errors into prose strings plus 3-way `kind`. Only `CalibrationEnvelopeError` and `ContractValidationError` preserve structured fields. |
+| Error payloads | [`core::Error`](../../../finstack-quant/core/src/error/types.rs) and [`InputError`](../../../finstack-quant/core/src/error/inputs.rs) derive `serde::Serialize` and hold structured context (`CurrencyMismatch`, `UnknownMetric`, `MetricNotApplicable`, `CalendarNotFound`, `MissingCurve`). [suggestions.rs](../../../finstack-quant/core/src/error/suggestions.rs) provides bounded Levenshtein matching. | [`core_to_py`](../../../finstack-quant-py/src/errors.rs) and [`to_js_err`](../../../finstack-quant-wasm/src/utils/error.rs) flatten almost all errors into prose strings plus 3-way `kind`. Only `CalibrationEnvelopeError` and `ContractValidationError` preserve structured fields. Curve lookups already suggest close matches, but [`PricingError::from_core`](../../../finstack-quant/valuations/core/src/pricer/errors.rs) drops them, so a pricing call never shows them. |
 | Preflight & dependencies | All 77 concrete instrument classes expose `marketDependencies()` and `example()`. [`portfolio::dependencies`](../../../finstack-quant/portfolio/src/dependencies.rs) builds `DependencyIndex` internally. [`calibration::dry_run`](../../../finstack-quant/calibration/src/api/validate.rs) provides preflight validation. | [`ParsedInstrument`](../../../finstack-quant-wasm/src/api/valuations/pricing/prepared.rs) lacks `marketDependencies()` and metadata accessors. `Portfolio` exposes no dependency audit. Pricing, portfolio, and scenario calls fail on the first missing market input instead of listing every gap. |
 | Callback-only APIs | [`risk_ladder`](../../../finstack-quant/valuations/src/pricer/ladder.rs), [`econ::metric_test`](../../../finstack-quant/econ/src/series/metric.rs), and [`econ::joint_metric_test`](../../../finstack-quant/econ/src/joint.rs) accept synchronous closures. | Pure-JSON callers cannot invoke single-factor risk ladders or custom-metric resampling tests without host callbacks. |
 | Execution guardrails | [`LoadLimits`](../../../finstack-quant/core/src/contract/limits.rs) bounds bytes (64 MiB), nesting depth (96), positions (1M), and diagnostics (256). [`MAX_WORKSPACE_BYTES`](../../../finstack-quant/core/src/math/limits.rs) caps numerical scratch bytes (512 MB). | No unified per-call `ExecutionBudget` exists for MC paths, PDE grid nodes, reprice evaluations, or cooperative wall-clock aborts. Schema validation work is explicitly uncapped. |
@@ -48,8 +48,8 @@ is approved and implemented.
 In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md),
 start with S1, S2, S3 and S7a. Pair S1 with
 [UI-U1b](UI-CONTRACT-LAYER-2026-12-31.md). S3 uses S2 and UI-U1a. Deliver S7a
-before the [skills evaluation](AI-SKILLS-2026-12-31.md). S5, S6 and S7b follow
-when a caller needs them. S4 is deferred.
+before the [skills evaluation](AI-SKILLS-2026-12-31.md). S5 follows in Wave 2,
+and S4, S6 and S7b in Wave 3.
 
 Schema code stays in [`core/src/schema`](../../../finstack-quant/core/src/schema),
 because [core remains one crate](CORE-CRATE-SPLIT-2026-12-31.md). No slice
@@ -58,9 +58,9 @@ waits for a layout decision.
 | Slice | Owning crates | Depends on | Primary deliverable |
 | --- | --- | --- | --- |
 | **S1** | `core`, umbrella (`finstack-quant`), bindings | UI-U1b codec checks | `schema.example`/`examples`, `"skeleton"` profile with `prune_tags`, `schema.search`, `envelope_marker`, union pointer narrowing |
-| **S2** | `core`, `valuations`, bindings | — | Canonical `ErrorDetails` + structured `code`/`details` on Python & WASM errors + expanded fuzzy suggestions |
+| **S2** | `core`, `valuations/core`, `valuations`, bindings | — | Canonical `ErrorDetails` + structured `code`/`details` on Python & WASM errors + expanded fuzzy suggestions |
 | **S3** | `valuations/core`, `valuations`, `portfolio`, `scenarios`, bindings | S2, UI-U1a | `ParsedInstrument` metadata/deps, `DependencyAudit`, `Portfolio` deps, one-shot `preflight_*` entry points |
-| **S4** *(deferred)* | `valuations`, `econ`, bindings | A named JSON-only caller | `RiskLadderSpec` / `risk_ladder_from_spec` and `NamedMetric` declarative variants for `metric_test` / `joint_metric_test` |
+| **S4** | `valuations`, `econ`, bindings | — | `RiskLadderSpec` / `risk_ladder_from_spec` and `NamedMetric` declarative variants for `metric_test` / `joint_metric_test` |
 | **S5** | `core`, `models`, `valuations/core`, `valuations`, `calibration`, `portfolio`, `scenarios`, bindings | S2 | Serializable `ExecutionBudget` with preflight work checks and cooperative abort-only limits |
 | **S6** | `core`, `cashflows`, `valuations/core`, `calibration`, `statements`, `scenarios`, `portfolio`, bindings | S5 (optional receipt field) | Compact `.summary()` views and uniform `ExecutionReceipt` built on `content_hash` |
 | **S7a** | umbrella (`finstack-quant`) and bindings | S1, S3 | Live `schema.conventions()` and `schema.capabilities()` |
@@ -142,13 +142,20 @@ U1b supplies the annotations it carries.
    - Reuse the `x-finstack-view` / `x-finstack-canonical-id` rejection check in
      `compact::check_source` so `ValidatorCache` can never validate against a
      skeleton view.
-2. **`envelope_marker` in `SchemaIndex`.** In `schema_index_row`, inspect the
-   rendered canonical root object:
-   - If `properties.schema.const` is present, emit
-     `{"field": "schema", "value": "<const>"}`.
-   - Else if `properties.schema_version.const` is present, emit
-     `{"field": "schema_version", "value": <int>}`.
-   - Else emit `null`.
+2. **`envelope_marker` in `SchemaIndex`.** No schema holds its marker as a
+   direct `const`, so follow the reference first. In `schema_index_row`, look at
+   the rendered canonical root, then at its `schema` property, then at
+   `schema_version`. Resolve each `$ref` into `$defs` and read the single
+   allowed value from either form in use:
+   - a `oneOf` with one `const` branch, which 89 schemas use for `schema`:
+     emit `{"field": "schema", "value": "<const>"}`;
+   - an integer whose `minimum` and `maximum` are equal, which 8 schemas use for
+     `schema_version`: emit `{"field": "schema_version", "value": <int>}`.
+
+   When the root is a union, emit a marker only if every branch requires the
+   same one. `margin.schema.json` is the one such case. Emit `null` for the
+   other 989 schemas, which carry no marker. Fail generation if a marker
+   property exists and does not resolve to one value.
    Keep `schema_index_version` consistent with the repo's schema-index contract.
 3. **Deterministic `search`.** Score cached `SchemaIndex` rows by exact
    filename/type-name match, prefix match, token match across `title`/`summary`/
@@ -183,8 +190,8 @@ U1b supplies the annotations it carries.
   `instrument.schema.json` with `prune_tags: ["bond"]`, meet the sizes set from
   the prototype. An agent builds a valid bond from the skeleton alone.
 - `ValidatorCache` rejects skeleton documents as validation roots.
-- Every `SchemaIndex` row carries accurate `envelope_marker` matching
-  [CONTRACTS.md](../../CONTRACTS.md).
+- `SchemaIndex` reports 90 `schema` markers, 8 `schema_version` markers and 989
+  nulls for today's 1,087 schemas, matching [CONTRACTS.md](../../CONTRACTS.md).
 - Nested invalid-field test in `finstack-quant/src/schema.rs` reports the leaf
   RFC 6901 pointer.
 - Python and WASM `schema` parity entries updated in `parity_contract.toml`.
@@ -203,6 +210,7 @@ U1b supplies the annotations it carries.
 - [finstack-quant/core/src/error/mod.rs](../../../finstack-quant/core/src/error/mod.rs)
 - New: `finstack-quant/core/src/error/details.rs`
 - [finstack-quant/core/src/market_data/context/getters.rs](../../../finstack-quant/core/src/market_data/context/getters.rs)
+- [finstack-quant/valuations/core/src/pricer/errors.rs](../../../finstack-quant/valuations/core/src/pricer/errors.rs)
 - `finstack-quant/valuations/src/pricer/` (unknown instrument type / model key)
 - [finstack-quant-py/src/errors.rs](../../../finstack-quant-py/src/errors.rs)
 - [finstack-quant-wasm/src/utils/error.rs](../../../finstack-quant-wasm/src/utils/error.rs)
@@ -265,13 +273,21 @@ pub struct ErrorDetails {
      while preserving the `KeyError` / `ValueError` / `RuntimeError` contract
      verified by [test_error_kinds.py](../../../finstack-quant-py/tests/test_error_kinds.py)
      (see Open Decisions for subclass vs attribute choice).
-3. **Expanded fuzzy suggestions.** Reuse
+3. **Stop pricing from losing the error.**
+   [`PricingError::from_core`](../../../finstack-quant/valuations/core/src/pricer/errors.rs)
+   keeps only the missing identifier. It drops the suggestions, turns a wrong
+   curve type into plain text, and puts the whole message in `missing_id` for a
+   lookup failure inside a metric. Converting back to `core::Error` then returns
+   `NotFound` instead of `MissingCurve`, so the code would be wrong too. Keep
+   the original core error inside `PricingError`, take `code` and `details` from
+   it, and convert back to that same error. Keep the pricing context beside it.
+4. **Expanded fuzzy suggestions.** Curve lookups already return suggestions
+   through `missing_curve_with_suggestions`. Reuse
    [`fuzzy_suggestions`](../../../finstack-quant/core/src/error/suggestions.rs)
-   (keeping its 1,000,000 DP-cell bound and max-3 cap) in:
-   - `MarketContext` getters (`get_discount`, `get_forward`, `get_hazard`,
-     `get_inflation_curve`, `get_price`, `get_surface`, `get_vol_cube`,
-     `get_series`, `get_credit_index`) against available keys of the same asset
-     category.
+   (keeping its 1,000,000 DP-cell bound and max-3 cap) where they are missing:
+   - `MarketContext` getters that return a bare `NotFound` (`get_price`,
+     `get_surface`, `get_vol_cube`, `get_series`, `get_credit_index`), against
+     available keys of the same kind.
    - `InstrumentType::from_str` and `ModelKey` dispatch against registered
      tags/keys.
    - Unknown-field diagnostics emitted during strict `serde(deny_unknown_fields)`
@@ -293,6 +309,9 @@ pub struct ErrorDetails {
 - Missing curve, currency mismatch, unknown metric, inapplicable metric, unknown
   calendar, unknown instrument tag, and unknown model key all expose structured
   `code` + `details` + `suggestions` (where applicable) in Rust, Python, and WASM.
+- Pricing a bond with a misspelled curve returns `missing_curve`, the identifier
+  and the suggested curve on all three hosts, through both the pricing and the
+  metric route. A wrong curve type keeps its identifier and both types.
 - [test_error_kinds.py](../../../finstack-quant-py/tests/test_error_kinds.py)
   and WASM `error_kinds.test.mjs` pass with additional assertions for `code` and
   `details`.
@@ -395,10 +414,9 @@ pub struct ErrorDetails {
 
 ## S4 · Declarative JSON twins for callback-only APIs
 
-**Deferred on 1 January 2027.** Python and JavaScript callers can already pass
-a function to these entry points, and [this plan adds no server](#non-goals)
-that would need a JSON-only form. Resume when a named caller cannot pass one.
-The design below is kept for that case.
+**Depends on:** none. It serves callers that hold only JSON, such as an agent's
+tool call or a stored job. Python and JavaScript callers can keep passing a
+function.
 
 **Owning files:**
 

@@ -96,9 +96,6 @@ All names above are proposals. Every inbound wire struct uses
 
 ## G5.2 · CPCV, PBO and triple-barrier / meta-labeling
 
-**Deferred** until a caller asks for it. The
-[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
-
 ### Specification
 
 1. **`cpcv_folds(spec)` (`econ/src/regularization.rs`):** Extend existing
@@ -235,7 +232,7 @@ complete out-of-sample backtest paths.
    Pairs cleanly with Mauboussin `M3.4` `power_law`:
    - Fit Generalized Pareto Distribution `(xi, beta)` to exceedances `x - u`
      above threshold `u` via MLE (Grimshaw algorithm) or probability-weighted
-     moments (PWM), plus mean-excess diagnostic plot data;
+     moments (PWM), plus a table of mean excess by threshold;
    - Closed-form parametric EVT VaR and Expected Shortfall (`xi < 1`):
 
      $$

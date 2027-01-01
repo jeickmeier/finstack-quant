@@ -63,8 +63,7 @@ Run the pilot only if all three are true:
 
 1. [Validation slice 2](ECON-2026-12-31-VALIDATION.md#slice-2--delete-what-is-not-econometrics)
    is finished, so the crate is already smaller.
-2. Someone needs it, such as a caller who wants input-output tables without the
-   rest of Econ, or an owner who finds Econ edits too slow.
+2. Econ edits are measured as slow in daily work.
 3. The owner has agreed the threshold in advance.
 
 Use the [core measurement rule](CORE-CRATE-SPLIT-2026-12-31.md#measurement-and-stop-rule)
@@ -78,7 +77,7 @@ record the numbers here and close the pilot.
 A proposal for another econ crate needs all of these before work starts:
 
 - an import graph generated from the source, with no circles;
-- a named user or a measured cost that the split removes;
+- a measured cost that the split removes;
 - a numeric threshold agreed before measuring;
 - the list of public paths, schemas and bindings that change.
 
@@ -86,5 +85,5 @@ A proposal for another econ crate needs all of these before work starts:
 
 | ID | Decision | Recommendation |
 | --- | --- | --- |
-| D1 | Run the input-output pilot | Not now. Revisit after validation slice 2 if someone needs it. |
+| D1 | Run the input-output pilot | Not now. Revisit after validation slice 2 if Econ edits are slow. |
 | D2 | Threshold for the pilot | 25% and 5 s after a `regression` edit |

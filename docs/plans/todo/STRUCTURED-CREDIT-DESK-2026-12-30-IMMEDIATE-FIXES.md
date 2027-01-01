@@ -94,13 +94,17 @@ In
 interest proceeds, overstating residual equity distributions, realized excess
 spread and coverage headroom.
 
-Two companion gaps conflict with
+Three companion gaps conflict with
 [VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md)
 items #1, #4 and #6:
 
 - [`AssetBackedFacility::validate`](../../../finstack-quant/valuations/structured-credit/src/asset_backed_facility/types.rs)
   rejects `drawn == 0` even when `commitment > 0` (preventing day-one undrawn
   warehouse pricing).
+- The same check rejects a facility whose drawn balance is at or above its
+  collateral balance. Item #1 says to remove that rule. Deleting the check is
+  not enough: `synthesized_deal` sizes the residual as collateral less drawn,
+  and a tranche balance must be positive.
 - [`apply_tranche_draws`](../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/step.rs)
   suppresses re-advances below a hardcoded `headroom > 1.0` threshold rather
   than the currency minor unit.
@@ -143,7 +147,18 @@ items #1, #4 and #6:
 5. Admit `drawn == 0` with `commitment > 0` in `AssetBackedFacility::validate`
    (ensuring `synthesized_deal` handles zero-drawn opening principal and
    `facility_irr` requires positive capital before solving).
-6. Replace `headroom > 1.0` in `apply_tranche_draws` with a strictly positive
+6. Accept a drawn balance at or above the collateral balance. Record 19 already
+   decides this. Proposed for review in Gate 1: model the residual as a named
+   right to the cash left after the note, with no par of its own, and stop sizing
+   it as collateral less drawn. That changes three things in the shared engine:
+   the positive-balance check on tranches, attachment points derived from
+   balances, and par-preserving loss allocation. Add it as the first
+   `TrancheKind` beside `Principal`. [S1.5](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY1-CUSTOM-WATERFALLS.md)
+   then adds its interest-only and fee-strip kinds to the same type. Report the base deficiency
+   `max(0, D − B)` at closing, where `D` is the drawn balance and `B`
+   the borrowing base. Pay the residual nothing until the deficiency is cured.
+   Report a residual IRR only when the caller supplies the capital invested.
+7. Replace `headroom > 1.0` in `apply_tranche_draws` with a strictly positive
    check rounded to the currency minor unit (`10^(-decimals)`).
 
 ### Worked reference pins
@@ -162,6 +177,12 @@ items #1, #4 and #6:
    then USD 80M for 15 days at 120 bp ACT/360:
    - Fee = `(40,000,000 × 15 / 360 + 20,000,000 × 15 / 360) × 0.012` =
      `USD 30,000.00` (versus `USD 40,000.00` using opening balance only).
+3. **Drawn above collateral:** collateral USD 65M, 85% advance rate, commitment
+   USD 90M, drawn USD 70M. All collateral is eligible, with no concentration
+   limits, reserves or cash credits:
+   - The facility is accepted. Borrowing base = `USD 55,250,000.00`, drawable
+     capacity = `USD 0.00` and base deficiency = `USD 14,750,000.00`.
+   - The residual receives nothing until the deficiency is cured.
 
 ## S0.2 · CLO Excess-CCC lowest-MV ordering and non-double-haircut OC
 
@@ -280,7 +301,8 @@ it is specified in
 - S0.0 covers capacity of exactly zero, several scheduled draws in one
   period, a base that falls below the drawn amount, and a draw in the same
   period as a repayment.
-- S0.1 covers a live undrawn facility, a mid-period draw, shortfall,
+- S0.1 covers a live undrawn facility, a facility drawn above its collateral,
+  a mid-period draw, shortfall,
   outside payment and a positive sub-unit draw. Report paid cash and
   unpaid claims separately and verify the production conservation report.
 - S0.2 covers overlapping discounts, tied prices, missing versus explicit

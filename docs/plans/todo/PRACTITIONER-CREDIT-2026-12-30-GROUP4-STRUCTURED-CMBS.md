@@ -120,9 +120,6 @@ and cell. Keep rating-specific axes and loss criteria in this caller.
 
 ## G4.3 · Deterministic covenant-stress collateral-pool synthesizer
 
-**Deferred** until a caller asks for it. The
-[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
-
 ### Specification
 
 Add `synthesize_stress_pool(spec)` returning a reproducible worst-case

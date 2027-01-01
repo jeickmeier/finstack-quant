@@ -164,6 +164,13 @@ re-solving under ADV caps if configured):
      $$\text{ENB} = \exp\!\left(-\sum_{k:\, p_k > 0} p_k \ln p_k\right),$$
      alongside weight-space HHI concentration and per-mode risk shares. Returns
      `None` (with explicit status) when total portfolio variance is zero.
+   - **Return an error when equal eigenvalues carry the portfolio's risk.**
+     Their directions are not unique, so the result would depend on the solver's
+     choice. Name the equal eigenvalues in the error. Two tolerances decide the
+     case: how close two eigenvalues must be, relative to the largest, and the
+     smallest share of risk that counts. The second one lets a rank-deficient
+     covariance through, because its near-zero eigenvalues carry only round-off.
+     Agree both in Review gate 4.
 
 ### Worked reference pins
 
@@ -176,8 +183,14 @@ re-solving under ADV caps if configured):
   - Proposed contribution definition for review. Contributions are +0.075
     and −0.005. Hit rate is 0.500000 and slugging is 15.000000.
 - **Effective Number of Bets:**
-  - $p = [0.5, 0.5] \Rightarrow \text{ENB} = 2.000000$.
-  - $p = [0.8, 0.2] \Rightarrow \text{ENB} = \exp(-(0.8\ln 0.8 + 0.2\ln 0.2)) = 1.6493848885$.
+  - $\Sigma = \text{diag}(0.01, 0.04)$, $w = [2/3, 1/3]$: $p = [0.5, 0.5]$ and
+    $\text{ENB} = 2.000000$.
+  - Same $\Sigma$, $w = [0.8, 0.2]$: $p = [0.8, 0.2]$ and
+    $\text{ENB} = 1.6493848885$.
+  - $\Sigma = \text{diag}(0.04, 0, 0)$, $w = [0.5, 0.3, 0.2]$:
+    $\text{ENB} = 1.000000$.
+  - $\Sigma = \text{diag}(0.04, 0.04)$, $w = [0.6, 0.4]$: error. Two valid choices
+    of direction would give 1.8538 and 1.1771.
 
 ## Binding, schema and verification checklist
 

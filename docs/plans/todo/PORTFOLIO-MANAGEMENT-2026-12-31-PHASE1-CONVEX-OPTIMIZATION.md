@@ -76,10 +76,14 @@ New module under `finstack-quant/portfolio/src/optimization/conic/`:
 2. **Objective (`QuadraticObjective`):**
    - `MaxUtility { risk_aversion: f64 }` — maximize
      $\alpha^\top h - \frac{\lambda}{2} (h - h_b)^\top \Sigma (h - h_b) - \text{TC}(h - h_0)$.
-   - `MinVariance` — minimize $(h - h_b)^\top \Sigma (h - h_b) + \text{TC}(h - h_0)$
-     with optional `min_expected_return`.
-   - `MinTrackingError` — same as `MinVariance` with mandatory benchmark
-     weights $h_b$.
+   - `MinVariance { cost_weight: f64 }` — minimize
+     $(h - h_b)^\top \Sigma (h - h_b) + \kappa \, \text{TC}(h - h_0)$ with optional
+     `min_expected_return`. Variance and cost have different units, so
+     $\kappa \ge 0$ says how much variance one unit of cost is worth. It is a
+     required input with no default, and zero ignores costs. $\kappa = 2/\lambda$
+     gives the same portfolio as `MaxUtility` with zero alpha.
+   - `MinTrackingError { cost_weight: f64 }` — same as `MinVariance` with
+     mandatory benchmark weights $h_b$.
 3. **Constraints (`QuadraticConstraint`):**
    - Per-asset box bounds $l_i \le h_i \le u_i$ (supports long-only, 130/30, and
      dollar-neutral sleeves).
@@ -116,6 +120,11 @@ New module under `finstack-quant/portfolio/src/optimization/conic/`:
   - $h^* = [0.8333333333, -0.0416666667]$
   - $f^* = 0.7916666667$
   - $\sigma_p^2 = 0.0320833333$, $\sigma_p = 0.1791182105$.
+- **Cost weight.** Minimize variance for one asset with variance 0.04, no
+  benchmark, no budget constraint, a starting weight of 0.50 and a linear cost
+  of 0.001. The optimal weight is 0.000 for $\kappa = 0$, 0.025 for
+  $\kappa = 2$, 0.250 for $\kappa = 20$, and stays at 0.500 from $\kappa = 40$.
+  `MaxUtility` with zero alpha and $\lambda = 1$ also gives 0.025.
 - **Binding constraint.** Minimize variance with diagonal entries 0.01
   and 0.04, zero covariance, no benchmark exposure or costs, long-only,
   fully invested, first weight capped at 0.60. The unconstrained budget

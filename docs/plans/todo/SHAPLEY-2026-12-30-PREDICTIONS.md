@@ -248,9 +248,8 @@ adding a scalar adapter.
 
 ### P7 · Dependence, reporting and research extensions
 
-For each candidate, document a user decision that existing explanations
-cannot support. Set runtime and memory limits and an independent
-reference before implementation. Keep extensions without evidence deferred.
+For each extension, set runtime and memory limits and name an independent
+reference before implementation.
 **Depends on qualified earlier adapters.** Review conditional Gaussian
 SHAP first for continuous linear models. Define the game by conditional
 expectation given observed features. Use a checked covariance solve for

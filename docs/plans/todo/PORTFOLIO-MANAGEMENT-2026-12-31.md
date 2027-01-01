@@ -142,8 +142,9 @@ financial ADR before implementing each slice.
 
 1. **Conic solver and factor-model QP / impact conventions.** Confirm
    `clarabel` feasibility/optimality tolerances, sparse auxiliary factor-variable
-   lowering, power-cone exponent bounds ($\delta \in (0, 1]$), and
-   post-solve primal/dual verification.
+   lowering, power-cone exponent bounds ($\delta \in (0, 1]$), post-solve
+   primal/dual verification, and the required weight on trading cost in the
+   variance and tracking-error objectives.
 2. **Cross-sectional and statistical factor risk model estimation and
    crowding.** Confirm WLS regression weights ($\sqrt{\text{mcap}}$ vs.
    equal/custom), weighted sum-to-zero industry identifiability constraints,
@@ -157,7 +158,8 @@ financial ADR before implementing each slice.
    Confirm point-in-time trade execution lags, spread/impact/borrow/cash
    accrual ordering, corporate-action handling, capacity-curve bracketing, and
    selection/sizing/timing baselines and the proposed contribution-weighted
-   definition of slugging. Agree on the funding rule for a fully invested trade.
+   definition of slugging. Agree on the funding rule for a fully invested trade
+   and the two tolerances that decide when repeated eigenvalues are an error.
 5. **Institutional TPA, unsmoothing, PE pacing, spending and LCR
    conventions.** Confirm Geltner vs. GLM MA($q$) smoothing-weight constraints,
    Takahashi–Alexander bow-factor/contribution schedules, Yale hybrid spending
