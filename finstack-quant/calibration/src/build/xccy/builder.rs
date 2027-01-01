@@ -120,13 +120,36 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &XccyBuildCtx) -> Re
         },
     };
 
-    let swap = XccySwap::new(
+    let mut swap = XccySwap::new(
         id.as_str(),
         leg1,
         leg2,
         conv.notional_exchange,
         conv.quote_currency,
     );
+    if let finstack_quant_valuations_core::instruments::NotionalExchange::MtmResetting {
+        resetting_side,
+    } = conv.notional_exchange
+    {
+        let (constant_currency, resetting_currency) = match resetting_side {
+            finstack_quant_valuations_core::instruments::ResettingSide::Leg1 => {
+                (conv.quote_currency, conv.base_currency)
+            }
+            finstack_quant_valuations_core::instruments::ResettingSide::Leg2 => {
+                (conv.base_currency, conv.quote_currency)
+            }
+        };
+        swap.mtm_reset_spec = Some(finstack_quant_valuations_rates::xccy_swap::MtMFxResetSpec {
+            fx_index_id: finstack_quant_core::types::IndexId::new(format!(
+                "FX-{resetting_currency}-{constant_currency}"
+            )),
+            fixing_lag_days: 0,
+            fx_value_lag_days: 0,
+            payment_lag_days: 0,
+            spot_value_lag_days: 0,
+            fixing_calendar_id: None,
+        });
+    }
 
     Ok(swap)
 }

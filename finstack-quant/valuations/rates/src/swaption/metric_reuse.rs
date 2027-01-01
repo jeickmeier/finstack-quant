@@ -162,17 +162,17 @@ fn bermudan_joint_risk_matches_standalone_requests() {
             .instrument_pricing_overrides
             .with_hw1f_sigma(sigma)
             .with_hw1f_mean_reversion(0.03);
+        option.instrument_pricing_overrides.model_config.tree_steps = Some(100);
         option.metric_pricing_overrides = option.metric_pricing_overrides.with_rate_bump_bp(width);
+        let opts = || {
+            finstack_quant_valuations_core::instruments::PricingOptions::default()
+                .with_model(finstack_quant_valuations_core::pricer::ModelKey::HullWhite1F)
+        };
         // A reuse contract. Isolated requests exercise each calculator
         // without a cached result from any of the other measures.
         let standalone = |id: MetricId| {
             option
-                .price_with_metrics(
-                    &market,
-                    as_of,
-                    std::slice::from_ref(&id),
-                    Default::default(),
-                )
+                .price_with_metrics(&market, as_of, std::slice::from_ref(&id), opts())
                 .unwrap()
                 .get_measures()[&id]
         };
@@ -196,7 +196,7 @@ fn bermudan_joint_risk_matches_standalone_requests() {
         for _ in 0..2 {
             TREE_PRICES.set(0);
             let result = option
-                .price_with_metrics(&market, as_of, &menu, Default::default())
+                .price_with_metrics(&market, as_of, &menu, opts())
                 .unwrap();
             assert_eq!(TREE_PRICES.get(), 3);
             assert!((result.get_measures()[&MetricId::Dv01] - dv01).abs() < 1e-8);
@@ -217,7 +217,7 @@ fn bermudan_joint_risk_matches_standalone_requests() {
                 &market,
                 as_of,
                 &[MetricId::Delta, MetricId::Gamma, MetricId::Dv01],
-                Default::default(),
+                opts(),
             )
             .unwrap();
         // 5 bumped/shared trees + 1 raw center reprice for Gamma (Rec 08 / Rec 09 cl. 10).

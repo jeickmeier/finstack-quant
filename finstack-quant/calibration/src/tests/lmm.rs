@@ -64,9 +64,15 @@ fn calibration_uses_next_exercise_before_on_and_between_exercise_dates() {
             .insert_surface(test_surface(as_of));
         let base_vol = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
             .expect("remaining-exercise calibration");
-        let params =
-            BermudanSwaptionLmmPricer::build_lmm_params(&swaption, &curve, as_of, base_vol)
-                .expect("remaining-exercise model");
+        let params = BermudanSwaptionLmmPricer::build_lmm_params_checked(
+            &swaption,
+            &curve,
+            as_of,
+            base_vol,
+            0.0,
+            finstack_quant_valuations_rates::swaption::LmmLoadingProfile::LinearTwoFactorV1,
+        )
+        .expect("remaining-exercise model");
         assert!((base_vol - scale).abs() < 1e-12);
         assert_eq!(params.num_forwards, forwards);
         assert_eq!(params.tenors[0], expiry);

@@ -11,6 +11,7 @@
 //! - Regression on the standardized, centered Hull–White factor
 
 use super::capture::{Settlement, SwaptionCapture};
+use super::lmm_bermudan::LsmcDateDiagnostic;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -66,6 +67,21 @@ impl FlatRatePaths {
         let start = path * self.stride;
         neumaier_sum(self.log_increments[start..=start + step].iter().copied())
     }
+}
+
+/// Complete Hull–White LSMC run output including per-group held-out PV
+/// observations, origin-exercise decision, and per-date regression diagnostics.
+pub(crate) struct HwLsmcRunOutput {
+    /// Fixed-sample money estimate over the pricing streams.
+    pub(crate) estimate: MoneyEstimate,
+    /// Per-group held-out PV observations (`None` when frozen origin exercise skipped pricing draws).
+    pub(crate) observations: Option<Vec<f64>>,
+    /// Count of training base groups.
+    pub(crate) train_groups: usize,
+    /// Whether an eligible origin right existed and exercised (`Some(true)`) or held (`Some(false)`).
+    pub(crate) origin_exercised: Option<bool>,
+    /// Per-date continuation regression coverage and fit diagnostics for interior exercises.
+    pub(crate) date_diagnostics: Vec<LsmcDateDiagnostic>,
 }
 
 /// LSMC pricer for Bermudan swaptions.
@@ -157,12 +173,12 @@ impl SwaptionLsmcPricer {
             currency,
             None,
         )
-        .map(|(est, _)| est)
+        .map(|out| out.estimate)
     }
 
     /// Price a Bermudan swaption with optional origin exercise freeze and return
-    /// both the [`MoneyEstimate`] and per-group held-out PV observations (for
-    /// paired finite-difference Student-t confidence intervals, Rec 08 Cl. 9, 11).
+    /// the [`HwLsmcRunOutput`] with [`MoneyEstimate`], per-group held-out PV
+    /// observations, and per-date LSMC coverage/fit diagnostics (Rec 08 Cl. 9, 11).
     ///
     /// # Arguments
     ///
@@ -186,7 +202,7 @@ impl SwaptionLsmcPricer {
         basis: PolynomialDegree,
         currency: Currency,
         origin_exercise_value: Option<f64>,
-    ) -> Result<(MoneyEstimate, Vec<f64>)>
+    ) -> Result<HwLsmcRunOutput>
     where
         E: Fn(usize, f64) -> Result<(f64, f64)>,
     {
@@ -219,7 +235,7 @@ impl SwaptionLsmcPricer {
         let paths = self.generate_rate_paths_with_grid(time_grid)?;
 
         // Step 2: Backward induction with exact exercise indices
-        let mut values = self.backward_induction_swaption_grid(
+        let (mut values, date_diagnostics) = self.backward_induction_swaption_grid(
             &paths,
             &exercise_value,
             exercise_indices,
@@ -229,6 +245,12 @@ impl SwaptionLsmcPricer {
         )?;
 
         let split = self.config.split();
+        let train_groups = if split.oos_lsmc {
+            self.config.num_paths.div_ceil(2)
+        } else {
+            self.config.num_paths
+        };
+        let mut origin_exercised = None;
         // Rec 08 Cl. 9: freeze origin exercise decision against mean training
         // continuation before evaluating held-out pricing paths (strict `>`).
         if let Some(origin_ev) = origin_exercise_value {
@@ -245,15 +267,13 @@ impl SwaptionLsmcPricer {
             } else {
                 0.0
             };
-            if origin_ev > train_mean && origin_ev > 0.0 {
+            let exercised = origin_ev > train_mean && origin_ev > 0.0;
+            origin_exercised = Some(exercised);
+            if exercised {
                 values.fill(origin_ev);
             }
             if path_request().is_some_and(|r| r.events) {
-                let decision = if origin_ev > train_mean && origin_ev > 0.0 {
-                    "exercise"
-                } else {
-                    "hold"
-                };
+                let decision = if exercised { "exercise" } else { "hold" };
                 let value = train_mean.max(origin_ev);
                 finstack_quant_models::capture::publish_event(
                     finstack_quant_models::capture::PricingEvent {
@@ -265,6 +285,18 @@ impl SwaptionLsmcPricer {
                         continuation: Some(train_mean),
                     },
                 );
+            }
+            if exercised {
+                let est = MoneyEstimate::deterministic(
+                    finstack_quant_core::money::Money::from_model_value(origin_ev, currency)?,
+                );
+                return Ok(HwLsmcRunOutput {
+                    estimate: est,
+                    observations: None,
+                    train_groups,
+                    origin_exercised,
+                    date_diagnostics,
+                });
             }
         }
 
@@ -281,7 +313,13 @@ impl SwaptionLsmcPricer {
         // Each antithetic pair is one estimator; train-only streams do not
         // contribute to the price or its sampling statistics.
         let est = money_estimate_from_pairs(&values, split, 1.0, currency)?;
-        Ok((est, group_observations))
+        Ok(HwLsmcRunOutput {
+            estimate: est,
+            observations: Some(group_observations),
+            train_groups,
+            origin_exercised,
+            date_diagnostics,
+        })
     }
 
     fn training_paths(&self) -> usize {
@@ -409,7 +447,7 @@ impl SwaptionLsmcPricer {
         basis: PolynomialDegree,
         time_grid: &TimeGrid,
         mut recorder: Option<SwaptionCapture<1>>,
-    ) -> Result<Vec<f64>>
+    ) -> Result<(Vec<f64>, Vec<LsmcDateDiagnostic>)>
     where
         E: Fn(usize, f64) -> Result<(f64, f64)>,
     {
@@ -437,7 +475,7 @@ impl SwaptionLsmcPricer {
         // Final exercise is a pathwise payoff, not a continuation regression.
         // Even a single rare ITM path must receive its terminal cashflow.
         let Some((&terminal_step, earlier_steps)) = sorted_exercise_steps.split_first() else {
-            return Ok(cashflows);
+            return Ok((cashflows, Vec::new()));
         };
         for (i, path) in paths.iter().enumerate() {
             cashflows[i] = exercise_cash(
@@ -454,6 +492,7 @@ impl SwaptionLsmcPricer {
         let mut regression_x = Vec::with_capacity(self.training_paths());
         let mut regression_y = Vec::with_capacity(self.training_paths());
         let mut train_evals = vec![0.; num_paths];
+        let mut date_diagnostics = Vec::with_capacity(earlier_steps.len());
         let active: &[usize] = if basis == PolynomialDegree::Intercept {
             &[]
         } else {
@@ -462,7 +501,10 @@ impl SwaptionLsmcPricer {
         let required = (basis as usize + 1).max(2);
         let mut continuation_banks = vec![NeumaierAccumulator::new(); num_paths];
         let mut next_step = terminal_step;
-        for &exercise_step in earlier_steps {
+        let num_earlier = earlier_steps.len();
+        for (rev_idx, &exercise_step) in earlier_steps.iter().enumerate() {
+            let ex_idx = num_earlier - 1 - rev_idx;
+            let ex_time = time_grid.get_time(exercise_step)?;
             // Clear buffers for this exercise date (reuse capacity)
             regression_x.clear();
             regression_y.clear();
@@ -540,10 +582,27 @@ impl SwaptionLsmcPricer {
                 if let Some(rec) = &mut recorder {
                     rec.freeze(exercise_step, Some(coefficients));
                 }
-            } else if let Some(rec) = &mut recorder {
-                rec.freeze(exercise_step, None);
+                date_diagnostics.push(LsmcDateDiagnostic {
+                    exercise_index: ex_idx,
+                    exercise_time: ex_time,
+                    itm_groups: groups,
+                    required_groups: required,
+                    fitted: true,
+                });
+            } else {
+                if let Some(rec) = &mut recorder {
+                    rec.freeze(exercise_step, None);
+                }
+                date_diagnostics.push(LsmcDateDiagnostic {
+                    exercise_index: ex_idx,
+                    exercise_time: ex_time,
+                    itm_groups: groups,
+                    required_groups: required,
+                    fitted: false,
+                });
             }
         }
+        date_diagnostics.reverse();
 
         // Discount all cashflows to present by the pathwise money-market
         // numéraire: PV = X(t_exercise) / B(t_exercise), with B(0) = 1.
@@ -602,7 +661,7 @@ impl SwaptionLsmcPricer {
                 },
             );
         }
-        Ok(present_values)
+        Ok((present_values, date_diagnostics))
     }
 }
 
@@ -738,7 +797,7 @@ mod tests {
             stride: 2,
             num_paths: 3,
         };
-        let values = p
+        let (values, _) = p
             .backward_induction_swaption_grid(
                 &paths,
                 &|_, r| {
@@ -774,7 +833,7 @@ mod tests {
         ] {
             let mut paths = FlatRatePaths::new(2, 3);
             paths.log_increments = [0., 0., integral].repeat(2);
-            let pv = pricer(2, false, false)
+            let (pv, _) = pricer(2, false, false)
                 .backward_induction_swaption_grid(
                     &paths,
                     &|step, r| Ok((r, [0., early, cash][step])),
@@ -798,7 +857,7 @@ mod tests {
         // 700 + 5e-14 rounds to 700. The actual continuation is
         // 0.9999999999999500, below exercise. Offline 80-digit Decimal PV
         // of the earlier binary64 amount at log bank 700.
-        let pv = pricer(2, false, false)
+        let (pv, _) = pricer(2, false, false)
             .backward_induction_swaption_grid(
                 &paths,
                 &|step, r| Ok((r, [0., 0.999_999_999_999_98, 1.][step])),
@@ -822,7 +881,7 @@ mod tests {
         // Date 2 is OTM. The date 1 continuation is 54.13411329464508,
         // so 40 retains date 3 and 75 moves the settlement to date 1.
         for (early, expected) in [(40., 19.914_827_347_145_58), (75., 27.590_958_087_858_173)] {
-            let pv = pricer(2, false, false)
+            let (pv, _) = pricer(2, false, false)
                 .backward_induction_swaption_grid(
                     &paths,
                     &|step, r| Ok((r, [0., early, 0., 400., 1000.][step])),
@@ -855,7 +914,7 @@ mod tests {
         };
         paths.log_increments = vec![0., 1e20, 1., -1e20];
         // The exact total integral is one, so the PV is 1/e.
-        assert!((price(&paths).unwrap()[0] - 0.367_879_441_171_442_33).abs() < 1e-15);
+        assert!((price(&paths).unwrap().0[0] - 0.367_879_441_171_442_33).abs() < 1e-15);
         paths.log_increments = vec![0., 0., 0., 746.];
         assert!(price(&paths).is_err());
     }
@@ -864,7 +923,7 @@ mod tests {
     fn sparse_earlier_regression_retains_terminal_exercise() {
         let grid = TimeGrid::from_times(vec![0.0, 0.5, 1.0]).expect("grid");
         let paths = FlatRatePaths::new(1, 3);
-        let values = pricer(1, false, false)
+        let (values, _) = pricer(1, false, false)
             .backward_induction_swaption_grid(
                 &paths,
                 &|step, r| Ok((r, [0., 200., 100.][step])),
@@ -982,7 +1041,7 @@ mod tests {
         assert!(failed.is_err());
         // USD settlements discounted at the supplied log bank of 0.25.
         for (price_terminal, pv) in [(1.0, 0.7788007830714049), (1000., 778.8007830714049)] {
-            let (values, captured) = with_capture(Some(&request), || {
+            let ((values, _), captured) = with_capture(Some(&request), || {
                 let recorder = SwaptionCapture::new(
                     &p.config,
                     Currency::USD,
@@ -1058,7 +1117,7 @@ mod tests {
             };
             let next = Rc::new(Cell::new(0));
             let received = Rc::clone(&next);
-            let (values, capture) = with_path_chunks(
+            let ((values, _), capture) = with_path_chunks(
                 move |chunk| {
                     assert_eq!(chunk.chunk_start, Some(received.get()));
                     for path in chunk.paths {

@@ -322,6 +322,135 @@ impl RangeAccrualMcPricer {
             Ok(result.estimate.mean)
         }
     }
+
+    pub(crate) fn paired_spot_greek(
+        &self,
+        inst: &RangeAccrual,
+        curves: &MarketContext,
+        as_of: Date,
+        bump_fraction: f64,
+        unit: finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffUnit,
+    ) -> Result<Option<finstack_quant_models::monte_carlo::greeks::finite_diff::FiniteDiffEstimate>>
+    {
+        use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
+        use finstack_quant_valuations_core::instruments::pricing::monte_carlo::{
+            PairedMcSpotGreekParams, run_paired_mc_spot_greek,
+        };
+
+        if inst.terms.index_id.is_some() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Rate-linked RangeAccrual '{}' cannot use the equity GBM Monte Carlo pricer",
+                inst.id
+            )));
+        }
+        let final_date = inst.last_payment_date(curves, as_of)?.unwrap_or(as_of);
+        if !PaymentDisposition::payable(inst.payment_status, final_date, as_of)? {
+            return Ok(None);
+        }
+        let known = curves.get_information_date(as_of);
+        inst.validate_historical_observations_at(known)?;
+        let future_dates: Vec<Date> = inst
+            .terms
+            .observation_dates
+            .iter()
+            .copied()
+            .filter(|&date| date > known)
+            .collect();
+        if future_dates.is_empty() {
+            return Ok(None);
+        }
+        let observation_times = future_dates
+            .iter()
+            .map(|&date| {
+                inst.terms
+                    .day_count
+                    .year_fraction(as_of, date, DayCountContext::default())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let initial_spot = asset_spot(inst, curves)?;
+        let (effective_lower, effective_upper) = inst.terms.effective_bounds()?;
+        let last_fixing = *future_dates.last().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing last range fixing".into())
+        })?;
+        let t =
+            inst.terms
+                .day_count
+                .year_fraction(as_of, last_fixing, DayCountContext::default())?;
+        if observation_times
+            .iter()
+            .any(|time| !time.is_finite() || *time <= 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "a future range fixing requires a positive model time for GBM".into(),
+            ));
+        }
+        let disc_curve = curves.get_discount(inst.terms.discount_curve_id.as_str())?;
+        let discount_factor = disc_curve.df_between_dates(as_of, final_date)?;
+        let sigma = resolve_sigma_at(
+            &inst.instrument_pricing_overrides.market_quotes,
+            curves,
+            inst.terms.vol_surface_id.as_str(),
+            t,
+            initial_spot,
+            inst.instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
+            Some((as_of, last_fixing)),
+        )?;
+        let mut drift_times = vec![0.0];
+        let mut cumulative_growth = vec![0.0];
+        let mut observation_multipliers = Vec::with_capacity(future_dates.len());
+        let adjustment = quanto_yield(inst, curves, as_of, last_fixing, t, sigma)?;
+        for (&date, &time) in future_dates.iter().zip(&observation_times) {
+            let growth = asset_growth(inst, curves, as_of, date, adjustment)?.ln();
+            let last = drift_times.len() - 1;
+            if time.total_cmp(&drift_times[last]).is_eq() {
+                observation_multipliers.push((growth - cumulative_growth[last]).exp());
+            } else {
+                drift_times.push(time);
+                cumulative_growth.push(growth);
+                observation_multipliers.push(1.0);
+            }
+        }
+        let drift = finstack_quant_models::monte_carlo::process::gbm::DriftSchedule::new(
+            drift_times,
+            cumulative_growth,
+        )?;
+        let process = GbmProcess::new(GbmParams::new(0.0, 0.0, sigma)?)
+            .with_drift_schedule(std::sync::Arc::new(drift));
+        let config =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
+                &self.config,
+                &inst.instrument_pricing_overrides,
+                &inst.id,
+                Some("base"),
+            )?;
+        let time_grid = config.build_time_grid(t, &observation_times)?;
+        let payoff = RangeAccrualPayoff::new_with_history(
+            observation_times,
+            effective_lower,
+            effective_upper,
+            inst.terms.coupon_rate * inst.terms.accrual_year_fraction()?,
+            inst.terms.notional,
+            inst.terms.past_observations_in_range.unwrap_or(0),
+            inst.terms.total_past_observations.unwrap_or(0),
+        )?
+        .with_observation_multipliers(&observation_multipliers)?;
+        run_paired_mc_spot_greek(PairedMcSpotGreekParams {
+            config: &config,
+            time_grid,
+            process: &process,
+            disc: &ExactGbm::new(),
+            payoff: &payoff,
+            initial_spot,
+            bump_fraction,
+            unit,
+            currency: inst.terms.notional.currency(),
+            discount_factor,
+            position_sign: inst.position.sign(),
+        })
+        .map(Some)
+    }
 }
 
 /// Compute the discounted value of a fully observed but unpaid range accrual.

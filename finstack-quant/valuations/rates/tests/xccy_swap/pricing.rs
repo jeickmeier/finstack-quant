@@ -490,7 +490,7 @@ fn mtm_reset_still_emits_notional_rebals_with_overnight_leg() {
     let mut eur = leg_eur_pay(base, maturity);
     eur.leg.forward_curve_id = finstack_quant_core::types::CurveId::new("EUR-ESTR-OIS");
     eur.leg.compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let swap = XccySwap::new(
+    let mut swap = XccySwap::new(
         "XCCY-ESTR-MTM",
         leg_usd_receive(base, maturity),
         eur,
@@ -499,6 +499,14 @@ fn mtm_reset_still_emits_notional_rebals_with_overnight_leg() {
         },
         Currency::USD,
     );
+    swap.mtm_reset_spec = Some(finstack_quant_valuations_rates::xccy_swap::MtMFxResetSpec {
+        fx_index_id: "FX-EUR-USD".into(),
+        fixing_lag_days: 0,
+        fx_value_lag_days: 0,
+        payment_lag_days: 0,
+        spot_value_lag_days: 0,
+        fixing_calendar_id: None,
+    });
 
     let estr = ForwardCurve::flat(
         "EUR-ESTR-OIS",

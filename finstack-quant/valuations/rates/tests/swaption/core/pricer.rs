@@ -136,7 +136,7 @@ fn test_bermudan_pricer_cached_model_sets_measure() {
     let ttm = swaption.time_to_maturity(as_of).unwrap();
     let model = PreparedHullWhiteModel::prepare(
         HullWhiteCalibrationParams::default(),
-        BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
+        100,
         disc.as_ref(),
         as_of,
         ttm,
@@ -145,6 +145,7 @@ fn test_bermudan_pricer_cached_model_sets_measure() {
     .unwrap();
 
     let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
+        tree_steps: Some(100),
         prepared_model: Some(model),
         ..Default::default()
     });

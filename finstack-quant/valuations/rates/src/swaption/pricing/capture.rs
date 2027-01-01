@@ -31,6 +31,7 @@ struct Policy<const N: usize> {
 pub(super) struct SwaptionCapture<const N: usize> {
     pub(super) recorder: PathRecorder,
     split: SampleSplit,
+    explicit_split: Option<(usize, usize)>,
     policies: Vec<Policy<N>>,
     currency: Currency,
     scratch: CaptureBudget,
@@ -45,14 +46,28 @@ impl<const N: usize> SwaptionCapture<N> {
         model: &str,
         factors: impl FnOnce() -> Vec<String>,
     ) -> Result<Option<Self>> {
+        Self::new_with_split(config, currency, grid, model, factors, None)
+    }
+
+    pub(super) fn new_with_split(
+        config: &Hw1fMcConfig,
+        currency: Currency,
+        grid: &TimeGrid,
+        model: &str,
+        factors: impl FnOnce() -> Vec<String>,
+        explicit_split: Option<(usize, usize)>,
+    ) -> Result<Option<Self>> {
         let Some(request) = path_request() else {
             return Ok(None);
         };
         let split = config.split();
-        let estimators = if split.oos_lsmc {
-            config.num_paths / 2
-        } else {
-            config.num_paths
+        let (training_groups, estimators) = match explicit_split {
+            Some((train_g, price_g)) => (train_g, price_g),
+            None if split.oos_lsmc => {
+                let est = config.num_paths / 2;
+                (config.num_paths - est, est)
+            }
+            None => (config.num_paths, config.num_paths),
         };
         let legs = estimators * split.multiplicity;
         let names = factors();
@@ -73,14 +88,8 @@ impl<const N: usize> SwaptionCapture<N> {
             }
             .into();
         }
-        data.parameters.insert(
-            "training_groups".into(),
-            if split.oos_lsmc {
-                (config.num_paths - estimators) as f64
-            } else {
-                config.num_paths as f64
-            },
-        );
+        data.parameters
+            .insert("training_groups".into(), training_groups as f64);
         data.parameters
             .insert("out_of_sample".into(), f64::from(split.oos_lsmc));
         data.parameters
@@ -96,6 +105,7 @@ impl<const N: usize> SwaptionCapture<N> {
         Ok(Some(Self {
             recorder,
             split,
+            explicit_split,
             policies: Vec::new(),
             currency,
             scratch: CaptureBudget::default(),
@@ -104,18 +114,75 @@ impl<const N: usize> SwaptionCapture<N> {
     }
 
     // Ids in the priced population remain contiguous even when training
-    // and pricing groups alternate. Preserve the original Philox id too.
+    // and pricing groups alternate or occupy a disjoint suffix.
     fn selected(&self, physical: usize) -> Option<usize> {
+        let m = self.split.multiplicity;
+        if let Some((train_groups, _)) = self.explicit_split {
+            let group = physical / m;
+            if group < train_groups {
+                return None;
+            }
+            let id = (group - train_groups) * m + physical % m;
+            return self.recorder.includes(id).then_some(id);
+        }
         if !self.split.is_price(physical) {
             return None;
         }
-        let m = self.split.multiplicity;
         let id = if self.split.oos_lsmc {
             (physical / m / 2) * m + physical % m
         } else {
             physical
         };
         self.recorder.includes(id).then_some(id)
+    }
+
+    /// Finish capture when a frozen origin (`t = 0`) exercise decision skips
+    /// all held-out pricing path draws (Rec 09 Cl. 8).
+    pub(super) fn finish_origin_exercise(
+        mut self,
+        origin_exercise_value: f64,
+        train_mean_pv: f64,
+        initial_state: &[f64],
+    ) {
+        let request = *self.recorder.request();
+        if request.events {
+            finstack_quant_models::capture::publish_event(PricingEvent {
+                step: 0,
+                time: 0.0,
+                kind: "exercise".into(),
+                value: Some(origin_exercise_value),
+                exercise: Some(origin_exercise_value),
+                continuation: Some(train_mean_pv),
+            });
+        }
+        let mut path = CapturedPath::new(0);
+        path.pv = origin_exercise_value;
+        path.outcomes.insert("exercise_time".into(), 0.0);
+        path.outcomes.insert("stopping_step".into(), 0.0);
+        path.outcomes.insert("origin_exercised".into(), 1.0);
+        if let Ok(payment) = Money::from_model_value(origin_exercise_value, self.currency) {
+            path.settlement = Some(payment);
+        }
+        if request.events {
+            path.events.push(PricingEvent {
+                step: 0,
+                time: 0.0,
+                kind: "exercise".into(),
+                value: Some(origin_exercise_value),
+                exercise: Some(origin_exercise_value),
+                continuation: Some(train_mean_pv),
+            });
+        }
+        if request.states {
+            path.point(0.0, initial_state, None);
+        } else if request.payoffs {
+            path.times.push(0.0);
+        }
+        if request.payoffs {
+            path.payoffs.push(Some(origin_exercise_value));
+        }
+        self.recorder.push(path);
+        publish(self.recorder.finish());
     }
 
     // Pricing owners may need a stopping index per simulated trajectory.

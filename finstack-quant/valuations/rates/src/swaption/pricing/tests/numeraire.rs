@@ -137,13 +137,13 @@ fn hw_price(exercises: &[Date]) -> f64 {
     float.payment_lag_days = 0;
     float.reset_lag_days = 0;
     BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
+        mc: Some(Hw1fMcConfig {
             num_paths: 60_000,
             seed: 7,
             antithetic: false,
             basis_degree: 3,
             ..Default::default()
-        },
+        }),
         ..Default::default()
     })
     .price_dyn(&option, &market, as_of)

@@ -109,16 +109,28 @@ fn clone_with_crn_seed_binds_mc_models_and_preserves_explicit_or_deterministic()
         attrs: Attributes::default(),
         overrides: InstrumentPricingOverrides::default(),
     };
-    // Unset scenario on MC model gets explicit "fd_crn".
-    let mc_clone =
-        super::bump::clone_with_crn_seed(&inst, ModelKey::MonteCarloGBM).expect("mc clone");
-    assert_eq!(
-        mc_clone
-            .get_instrument_pricing_overrides()
-            .and_then(|o| o.model_config.mc_seed_scenario.as_deref()),
-        Some("fd_crn")
+    // Unqualified Monte Carlo stencils are refused with a structured validation error
+    // rather than silently injecting a private `"fd_crn"` scenario label (Rec 11 Cl. 4).
+    let mc_err = super::bump::clone_with_crn_seed(&inst, ModelKey::MonteCarloGBM)
+        .err()
+        .expect("unqualified stochastic MC stencil must be refused");
+    assert!(
+        mc_err.to_string().contains("Unqualified stochastic"),
+        "unexpected error: {mc_err}"
     );
-    // Deterministic model leaves mc_seed_scenario untouched.
+    // Equal seed strings alone do not qualify a stochastic stencil.
+    let explicit = StubMcInstrument {
+        attrs: Attributes::default(),
+        overrides: InstrumentPricingOverrides::default().with_mc_seed_scenario("caller-seed"),
+    };
+    let explicit_err = super::bump::clone_with_crn_seed(&explicit, ModelKey::MonteCarloGBM)
+        .err()
+        .expect("seed string alone must not qualify stochastic stencil");
+    assert!(
+        explicit_err.to_string().contains("Unqualified stochastic"),
+        "unexpected error: {explicit_err}"
+    );
+    // Deterministic models clone cleanly without mutating or requiring overrides.
     let det_clone =
         super::bump::clone_with_crn_seed(&inst, ModelKey::BlackScholes).expect("det clone");
     assert_eq!(
@@ -127,19 +139,18 @@ fn clone_with_crn_seed_binds_mc_models_and_preserves_explicit_or_deterministic()
             .and_then(|o| o.model_config.mc_seed_scenario.as_deref()),
         None
     );
-    // Caller-supplied scenario is preserved.
-    let explicit = StubMcInstrument {
-        attrs: Attributes::default(),
-        overrides: InstrumentPricingOverrides::default().with_mc_seed_scenario("caller-seed"),
-    };
-    let preserved = super::bump::clone_with_crn_seed(&explicit, ModelKey::MonteCarloGBM)
-        .expect("preserved clone");
-    assert_eq!(
-        preserved
-            .get_instrument_pricing_overrides()
-            .and_then(|o| o.model_config.mc_seed_scenario.as_deref()),
-        Some("caller-seed")
+
+    // Unwired MC instruments fail GenericFdDelta and GenericFdGamma with a structured error.
+    use crate::metrics::MetricCalculator;
+    let mut ctx = crate::metrics::MetricContext::new(
+        std::sync::Arc::new(explicit),
+        std::sync::Arc::new(MarketContext::new()),
+        time::macros::date!(2025 - 01 - 01),
+        Money::zero(Currency::USD),
+        crate::metrics::MetricContext::default_config(),
     );
+    assert!(super::GenericFdDelta.calculate(&mut ctx).is_err());
+    assert!(super::GenericFdGamma.calculate(&mut ctx).is_err());
 }
 
 #[test]

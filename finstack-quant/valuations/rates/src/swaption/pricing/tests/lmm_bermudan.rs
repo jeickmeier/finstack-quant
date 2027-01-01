@@ -201,6 +201,17 @@ fn public_pricer_rejects_invalid_path_config_before_simulation() {
     );
 }
 
+fn test_lmm_mc_config() -> Hw1fMcConfig {
+    Hw1fMcConfig {
+        num_paths: 25_000,
+        seed: 42,
+        antithetic: true,
+        min_steps_between_events: 4,
+        basis_degree: 3,
+        oos_lsmc: true,
+    }
+}
+
 #[test]
 fn lmm_rejects_exercise_between_tenor_starts() {
     let params = test_lmm_params();
@@ -217,7 +228,7 @@ fn lmm_rejects_exercise_between_tenor_starts() {
             },
             &Hw1fMcConfig {
                 oos_lsmc: false,
-                ..crate::swaption::lmm_bermudan_mc_config()
+                ..test_lmm_mc_config()
             },
         ),
         "must coincide with tenor starts",
@@ -230,7 +241,7 @@ fn test_bermudan_price_positive() {
     let exercise_times = vec![1.0, 2.0, 3.0];
     let strike = 0.025; // ITM payer swaption (forwards ~3-3.6%)
     let df_terminal = 0.886_920_436_717_157_5;
-    let config = crate::swaption::lmm_bermudan_mc_config();
+    let config = test_lmm_mc_config();
 
     let result = price_bermudan_lmm(
         &params,
@@ -275,7 +286,8 @@ fn lmm_default_estimate_matches_independent_bermudan_reference() {
         },
         &Hw1fMcConfig {
             oos_lsmc: false,
-            ..crate::swaption::lmm_bermudan_mc_config()
+            min_steps_between_events: 12,
+            ..test_lmm_mc_config()
         },
     )
     .expect("default price");
@@ -291,7 +303,7 @@ fn test_bermudan_geq_european() {
     let params = test_lmm_params();
     let strike = 0.030;
     let df_terminal = 0.886_920_436_717_157_5;
-    let config = crate::swaption::lmm_bermudan_mc_config();
+    let config = test_lmm_mc_config();
 
     let european = price_bermudan_lmm(
         &params,
@@ -417,7 +429,7 @@ fn quadratic_policy_requires_six_distinct_eligible_groups() {
             seed: 99,
             basis_degree: 2,
             antithetic: false,
-            min_steps_between_events: 4,
+            min_steps_between_events: 12,
             oos_lsmc: false,
         };
         let european =
@@ -463,10 +475,24 @@ fn capture_lmm_expiry_is_zero_without_economic_events() -> Result<()> {
 }
 
 #[test]
+fn build_exercise_aligned_grid_honors_explicit_subdivisions_without_monthly_floor() {
+    let params = test_lmm_params();
+    let (grid_1, idx_1) = build_exercise_aligned_grid(&[1.0, 2.0, 3.0], &params, 1).expect("grid1");
+    assert_eq!(grid_1.get_num_steps(), 4, "1 step per annual interval");
+    assert_eq!(idx_1, vec![1, 2, 3]);
+    let (grid_4, idx_4) = build_exercise_aligned_grid(&[1.0, 2.0, 3.0], &params, 4).expect("grid4");
+    assert_eq!(grid_4.get_num_steps(), 16, "4 steps per annual interval");
+    assert_eq!(idx_4, vec![4, 8, 12]);
+}
+
+#[test]
 fn capture_observes_actual_lmm_forward_curves_and_exercise() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     let params = test_lmm_params();
-    let config = test_config(64, true, true);
+    let config = Hw1fMcConfig {
+        min_steps_between_events: 12,
+        ..test_config(64, true, true)
+    };
     let swap = LmmBermudanSwap {
         strike: 0.025,
         payer: true,

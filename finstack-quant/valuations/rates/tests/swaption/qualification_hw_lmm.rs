@@ -225,7 +225,7 @@ fn hw_tree_converges_to_independent_hw1f_bond_option_benchmarks() {
         berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
 
         let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
-            tree_steps: 200,
+            tree_steps: Some(200),
             ..Default::default()
         });
         let pv = pricer
@@ -267,6 +267,7 @@ fn hw_tree_converges_to_independent_hw1f_bond_option_benchmarks() {
         .model_config
         .hw1f_mean_reversion = Some(0.03);
     det.instrument_pricing_overrides.model_config.hw1f_sigma = Some(1e-7);
+    det.instrument_pricing_overrides.model_config.tree_steps = Some(200);
     det.metric_pricing_overrides = det.metric_pricing_overrides.with_rate_bump_bp(1.0);
     let res = det
         .price_with_metrics(
@@ -517,7 +518,7 @@ fn hw_tree_matches_independent_jamshidian_short_front_stub_coupon_benchmark() {
         berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
 
         let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
-            tree_steps: 200,
+            tree_steps: Some(200),
             ..Default::default()
         });
         let pv = pricer
@@ -564,9 +565,26 @@ fn lmm_pricer_wires_explicit_lmm_config_and_rejects_curve_shift_fallback() {
     berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
     berm.instrument_pricing_overrides.model_config.lmm_base_vol = Some(0.20);
 
-    // Default registered pricers must have oos_lsmc = true.
-    assert!(finstack_quant_valuations_rates::swaption::lmm_bermudan_mc_config().oos_lsmc);
-    const { assert!(BermudanSwaptionPricerConfig::DEFAULT_MC.oos_lsmc) };
+    // Default registered LMM pricer rejects missing explicit LmmBermudanConfig (Rec 09 Cl. 1).
+    assert!(
+        BermudanSwaptionLmmPricer::default()
+            .price_dyn(&berm, &market, as_of)
+            .is_err(),
+        "default LMM pricer must reject missing explicit LmmBermudanConfig"
+    );
+    // Default registered HW tree/LSMC pricers reject missing explicit tree_steps / mc_paths (Rec 08 Cl. 1).
+    assert!(
+        BermudanSwaptionPricer::tree()
+            .price_dyn(&berm, &market, as_of)
+            .is_err(),
+        "default HW tree pricer must reject missing explicit tree_steps"
+    );
+    assert!(
+        BermudanSwaptionPricer::lsmc()
+            .price_dyn(&berm, &market, as_of)
+            .is_err(),
+        "default HW LSMC pricer must reject missing explicit mc_paths"
+    );
 
     // Explicit asymmetric disjoint split honors exact (train_groups, price_groups)
     // and rejects a conflicting model_config.mc_paths override.
@@ -586,10 +604,22 @@ fn lmm_pricer_wires_explicit_lmm_config_and_rejects_curve_shift_fallback() {
     assert!(res.value.amount() > 0.0);
     assert_eq!(
         res.get_measures()
-            .get(&MetricId::custom("lmm_num_paths"))
+            .get(&MetricId::custom("mc_num_paths"))
             .copied(),
         Some(96.0),
         "held-out pricing group count must equal authored price_groups (not 50/50 split)"
+    );
+    assert_eq!(
+        res.get_measures()
+            .get(&MetricId::custom("lmm_price_groups"))
+            .copied(),
+        Some(96.0),
+    );
+    assert_eq!(
+        res.get_measures()
+            .get(&MetricId::custom("lmm_train_groups"))
+            .copied(),
+        Some(32.0),
     );
     assert!(
         res.get_measures()
@@ -663,10 +693,14 @@ fn hw_lsmc_oos_default_matches_jamshidian_1y1y_benchmark() {
     berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
 
     let lsmc = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-        mc: finstack_quant_models::rates::hw1f::Hw1fMcConfig {
+        mc: Some(finstack_quant_models::rates::hw1f::Hw1fMcConfig {
             num_paths: 4_000,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
+            seed: 42,
+            antithetic: true,
+            min_steps_between_events: 2,
+            basis_degree: 3,
+            oos_lsmc: true,
+        }),
         ..Default::default()
     });
     let pv = lsmc
@@ -1095,11 +1129,14 @@ fn hw_lsmc_short_front_stub_and_basis_convergence_vs_tree() {
         .amount();
     for degree in [1_usize, 2, 3] {
         let lsmc = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-            mc: finstack_quant_models::rates::hw1f::Hw1fMcConfig {
+            mc: Some(finstack_quant_models::rates::hw1f::Hw1fMcConfig {
                 num_paths: 4_000,
+                seed: 42,
+                antithetic: true,
+                min_steps_between_events: 2,
                 basis_degree: degree,
-                ..BermudanSwaptionPricerConfig::DEFAULT_MC
-            },
+                oos_lsmc: true,
+            }),
             ..Default::default()
         });
         let res = lsmc.price_dyn(&berm, &market, as_of).expect("lsmc stub pv");
@@ -1109,5 +1146,147 @@ fn hw_lsmc_short_front_stub_and_basis_convergence_vs_tree() {
             (pv - tree_pv).abs() <= 4.0 * se + 150.0,
             "degree={degree}: LSMC stub PV={pv} vs tree={tree_pv} (se={se})"
         );
+        // Per-date HW LSMC coverage/fit diagnostics and exact integer seed in ValuationDetails.
+        assert!(
+            res.get_measures()
+                .contains_key(&MetricId::custom("lsmc_date_0_itm_groups"))
+        );
+        assert!(
+            res.get_measures()
+                .contains_key(&MetricId::custom("lsmc_date_0_fitted"))
+        );
+        match res.details.as_ref() {
+            Some(finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(mc)) => {
+                assert_eq!(mc.seed, 42_u64);
+            }
+            other => panic!("expected ValuationDetails::MonteCarlo with exact seed, got {other:?}"),
+        }
     }
+}
+
+#[test]
+fn hw_lsmc_continuous_limit_benchmark_and_grid_sample_convergence_study() {
+    // Evidence #20 / Rec 08 Independent Review Evidence:
+    // One-coupon payer and receiver with N = 1,000,000, exercise/start at T=1,
+    // end/payment at T=2, unit ACT/365F accrual, K = 0.04, flat r = 0.03,
+    // HW1F (kappa = 0.03, sigma = 0.01).
+    // Independent 60-digit Decimal Jamshidian closed-form bond-put / bond-call references:
+    const EXACT_PAYER_USD: f64 = 866.241_011_013_153_5;
+    const EXACT_RECEIVER_USD: f64 = 9_855.822_390_123_61;
+
+    let as_of = date!(2025 - 01 - 01);
+    let start = date!(2026 - 01 - 01);
+    let end = date!(2027 - 01 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let build_swaption = |option_type: OptionType| {
+        let mut s = BermudanSwaption::new(BermudanSwaptionParams {
+            id: format!("HW-LSMC-JAMSHIDIAN-{option_type:?}").into(),
+            option_type,
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            strike: 0.04,
+            underlying_start_date: start,
+            underlying_maturity: end,
+            exercise_schedule: BermudanSchedule::new(vec![start]),
+            discount_curve_id: "USD-OIS".into(),
+            forward_curve_id: "USD-OIS".into(),
+            vol_surface_id: "UNUSED".into(),
+        })
+        .expect("swaption");
+        s.underlying_fixed_leg.frequency = Tenor::annual();
+        s.underlying_fixed_leg.day_count = DayCount::Act365F;
+        s.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        s.underlying_float_leg.frequency = Tenor::annual();
+        s.underlying_float_leg.day_count = DayCount::Act365F;
+        s.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        s.instrument_pricing_overrides
+            .model_config
+            .hw1f_mean_reversion = Some(0.03);
+        s.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+        s
+    };
+
+    // 1. Systematic sample-count convergence (N = 2,000 -> 8,000 -> 32,000) against
+    // independent closed-form continuous-limit payer and receiver references.
+    for (option_type, exact_ref) in [
+        (OptionType::Call, EXACT_PAYER_USD),
+        (OptionType::Put, EXACT_RECEIVER_USD),
+    ] {
+        let swaption = build_swaption(option_type);
+        let mut prev_se = f64::INFINITY;
+        for num_paths in [2_000_usize, 8_000, 32_000] {
+            let lsmc = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
+                mc: Some(finstack_quant_models::rates::hw1f::Hw1fMcConfig {
+                    num_paths,
+                    seed: 20260405,
+                    antithetic: true,
+                    min_steps_between_events: 1,
+                    basis_degree: 2,
+                    oos_lsmc: true,
+                }),
+                mc_base_steps: None,
+                ..Default::default()
+            });
+            let res = lsmc.price_dyn(&swaption, &market, as_of).expect("lsmc");
+            let pv = res.value.amount();
+            let se = res.get_measures()[&MetricId::custom("mc_stderr")];
+            assert!(
+                se < prev_se,
+                "{option_type:?} N={num_paths}: stderr {se} must shrink monotonically below {prev_se}"
+            );
+            assert!(
+                (pv - exact_ref).abs() <= 3.5 * se + 1.0,
+                "{option_type:?} N={num_paths}: LSMC PV={pv} vs exact={exact_ref} (se={se})"
+            );
+            prev_se = se;
+        }
+    }
+
+    // 2. Grid-refinement invariance study: exact joint Gaussian short-rate + integrated
+    // bank-account transition agrees with the closed-form benchmark on event-only,
+    // 12-step, and 24-step grids without trapezoidal discretization bias.
+    let payer = build_swaption(OptionType::Call);
+    for mc_base_steps in [None, Some(12), Some(24)] {
+        let lsmc = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
+            mc: Some(finstack_quant_models::rates::hw1f::Hw1fMcConfig {
+                num_paths: 16_000,
+                seed: 20260406,
+                antithetic: true,
+                min_steps_between_events: 1,
+                basis_degree: 2,
+                oos_lsmc: true,
+            }),
+            mc_base_steps,
+            ..Default::default()
+        });
+        let res = lsmc.price_dyn(&payer, &market, as_of).expect("grid study");
+        let pv = res.value.amount();
+        let se = res.get_measures()[&MetricId::custom("mc_stderr")];
+        assert!(
+            (pv - EXACT_PAYER_USD).abs() <= 3.5 * se + 1.0,
+            "mc_base_steps={mc_base_steps:?}: LSMC PV={pv} vs exact={EXACT_PAYER_USD} (se={se})"
+        );
+    }
+
+    // 3. Paired HW LSMC `hw_sigma_vega` publishes Student-t 95% CI diagnostics.
+    let mut vega_swaption = build_swaption(OptionType::Call);
+    vega_swaption
+        .instrument_pricing_overrides
+        .model_config
+        .mc_paths = Some(4_000);
+    let vega_res = vega_swaption
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::HwSigmaVega],
+            PricingOptions::default().with_model(ModelKey::MonteCarloHullWhite1F),
+        )
+        .expect("HW LSMC paired vega");
+    let vega = vega_res.get_measures()[&MetricId::HwSigmaVega];
+    let vega_se = vega_res.get_measures()[&MetricId::custom("hw_sigma_vega_mc_stderr")];
+    let vega_lo = vega_res.get_measures()[&MetricId::custom("hw_sigma_vega_mc_ci_95_low")];
+    let vega_hi = vega_res.get_measures()[&MetricId::custom("hw_sigma_vega_mc_ci_95_high")];
+    assert!(vega > 0.0 && vega_se > 0.0);
+    assert!(vega_lo < vega && vega < vega_hi);
 }

@@ -112,13 +112,8 @@ fn capture_result(
         let model = pricer.key().model;
         let is_mc = model == ModelKey::MonteCarloHullWhite1F;
         if is_mc {
-            for metric in [
-                "mc_stderr",
-                "lsmc_num_paths",
-                "lsmc_seed",
-                "lsmc_ci95_low",
-                "lsmc_ci95_high",
-            ] {
+            let mc_cfg = config.mc.expect("explicit MC config");
+            for metric in ["mc_stderr", "mc_num_paths", "mc_ci_95_low", "mc_ci_95_high"] {
                 assert!(
                     result
                         .get_measures()
@@ -127,15 +122,20 @@ fn capture_result(
                         .is_finite()
                 );
             }
-            assert!(!config.mc.oos_lsmc);
+            assert!(!mc_cfg.oos_lsmc);
             assert_eq!(
-                result.get_measures()["lsmc_num_paths"],
-                config.mc.num_paths as f64
+                result.get_measures()["mc_num_paths"],
+                mc_cfg.num_paths as f64
             );
-            assert_eq!(result.get_measures()["lsmc_seed"], config.mc.seed as f64);
+            match result.details.as_ref() {
+                Some(finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(mc)) => {
+                    assert_eq!(mc.seed, mc_cfg.seed);
+                }
+                other => panic!("expected MonteCarlo details, got {other:?}"),
+            }
             assert!(result.get_measures()["mc_stderr"] >= 0.0);
-            assert!(result.get_measures()["lsmc_ci95_low"] <= result.value.amount());
-            assert!(result.get_measures()["lsmc_ci95_high"] >= result.value.amount());
+            assert!(result.get_measures()["mc_ci_95_low"] <= result.value.amount());
+            assert!(result.get_measures()["mc_ci_95_high"] >= result.value.amount());
         }
         serde_json::json!({
             "fixture": {
@@ -165,11 +165,14 @@ fn bench_lsmc_case(b: &mut Bencher<'_>, case: &str, num_paths: usize, base_steps
     let swaption = build_swaption(as_of);
     let market = build_market(as_of);
     let config = BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
+        mc: Some(Hw1fMcConfig {
             num_paths,
             seed: 42,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
+            antithetic: true,
+            min_steps_between_events: 2,
+            basis_degree: 3,
+            oos_lsmc: false,
+        }),
         mc_base_steps: base_steps,
         ..Default::default()
     };
@@ -360,23 +363,30 @@ fn bench_lmm_consumer(c: &mut Criterion) {
                 .build().expect("single-curve LMM market");
             let market = MarketContext::new().insert(curve).expect("insert market curve");
             let discount = market.get_discount("D").expect("discount curve");
-            let params = BermudanSwaptionLmmPricer::build_lmm_params(
-                &swaption, discount.as_ref(), as_of, 0.15,
+            let params = BermudanSwaptionLmmPricer::build_lmm_params_checked(
+                &swaption,
+                discount.as_ref(),
+                as_of,
+                0.15,
+                0.0,
+                finstack_quant_valuations_core::instruments::pricing_overrides::LmmLoadingProfile::LinearTwoFactorV1,
             ).expect("canonical LMM parameters");
             params.validate().expect("supported LMM model");
             assert_eq!(params.num_forwards, 20);
             assert_eq!(params.num_factors, 2);
             assert_eq!(swaption.exercise_schedule.effective_dates(), exercises);
-            let config = Hw1fMcConfig {
-                num_paths: 2_048,
+            let config = finstack_quant_valuations_core::instruments::pricing_overrides::LmmBermudanConfig {
+                displacement: 0.0,
+                loading_profile: finstack_quant_valuations_core::instruments::pricing_overrides::LmmLoadingProfile::LinearTwoFactorV1,
+                train_groups: 1_024,
+                price_groups: 1_024,
                 seed: 42,
                 antithetic: true,
                 min_steps_between_events: 4,
                 basis_degree: 2,
-                oos_lsmc: false,
+                oos_lsmc: true,
             };
-            assert_eq!(config.simulated_path_count(), 4_096);
-            let pricer = BermudanSwaptionLmmPricer::with_config(config);
+            let pricer = BermudanSwaptionLmmPricer::with_lmm_config(config).expect("valid LMM config");
             assert_eq!(pricer.key().model, ModelKey::LmmMonteCarlo);
             support::bench(
                 b,

@@ -416,7 +416,7 @@ fn validate_rejects_mtm_reset_with_misaligned_leg_schedules() {
     leg2.leg.discount_curve_id = CurveId::new("USD-OIS");
     leg2.leg.start = start_off; // misaligned start
 
-    let swap = XccySwap::new(
+    let mut swap = XccySwap::new(
         "MTM-MISALIGNED",
         leg1,
         leg2,
@@ -425,6 +425,14 @@ fn validate_rejects_mtm_reset_with_misaligned_leg_schedules() {
         },
         Currency::USD,
     );
+    swap.mtm_reset_spec = Some(crate::xccy_swap::MtMFxResetSpec {
+        fx_index_id: "FX-EUR-USD".into(),
+        fixing_lag_days: 0,
+        fx_value_lag_days: 0,
+        payment_lag_days: 0,
+        spot_value_lag_days: 0,
+        fixing_calendar_id: None,
+    });
 
     let err = swap
         .validate()
@@ -474,7 +482,7 @@ fn validate_accepts_mtm_reset_with_leg_specific_frequencies() {
     leg2.leg.discount_curve_id = CurveId::new("USD-OIS");
     leg2.leg.frequency = Tenor::semi_annual();
 
-    let swap = XccySwap::new(
+    let mut swap = XccySwap::new(
         "MTM-FREQ",
         leg1,
         leg2,
@@ -483,6 +491,14 @@ fn validate_accepts_mtm_reset_with_leg_specific_frequencies() {
         },
         Currency::USD,
     );
+    swap.mtm_reset_spec = Some(crate::xccy_swap::MtMFxResetSpec {
+        fx_index_id: "FX-EUR-USD".into(),
+        fixing_lag_days: 0,
+        fx_value_lag_days: 0,
+        payment_lag_days: 0,
+        spot_value_lag_days: 0,
+        fixing_calendar_id: None,
+    });
 
     swap.validate()
         .expect("each MtM leg owns its coupon frequency");
@@ -508,14 +524,27 @@ fn validate_rejects_same_currency_legs_without_mtm_reset() {
 #[test]
 fn validate_accepts_well_formed_mtm_resetting_swap() {
     // The canonical example swap has aligned schedules, matching frequencies, and
-    // different currencies. Wrapping it in MtmResetting must pass `validate()`.
-    let swap = XccySwap::example()
+    // different currencies. Wrapping it in MtmResetting without `mtm_reset_spec`
+    // must be rejected (Rec 16 Cl. 5); supplying an explicit spec passes.
+    let mut swap = XccySwap::example()
         .expect("example")
         .with_notional_exchange(NotionalExchange::MtmResetting {
             resetting_side: ResettingSide::Leg2,
         });
+    assert!(
+        swap.validate().is_err(),
+        "MtmResetting without explicit mtm_reset_spec must fail validation"
+    );
+    swap.mtm_reset_spec = Some(crate::xccy_swap::MtMFxResetSpec {
+        fx_index_id: "FX-EUR-USD".into(),
+        fixing_lag_days: 0,
+        fx_value_lag_days: 0,
+        payment_lag_days: 0,
+        spot_value_lag_days: 0,
+        fixing_calendar_id: None,
+    });
     swap.validate()
-        .expect("well-formed MtmResetting swap should pass validate");
+        .expect("well-formed MtmResetting swap with explicit spec should pass validate");
 }
 
 #[test]
@@ -651,11 +680,19 @@ fn base_value_dispatches_mtm_resetting_to_pricing_mtm() {
         .expect("insert market curve")
         .insert_fx(fx);
 
-    let swap = XccySwap::example()
+    let mut swap = XccySwap::example()
         .expect("example")
         .with_notional_exchange(NotionalExchange::MtmResetting {
             resetting_side: ResettingSide::Leg2,
         });
+    swap.mtm_reset_spec = Some(crate::xccy_swap::MtMFxResetSpec {
+        fx_index_id: "FX-EUR-USD".into(),
+        fixing_lag_days: 0,
+        fx_value_lag_days: 0,
+        payment_lag_days: 0,
+        spot_value_lag_days: 0,
+        fixing_calendar_id: None,
+    });
 
     // The PV should be a finite number; we are not asserting the exact value here.
     // Task 9 will do CIP-invariance.
@@ -861,7 +898,7 @@ fn validate_rejects_simple_compounding_on_overnight_index() {
 fn xccy_swap_expired_mtm_returns_zero_without_fx_and_has_expiry() {
     let start = Date::from_calendar_date(2024, time::Month::January, 2).expect("date");
     let end = Date::from_calendar_date(2025, time::Month::January, 2).expect("date");
-    let swap = XccySwap::new(
+    let mut swap = XccySwap::new(
         "XCCY-EXPIRED-MTM",
         XccySwapLeg {
             notional: Money::from((1_000_000_i64, Currency::USD)),
@@ -912,6 +949,14 @@ fn xccy_swap_expired_mtm_returns_zero_without_fx_and_has_expiry() {
         },
         Currency::USD,
     );
+    swap.mtm_reset_spec = Some(crate::xccy_swap::MtMFxResetSpec {
+        fx_index_id: "FX-EUR-USD".into(),
+        fixing_lag_days: 0,
+        fx_value_lag_days: 0,
+        payment_lag_days: 0,
+        spot_value_lag_days: 0,
+        fixing_calendar_id: None,
+    });
 
     assert_eq!(swap.expiry(), Some(end));
     let pv = swap

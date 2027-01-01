@@ -580,13 +580,7 @@ mod asian {
                     .expect("volatility surface"),
             )
             .insert_price("SPX", MarketScalar::unitless(100.0).expect("valid scalar"));
-        let metrics = [
-            MetricId::Delta,
-            MetricId::Gamma,
-            MetricId::Vega,
-            MetricId::Vanna,
-            MetricId::Volga,
-        ];
+        let spot_metrics = [MetricId::Delta, MetricId::Gamma];
 
         assert_eq!(Instrument::expiry(&option), Some(option.expiry));
         let result = STANDARD
@@ -596,33 +590,68 @@ mod asian {
                 ModelKey::MonteCarloGBM,
                 &market,
                 as_of,
-                &metrics,
+                &spot_metrics,
                 PricingOptions::default(),
             )
-            .expect("Asian MC price and all five finite-difference Greeks");
+            .expect("Asian MC price and paired spot Greeks");
 
         assert_eq!(result.value.currency(), Currency::USD);
         // Offline quadrature over the first fixing (181/365), using
-        // conditional lognormal calls at expiry. USD per spot unit and
-        // per volatility point, with 1 USD and 1 point steps. Tolerances
-        // round up five standard errors at the default 100,000 paths,
-        // estimated separately from 200,000 plain GBM samples.
+        // conditional lognormal calls at expiry. USD per spot unit,
+        // with 1 USD step. Tolerances round up five standard errors at
+        // the default 100,000 paths, estimated separately from 200,000
+        // plain GBM samples.
         assert!((result.value.amount() - 957.7435393952).abs() < 23.0);
         assert_eq!(
             result.provenance.as_ref().expect("model provenance").model,
             ModelKey::MonteCarloGBM,
         );
-        for (metric, expected, tolerance) in [
-            (MetricId::Delta, 60.4281983723, 0.90),
-            (MetricId::Gamma, 1.9167855919, 0.18),
-            (MetricId::Vega, 29.8428742127, 0.94),
-            (MetricId::Vanna, -0.1436734921, 0.036),
-            (MetricId::Volga, 0.0304109529, 0.024),
+        for (metric, prefix, expected, tolerance) in [
+            (MetricId::Delta, "delta", 60.4281983723, 0.90),
+            (MetricId::Gamma, "gamma", 1.9167855919, 0.18),
         ] {
             let value = result.get_measures().get(&metric).expect("requested Greek");
             assert!(
                 (value - expected).abs() < tolerance,
                 "{metric}: {value} vs {expected}"
+            );
+            let se = result
+                .get_measures()
+                .get(&MetricId::custom(format!("{prefix}_mc_stderr")))
+                .copied()
+                .expect("paired MC stderr");
+            let lo = result
+                .get_measures()
+                .get(&MetricId::custom(format!("{prefix}_mc_ci_95_low")))
+                .copied()
+                .expect("paired MC CI low");
+            let hi = result
+                .get_measures()
+                .get(&MetricId::custom(format!("{prefix}_mc_ci_95_high")))
+                .copied()
+                .expect("paired MC CI high");
+            assert!(
+                se > 0.0 && lo < *value && *value < hi,
+                "{prefix}: se={se}, ci=({lo}, {hi})"
+            );
+        }
+
+        // Unqualified stochastic vol-bump stencils are refused with a structured error (Rec 11 Cl. 4).
+        for unqualified in [MetricId::Vega, MetricId::Vanna, MetricId::Volga] {
+            let err = STANDARD
+                .pricers()
+                .price_with_metrics(
+                    &option,
+                    ModelKey::MonteCarloGBM,
+                    &market,
+                    as_of,
+                    std::slice::from_ref(&unqualified),
+                    PricingOptions::default(),
+                )
+                .expect_err("unqualified stochastic vol stencil must be refused");
+            assert!(
+                err.to_string().contains("Unqualified stochastic"),
+                "{unqualified}: unexpected error {err}"
             );
         }
     }
@@ -690,5 +719,165 @@ mod asian {
             )
             .expect_err("expired pricing must still require every historical fixing");
         assert!(error.to_string().contains("missing a past fixing"));
+    }
+
+    #[test]
+    fn wired_mc_instruments_publish_paired_crn_spot_greeks() {
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+        use finstack_quant_core::market_data::surfaces::{
+            VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+        };
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use finstack_quant_valuations::instruments::equity::autocallable::Autocallable;
+        use finstack_quant_valuations::instruments::equity::cliquet_option::CliquetOption;
+        use finstack_quant_valuations::instruments::exotics::barrier_option::BarrierOption;
+        use finstack_quant_valuations::instruments::exotics::lookback_option::LookbackOption;
+        use finstack_quant_valuations::instruments::exotics::range_accrual::RangeAccrual;
+        use finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierOption;
+        use std::sync::Arc;
+
+        let as_of = date!(2024 - 01 - 02);
+        let usd = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("usd");
+        let eur = DiscountCurve::flat("EUR-OIS", as_of, 0.03, DayCount::Act365F).expect("eur");
+        let eq_vol = VolSurface::builder("SPX-VOL")
+            .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiries(&[0.05, 1.0, 3.0])
+            .secondary_values(&[100.0, 4500.0, 6000.0])
+            .row(&[0.20; 3])
+            .row(&[0.20; 3])
+            .row(&[0.20; 3])
+            .build()
+            .expect("eq vol");
+        let fx_vol = VolSurface::builder("EURUSD-VOL")
+            .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiries(&[0.25, 1.0, 2.0])
+            .secondary_values(&[0.9, 1.1, 1.3])
+            .row(&[0.10; 3])
+            .row(&[0.10; 3])
+            .row(&[0.10; 3])
+            .build()
+            .expect("fx vol");
+        let fx_provider = SimpleFxProvider::new();
+        fx_provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+            .expect("fx quote");
+        let market = MarketContext::new()
+            .insert(usd)
+            .expect("usd")
+            .insert(eur)
+            .expect("eur")
+            .insert_surface(eq_vol)
+            .insert_surface(fx_vol)
+            .insert_price("SPX-SPOT", MarketScalar::unitless(4500.0).expect("spx"))
+            .insert_price("SPX-DIV", MarketScalar::unitless(0.015).expect("div"))
+            .insert_price("EURUSD-SPOT", MarketScalar::unitless(1.10).expect("fx"))
+            .insert_fx(FxMatrix::new(Arc::new(fx_provider), None));
+
+        let mut barrier = BarrierOption::example().expect("barrier");
+        barrier.monitoring_start_date = Some(as_of);
+        barrier.expiry = date!(2024 - 12 - 20);
+        barrier.strike = 4500.0;
+        barrier.barrier = 5200.0;
+        barrier.spot_id = "SPX-SPOT".into();
+        barrier.vol_surface_id = "SPX-VOL".into();
+        barrier.discount_curve_id = "USD-OIS".into();
+        barrier.div_yield_id = Some("SPX-DIV".into());
+        barrier.instrument_pricing_overrides.model_config.mc_paths = Some(2_048);
+
+        let mut lookback = LookbackOption::example().expect("lookback");
+        lookback.monitoring_start = Some(as_of);
+        lookback.expiry = date!(2024 - 12 - 20);
+        lookback.strike = Some(4500.0);
+        lookback.spot_id = "SPX-SPOT".into();
+        lookback.vol_surface_id = "SPX-VOL".into();
+        lookback.discount_curve_id = "USD-OIS".into();
+        lookback.div_yield_id = Some("SPX-DIV".into());
+        lookback.instrument_pricing_overrides.model_config.mc_paths = Some(2_048);
+
+        let mut range = RangeAccrual::example().expect("range");
+        range.terms.start_date = as_of;
+        range.terms.initial_level = Some(4500.0);
+        range.terms.spot_id = "SPX-SPOT".into();
+        range.terms.vol_surface_id = "SPX-VOL".into();
+        range.terms.discount_curve_id = "USD-OIS".into();
+        range.instrument_pricing_overrides.model_config.mc_paths = Some(2_048);
+
+        let mut cliquet = CliquetOption::example().expect("cliquet");
+        cliquet.instrument_pricing_overrides.model_config.mc_paths = Some(2_048);
+        cliquet
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("paired_test".into());
+
+        let mut autocall = Autocallable::example().expect("autocall");
+        autocall.spot_id = "SPX-SPOT".into();
+        autocall.vol_surface_id = "SPX-VOL".into();
+        autocall.discount_curve_id = "USD-OIS".into();
+        autocall.div_yield_id = Some("SPX-DIV".into());
+        autocall.initial_level = Some(4500.0);
+        autocall.observations.retain(|obs| obs.date > as_of);
+        autocall.instrument_pricing_overrides.model_config.mc_paths = Some(2_048);
+        autocall
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("paired_test".into());
+
+        let mut fx_barrier = FxBarrierOption::example().expect("fx_barrier");
+        fx_barrier.monitoring_start_date = Some(as_of);
+        fx_barrier
+            .instrument_pricing_overrides
+            .model_config
+            .mc_paths = Some(2_048);
+        fx_barrier
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("paired_test".into());
+
+        let instruments: Vec<(&str, &dyn Instrument)> = vec![
+            ("barrier", &barrier),
+            ("lookback", &lookback),
+            ("range_accrual", &range),
+            ("cliquet", &cliquet),
+            ("autocallable", &autocall),
+            ("fx_barrier", &fx_barrier),
+        ];
+
+        let registry = STANDARD.pricers();
+        for (name, inst) in instruments {
+            let res = registry
+                .price_with_metrics(
+                    inst,
+                    ModelKey::MonteCarloGBM,
+                    &market,
+                    as_of,
+                    &[MetricId::Delta, MetricId::Gamma],
+                    PricingOptions::default(),
+                )
+                .unwrap_or_else(|e| panic!("{name}: paired MC spot Greeks failed: {e}"));
+            let m = res.get_measures();
+            for (metric, prefix) in [(MetricId::Delta, "delta"), (MetricId::Gamma, "gamma")] {
+                let val = m[&metric];
+                let se = m[&MetricId::custom(format!("{prefix}_mc_stderr"))];
+                let lo = m[&MetricId::custom(format!("{prefix}_mc_ci_95_low"))];
+                let hi = m[&MetricId::custom(format!("{prefix}_mc_ci_95_high"))];
+                let paths = m[&MetricId::custom(format!("{prefix}_mc_num_paths"))];
+                assert!(val.is_finite(), "{name} {prefix} must be finite");
+                assert!(
+                    se.is_finite() && se >= 0.0,
+                    "{name} {prefix}_mc_stderr={se}"
+                );
+                assert!(
+                    lo <= val && val <= hi,
+                    "{name} {prefix} CI ({lo}, {hi}) must bracket {val}"
+                );
+                assert_eq!(paths, 2_048.0, "{name} {prefix}_mc_num_paths");
+            }
+        }
     }
 }

@@ -6,7 +6,7 @@
     "description": "FNMA 30Y 4.0% one-month dollar roll at 0% CPR with explicit settlement dates and repo curve verifying implied financing rate and roll specialness.",
     "valuation_date": "2025-01-15",
     "source": "formula",
-    "source_detail": "Implied financing rate = (coupon_income + paydown*(100-back_px)/100 - drop) / (front_px + front_accrued) * (360/roll_days) at 0% CPR over 28 days (2025-08-14 to 2025-09-11); specialness = (repo_rate - implied_rate) * 10,000 bp on flat 4.0% continuous ACT/365F repo curve.",
+    "source_detail": "Surviving-face implied financing rate (Rec 15 §5): F*(1 + r*roll_days/360) = B* + W with surviving face B* and foregone P&I transported to back settlement on the flat 4.0% continuous ACT/365F repo curve over 28 days (2025-08-14 to 2025-09-11); specialness = (repo_rate - implied_rate) * 10,000 bp.",
     "captured_by": "finstack-quant",
     "captured_on": "2026-12-31",
     "last_reviewed_by": "finstack-quant",
@@ -160,8 +160,8 @@
     }
   },
   "expected": {
-    "implied_financing_rate": -0.02574344523535931,
-    "roll_specialness": 652.560911684857,
+    "implied_financing_rate": -0.02583636417615605,
+    "roll_specialness": 653.4901010928266,
     "dv01": 35.22412410908146
   },
   "tolerances": {

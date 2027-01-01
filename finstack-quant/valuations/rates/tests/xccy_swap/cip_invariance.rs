@@ -137,13 +137,28 @@ fn build_swap(notional_exchange: NotionalExchange, spread_bp: Decimal) -> XccySw
         },
     };
 
-    XccySwap::new(
+    let mut swap = XccySwap::new(
         "MTM-TEST",
         eur_leg,
         usd_leg,
         notional_exchange,
         Currency::USD,
-    )
+    );
+    if let NotionalExchange::MtmResetting { resetting_side } = notional_exchange {
+        let fx_index_id = match resetting_side {
+            ResettingSide::Leg1 => "FX-EUR-USD",
+            ResettingSide::Leg2 => "FX-USD-EUR",
+        };
+        swap.mtm_reset_spec = Some(finstack_quant_valuations_rates::xccy_swap::MtMFxResetSpec {
+            fx_index_id: fx_index_id.into(),
+            fixing_lag_days: 0,
+            fx_value_lag_days: 0,
+            payment_lag_days: 0,
+            spot_value_lag_days: 0,
+            fixing_calendar_id: None,
+        });
+    }
+    swap
 }
 
 /// CIP invariance with `as_of` STRICTLY AFTER the curve base date.
