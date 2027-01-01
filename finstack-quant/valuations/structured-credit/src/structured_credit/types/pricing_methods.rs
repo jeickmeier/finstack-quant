@@ -119,6 +119,42 @@ impl StructuredCredit {
         self.price_stochastic_base_with_mode(context, effective_as_of, mode)
     }
 
+    pub(crate) fn price_stochastic_raw_with_currency(
+        &self,
+        context: &MarketContext,
+        effective_as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        let mode = self.resolve_mc_mode(None, None)?;
+        if self
+            .instrument_pricing_overrides
+            .model_config
+            .tree_steps
+            .is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "structured-credit stochastic pricing does not accept model_config.tree_steps \
+                 horizon overrides (Record 15 item 2)"
+                    .into(),
+            ));
+        }
+        let resolved = self.resolved_for_pricing()?;
+        let tree_config = resolved.build_scenario_tree_config(effective_as_of)?;
+        let discount_curve = context.get_discount(self.discount_curve_id.as_str())?;
+        let mut config =
+            StochasticPricerConfig::new(effective_as_of, discount_curve, tree_config, mode);
+        config.include_same_day_cashflows = self.include_same_day_cashflows;
+        config.compute_draw_spread_attribution = self.compute_draw_spread_attribution;
+        if let Some(granularity) = self
+            .instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity
+        {
+            config = config.with_pool_granularity(granularity);
+        }
+        resolved.tranches.validate_structure()?;
+        StochasticPricer::new(config).price_raw(&resolved, context)
+    }
+
     /// Stochastic pricing with an explicit Monte Carlo mode.
     ///
     /// Prefer the registry `StructuredCreditStochastic` model key for host

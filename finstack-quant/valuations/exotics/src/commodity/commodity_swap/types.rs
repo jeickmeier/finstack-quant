@@ -483,11 +483,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {
-        self.payment_dispositions.is_empty()
-            || self
-                .payment_dispositions
-                .iter()
-                .any(|(_, status)| *status != PaymentDisposition::Discharged)
+        let final_payment_date = self
+            .periods()
+            .ok()
+            .and_then(|periods| periods.last().map(|period| period.get_payment_date()))
+            .unwrap_or(self.maturity);
+        self.includes_cashflows_on(final_payment_date)
+            .unwrap_or(true)
     }
 
     fn includes_cashflows_on(&self, as_of: Date) -> Result<bool> {
@@ -679,5 +681,35 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwap {
             CashflowRepresentation::Contractual
         };
         CashFlowSchedule::from_flows(flows, None, CashFlowMeta::new(representation))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_valuations_core::instruments::Instrument;
+
+    #[test]
+    fn includes_valuation_date_cashflows_matches_maturity_when_earlier_period_is_discharged() {
+        let mut swap = CommoditySwap::example().expect("example");
+        let periods = swap.periods().expect("periods");
+        assert!(periods.len() >= 2);
+        let first_pay = periods[0].get_payment_date();
+        let last_pay = periods.last().expect("last period").get_payment_date();
+
+        // Marking only an earlier period Discharged leaves the final period open.
+        swap.payment_dispositions = vec![(first_pay, PaymentDisposition::Discharged)];
+        assert!(swap.includes_cashflows_on(last_pay).expect("last pay open"));
+        assert!(swap.includes_valuation_date_cashflows());
+
+        // Marking the final period Discharged flips both to false.
+        swap.payment_dispositions
+            .push((last_pay, PaymentDisposition::Discharged));
+        assert!(
+            !swap
+                .includes_cashflows_on(last_pay)
+                .expect("last pay discharged")
+        );
+        assert!(!swap.includes_valuation_date_cashflows());
     }
 }

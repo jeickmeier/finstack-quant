@@ -168,6 +168,28 @@ pub trait Pricer: Send + Sync {
             PricingErrorContext::from_instrument(instrument).model(key.model),
         ))
     }
+
+    /// Price an instrument and return per-group held-out PV observations for
+    /// paired finite-difference Student-t confidence intervals, if this pricer
+    /// is stochastic and supports group-level observation export.
+    ///
+    /// Returns `Ok(None)` for deterministic pricers, settled/non-simulated
+    /// contracts, or custom pricers that do not publish group observations.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Validated instrument matching the registered model.
+    /// * `market` - Immutable market snapshot for this valuation.
+    /// * `as_of` - Effective valuation date after lifecycle date resolution.
+    fn price_group_observations_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<Option<Vec<f64>>, PricingError> {
+        let _ = (instrument, market, as_of);
+        Ok(None)
+    }
 }
 
 /// Registry mapping (instrument type, model) pairs to pricer implementations.
@@ -706,6 +728,37 @@ impl PricingDispatch {
                 let registry = instrument.family().shared_pricers();
                 registry
                     .price_raw(instrument, instrument.default_model(), market, as_of)
+                    .map_err(Into::into)
+            }
+        }
+    }
+
+    /// Return per-group held-out PV observations through this dispatch path
+    /// when the registered pricer supports paired stochastic diagnostics.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Instrument to value.
+    /// * `market` - Market context supplying curves, surfaces and scalars.
+    /// * `as_of` - Valuation date.
+    #[doc(hidden)]
+    pub fn price_group_observations(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<Option<Vec<f64>>> {
+        match self {
+            Self::Registered { model, registry } => registry
+                .price_group_observations(instrument, *model, market, as_of)
+                .map_err(Into::into),
+            Self::RegistryDefault { registry } => registry
+                .price_group_observations(instrument, instrument.default_model(), market, as_of)
+                .map_err(Into::into),
+            Self::FamilyDefault => {
+                let registry = instrument.family().shared_pricers();
+                registry
+                    .price_group_observations(instrument, instrument.default_model(), market, as_of)
                     .map_err(Into::into)
             }
         }
@@ -1318,6 +1371,48 @@ impl PricerRegistry {
             .apply_raw_value(base_value)
             .map_err(|error| PricingError::from_core(error, err_ctx()))?;
         Ok((adjusted, currency))
+    }
+
+    /// Return per-group held-out PV observations from the registered pricer,
+    /// applying lifecycle validation, effective-date resolution, and any
+    /// scenario price multiplier to each observation.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Instrument to validate and price.
+    /// * `model` - Selected registered model key.
+    /// * `market` - Immutable market snapshot.
+    /// * `as_of` - Requested valuation date before lifecycle resolution.
+    #[doc(hidden)]
+    pub fn price_group_observations(
+        &self,
+        instrument: &dyn Instrument,
+        model: ModelKey,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<Option<Vec<f64>>, PricingError> {
+        let lifecycle = Self::validate_instrument(instrument, model)?;
+        let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
+        let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+        let effective_as_of = lifecycle
+            .effective_as_of(market, as_of)
+            .map_err(|error| PricingError::from_core(error, err_ctx()))?;
+        let observations = without_capture(|| {
+            pricer.price_group_observations_dyn(instrument, market, effective_as_of)
+        })
+        .map_err(|error| error.with_fallback_context(err_ctx()))?;
+        observations
+            .map(|values| {
+                values
+                    .into_iter()
+                    .map(|value| {
+                        lifecycle
+                            .apply_raw_value(value)
+                            .map_err(|error| PricingError::from_core(error, err_ctx()))
+                    })
+                    .collect()
+            })
+            .transpose()
     }
 }
 

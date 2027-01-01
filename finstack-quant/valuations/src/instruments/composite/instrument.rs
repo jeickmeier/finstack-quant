@@ -41,7 +41,6 @@ struct CompositeRisk {
     bases: IndexMap<MetricId, MetricBasis>,
     theta_days: Option<f64>,
     carry_days: Option<f64>,
-    degenerate_carry: Option<f64>,
     failure: Option<Box<MetricFailure>>,
 }
 
@@ -169,7 +168,6 @@ fn withhold_leg_risk(result: &mut ValuationResult, metrics: &[MetricId]) {
         !requested_metric(metrics, id)
             && *id != MetricId::ThetaPeriodDays
             && *id != MetricId::CarryPeriodDays
-            && *id != MetricId::CarryDecompositionDegenerate
     });
     if let Some(ValuationDetails::Composite(details)) = &mut result.details {
         details.metric_bases.clear();
@@ -1158,13 +1156,6 @@ impl CompositeInstrument {
                     risk.record_failure(metrics, (MetricId::CarryPeriodDays, error), retain)?;
                 }
             }
-            if let Some(&flag) = priced
-                .valuation
-                .get_measures()
-                .get(&MetricId::CarryDecompositionDegenerate)
-            {
-                risk.degenerate_carry = Some(risk.degenerate_carry.unwrap_or(0.0).max(flag));
-            }
             let first = paths.len();
             if let Some(ValuationDetails::Composite(nested)) = &priced.valuation.details {
                 for nested_path in &nested.exposures.paths {
@@ -1303,9 +1294,6 @@ impl CompositeInstrument {
                 }
                 if let Some(days) = risk.carry_days {
                     totals.insert(MetricId::CarryPeriodDays, days);
-                }
-                if let Some(flag) = risk.degenerate_carry {
-                    totals.insert(MetricId::CarryDecompositionDegenerate, flag);
                 }
                 for (id, value) in totals {
                     result

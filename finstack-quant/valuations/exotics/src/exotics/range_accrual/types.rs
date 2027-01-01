@@ -319,17 +319,12 @@ impl RangeAccrual {
 
     /// Validate the range accrual parameters.
     ///
-    /// Checks positive lower bound for lognormal equity/FX contracts (when
-    /// `index_id` is absent), optional outer call-spread bandwidth `0 < b < 1`,
-    /// observation authority provenance, and [`RangeAccrualTerms::validate`].
+    /// Checks optional outer call-spread bandwidth `0 < b < 1`, observation
+    /// authority provenance, and [`RangeAccrualTerms::validate`]. Non-positive
+    /// lower bounds on positive-asset contracts are admitted and priced via
+    /// exact positive-asset support `[max(L, 0), U]` (`ASSET-RANGE-ACCRUAL` Cl. 4).
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.terms.validate()?;
-        if self.terms.index_id.is_none() && self.terms.lower_bound <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "RangeAccrual '{}' lognormal contract requires lower_bound > 0.0, got {}",
-                self.id, self.terms.lower_bound
-            )));
-        }
         if let Some(bandwidth) = self.static_replication_bandwidth
             && (!bandwidth.is_finite() || !(bandwidth > 0.0 && bandwidth < 1.0))
         {

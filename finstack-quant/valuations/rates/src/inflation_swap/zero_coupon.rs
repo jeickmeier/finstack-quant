@@ -359,20 +359,29 @@ impl InflationSwap {
                 if self.maturity <= self.start_date {
                     return Ok(0.0);
                 }
-                let mut full_years = 0_usize;
+                let mut full_years = 0_i32;
                 let mut current_end = self.maturity;
                 loop {
-                    let prev = current_end.add_months(-12)?;
+                    let next_years = full_years.checked_add(1).ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "inflation swap annual grid year count overflow".into(),
+                        )
+                    })?;
+                    let months_back = next_years.checked_mul(-12).ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "inflation swap annual grid month offset overflow".into(),
+                        )
+                    })?;
+                    let prev = self.maturity.add_months(months_back)?;
                     if prev <= self.start_date {
                         if prev == self.start_date {
-                            full_years += 1;
-                            return Ok(full_years as f64);
+                            return Ok(f64::from(next_years));
                         }
                         let stub_days = (current_end - self.start_date).whole_days() as f64;
                         let ref_days = (current_end - prev).whole_days() as f64;
-                        return Ok(full_years as f64 + stub_days / ref_days);
+                        return Ok(f64::from(full_years) + stub_days / ref_days);
                     }
-                    full_years += 1;
+                    full_years = next_years;
                     current_end = prev;
                 }
             }
@@ -674,5 +683,24 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationSwap {
                 finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
             ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn annual_grid_short_front_leap_day_span_is_exact_integer_years() {
+        let mut swap = InflationSwap::example().expect("example");
+        swap.start_date = date!(2024 - 02 - 29);
+        swap.maturity = date!(2028 - 02 - 29);
+        swap.fixed_compounding_basis = FixedCompoundingBasis::AnnualGridShortFront;
+        let accrual = swap.fixed_accrual().expect("leap-day annual grid accrual");
+        assert_eq!(
+            accrual, 4.0,
+            "2024-02-29 -> 2028-02-29 anchored to maturity must equal exact 4.0 years, got {accrual}"
+        );
     }
 }

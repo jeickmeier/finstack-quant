@@ -735,22 +735,32 @@ impl StructuredCredit {
             }
         }
         for asset in &self.pool.assets {
+            let mut has_positive_arrears_or_advances = false;
             for (field, value) in [
                 ("arrears_interest", asset.arrears_interest),
                 ("arrears_principal", asset.arrears_principal),
                 ("advances", asset.advances),
             ] {
-                if let Some(amount) = value
-                    && (amount.currency() != asset.balance.currency() || amount.amount() < 0.0)
-                {
-                    return Err(invalid(format!(
-                        "asset {} {field} must be a non-negative amount in {}",
-                        asset.id,
-                        asset.balance.currency()
-                    )));
+                if let Some(amount) = value {
+                    if amount.currency() != asset.balance.currency() || amount.amount() < 0.0 {
+                        return Err(invalid(format!(
+                            "asset {} {field} must be a non-negative amount in {}",
+                            asset.id,
+                            asset.balance.currency()
+                        )));
+                    }
+                    if amount.amount() > 0.0 {
+                        has_positive_arrears_or_advances = true;
+                    }
                 }
             }
             let Some(buckets) = &asset.delinquency_buckets else {
+                if has_positive_arrears_or_advances {
+                    return Err(invalid(format!(
+                        "asset {} carries positive opening arrears/advances without delinquency_buckets and credit_model.delinquency",
+                        asset.id
+                    )));
+                }
                 continue;
             };
             let Some(model) = model else {
@@ -777,6 +787,12 @@ impl StructuredCredit {
                     )));
                 }
                 total += bucket.amount();
+            }
+            if has_positive_arrears_or_advances && total <= 0.0 {
+                return Err(invalid(format!(
+                    "asset {} carries positive opening arrears/advances without positive opening delinquent balance",
+                    asset.id
+                )));
             }
             if total > asset.balance.amount() * (1.0 + 1e-9) {
                 return Err(invalid(format!(
@@ -860,5 +876,38 @@ mod tests {
             priced.metric(MetricId::WAL).map(f64::to_bits),
             unseeded.get(&MetricId::WAL).copied().map(f64::to_bits)
         );
+    }
+
+    #[test]
+    fn validate_delinquency_rejects_opening_arrears_or_advances_without_delinquency_model_or_balance()
+     {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::money::Money;
+
+        let base = StructuredCredit::example().expect("example deal");
+        assert!(base.credit_model.delinquency.is_none());
+        assert!(!base.pool.assets.is_empty());
+
+        // Positive arrears_interest without delinquency_buckets or credit_model.delinquency must fail.
+        let mut with_arrears_int = base.clone();
+        with_arrears_int.pool.assets[0].arrears_interest =
+            Some(Money::from((100_i64, Currency::USD)));
+        assert!(with_arrears_int.validate_invariants().is_err());
+
+        // Positive arrears_principal without delinquency_buckets or credit_model.delinquency must fail.
+        let mut with_arrears_prin = base.clone();
+        with_arrears_prin.pool.assets[0].arrears_principal =
+            Some(Money::from((250_i64, Currency::USD)));
+        assert!(with_arrears_prin.validate_invariants().is_err());
+
+        // Positive advances without delinquency_buckets or credit_model.delinquency must fail.
+        let mut with_advances = base.clone();
+        with_advances.pool.assets[0].advances = Some(Money::from((500_i64, Currency::USD)));
+        assert!(with_advances.validate_invariants().is_err());
+
+        // Explicit zero arrears without delinquency model remains admitted.
+        let mut with_zero = base;
+        with_zero.pool.assets[0].arrears_interest = Some(Money::from((0_i64, Currency::USD)));
+        assert!(with_zero.validate_invariants().is_ok());
     }
 }

@@ -76,6 +76,8 @@ py_getters!(PySimulationDiagnostics("SimulationDiagnostics", module = "finstack_
     unfunded_draws -> PyMoney = PyMoney::from_inner(s.inner.unfunded_draws);
 
     reserve_replenished -> PyMoney = PyMoney::from_inner(s.inner.reserve_replenished);
+
+    early_amortization_reason -> Option<String> = s.inner.early_amortization_reason.clone();
 });
 
 py_py_getters!(PySimulationDiagnostics("SimulationDiagnostics", module = "finstack_quant.valuations.instruments._structured_credit.diagnostics") |s, py, 'py| {

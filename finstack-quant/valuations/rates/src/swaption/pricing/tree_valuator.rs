@@ -151,7 +151,7 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
                         let value = continuation.max(origin_ev);
                         values[0] = value;
                         if finstack_quant_models::capture::tree_window().is_some() {
-                            let decision = if origin_ev > continuation && origin_ev > 0.0 {
+                            let decision = if origin_ev > 0.0 && origin_ev >= continuation {
                                 "exercise"
                             } else {
                                 "hold"
@@ -272,8 +272,8 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
                             )
                         })?
                     };
-                    // Rec 08 Cl. 6: strict `>` — equality continues.
-                    if exercise_val > cont_val && exercise_val > 0.0 {
+                    // Rec 08 Cl. 6: exercise when E > 0 and E >= C.
+                    if exercise_val > 0.0 && exercise_val >= cont_val {
                         step_prob += *surv;
                         *surv = 0.0; // Exercised
                     }

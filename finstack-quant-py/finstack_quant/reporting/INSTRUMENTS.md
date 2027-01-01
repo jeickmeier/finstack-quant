@@ -99,7 +99,7 @@ keys need different inputs from the reference cases.
   market history for risk estimation.
 - **79 linear breakevens.** Request `breakeven` with an explicit target.
   The signed move is `-carry_total / sensitivity`. Read `metric_units()`
-  and check `carry_decomposition_degenerate` before interpreting the split.
+  and check that `pull_to_par` is present before interpreting the split.
   Zero carry can give a zero move. Zero sensitivity leaves the answer
   undefined. Some examples also require barrier state, a projection curve
   or another horizon. The CDS tranche used a one-year roll to maturity.

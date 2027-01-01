@@ -126,11 +126,9 @@ def test_carry_uses_the_reported_total_and_deducts_funding() -> None:
     assert [p.get_y() for p in ax.patches] == [0, 8, 7.5, 9, 0]
     unsplit = _reported({
         "coupon_income": 8,
-        "pull_to_par": 0,
         "roll_down": 1,
         "funding_cost": 2,
         "carry_total": 7,
-        "carry_decomposition_degenerate": 1,
     })
     ax = unsplit.plot.carry_bridge(ax=Figure().subplots())
     assert "Unsplit PV change" in [t.get_text() for t in ax.get_xticklabels()]

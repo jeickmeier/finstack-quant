@@ -257,8 +257,15 @@
           "description": "Payment date."
         },
         "discount_curve_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Discount curve used for this row."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Discount curve used for this row; absent for undiscounted rows (such as\nvariation-margin futures with no discount curve)."
         },
         "discount_factor": {
           "description": "`df(as_of, date)`.\n`None` for excluded rows; `Some(1.0)` for cash due on the valuation date.",
@@ -408,7 +415,6 @@
         "currency",
         "kind",
         "accrual_factor",
-        "discount_curve_id",
         "pv"
       ],
       "type": "object"

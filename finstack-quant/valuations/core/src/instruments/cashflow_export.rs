@@ -473,9 +473,10 @@ impl InstrumentCashflowEnvelope {
                 column!(rate, NullableFloat64),
                 column!(reset_date, NullableDate),
                 column!(discount_factor, NullableFloat64),
-                column!(discount_curve_id, String, |row| row
+                column!(discount_curve_id, NullableString, |row| row
                     .discount_curve_id
-                    .to_string()),
+                    .as_ref()
+                    .map(ToString::to_string)),
                 column!(survival_probability, NullableFloat64),
                 column!(inflation_index_ratio, NullableFloat64),
                 column!(prepayment_smm, NullableFloat64),
@@ -767,8 +768,10 @@ pub struct CashflowRow {
     /// `None` for excluded rows; `Some(1.0)` for cash due on the valuation date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discount_factor: Option<f64>,
-    /// Discount curve used for this row.
-    pub discount_curve_id: CurveId,
+    /// Discount curve used for this row; absent for undiscounted rows (such as
+    /// variation-margin futures with no discount curve).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_curve_id: Option<CurveId>,
     /// Owner-supplied survival conditional on the effective valuation date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub survival_probability: Option<f64>,
@@ -1002,7 +1005,11 @@ pub(crate) fn pricing_trace(
                         discount_factor: row.discount_factor,
                         pv_amount: row.pv,
                         pv_currency: envelope.currency,
-                        curve_id: row.discount_curve_id.to_string(),
+                        curve_id: row
+                            .discount_curve_id
+                            .as_ref()
+                            .map(ToString::to_string)
+                            .unwrap_or_default(),
                         survival_probability: row.survival_probability,
                     })
                 })?;
@@ -1056,6 +1063,9 @@ pub struct CashflowExportTerms {
     /// `schedule.get_flows()`). Distinguishes same-day raw coupon ratios from
     /// floored principal ratios; `None` entries export an empty cell.
     pub index_ratios: Option<Vec<Option<f64>>>,
+    /// Export eligible rows with an identity discount factor (`1.0`) and no
+    /// native discount curve (for undiscounted variation-margin contracts).
+    pub undiscounted: bool,
 }
 
 impl CashflowExportTerms {
@@ -1076,6 +1086,7 @@ impl CashflowExportTerms {
             reporting_currency: None,
             pool_states: None,
             index_ratios: None,
+            undiscounted: false,
         }
     }
 }
@@ -1107,7 +1118,8 @@ fn envelope_for_priced(
 
     let terms = instrument.cashflow_export_terms_for_model(market, as_of_date, model_key)?;
     let schedule = terms.schedule;
-    if instrument.cashflow_discount_curve().is_none()
+    if !terms.undiscounted
+        && instrument.cashflow_discount_curve().is_none()
         && terms.discount_curve_id.is_none()
         && terms.currency_discount_curves.is_empty()
         && terms.row_discount_curves.as_ref().is_none_or(Vec::is_empty)
@@ -1193,16 +1205,22 @@ fn envelope_for_priced(
 
     for (row_index, flow) in schedule.get_flows().iter().enumerate() {
         let ccy = flow.get_amount().currency();
-        let row_discount_curve_id = terms
-            .row_discount_curves
-            .as_ref()
-            .and_then(|curves| curves.get(row_index))
-            .or_else(|| currency_discount_curves.get(&ccy))
-            .ok_or_else(|| {
-                Error::Validation(format!(
-                    "{instrument_id}: missing native discount curve assignment for {ccy}"
-                ))
-            })?;
+        let row_discount_curve_id = if terms.undiscounted {
+            None
+        } else {
+            Some(
+                terms
+                    .row_discount_curves
+                    .as_ref()
+                    .and_then(|curves| curves.get(row_index))
+                    .or_else(|| currency_discount_curves.get(&ccy))
+                    .ok_or_else(|| {
+                        Error::Validation(format!(
+                            "{instrument_id}: missing native discount curve assignment for {ccy}"
+                        ))
+                    })?,
+            )
+        };
         let date = flow.get_date();
         let eligible = flow.get_kind().is_cash_settlement()
             && (date > as_of_date
@@ -1217,14 +1235,19 @@ fn envelope_for_priced(
         let included = eligible && (credit.is_none() || credit_pv.is_some());
         let (native_pv, year_fraction, discount_factor) = if !included {
             (None, None, None)
-        } else if date == as_of_date {
+        } else if date == as_of_date || terms.undiscounted {
             (
                 Some(credit_pv.unwrap_or_else(|| flow.get_amount())),
                 Some(0.0),
                 Some(1.0),
             )
         } else {
-            let source = market.get_discounting(row_discount_curve_id.as_str())?;
+            let curve_id = row_discount_curve_id.ok_or_else(|| {
+                Error::Validation(format!(
+                    "{instrument_id}: missing native discount curve assignment for {ccy}"
+                ))
+            })?;
+            let source = market.get_discounting(curve_id.as_str())?;
             let value = if credit.is_some() {
                 credit_pv
             } else {
@@ -1306,7 +1329,7 @@ fn envelope_for_priced(
             rate: flow.get_rate(),
             reset_date: flow.get_reset_date(),
             discount_factor,
-            discount_curve_id: row_discount_curve_id.clone(),
+            discount_curve_id: row_discount_curve_id.cloned(),
             survival_probability,
             inflation_index_ratio,
             prepayment_smm: mbs_row.map(|s| s.smm),

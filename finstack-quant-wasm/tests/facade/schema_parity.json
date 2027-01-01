@@ -9649,7 +9649,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json",
             "type_name": "InstrumentCashflowEnvelope",
             "kind": "output",
-            "bytes": 66886
+            "bytes": 67069
           },
           {
             "path": "schemas/results/1/listed_product_coverage.schema.json",
@@ -18662,7 +18662,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json",
             "type_name": "InstrumentCashflowEnvelope",
             "kind": "output",
-            "bytes": 66886
+            "bytes": 67069
           },
           {
             "domain": "valuations",

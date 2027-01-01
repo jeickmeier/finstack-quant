@@ -205,7 +205,7 @@ fn test_cross_gamma_rates_vol_computable_and_vanna_retired() {
     // (USD per +1 bp x 1 vol pt = Vanna * 1e-4).
     let expected_cross_gamma = -2.112_824_091_749_644_f64;
     assert!(
-        (cross_gamma - expected_cross_gamma).abs() < 1e-5 * expected_cross_gamma.abs(),
+        (cross_gamma - expected_cross_gamma).abs() < 1e-6 * expected_cross_gamma.abs(),
         "CrossGammaRatesVol={cross_gamma} vs offline reference {expected_cross_gamma}"
     );
 
@@ -678,7 +678,7 @@ fn cross_gamma_uses_atm_vol_for_convexity_on_skewed_surface() {
     // skewed surface (wing 35%, ATM 20%), USD per +1 bp x 1 vol pt.
     let expected = -0.899_180_809_821_700_7_f64;
     assert!(
-        (actual - expected).abs() < 1e-4 * expected.abs(),
+        (actual - expected).abs() < 1e-6 * expected.abs(),
         "actual={actual} vs offline reference {expected}"
     );
 }
@@ -705,7 +705,7 @@ fn cross_gamma_skips_seasoned_fixed_period() {
     // (3 remaining unfixed periods), USD per +1 bp x 1 vol pt.
     let expected = -1.031_282_129_111_787_f64;
     assert!(
-        (seasoned - expected).abs() < 1e-4 * expected.abs(),
+        (seasoned - expected).abs() < 1e-6 * expected.abs(),
         "seasoned={seasoned} vs offline reference {expected}"
     );
     assert!(

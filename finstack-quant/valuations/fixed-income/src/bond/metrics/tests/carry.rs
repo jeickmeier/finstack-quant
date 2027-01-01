@@ -201,11 +201,6 @@ fn act365l_carry_and_theta_cross_coupon_denominators() {
     );
     assert!((context.computed[&MetricId::CouponIncome] - 2.5).abs() < 1e-12);
     assert!((context.computed[&MetricId::PullToPar] - (-1.242160508628832)).abs() < 1e-10);
-    assert!(
-        !context
-            .computed
-            .contains_key(&MetricId::CarryDecompositionDegenerate)
-    );
     let theta = finstack_quant_valuations_core::metrics::sensitivities::theta::GenericThetaAny
         .calculate(&mut context)
         .expect("ACT/365L theta");
@@ -392,12 +387,6 @@ fn test_missing_ytm_leaves_split_components_unavailable() {
         .calculate(&mut context)
         .expect("carry decomposition should calculate without YTM");
 
-    assert_eq!(
-        context
-            .computed
-            .get(&MetricId::CarryDecompositionDegenerate),
-        None
-    );
     assert_eq!(context.computed.get(&MetricId::PullToPar), None);
     assert_eq!(context.computed.get(&MetricId::RollDown), None);
 }
@@ -420,12 +409,6 @@ fn test_present_ytm_populates_split_without_degenerate_flag() {
         .calculate(&mut context)
         .expect("carry decomposition should calculate with YTM");
 
-    assert_eq!(
-        context
-            .computed
-            .get(&MetricId::CarryDecompositionDegenerate),
-        None
-    );
     assert!(context.computed.contains_key(&MetricId::PullToPar));
     assert!(context.computed.contains_key(&MetricId::RollDown));
 }

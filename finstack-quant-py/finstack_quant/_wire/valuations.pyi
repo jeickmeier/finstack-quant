@@ -1068,9 +1068,10 @@ class CashflowRow(TypedDict):
     """
     Payment date.
     """
-    discount_curve_id: Id
+    discount_curve_id: NotRequired[Id | None]
     """
-    Discount curve used for this row.
+    Discount curve used for this row; absent for undiscounted rows (such as
+    variation-margin futures with no discount curve).
     """
     discount_factor: NotRequired[float | None]
     """

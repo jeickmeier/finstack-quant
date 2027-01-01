@@ -607,6 +607,21 @@ class FxForward(_FactoryOnly):
         """
         ...
     @property
+    def position(self) -> Literal["long", "short"]:
+        """
+        Holder position direction on the base currency.
+
+        Returns
+        -------
+        Literal["long", "short"]
+            ``"long"`` (receive base / pay quote) or ``"short"`` (pay base / receive quote).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def payment_status(self) -> str | None:
         """
         Settlement disposition on or after maturity.
@@ -1023,6 +1038,27 @@ class FxForwardBuilder(_FactoryOnly):
             If ``value`` is neither ``Attributes``, a ``dict`` nor ``None``.
         ValueError
             If the ``dict`` has a key other than ``tags`` / ``meta`` or a non-string tag or value.
+        """
+        ...
+    def position(self, value: Literal["long", "short"]) -> FxForwardBuilder:
+        """
+        Set the holder position direction on the base currency.
+
+        Parameters
+        ----------
+        value : Literal["long", "short"]
+            ``"long"`` (receive base / pay quote) or ``"short"`` (pay base / receive quote).
+
+        Returns
+        -------
+        FxForwardBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not ``"long"`` or ``"short"``, or the builder
+            was already consumed by ``build()``.
         """
         ...
     def payment_status(self, value: PaymentDisposition | None) -> FxForwardBuilder:

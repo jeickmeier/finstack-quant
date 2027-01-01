@@ -1091,6 +1091,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for XccySwap {
             .get(&self.reporting_currency)
             .cloned();
         terms.reporting_currency = Some(self.reporting_currency);
+        if let NotionalExchange::MtmResetting { resetting_side } = self.notional_exchange {
+            terms.reporting_fx_rates = crate::xccy_swap::pricing_mtm::mtm_reporting_fx_rates(
+                self,
+                resetting_side,
+                market,
+                as_of,
+            )?;
+        }
         Ok(terms)
     }
 

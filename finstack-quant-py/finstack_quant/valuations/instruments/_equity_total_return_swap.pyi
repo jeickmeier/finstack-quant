@@ -743,7 +743,7 @@ class EquityTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : list[dict[str, Any]]
-            Canonical ``DividendEvent`` dicts for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+            Canonical ``DividendEvent`` dicts for the underlying. Mutually exclusive with ``underlying.div_yield_id``: validation rejects setting both simultaneously.
 
         Returns
         -------

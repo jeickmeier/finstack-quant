@@ -156,6 +156,110 @@ fn missing_fx_reset(
     ))
 }
 
+/// Compute the reporting-currency FX conversion rate for a cashflow currency
+/// consistent with the valuation-date bridged cash FX `X_V(resetting -> constant)`.
+fn mtm_reporting_fx_rate(
+    flow_currency: finstack_quant_core::currency::Currency,
+    reporting_currency: finstack_quant_core::currency::Currency,
+    constant_currency: finstack_quant_core::currency::Currency,
+    resetting_currency: finstack_quant_core::currency::Currency,
+    spot_x_at_as_of: f64,
+    fx: &finstack_quant_core::money::fx::FxMatrix,
+    as_of: Date,
+) -> Result<f64> {
+    if flow_currency == reporting_currency {
+        return Ok(1.0);
+    }
+    if flow_currency == resetting_currency && reporting_currency == constant_currency {
+        return Ok(spot_x_at_as_of);
+    }
+    if flow_currency == constant_currency && reporting_currency == resetting_currency {
+        return Ok(1.0 / spot_x_at_as_of);
+    }
+    let constant_to_reporting = fx
+        .rate(FxQuery::new(
+            constant_currency,
+            reporting_currency,
+            as_of,
+            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+        ))?
+        .rate;
+    if flow_currency == constant_currency {
+        Ok(constant_to_reporting)
+    } else {
+        Ok(spot_x_at_as_of * constant_to_reporting)
+    }
+}
+
+/// Reporting-currency cash FX conversion rates for cashflow export of an
+/// MtM-resetting XCCY swap, matching [`pv_mtm_reset_raw`].
+pub(crate) fn mtm_reporting_fx_rates(
+    swap: &XccySwap,
+    resetting_side: ResettingSide,
+    context: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: Date,
+) -> Result<std::collections::HashMap<finstack_quant_core::currency::Currency, f64>> {
+    let (constant_leg, resetting_leg) = swap.partition_legs(resetting_side)?;
+    let disc_c = context.get_discounting(&constant_leg.leg.discount_curve_id)?;
+    let disc_r = context.get_discounting(&resetting_leg.leg.discount_curve_id)?;
+    let fx = context.fx().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "XccySwap '{}': MtM-reset cashflow export requires an FxMatrix in the MarketContext",
+            swap.id
+        ))
+    })?;
+    let resetting_cal = finstack_quant_core::dates::calendar_by_id_strict(
+        swap.resolve_leg_calendar_id(resetting_leg)?,
+    )?;
+    let fixing_cal: &dyn HolidayCalendar = match swap
+        .mtm_reset_spec
+        .as_ref()
+        .and_then(|spec| spec.fixing_calendar_id.as_ref())
+    {
+        Some(cal_id) => finstack_quant_core::dates::calendar_by_id_strict(cal_id.as_str())?,
+        None => resetting_cal,
+    };
+    let constant_currency = constant_leg.notional.currency();
+    let resetting_currency = resetting_leg.notional.currency();
+    let raw_fx_quote = fx
+        .rate(FxQuery::new(
+            resetting_currency,
+            constant_currency,
+            as_of,
+            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+        ))?
+        .rate;
+    let spot_value_lag = swap
+        .mtm_reset_spec
+        .as_ref()
+        .map_or(0, |spec| spec.spot_value_lag_days);
+    let quote_value_date = as_of.add_business_days(spot_value_lag, fixing_cal)?;
+    let spot_x_at_as_of = bridge_spot_fx_to_cash(
+        raw_fx_quote,
+        as_of,
+        quote_value_date,
+        disc_c.as_ref(),
+        disc_r.as_ref(),
+        &swap.id,
+    )?;
+    let mut rates = std::collections::HashMap::new();
+    for flow_currency in [constant_currency, resetting_currency] {
+        if flow_currency != swap.reporting_currency {
+            let rate = mtm_reporting_fx_rate(
+                flow_currency,
+                swap.reporting_currency,
+                constant_currency,
+                resetting_currency,
+                spot_x_at_as_of,
+                fx,
+                as_of,
+            )?;
+            rates.insert(flow_currency, rate);
+        }
+    }
+    Ok(rates)
+}
+
 /// Compute the PV of an MtM-resetting XCCY swap in reporting currency.
 ///
 /// Dispatched from `XccySwap::base_value` when `notional_exchange` is `MtmResetting`.
@@ -167,13 +271,17 @@ pub(crate) fn pv_mtm_reset_raw(
     context: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    let (flows, _, fx) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
+    let (flows, _, fx, spot_x_at_as_of) =
+        project_mtm_cashflows(swap, resetting_side, context, as_of)?;
     let (constant_leg, resetting_leg) = swap.partition_legs(resetting_side)?;
+    let constant_currency = constant_leg.notional.currency();
+    let resetting_currency = resetting_leg.notional.currency();
     let constant_discount = context.get_discounting(&constant_leg.leg.discount_curve_id)?;
     let resetting_discount = context.get_discounting(&resetting_leg.leg.discount_curve_id)?;
     let mut pv = NeumaierAccumulator::new();
     for cashflow in flows.iter().filter(|flow| flow.get_date() > as_of) {
-        let curve = if cashflow.get_amount().currency() == constant_leg.notional.currency() {
+        let flow_currency = cashflow.get_amount().currency();
+        let curve = if flow_currency == constant_currency {
             &constant_discount
         } else {
             &resetting_discount
@@ -183,19 +291,16 @@ pub(crate) fn pv_mtm_reset_raw(
             .df_between_dates(as_of, cashflow.get_date())?;
         let df = require_positive_df(df, &swap.id, "native cashflow", cashflow.get_date())?;
         let amount = cashflow.get_amount().amount() * df;
-        let converted = if cashflow.get_amount().currency() == swap.reporting_currency {
-            amount
-        } else {
-            amount
-                * fx.rate(FxQuery::new(
-                    cashflow.get_amount().currency(),
-                    swap.reporting_currency,
-                    as_of,
-                    finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                ))?
-                .rate
-        };
-        pv.add(converted)?;
+        let rate = mtm_reporting_fx_rate(
+            flow_currency,
+            swap.reporting_currency,
+            constant_currency,
+            resetting_currency,
+            spot_x_at_as_of,
+            fx,
+            as_of,
+        )?;
+        pv.add(amount * rate)?;
     }
     pv.get_total()
 }
@@ -226,6 +331,7 @@ fn project_mtm_cashflows<'a>(
     Vec<finstack_quant_core::cashflow::CashFlow>,
     finstack_quant_cashflows::builder::CashFlowMeta,
     &'a finstack_quant_core::money::fx::FxMatrix,
+    f64,
 )> {
     use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
     use finstack_quant_core::money::fx::FxQuery;
@@ -600,6 +706,7 @@ fn project_mtm_cashflows<'a>(
             )
         },
         fx,
+        spot_x_at_as_of,
     ))
 }
 
@@ -609,7 +716,7 @@ pub(crate) fn mtm_cashflow_schedule(
     context: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-    let (flows, meta, _) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
+    let (flows, meta, _, _) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
     finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(flows, None, meta)
 }
 
@@ -881,5 +988,123 @@ mod tests {
         );
         // Verify non-trivial bridge differs from raw spot quote.
         assert!((bridged - 1.10).abs() > 1e-4);
+    }
+
+    #[test]
+    fn mtm_pv_preserves_cip_parity_when_spot_value_lag_is_positive() {
+        use crate::FloatLegSpec;
+        use crate::xccy_swap::types::{XccySwap, XccySwapLeg};
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
+        use finstack_quant_valuations_core::instruments::{
+            Instrument, NotionalExchange, PayReceive, ResettingSide,
+        };
+        use rust_decimal::Decimal;
+        use std::sync::Arc;
+        use time::macros::date;
+
+        let as_of = date!(2025 - 01 - 02);
+        let start = date!(2025 - 01 - 06); // T+2 spot start
+        let end = date!(2026 - 01 - 06);
+
+        let disc_usd = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).unwrap();
+        let disc_eur = DiscountCurve::flat("EUR-OIS", as_of, 0.02, DayCount::Act365F).unwrap();
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+            .expect("quote");
+        let fx = FxMatrix::new(Arc::new(provider), None);
+        let market = MarketContext::new()
+            .insert(disc_usd)
+            .unwrap()
+            .insert(disc_eur)
+            .unwrap()
+            .insert_fx(fx);
+
+        let make_leg = |ccy, curve: &str, side, notional: f64| XccySwapLeg {
+            leg: FloatLegSpec {
+                index_id: curve.into(),
+                forward_curve_id: CurveId::new(curve),
+                discount_curve_id: CurveId::new(curve),
+                start,
+                end,
+                frequency: Tenor::quarterly(),
+                day_count: DayCount::Act365F,
+                business_day_convention: BusinessDayConvention::Following,
+                stub: StubKind::ShortFront,
+                spread_bp: Decimal::ZERO,
+                payment_lag_days: 0,
+                calendar_id: Some("weekends_only".into()),
+                reset_lag_days: 0,
+                compounding:
+                    finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                        lookback_days: 0,
+                    },
+                fixing_calendar_id: None,
+                end_of_month: false,
+            },
+            notional: Money::from_model_value(notional, ccy).unwrap(),
+            side,
+        };
+
+        // Zero-spread single-curve MtM-resetting XCCY swap starting at T+2 with
+        // spot_value_lag_days = 2: under CIP no-vol, both legs price to exact par (PV = 0)
+        // in either reporting currency.
+        let mut swap = XccySwap::builder()
+            .id(InstrumentId::new("XCCY-MTM-CIP-LAG"))
+            .leg1(make_leg(
+                Currency::USD,
+                "USD-OIS",
+                PayReceive::Receive,
+                10_000_000.0,
+            ))
+            .leg2(make_leg(
+                Currency::EUR,
+                "EUR-OIS",
+                PayReceive::Pay,
+                10_000_000.0 / 1.10,
+            ))
+            .reporting_currency(Currency::USD)
+            .notional_exchange(NotionalExchange::MtmResetting {
+                resetting_side: ResettingSide::Leg2,
+            })
+            .mtm_reset_spec_opt(Some(MtMFxResetSpec {
+                fx_index_id: "FX-EUR-USD".into(),
+                fixing_lag_days: 0,
+                fx_value_lag_days: 0,
+                payment_lag_days: 0,
+                spot_value_lag_days: 2,
+                fixing_calendar_id: Some("weekends_only".into()),
+            }))
+            .attributes(Attributes::new())
+            .build()
+            .expect("valid swap");
+
+        let pv_usd = swap.base_value_raw(&market, as_of).expect("usd pv");
+        assert!(
+            pv_usd.abs() < 1e-6,
+            "zero-spread MtM XCCY with spot_value_lag_days=2 must satisfy CIP parity (PV=0), got {pv_usd}"
+        );
+
+        let exported =
+            finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows(
+                &swap,
+                &market,
+                "2025-01-02",
+                "discounting",
+            )
+            .expect("cashflow export must reconcile with bridged FX");
+        assert!(exported.reconciles_with_base_value);
+
+        swap.reporting_currency = Currency::EUR;
+        let pv_eur = swap.base_value_raw(&market, as_of).expect("eur pv");
+        assert!(
+            pv_eur.abs() < 1e-6,
+            "EUR-reported zero-spread MtM XCCY with spot_value_lag_days=2 must satisfy CIP parity (PV=0), got {pv_eur}"
+        );
     }
 }

@@ -511,6 +511,26 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture
         self.discount_curve_id.as_ref()
     }
 
+    fn cashflow_export_terms(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        use finstack_quant_cashflows::CashflowProvider;
+        use finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms;
+
+        let schedule = self.cashflow_schedule(market, as_of)?;
+        let mut terms = CashflowExportTerms::from_schedule(schedule);
+        if let Some(curve_id) = &self.discount_curve_id {
+            terms.discount_curve_id = Some(curve_id.clone());
+        } else {
+            terms.undiscounted = true;
+        }
+        Ok(terms)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         self.variation_margin_status != Some(PaymentDisposition::Discharged)
     }
@@ -993,5 +1013,34 @@ mod tests {
                 .expect("zero"),
             0.0
         );
+    }
+
+    #[test]
+    fn undiscounted_commodity_future_exports_reconciled_cashflows() {
+        let mut future = average_future(vec![
+            (date!(2026 - 01 - 02), 80.0),
+            (date!(2026 - 01 - 05), 90.0),
+            (date!(2026 - 01 - 06), 100.0),
+        ]);
+        future.terms.last_trading_date = date!(2026 - 01 - 06);
+        future.terms.settlement_date = date!(2026 - 01 - 08);
+        future.terms.entry_price = 90.0;
+        future.terms.settlement_price = Some(95.0);
+        assert!(future.discount_curve_id.is_none());
+
+        // Post-trading unpaid VM with no discount curve exports with df=1.0 and reconciles.
+        let exported =
+            finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows(
+                &future,
+                &MarketContext::new(),
+                "2026-01-07",
+                "discounting",
+            )
+            .expect("undiscounted future cashflow export");
+        assert!(exported.reconciles_with_base_value);
+        assert_eq!(exported.flows.len(), 1);
+        assert_eq!(exported.flows[0].discount_factor, Some(1.0));
+        assert_eq!(exported.flows[0].discount_curve_id, None);
+        assert!((exported.total_pv - 1_000.0).abs() < 1e-12);
     }
 }

@@ -821,11 +821,11 @@ impl Pricer for BermudanSwaptionPricer {
         )?;
         let value = match self.method {
             BermudanPricingMethod::HullWhiteTree => {
-                let (pv, live) = self.price_tree_raw(swaption, market, as_of)?;
-                if live {
-                    pv
-                } else {
+                let (pv, _used_cached_model) = self.price_tree_raw(swaption, market, as_of)?;
+                if live_bermudan(swaption, as_of)?.is_none() {
                     apply_exercise_today_raw(swaption, market, as_of, pv)?
+                } else {
+                    pv
                 }
             }
             BermudanPricingMethod::Lsmc => {
@@ -835,6 +835,22 @@ impl Pricer for BermudanSwaptionPricer {
             }
         };
         Ok((value, swaption.notional.currency()))
+    }
+
+    fn price_group_observations_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<Option<Vec<f64>>, PricingError> {
+        if self.method != BermudanPricingMethod::Lsmc {
+            return Ok(None);
+        }
+        let swaption = finstack_quant_valuations_core::pricer::expect_inst::<BermudanSwaption>(
+            instrument,
+            InstrumentType::BermudanSwaption,
+        )?;
+        Ok(self.price_lsmc_observations(swaption, market, as_of)?.1)
     }
 }
 

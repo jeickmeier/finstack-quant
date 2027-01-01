@@ -40,7 +40,7 @@
 
 use crate::cap_floor::RateOptionType;
 use crate::cap_floor::pricing::CapletFloorletInputs;
-use crate::cap_floor::pricing::pricer::price_caplet_quote;
+use crate::cap_floor::pricing::pricer::price_caplet_quote_raw;
 use crate::{
     vol_resolution::ResolvedVolatility, vol_resolution::VolatilityRequest,
     vol_resolution::resolve_volatility,
@@ -551,11 +551,10 @@ impl InflationCapFloor {
                 sigma: quote.sigma,
                 time_to_fixing: t_fix,
                 accrual_year_fraction: accrual,
-                currency: self.notional.currency(),
             };
-            let leg_pv = price_caplet_quote(inputs, quote)?;
+            let leg_pv = price_caplet_quote_raw(inputs, quote)?;
 
-            total_pv += leg_pv.amount();
+            total_pv += leg_pv;
         }
 
         Ok(total_pv)
@@ -808,13 +807,26 @@ impl InflationCapFloor {
                         last_pub
                     }
                 };
-                DayCount::Act365F.signed_year_fraction(as_of, expiry, DayCountContext::default())?
+                let time = DayCount::Act365F.signed_year_fraction(
+                    as_of,
+                    expiry,
+                    DayCountContext::default(),
+                )?;
+                if time <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "CPI is still unpublished after the configured volatility expiry; supply a publication-expiry quote surface and select publication_date".into(),
+                    ));
+                }
+                time
             };
-            if model == ModelKey::Normal && 1.0 + period.accrual * strike <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "InflationCapFloor '{}' Normal model requires 1 + A*K > 0 (positive CPI bound), got A={}, K={strike}",
-                    self.id, period.accrual
-                )));
+            if model == ModelKey::Normal {
+                let cpi_ratio_floor = 1.0 + period.accrual * strike;
+                if !cpi_ratio_floor.is_finite() || cpi_ratio_floor <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "InflationCapFloor '{}' Normal model requires 1 + A*K > 0 (positive CPI bound), got A={}, K={strike}",
+                        self.id, period.accrual
+                    )));
+                }
             }
             let quote = if t_fix > 0.0 {
                 resolve_volatility(
@@ -837,7 +849,7 @@ impl InflationCapFloor {
                 }
             };
             let df = disc.as_ref().df_between_dates(as_of, pay)?;
-            let pv = price_caplet_quote(
+            let pv = price_caplet_quote_raw(
                 CapletFloorletInputs {
                     is_cap: self.rate_option_type.is_cap(),
                     notional: self.notional.amount(),
@@ -847,11 +859,10 @@ impl InflationCapFloor {
                     sigma: quote.sigma,
                     time_to_fixing: t_fix,
                     accrual_year_fraction: period.accrual,
-                    currency: self.notional.currency(),
                 },
                 quote,
             )?;
-            let expected_payoff = if df > 0.0 { pv.amount() / df } else { 0.0 };
+            let expected_payoff = if df > 0.0 { pv / df } else { 0.0 };
             flows.push(
                 CashFlowParams::new(
                     pay,

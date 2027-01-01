@@ -242,10 +242,9 @@ impl Pricer for StructuredCreditStochasticPricer {
                     .model(ModelKey::StructuredCreditStochastic),
             )
         };
-        let stochastic = structured_credit
-            .price_stochastic_base(market, as_of)
-            .map_err(to_pricing_error)?;
-        Ok((stochastic.npv.amount(), stochastic.npv.currency()))
+        structured_credit
+            .price_stochastic_raw_with_currency(market, as_of)
+            .map_err(to_pricing_error)
     }
 }
 

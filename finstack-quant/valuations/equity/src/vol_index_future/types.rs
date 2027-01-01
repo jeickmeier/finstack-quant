@@ -213,10 +213,13 @@ impl VolatilityIndexFuture {
             return Ok(0.0);
         }
         let variation = self.terms.mark_to_market(self.mark_price(market, as_of)?)?;
-        if as_of >= self.terms.settlement_date
-            && as_of < pay_date
-            && let Some(curve_id) = &self.discount_curve_id
-        {
+        if as_of >= self.terms.settlement_date && as_of < pay_date {
+            let curve_id = self.discount_curve_id.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "VolatilityIndexFuture '{}' requires explicit discount_curve_id when deferred SOQ settlement is unpaid ({} <= {} < {})",
+                    self.id, self.terms.settlement_date, as_of, pay_date
+                ))
+            })?;
             let disc = market.get_discount(curve_id.as_str())?;
             let df = disc.df_between_dates(as_of, pay_date)?;
             return Ok(variation * df);
@@ -697,9 +700,11 @@ mod tests {
         future.terms.settlement_price = Some(22.5);
 
         let market = MarketContext::new();
-        assert_eq!(
-            future.npv_raw(&market, settlement).expect("soq day"),
-            2_500.0
+        // Deferred SOQ payment (settlement_date <= as_of < payment_date) requires an
+        // explicit discount_curve_id instead of silently returning undiscounted variation.
+        assert!(
+            future.npv_raw(&market, settlement).is_err(),
+            "deferred SOQ without discount_curve_id must be rejected"
         );
         assert_eq!(
             future.npv_raw(&market, pay_date).expect("payment day"),
@@ -758,6 +763,27 @@ mod tests {
                 "discounting",
             )
             .expect("reconciled cashflow export");
+        // Deferred SOQ Dv01 must capture the discount-curve sensitivity.
+        let priced = discounted
+            .price_with_metrics(
+                &disc_market,
+                settlement,
+                &[finstack_quant_valuations_core::metrics::MetricId::Dv01],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .expect("deferred SOQ dv01");
+        let dv01 = priced
+            .get_measures()
+            .get(finstack_quant_valuations_core::metrics::MetricId::Dv01.as_str())
+            .copied()
+            .expect("dv01 measure");
+        // Analytical d/dr [2500 * exp(-r/365)] per +1 bp = -2500 * 0.999 * (1/365) * 1e-4
+        // = -0.0006842465753424658 USD/bp.
+        let expected_dv01 = -0.000_684_246_575_342_5;
+        assert!(
+            (dv01 - expected_dv01).abs() < 1e-7,
+            "deferred SOQ dv01={dv01} vs {expected_dv01}"
+        );
         assert!(exported.reconciles_with_base_value);
         assert_eq!(exported.flows.len(), 1);
         assert!((exported.flows[0].amount - 2_500.0).abs() < 1e-12);

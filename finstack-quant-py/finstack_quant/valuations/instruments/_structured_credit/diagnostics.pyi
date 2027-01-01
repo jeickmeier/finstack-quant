@@ -431,6 +431,24 @@ class SimulationDiagnostics(_FactoryOnly):
         ...
 
     @property
+    def early_amortization_reason(self) -> str | None:
+        """
+        Diagnostic reason identifying the early-amortization event or latched
+        breach that ended the revolving period.
+
+        Returns
+        -------
+        str | None
+            Human-readable breach reason, or ``None`` when no early-amortization
+            event fired or no reason was recorded.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def tranche_draws(self) -> list[tuple[str, datetime.date, Money]]:
         """
         Lender draws applied to notes.

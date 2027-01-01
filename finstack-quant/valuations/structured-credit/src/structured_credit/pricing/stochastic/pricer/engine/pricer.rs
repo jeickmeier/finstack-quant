@@ -232,6 +232,91 @@ impl StochasticPricer {
         self.price_monte_carlo(instrument, context, *num_paths, *antithetic, &prepared)
     }
 
+    /// Price the deal as an unrounded `f64` mean PV and currency without
+    /// minor-unit `Money::new` rounding.
+    pub(crate) fn price_raw(
+        &self,
+        instrument: &StructuredCredit,
+        context: &MarketContext,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+        let prepared = self.prepare_run(instrument, context)?;
+        let StructuredCreditPricingMode::MonteCarlo {
+            num_paths,
+            antithetic,
+        } = self.config.pricing_mode;
+        if num_paths < 2 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo pricing requires at least two independent estimators \
+                 (pricing_mode.monte_carlo.num_paths); each antithetic pair counts once"
+                    .to_string(),
+            ));
+        }
+        let total_paths = num_paths
+            .checked_mul(if antithetic { 2 } else { 1 })
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "Monte Carlo pricing path count overflow".to_string(),
+                )
+            })?;
+        let per_name_simulator = self.per_name_simulator()?;
+        let track_option_cost = self.tracks_option_cost(&prepared);
+        if !self.has_stochastic_rates()
+            && per_name_simulator.is_none()
+            && prepared.instrument_schedules.is_none()
+        {
+            let factors = self.monte_carlo_path_factors(instrument, 0, antithetic)?;
+            let shocks = self.path_shocks_from_factors(
+                instrument,
+                &factors,
+                (0, antithetic),
+                &prepared,
+                None,
+            )?;
+            let output = self.price_path(
+                instrument,
+                context,
+                &prepared,
+                shocks,
+                None,
+                (0, antithetic, None),
+            )?;
+            return ScenarioCollector::finalize_constant_raw(instrument, output);
+        }
+        let mut collector =
+            ScenarioCollector::new(instrument, total_paths, antithetic, track_option_cost)?;
+        let batch_size = batch_size();
+        for start in (0..total_paths).step_by(batch_size) {
+            let end = start.saturating_add(batch_size).min(total_paths);
+            let outputs =
+                finstack_quant_core::parallel::try_map_ordered(start..end, |path_index| {
+                    let factors =
+                        self.monte_carlo_path_factors(instrument, path_index, antithetic)?;
+                    let shocks = self.path_shocks_from_factors(
+                        instrument,
+                        &factors,
+                        (path_index, antithetic),
+                        &prepared,
+                        None,
+                    )?;
+                    let per_name_engine = per_name_simulator
+                        .as_ref()
+                        .map(|sim| self.per_name_engine(sim, path_index, antithetic, &prepared));
+                    self.price_path(
+                        instrument,
+                        context,
+                        &prepared,
+                        shocks,
+                        per_name_engine,
+                        (path_index, antithetic, None),
+                    )
+                })?;
+            for output in outputs {
+                collector.record_output(output)?;
+            }
+        }
+        collector.finalize_raw()
+    }
+
     /// Price `num_paths` independent estimators, each path drawing its monthly
     /// factors from its own Philox substream inside the (parallel) path loop
     /// so no path's factors outlive its pricing.

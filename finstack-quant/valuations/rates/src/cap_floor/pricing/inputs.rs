@@ -1,7 +1,5 @@
 //! Per-period caplet/floorlet pricing inputs.
 
-use finstack_quant_core::currency::Currency;
-
 /// Inputs for pricing a single caplet or floorlet.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CapletFloorletInputs {
@@ -21,6 +19,4 @@ pub(crate) struct CapletFloorletInputs {
     pub(crate) time_to_fixing: f64,
     /// Accrual year fraction for the period.
     pub(crate) accrual_year_fraction: f64,
-    /// Currency for the cashflow.
-    pub(crate) currency: Currency,
 }

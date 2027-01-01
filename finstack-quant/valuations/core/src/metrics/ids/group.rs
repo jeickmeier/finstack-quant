@@ -156,7 +156,6 @@ impl MetricGroup {
                 MetricId::Breakeven,
                 MetricId::ThetaPeriodDays,
                 MetricId::CarryPeriodDays,
-                MetricId::CarryDecompositionDegenerate,
             ],
             Self::Sensitivity => &[
                 MetricId::Dv01,

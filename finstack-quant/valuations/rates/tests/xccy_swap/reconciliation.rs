@@ -139,7 +139,10 @@ fn native_cashflow_export_in_a_third_currency_requires_only_the_native_curves() 
             Currency::EUR => ("EUR-OIS", 0.88),
             other => panic!("unexpected native currency {other}"),
         };
-        assert_eq!(row.discount_curve_id.as_str(), curve);
+        assert_eq!(
+            row.discount_curve_id.as_ref().map(|c| c.as_str()),
+            Some(curve)
+        );
         assert_eq!(row.fx_rate, Some(rate));
     }
 }

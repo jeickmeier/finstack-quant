@@ -37,7 +37,6 @@ impl MetricId {
         MetricId::BucketedVegaResidual,
         MetricId::ThetaPeriodDays,
         MetricId::CarryPeriodDays,
-        MetricId::CarryDecompositionDegenerate,
         MetricId::OidEirRate,
         MetricId::EffectiveInterestAdjustment,
     ];

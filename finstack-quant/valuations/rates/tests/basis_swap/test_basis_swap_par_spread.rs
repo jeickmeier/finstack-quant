@@ -927,7 +927,10 @@ fn native_cashflow_export_uses_the_owning_basis_leg_curve() {
         } else {
             "USD-OIS"
         };
-        assert_eq!(row.discount_curve_id.as_str(), expected);
+        assert_eq!(
+            row.discount_curve_id.as_ref().map(|c| c.as_str()),
+            Some(expected)
+        );
     }
     assert!((swap.value(&market, origin).unwrap().amount() - envelope.total_pv).abs() < 1e-5);
 }

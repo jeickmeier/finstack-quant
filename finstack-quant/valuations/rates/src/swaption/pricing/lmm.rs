@@ -6,7 +6,9 @@
 
 use super::bermudan::{apply_exercise_today, require_discount_curve, settled_result};
 use super::hw_cashflows::exercise_today_value;
-use super::lmm_bermudan::{LmmBermudanOptions, LmmBermudanSwap, price_bermudan_lmm_with_options};
+use super::lmm_bermudan::{
+    LmmBermudanOptions, LmmBermudanSwap, price_bermudan_lmm_raw_with_options,
+};
 use crate::swaption::BermudanSwaption;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::dates::{DayCount, DayCountContext};
@@ -424,15 +426,23 @@ impl BermudanSwaptionLmmPricer {
     }
 }
 
+/// Raw unrounded LMM simulation output before `Money` rounding or result stamping.
+struct RawLmmPrice {
+    mean: f64,
+    estimate: Option<finstack_quant_models::monte_carlo::estimate::Estimate>,
+    explicit_split: Option<(usize, usize)>,
+    observations: Option<Vec<f64>>,
+}
+
 impl BermudanSwaptionLmmPricer {
-    /// Price the Bermudan swaption under LMM/BGM dynamics and optionally return
-    /// per-group held-out PV observations for paired finite-difference Student-t CI.
-    pub(crate) fn price_with_observations(
+    /// Core unrounded `f64` LMM pricing kernel shared by `price_dyn`,
+    /// `price_raw_with_currency_dyn`, and `price_group_observations_dyn`.
+    fn price_raw_inner(
         &self,
         swaption: &BermudanSwaption,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<(ValuationResult, Option<Vec<f64>>), PricingError> {
+    ) -> std::result::Result<RawLmmPrice, PricingError> {
         // Audit #3 / Rec 09 cl. 1: enforce the complete LMM contract gate
         // BEFORE any origin/maturity/empty-future-exercise early return so
         // cash-settled, multi-curve, or mismatched-schedule trades can never
@@ -443,14 +453,23 @@ impl BermudanSwaptionLmmPricer {
 
         let ttm = swaption.time_to_maturity(as_of)?;
         if ttm <= 0.0 {
-            return Ok((settled_result(swaption, as_of), None));
+            return Ok(RawLmmPrice {
+                mean: 0.0,
+                estimate: None,
+                explicit_split: None,
+                observations: None,
+            });
         }
 
         let exercise_times = swaption.exercise_times(as_of)?;
         if exercise_times.is_empty() {
-            let mut result = settled_result(swaption, as_of);
-            apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
-            return Ok((result, None));
+            let value = super::bermudan::apply_exercise_today_raw(swaption, market, as_of, 0.0)?;
+            return Ok(RawLmmPrice {
+                mean: value,
+                estimate: None,
+                explicit_split: None,
+                observations: None,
+            });
         }
 
         let base_vol = swaption
@@ -555,7 +574,7 @@ impl BermudanSwaptionLmmPricer {
             None
         };
 
-        let (estimate, observations) = price_bermudan_lmm_with_options(
+        let (estimate, observations) = price_bermudan_lmm_raw_with_options(
             &lmm_params,
             &exercise_times,
             &LmmBermudanSwap {
@@ -573,12 +592,40 @@ impl BermudanSwaptionLmmPricer {
             },
         )?;
 
+        Ok(RawLmmPrice {
+            mean: estimate.mean,
+            estimate: Some(estimate),
+            explicit_split,
+            observations: Some(observations),
+        })
+    }
+
+    /// Price the Bermudan swaption under LMM/BGM dynamics and optionally return
+    /// per-group held-out PV observations for paired finite-difference Student-t CI.
+    pub(crate) fn price_with_observations(
+        &self,
+        swaption: &BermudanSwaption,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(ValuationResult, Option<Vec<f64>>), PricingError> {
+        let raw = self.price_raw_inner(swaption, market, as_of)?;
+        let Some(raw_estimate) = raw.estimate else {
+            let mut result = settled_result(swaption, as_of);
+            if raw.mean != 0.0 {
+                apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
+            }
+            return Ok((result, None));
+        };
+        let estimate = finstack_quant_models::monte_carlo::results::MoneyEstimate::from_estimate(
+            raw_estimate,
+            swaption.notional.currency(),
+        )?;
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
         result.set_measure(
             finstack_quant_valuations_core::metrics::MetricId::custom("lmm_num_paths"),
             estimate.num_paths as f64,
         )?;
-        if let Some((train_groups, price_groups)) = explicit_split {
+        if let Some((train_groups, price_groups)) = raw.explicit_split {
             result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("lmm_train_groups"),
                 train_groups as f64,
@@ -604,7 +651,7 @@ impl BermudanSwaptionLmmPricer {
                 ci_high.amount(),
             )?;
         }
-        Ok((result, Some(observations)))
+        Ok((result, raw.observations))
     }
 }
 
@@ -636,10 +683,21 @@ impl Pricer for BermudanSwaptionLmmPricer {
             instrument,
             InstrumentType::BermudanSwaption,
         )?;
-        // `price_bermudan_lmm` stores its estimate via `Money::from_model_value`
-        // (12-decimal precision, not minor-unit cent rounding).
-        let result = self.price_dyn(instrument, market, as_of)?;
-        Ok((result.value.amount(), swaption.notional.currency()))
+        let raw = self.price_raw_inner(swaption, market, as_of)?;
+        Ok((raw.mean, swaption.notional.currency()))
+    }
+
+    fn price_group_observations_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<Option<Vec<f64>>, PricingError> {
+        let swaption = finstack_quant_valuations_core::pricer::expect_inst::<BermudanSwaption>(
+            instrument,
+            InstrumentType::BermudanSwaption,
+        )?;
+        Ok(self.price_raw_inner(swaption, market, as_of)?.observations)
     }
 }
 

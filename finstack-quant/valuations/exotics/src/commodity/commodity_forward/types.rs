@@ -654,8 +654,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityForwar
     ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
     {
         let payment_date = self.payment_date()?;
-        if self.settlement == SettlementType::Cash {
+        if self.settlement == SettlementType::Cash || self.delivery_fulfilled {
             return Ok(None);
+        }
+        if self.payment_status == Some(PaymentDisposition::Discharged) {
+            return Ok(Some(
+                finstack_quant_valuations_core::metrics::PeriodCash::zero(base_currency),
+            ));
         }
         // The value includes a delivery due on its own date.
         if payment_date < start_date || payment_date >= end_date {
@@ -772,5 +777,38 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityForward {
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_valuations_core::instruments::Instrument;
+
+    #[test]
+    fn physical_period_cash_override_honors_delivery_fulfilled_and_discharged() {
+        let mut fwd = CommodityForward::example().expect("example");
+        fwd.settlement = SettlementType::Physical;
+        let pay_date = fwd.payment_date().expect("payment date");
+        let start = pay_date;
+        let end = pay_date + time::Duration::days(1);
+        let market = MarketContext::new();
+
+        // Fulfilled physical delivery delegates to the contractual invoice schedule (`None`).
+        fwd.delivery_fulfilled = true;
+        assert!(
+            fwd.period_cash_override(&market, start, end, fwd.underlying.currency)
+                .expect("fulfilled override")
+                .is_none()
+        );
+
+        // Unfulfilled but Discharged payment returns zero period cash without touching the forward curve.
+        fwd.delivery_fulfilled = false;
+        fwd.payment_status = Some(PaymentDisposition::Discharged);
+        let cash = fwd
+            .period_cash_override(&market, start, end, fwd.underlying.currency)
+            .expect("discharged override")
+            .expect("explicit zero override");
+        assert_eq!(cash.total.amount(), 0.0);
     }
 }

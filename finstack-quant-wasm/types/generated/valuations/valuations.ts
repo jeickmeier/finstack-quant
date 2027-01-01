@@ -1317,9 +1317,10 @@ export interface CashflowRow {
    */
   date: _common.DateWire;
   /**
-   * Discount curve used for this row.
+   * Discount curve used for this row; absent for undiscounted rows (such as
+   * variation-margin futures with no discount curve).
    */
-  discount_curve_id: _common.Id;
+  discount_curve_id?: _common.Id | null;
   /**
    * `df(as_of, date)`.
    * `None` for excluded rows; `Some(1.0)` for cash due on the valuation date.

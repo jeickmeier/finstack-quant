@@ -222,10 +222,12 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     assert_eq!(envelope.currency, Currency::USD);
     assert!(envelope.reconciles_with_base_value);
     assert!(envelope.flows.iter().any(|row| {
-        row.currency == Currency::EUR && row.discount_curve_id.as_str() == "EUR-OIS"
+        row.currency == Currency::EUR
+            && row.discount_curve_id.as_ref().map(|c| c.as_str()) == Some("EUR-OIS")
     }));
     assert!(envelope.flows.iter().any(|row| {
-        row.currency == Currency::USD && row.discount_curve_id.as_str() == "USD-OIS"
+        row.currency == Currency::USD
+            && row.discount_curve_id.as_ref().map(|c| c.as_str()) == Some("USD-OIS")
     }));
     let far_period = finstack_quant_core::dates::Period::new(
         finstack_quant_core::dates::PeriodId::quarter(2024, 4).expect("quarter"),

@@ -3520,6 +3520,7 @@
       "basis": {
         "carry_total": "theta_period_money/none",
         "coupon_income": "theta_period_money/none",
+        "dv01": "native_money/direct_rate",
         "funding_cost": "theta_period_money/none",
         "pull_to_par": "theta_period_money/none",
         "roll_down": "theta_period_money/none",
@@ -3533,6 +3534,7 @@
         "carry_total",
         "coupon_income",
         "delta_vol",
+        "dv01",
         "expected_shortfall",
         "funding_cost",
         "hvar",

@@ -313,12 +313,9 @@ impl Instrument for Basket {
         as_of: Date,
     ) -> Result<(f64, Currency)> {
         self.validate()?;
-        // Scale NAV-per-unit by explicit basket unit_count for portfolio PV.
-        let nav_per_unit = super::pricer::nav(self, curves, as_of)?;
-        Ok((
-            nav_per_unit.amount() * self.unit_count,
-            self.reporting_currency,
-        ))
+        // Scale unrounded NAV-per-unit by explicit basket unit_count for portfolio PV.
+        let nav_per_unit = super::pricer::nav_raw(self, curves, as_of)?;
+        Ok((nav_per_unit * self.unit_count, self.reporting_currency))
     }
 
     /// An all-market basket has no intermediate coupon or rate reset.

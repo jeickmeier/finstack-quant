@@ -316,6 +316,33 @@ impl ScenarioCollector {
         Ok(())
     }
 
+    /// Finalize only the unrounded deal mean PV and currency without `Money::new` rounding.
+    pub(super) fn finalize_raw(self) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+        let pv_stats = independent_estimator_stats(&self.deal_pvs, self.antithetic)?;
+        let mean_pv = pv_stats.get_mean()?.unwrap_or(0.0);
+        if !mean_pv.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Stochastic pricing produced non-finite mean PV".into(),
+            ));
+        }
+        Ok((mean_pv, self.currency))
+    }
+
+    /// Exact O(1) raw finalization when every path produces the identical output.
+    pub(super) fn finalize_constant_raw(
+        instrument: &StructuredCredit,
+        output: PathScenarioOutput,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+        let currency = instrument.pool.get_currency();
+        let pv = output.deal_pv;
+        if !pv.is_finite() || !output.deal_loss.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Deterministic stochastic path produced non-finite PV or loss".into(),
+            ));
+        }
+        Ok((pv, currency))
+    }
+
     pub(super) fn finalize(
         mut self,
         pricing_mode: StructuredCreditPricingMode,

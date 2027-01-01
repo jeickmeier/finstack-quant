@@ -27,7 +27,7 @@ pub(super) fn record_exercise(
             node.exercise_value = Some(amount);
             node.raw_value = Some(amount.max(hold));
             node.decision = Some(
-                if amount > hold && amount > 0.0 {
+                if amount > 0.0 && amount >= hold {
                     "exercise"
                 } else {
                     "hold"

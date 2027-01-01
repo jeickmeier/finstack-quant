@@ -5,6 +5,7 @@ use crate::cap_floor::pricing::projection::{UnpaidCaplet, unpaid_caplets};
 use crate::cap_floor::{CapFloor, CapFloorVolType};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+#[cfg(test)]
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
@@ -46,15 +47,6 @@ pub(crate) fn resolve_caplet_volatility(
 }
 
 /// Price in the resolved quote convention without conversion or rate fallback.
-pub(crate) fn price_caplet_quote(
-    inputs: CapletFloorletInputs,
-    quote: crate::vol_resolution::ResolvedVolatility,
-) -> finstack_quant_core::Result<Money> {
-    let ccy = inputs.currency;
-    let pv = price_caplet_quote_raw(inputs, quote)?;
-    Money::from_model_value(pv, ccy)
-}
-
 pub(crate) fn price_caplet_quote_raw(
     inputs: CapletFloorletInputs,
     quote: crate::vol_resolution::ResolvedVolatility,
@@ -137,7 +129,6 @@ pub(crate) fn price_cap_floor_raw(
             sigma: quote.sigma,
             time_to_fixing: effective_t_fix,
             accrual_year_fraction: tau,
-            currency: cap_floor.notional.currency(),
         };
         let leg_pv = price_caplet_quote_raw(inputs, quote)?;
         total_pv += leg_pv;

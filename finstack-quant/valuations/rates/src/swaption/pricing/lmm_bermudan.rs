@@ -35,15 +35,16 @@ use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
 use finstack_quant_models::monte_carlo::engine::MAX_NUM_PATHS;
+use finstack_quant_models::monte_carlo::estimate::Estimate;
 use finstack_quant_models::monte_carlo::pricer::polynomial::{
     PolynomialDegree, StandardizedPolynomialPolicy,
 };
 use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
+#[cfg(test)]
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_models::rates::hw1f::money_estimate_from_pairs;
 
 #[cfg(test)]
 #[path = "../../../tests/performance/lmm_consumer.rs"]
@@ -132,7 +133,7 @@ pub(super) fn price_bermudan_lmm_with_split(
     config: &Hw1fMcConfig,
     explicit_split: Option<(usize, usize)>,
 ) -> Result<MoneyEstimate> {
-    price_bermudan_lmm_with_options(
+    let (estimate, _) = price_bermudan_lmm_raw_with_options(
         params,
         exercise_times,
         swap,
@@ -142,19 +143,20 @@ pub(super) fn price_bermudan_lmm_with_split(
             origin_exercise_value: None,
             use_explicit_grid: false,
         },
-    )
-    .map(|(estimate, _)| estimate)
+    )?;
+    MoneyEstimate::from_estimate(estimate, swap.currency)
 }
 
-/// Internal LMM Bermudan entry point returning both the [`MoneyEstimate`] and
-/// the held-out per-group PV observations (for paired finite-difference Student-t CI).
-pub(super) fn price_bermudan_lmm_with_options(
+/// Internal LMM Bermudan entry point returning the unrounded `f64` [`Estimate`]
+/// and held-out per-group PV observations (for raw pricing and paired
+/// finite-difference Student-t CI without intermediate `Money` rounding).
+pub(super) fn price_bermudan_lmm_raw_with_options(
     params: &LmmParams,
     exercise_times: &[f64],
     swap: &LmmBermudanSwap,
     config: &Hw1fMcConfig,
     options: LmmBermudanOptions,
-) -> Result<(MoneyEstimate, Vec<f64>)> {
+) -> Result<(Estimate, Vec<f64>)> {
     let explicit_split = options.explicit_split;
     let &LmmBermudanSwap {
         strike,
@@ -562,41 +564,28 @@ pub(super) fn price_bermudan_lmm_with_options(
             },
         );
     }
-    if let Some((train_groups, _)) = explicit_split {
-        let mut acc =
-            finstack_quant_models::monte_carlo::estimate::IndependentEstimatorAccumulator::new(
-                split.multiplicity == 2,
-            );
-        let mut group_observations = Vec::new();
-        for (pair_idx, chunk) in cashflow.chunks(split.multiplicity).enumerate() {
-            if pair_idx < train_groups {
-                continue;
-            }
-            let mut group_sum = 0.0;
-            for value in chunk {
-                let pv = value * discount_factor_terminal;
-                acc.observe(pv)?;
-                group_sum += pv;
-            }
-            group_observations.push(group_sum / chunk.len() as f64);
-        }
-        let est = MoneyEstimate::from_estimate(acc.finish_estimate()?, currency)?;
-        return Ok((est, group_observations));
-    }
+    let mut acc =
+        finstack_quant_models::monte_carlo::estimate::IndependentEstimatorAccumulator::new(
+            split.multiplicity == 2,
+        );
     let mut group_observations = Vec::new();
     for (pair_idx, chunk) in cashflow.chunks(split.multiplicity).enumerate() {
-        let first_path = pair_idx * split.multiplicity;
-        if split.oos_lsmc && split.is_train(first_path) {
+        let is_held_out = match explicit_split {
+            Some((train_groups, _)) => pair_idx >= train_groups,
+            None => split.is_price(pair_idx * split.multiplicity),
+        };
+        if !is_held_out {
             continue;
         }
-        let group_pv: f64 = chunk
-            .iter()
-            .map(|v| v * discount_factor_terminal)
-            .sum::<f64>()
-            / chunk.len() as f64;
-        group_observations.push(group_pv);
+        let mut group_sum = 0.0;
+        for value in chunk {
+            let pv = value * discount_factor_terminal;
+            acc.observe(pv)?;
+            group_sum += pv;
+        }
+        group_observations.push(group_sum / chunk.len() as f64);
     }
-    let est = money_estimate_from_pairs(&cashflow, split, discount_factor_terminal, currency)?;
+    let est = acc.finish_estimate()?;
     Ok((est, group_observations))
 }
 

@@ -387,7 +387,6 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "variance_notional"
         | "theta_period_days"
         | "carry_period_days"
-        | "carry_decomposition_degenerate"
         | "parity"
         | "abf_advance_rate_utilization" => Dimensionless,
         // Percentages.

@@ -104,6 +104,8 @@ py_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.instrum
     quote_calendar_id -> Option<String> =
         s.inner.quote_calendar_id.as_ref().map(ToString::to_string);
 
+    position -> PyResult<String> = label(&s.inner.position);
+
     payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(label).transpose();
 });
 
@@ -196,6 +198,9 @@ py_builder_setters!(PyFxForwardBuilder("FxForwardBuilder", module = "finstack_qu
     quoted_spot(value: f64) => |b| b.quoted_spot(value);
     base_calendar_id(value: &str) => |b| b.base_calendar_id(value.into());
     quote_calendar_id(value: &str) => |b| b.quote_calendar_id(value.into());
+    position(value: &str) {
+        let value = parse_label(value, "position")?;
+    } => |b| b.position(value);
     payment_status(value: Option<&str>) {
         let value = value
             .map(|v| parse_label(v, "payment_status"))

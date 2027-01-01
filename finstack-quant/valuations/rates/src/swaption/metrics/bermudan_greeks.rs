@@ -108,35 +108,26 @@ fn price_bumped_pair(
     Ok((prices[0], prices[1]))
 }
 
-/// Per-group held-out PV observations for stochastic Bermudan models
-/// (`MonteCarloHullWhite1F` and `LmmMonteCarlo`) on the supplied market.
+/// Per-group held-out PV observations from the active registered pricer on
+/// `context` for stochastic Bermudan models (`MonteCarloHullWhite1F` and
+/// `LmmMonteCarlo`) on the supplied market.
 ///
-/// Returns `Ok(None)` for deterministic models (such as `HullWhite1F` tree) or
-/// origin-only/settled contracts without simulated paths.
+/// Honors any custom pricer registered on `context`'s pricing dispatch rather
+/// than constructing default pricer instances. Returns `Ok(None)` for
+/// deterministic models, settled contracts, or custom pricers that do not
+/// publish per-group observations.
 fn stochastic_group_observations(
-    swaption: &BermudanSwaption,
+    context: &MetricContext,
     market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-    model: Option<finstack_quant_valuations_core::pricer::ModelKey>,
 ) -> Result<Option<Vec<f64>>> {
     use finstack_quant_valuations_core::pricer::ModelKey;
-    match model {
-        Some(ModelKey::MonteCarloHullWhite1F) => {
-            let pricer = crate::swaption::BermudanSwaptionPricer::lsmc();
-            let (_, obs) = pricer
-                .price_lsmc_observations(swaption, market, as_of)
-                .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
-            Ok(obs)
-        }
-        Some(ModelKey::LmmMonteCarlo) => {
-            let pricer = crate::swaption::BermudanSwaptionLmmPricer::default();
-            let (_, obs) = pricer
-                .price_with_observations(swaption, market, as_of)
-                .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
-            Ok(obs)
-        }
-        _ => Ok(None),
+    if !matches!(
+        context.pricing_model(),
+        Some(ModelKey::MonteCarloHullWhite1F | ModelKey::LmmMonteCarlo)
+    ) {
+        return Ok(None);
     }
+    context.reprice_group_observations(market, context.as_of)
 }
 
 /// The two first derivatives share the request's parallel rate bump. Gamma
@@ -169,16 +160,15 @@ fn parallel_rate_change(context: &mut MetricContext) -> Result<ParallelRateChang
             .curves
             .bump([MarketDataTarget::DiscountCurve(curve_id)
                 .into_bump(BumpSpec::parallel_bp(-bump_bp))])?;
-    let model = context.pricing_model();
     let (up, down, paired_differences) = if matches!(
-        model,
+        context.pricing_model(),
         Some(
             finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F
                 | finstack_quant_valuations_core::pricer::ModelKey::LmmMonteCarlo
         )
     ) {
-        let obs_up = stochastic_group_observations(swaption, &curves_up, context.as_of, model)?;
-        let obs_dn = stochastic_group_observations(swaption, &curves_dn, context.as_of, model)?;
+        let obs_up = stochastic_group_observations(context, &curves_up)?;
+        let obs_dn = stochastic_group_observations(context, &curves_dn)?;
         match (obs_up, obs_dn) {
             (Some(u), Some(d)) if u.len() == d.len() && u.len() >= 2 => {
                 let diffs: Vec<f64> = u.iter().zip(&d).map(|(a, b)| a - b).collect();
@@ -333,9 +323,8 @@ impl MetricCalculator for BermudanGammaCalculator {
         // Rec 08 / Rec 09 cl. 10-11: center MUST be a raw reprice, never rounded base_value.
         // Under stochastic models (`MonteCarloHullWhite1F`, `LmmMonteCarlo`), compute
         // paired full-reprice curvature per independent group and publish Student-t 95% CI.
-        let model = context.pricing_model();
         if matches!(
-            model,
+            context.pricing_model(),
             Some(
                 finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F
                     | finstack_quant_valuations_core::pricer::ModelKey::LmmMonteCarlo
@@ -350,10 +339,9 @@ impl MetricCalculator for BermudanGammaCalculator {
                 .curves
                 .bump([MarketDataTarget::DiscountCurve(curve_id)
                     .into_bump(BumpSpec::parallel_bp(-bump_bp))])?;
-            let obs_base =
-                stochastic_group_observations(swaption, &context.curves, context.as_of, model)?;
-            let obs_up = stochastic_group_observations(swaption, &curves_up, context.as_of, model)?;
-            let obs_dn = stochastic_group_observations(swaption, &curves_dn, context.as_of, model)?;
+            let obs_base = stochastic_group_observations(context, &context.curves)?;
+            let obs_up = stochastic_group_observations(context, &curves_up)?;
+            let obs_dn = stochastic_group_observations(context, &curves_dn)?;
             if let (Some(b), Some(u), Some(d)) = (obs_base, obs_up, obs_dn)
                 && b.len() == u.len()
                 && b.len() == d.len()
@@ -501,5 +489,106 @@ mod tests {
 
         // Expected exercise time should be reasonable.
         assert!(expected_exercise_time(&valuator).expect("exercise time") >= 0.0);
+    }
+
+    #[test]
+    fn stochastic_group_observations_honors_custom_registered_pricer_on_context() {
+        use crate::swaption::{BermudanSchedule, BermudanSwaption};
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::math::interp::InterpStyle;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_valuations_core::instruments::Instrument;
+        use finstack_quant_valuations_core::pricer::{
+            InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingDispatch,
+            PricingError,
+        };
+        use finstack_quant_valuations_core::results::ValuationResult;
+        use std::sync::Arc;
+        use time::Month;
+
+        struct CustomObsPricer;
+
+        impl Pricer for CustomObsPricer {
+            fn key(&self) -> PricerKey {
+                PricerKey::new(InstrumentType::BermudanSwaption, ModelKey::LmmMonteCarlo)
+            }
+
+            fn price_dyn(
+                &self,
+                instrument: &dyn Instrument,
+                _market: &MarketContext,
+                as_of: Date,
+            ) -> std::result::Result<ValuationResult, PricingError> {
+                Ok(ValuationResult::stamped(
+                    instrument.id(),
+                    as_of,
+                    Money::from((123_i64, Currency::USD)),
+                ))
+            }
+
+            fn price_raw_with_currency_dyn(
+                &self,
+                _instrument: &dyn Instrument,
+                _market: &MarketContext,
+                _as_of: Date,
+            ) -> std::result::Result<(f64, Currency), PricingError> {
+                Ok((123.0, Currency::USD))
+            }
+
+            fn price_group_observations_dyn(
+                &self,
+                _instrument: &dyn Instrument,
+                _market: &MarketContext,
+                _as_of: Date,
+            ) -> std::result::Result<Option<Vec<f64>>, PricingError> {
+                Ok(Some(vec![111.0, 123.0, 135.0]))
+            }
+        }
+
+        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (5.0, 0.85)])
+            .interp(InterpStyle::LogLinear)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("curve");
+        let market = Arc::new(MarketContext::new().insert(curve).expect("insert"));
+        let swaption = BermudanSwaption::new(crate::swaption::BermudanSwaptionParams {
+            id: "CUSTOM-OBS-BERM".into(),
+            option_type: OptionType::Call,
+            notional: Money::from((10_000_000_i64, Currency::USD)),
+            strike: 0.03,
+            underlying_start_date: Date::from_calendar_date(2026, Month::January, 1).expect("date"),
+            underlying_maturity: Date::from_calendar_date(2028, Month::January, 1).expect("date"),
+            exercise_schedule: BermudanSchedule::new(vec![
+                Date::from_calendar_date(2026, Month::January, 1).expect("date"),
+            ]),
+            discount_curve_id: "USD-OIS".into(),
+            forward_curve_id: "USD-OIS".into(),
+            vol_surface_id: "USD-VOL".into(),
+        })
+        .expect("swaption");
+
+        let mut registry = PricerRegistry::new();
+        registry.replace(CustomObsPricer);
+        let mut context = MetricContext::new(
+            Arc::new(swaption),
+            Arc::clone(&market),
+            as_of,
+            Money::from((123_i64, Currency::USD)),
+            MetricContext::default_config(),
+        );
+        context.set_pricer_dispatch(PricingDispatch::registered(
+            ModelKey::LmmMonteCarlo,
+            Arc::new(registry),
+        ));
+
+        let obs = stochastic_group_observations(&context, market.as_ref())
+            .expect("custom observations")
+            .expect("some observations");
+        assert_eq!(obs, vec![111.0, 123.0, 135.0]);
     }
 }

@@ -447,7 +447,7 @@ class ValuationResultPlots(_ObjectPlots):
         total = result["carry_total"]
         coupon = result.get_metric("coupon_income") or 0.0
         funding = result.get_metric("funding_cost") or 0.0
-        if result.get_metric("carry_decomposition_degenerate") or result.get_metric("pull_to_par") is None:
+        if result.get_metric("pull_to_par") is None:
             unsplit = result.get_metric("roll_down")
             if unsplit is None:
                 unsplit = total - coupon + funding

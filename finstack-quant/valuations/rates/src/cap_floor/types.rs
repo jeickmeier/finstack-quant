@@ -1120,7 +1120,6 @@ impl CapFloor {
                     sigma,
                     time_to_fixing: t,
                     accrual_year_fraction: projection.accrual_year_fraction,
-                    currency: self.notional.currency(),
                 },
                 gross_quote,
             )?;
@@ -1134,7 +1133,6 @@ impl CapFloor {
                     sigma,
                     time_to_fixing: t,
                     accrual_year_fraction: projection.accrual_year_fraction,
-                    currency: self.notional.currency(),
                 },
                 gross_quote,
             )?;
@@ -1308,7 +1306,6 @@ impl CapFloor {
                             sigma: quote.sigma,
                             time_to_fixing: effective_t_fix,
                             accrual_year_fraction: projection.accrual_year_fraction,
-                            currency: self.notional.currency(),
                         },
                         quote,
                     )?;

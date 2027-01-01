@@ -160,7 +160,7 @@ setters!(JsEquityTotalReturnSwapBuilder, "EquityTotalReturnSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     dividend_settlement as dividendSettlement: "generated.valuations.EquityTotalReturnSwap['dividend_settlement']" => js_wire,
     /// Set the contract's discrete dividends.
-    /// @param value - Canonical `DividendEvent` entries for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+    /// @param value - Canonical `DividendEvent` entries for the underlying. Mutually exclusive with `underlying.div_yield_id`: validation rejects setting both simultaneously.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     discrete_dividends as discreteDividends: "generated.valuations.EquityTotalReturnSwap['discrete_dividends']" => js_wire,

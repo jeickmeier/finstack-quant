@@ -541,6 +541,16 @@ pub(crate) fn compute_pv_raw(
             continue;
         }
 
+        // Exact positive-asset support (`VALUATIONS-FX-AND-EXOTICS-ASSET-RANGE-ACCRUAL` #4):
+        // A strictly positive asset S_T > 0 has zero mass on (-inf, 0].
+        // - If U <= 0: [L, U] ∩ (0, inf) = ∅, so P(L <= S_T <= U) = 0 exactly.
+        // - If L <= 0 < U: [L, U] ∩ (0, inf) = (0, U], so P(L <= S_T <= U) = 1 - P(S_T > U),
+        //   evaluated via the checked outer upper call spread on [U, K_3 = U(1 + b)]
+        //   with C(0) = F and lower slope magnitude s_0 = 1.
+        if effective_upper <= 0.0 {
+            continue;
+        }
+
         // Outer call-spread static replication (`VALUATIONS-FX-AND-EXOTICS-ASSET-RANGE-ACCRUAL` #4):
         //
         // For positive bounds L < U and explicit relative bandwidth 0 < b < 1,
@@ -556,29 +566,6 @@ pub(crate) fn compute_pv_raw(
                 inst.id
             ))
         })?;
-        let k0 = effective_lower * (1.0 - bandwidth);
-        let k1 = effective_lower;
-        let k2 = effective_upper;
-        let k3 = effective_upper * (1.0 + bandwidth);
-        let w0 = k1 - k0;
-        let w1 = k2 - k1;
-        let w2 = k3 - k2;
-        if !(k0.is_finite()
-            && k3.is_finite()
-            && k0 > 0.0
-            && k0 < k1
-            && k1 < k2
-            && k2 < k3
-            && w0 > 0.0
-            && w1 > 0.0
-            && w2 > 0.0)
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "RangeAccrual '{}' outer call-spread strikes [{k0}, {k1}, {k2}, {k3}] are not representable and strictly increasing",
-                inst.id
-            )));
-        }
-
         // Undiscounted Black-76 call price: F·N(d1) - K·N(d2)
         let black_call = |k: f64| -> Result<f64> {
             let vol = resolve_sigma_at(
@@ -595,33 +582,9 @@ pub(crate) fn compute_pv_raw(
             black76_price(forward, k, vol, t_obs, OptionType::Call)
         };
 
-        let c0 = black_call(k0)?;
-        let c1 = black_call(k1)?;
-        let s0_preview = (c0 - c1) / w0;
-        // With a single positive flat-vol override, if even the upper Chernoff
-        // bound on P(S > K_2) = Phi(d2(K_2)) cannot affect the binary64 value
-        // of s0, treat the negligible deep-OTM upper calls (c2, c3) as exact 0.0
-        // rather than triggering subnormal underflow in `black76_price`.
-        let upper_negligible = if let Some(vol) = quotes.implied_volatility
-            && vol > 0.0
-            && s0_preview > 0.0
-        {
-            let (_, d2) =
-                finstack_quant_models::closed_form::d1_d2_black76(forward, k2, vol, t_obs)?;
-            let half_gap_log = (s0_preview - s0_preview.next_down()).ln() - std::f64::consts::LN_2;
-            d2 < 0.0 && -0.5 * d2 * d2 < half_gap_log
-        } else {
-            false
-        };
-        let (c2, c3) = if upper_negligible {
-            (0.0, 0.0)
-        } else {
-            (black_call(k2)?, black_call(k3)?)
-        };
-
-        // Verify sampled no-arbitrage call bounds: max(F - K, 0) <= C(K) <= F.
         let bound_tol = 1e-12 * forward.max(1.0);
-        for (strike, call) in [(k0, c0), (k1, c1), (k2, c2), (k3, c3)] {
+        let slope_tol = 1e-12;
+        let check_call_bounds = |strike: f64, call: f64| -> Result<()> {
             let intrinsic = (forward - strike).max(0.0);
             if !call.is_finite() || call < intrinsic - bound_tol || call > forward + bound_tol {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -629,13 +592,90 @@ pub(crate) fn compute_pv_raw(
                     inst.id
                 )));
             }
-        }
+            Ok(())
+        };
 
-        // Decreasing call slope magnitudes on [K_0, L], [L, U], [U, K_3].
-        let s0 = (c0 - c1) / w0;
-        let s1 = (c1 - c2) / w1;
-        let s2 = (c2 - c3) / w2;
-        let slope_tol = 1e-12;
+        let k2 = effective_upper;
+        let k3 = effective_upper * (1.0 + bandwidth);
+        let w2 = k3 - k2;
+
+        let (s0, s1, s2) = if effective_lower <= 0.0 {
+            if !(k2.is_finite() && k3.is_finite() && k2 > 0.0 && k2 < k3 && w2 > 0.0) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RangeAccrual '{}' outer upper call-spread strikes [{k2}, {k3}] are not representable and strictly increasing",
+                    inst.id
+                )));
+            }
+            let s0_preview = 1.0_f64;
+            let upper_negligible = if let Some(vol) = quotes.implied_volatility
+                && vol > 0.0
+            {
+                let (_, d2) =
+                    finstack_quant_models::closed_form::d1_d2_black76(forward, k2, vol, t_obs)?;
+                let half_gap_log =
+                    (s0_preview - s0_preview.next_down()).ln() - std::f64::consts::LN_2;
+                d2 < 0.0 && -0.5 * d2 * d2 < half_gap_log
+            } else {
+                false
+            };
+            let (c2, c3) = if upper_negligible {
+                (0.0, 0.0)
+            } else {
+                (black_call(k2)?, black_call(k3)?)
+            };
+            check_call_bounds(k2, c2)?;
+            check_call_bounds(k3, c3)?;
+            (1.0, (forward - c2) / k2, (c2 - c3) / w2)
+        } else {
+            let k0 = effective_lower * (1.0 - bandwidth);
+            let k1 = effective_lower;
+            let w0 = k1 - k0;
+            let w1 = k2 - k1;
+            if !(k0.is_finite()
+                && k3.is_finite()
+                && k0 > 0.0
+                && k0 < k1
+                && k1 < k2
+                && k2 < k3
+                && w0 > 0.0
+                && w1 > 0.0
+                && w2 > 0.0)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RangeAccrual '{}' outer call-spread strikes [{k0}, {k1}, {k2}, {k3}] are not representable and strictly increasing",
+                    inst.id
+                )));
+            }
+            let c0 = black_call(k0)?;
+            let c1 = black_call(k1)?;
+            let s0_preview = (c0 - c1) / w0;
+            // With a single positive flat-vol override, if even the upper Chernoff
+            // bound on P(S > K_2) = Phi(d2(K_2)) cannot affect the binary64 value
+            // of s0, treat the negligible deep-OTM upper calls (c2, c3) as exact 0.0
+            // rather than triggering subnormal underflow in `black76_price`.
+            let upper_negligible = if let Some(vol) = quotes.implied_volatility
+                && vol > 0.0
+                && s0_preview > 0.0
+            {
+                let (_, d2) =
+                    finstack_quant_models::closed_form::d1_d2_black76(forward, k2, vol, t_obs)?;
+                let half_gap_log =
+                    (s0_preview - s0_preview.next_down()).ln() - std::f64::consts::LN_2;
+                d2 < 0.0 && -0.5 * d2 * d2 < half_gap_log
+            } else {
+                false
+            };
+            let (c2, c3) = if upper_negligible {
+                (0.0, 0.0)
+            } else {
+                (black_call(k2)?, black_call(k3)?)
+            };
+            for (strike, call) in [(k0, c0), (k1, c1), (k2, c2), (k3, c3)] {
+                check_call_bounds(strike, call)?;
+            }
+            ((c0 - c1) / w0, (c1 - c2) / w1, (c2 - c3) / w2)
+        };
+
         if !(s0.is_finite() && s1.is_finite() && s2.is_finite()) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RangeAccrual '{}' non-finite outer call-spread slopes on {date}",

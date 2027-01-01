@@ -277,6 +277,9 @@ getters!(JsFxForward, "FxForward", |i| {
         /// Expiry as seen by the pricer.
         /// @returns `null`: FX forwards carry no option expiry.
         expiry as expiry: "string | null" => opt_date(Instrument::expiry(i)),
+        /// Holder position direction on the base currency.
+        /// @returns `"long"` (receive base / pay quote) or `"short"` (pay base / receive quote).
+        position as position: "generated.valuations.FxForward['position']" => json(i.position),
         /// Settlement disposition on or after maturity.
         /// @returns `"pending"`, `"discharged"`, or null.
         payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
@@ -351,6 +354,11 @@ setters!(JsFxForwardBuilder, "FxForwardBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         quote_calendar_id as quoteCalendarId: "string" => id,
+        /// Set the holder position direction on the base currency.
+        /// @param value - `"long"` (receive base / pay quote) or `"short"` (pay base / receive quote).
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        position as position: "generated.valuations.FxForward['position']" => js_wire,
         /// Set the settlement disposition on or after maturity.
         /// @param value - `"pending"`, `"discharged"`, or null.
         /// @returns The builder, for chaining.

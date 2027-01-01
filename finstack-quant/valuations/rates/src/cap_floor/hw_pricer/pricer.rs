@@ -199,7 +199,6 @@ pub(crate) fn price_caplet_hw1f_raw(
             sigma: normal_vol,
             time_to_fixing: t_fix,
             accrual_year_fraction: tau,
-            currency: cap_floor.notional.currency(),
         })
     } else {
         let (index_start, index_end, index_alpha) = crate::swap_legs::term_index_interval(

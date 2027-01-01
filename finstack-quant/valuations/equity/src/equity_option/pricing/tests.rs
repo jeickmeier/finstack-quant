@@ -1619,8 +1619,9 @@ fn equity_option_honors_vol_surface_extrapolation_policy() {
     let as_of = date(2025, 1, 1);
     let expiry = date(2026, 1, 1);
     let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
-    // Strike 500 is outside the fixture surface's [80, 120] strike range.
-    opt.strike = 500.0;
+    // Strike 160 is a near-edge out-of-bounds strike outside the fixture surface's
+    // [80, 150] strike grid.
+    opt.strike = 160.0;
     let mkt = market(as_of, 100.0, 0.20, 0.04, 0.0);
 
     // Default policy is Error: must reject out-of-bounds strike.
@@ -1629,10 +1630,16 @@ fn equity_option_honors_vol_surface_extrapolation_policy() {
         "default VolSurfaceExtrapolation::Error must reject out-of-bounds strike"
     );
 
-    // Explicit Clamp policy succeeds.
+    // Explicit Clamp policy succeeds and reproduces the exact Black-Scholes call
+    // price at the clamped edge volatility (20%): S=100, K=160, r=4%, q=0, T=1y,
+    // qty=100 (offline 60-digit Decimal reference: 13.8998464543373506845...).
     opt.instrument_pricing_overrides
         .model_config
         .vol_surface_extrapolation = VolSurfaceExtrapolation::Clamp;
     let pv = compute_pv_raw(&opt, &mkt, as_of).expect("Clamp extrapolation succeeds");
-    assert!(pv >= 0.0 && pv.is_finite());
+    const EXPECTED_CLAMPED_PV: f64 = 13.899_846_454_337_351;
+    assert!(
+        (pv - EXPECTED_CLAMPED_PV).abs() < 1e-10,
+        "clamped out-of-bounds strike PV={pv} vs offline 60-digit reference {EXPECTED_CLAMPED_PV}"
+    );
 }

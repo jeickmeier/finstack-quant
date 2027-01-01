@@ -840,11 +840,54 @@ fn static_replication_is_scale_invariant_across_spx_and_jpy_usd() {
 }
 
 #[test]
-fn validates_positive_bounds_phantom_history_and_thirty_e360_observation() {
+fn validates_nonpositive_bounds_positive_asset_support_phantom_history_and_thirty_e360_observation()
+{
     let as_of = date(2025, 1, 1);
-    let mut neg_bound = RangeAccrual::example().expect("example");
-    neg_bound.terms.lower_bound = -0.01;
-    assert!(neg_bound.validate().is_err());
+    let obs = date(2026, 1, 1);
+
+    // ASSET-RANGE-ACCRUAL Cl. 4: non-positive lower bounds are admitted on positive-asset
+    // contracts and priced via exact positive-asset support [max(L, 0), U].
+    let mut neg_lower = deterministic_range(as_of);
+    neg_lower.terms.observation_dates = vec![obs];
+    neg_lower.terms.payment_date = Some(obs);
+    neg_lower.terms.day_count = finstack_quant_core::dates::DayCount::Act365F;
+    neg_lower.terms.lower_bound = -10.0;
+    neg_lower.terms.upper_bound = 105.0;
+    neg_lower.static_replication_bandwidth = Some(0.005);
+    assert!(neg_lower.validate().is_ok());
+
+    let mut zero_lower = neg_lower.clone();
+    zero_lower.terms.lower_bound = 0.0;
+    assert!(zero_lower.validate().is_ok());
+
+    // Offline 60-digit Decimal reference: S=100, DF(1y)=0.97 (Act365F), q=0, sigma=20%, T=1.0,
+    // F = 100 / 0.97, U=105, b=0.005 -> K3=105.525,
+    // P_collar = 1 - (C(105) - C(105.525)) / 0.525,
+    // PV = 1_000_000 * 0.10 * 1.0 * P_collar * 0.97 = 56_344.7335159632081... USD.
+    const EXPECTED_NONPOS_LOWER_PV: f64 = 56_344.733_515_963_21;
+    let pv_neg = compute_pv(&neg_lower, &market(as_of), as_of)
+        .expect("non-positive lower bound PV")
+        .amount();
+    let pv_zero = compute_pv(&zero_lower, &market(as_of), as_of)
+        .expect("zero lower bound PV")
+        .amount();
+    assert!(
+        (pv_neg - EXPECTED_NONPOS_LOWER_PV).abs() < 1e-6,
+        "L=-10 PV={pv_neg} vs offline 60-digit reference {EXPECTED_NONPOS_LOWER_PV}"
+    );
+    assert!(
+        (pv_zero - pv_neg).abs() < 1e-12,
+        "L=0 PV={pv_zero} must equal L=-10 PV={pv_neg} under positive-asset support"
+    );
+
+    // Non-positive upper bound: [L, U] ∩ (0, inf) = ∅ => exact PV = 0.0.
+    let mut nonpos_upper = neg_lower;
+    nonpos_upper.terms.lower_bound = -10.0;
+    nonpos_upper.terms.upper_bound = 0.0;
+    let pv_empty = compute_pv(&nonpos_upper, &market(as_of), as_of)
+        .expect("non-positive upper bound PV")
+        .amount();
+    assert_eq!(pv_empty, 0.0);
 
     let mut phantom_hist = RangeAccrual::example().expect("example");
     phantom_hist.terms.start_date = date(2025, 1, 1);
@@ -859,9 +902,10 @@ fn validates_positive_bounds_phantom_history_and_thirty_e360_observation() {
         .unwrap_err();
     assert!(error.to_string().contains("historical"), "{error}");
 
-    // Invalid settled contract must still error before returning 0.0.
+    // Invalid settled contract (inverted bounds L >= U) must still error before returning 0.0.
     let mut bad_settled = RangeAccrual::example().expect("example");
-    bad_settled.terms.lower_bound = -0.01;
+    bad_settled.terms.lower_bound = 0.10;
+    bad_settled.terms.upper_bound = 0.05;
     assert!(compute_pv(&bad_settled, &MarketContext::new(), date(2030, 1, 1)).is_err());
 
     // ThirtyE360 Jan 30 -> Jan 31 has t_obs == 0.0 despite date > as_of: must not be dropped.

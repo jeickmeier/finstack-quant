@@ -392,7 +392,7 @@ fn metric_groups_start_and_end_at_their_first_and_last_members() {
         (
             MetricGroup::Carry,
             MetricId::Theta,
-            MetricId::CarryDecompositionDegenerate,
+            MetricId::CarryPeriodDays,
         ),
         (
             MetricGroup::Sensitivity,
@@ -446,11 +446,7 @@ fn expected_exercise_time_is_a_standard_rates_metric_in_years() {
 
 #[test]
 fn diagnostics_are_standard_dimensionless_carry_metrics() {
-    for metric in [
-        MetricId::ThetaPeriodDays,
-        MetricId::CarryPeriodDays,
-        MetricId::CarryDecompositionDegenerate,
-    ] {
+    for metric in [MetricId::ThetaPeriodDays, MetricId::CarryPeriodDays] {
         assert_eq!(
             MetricId::parse_strict(metric.as_str()).expect("known diagnostic"),
             metric
