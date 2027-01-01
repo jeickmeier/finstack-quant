@@ -76,20 +76,16 @@ profile (omitting optional `capital_structure`).
 
 ## Delivery order and architectural rules
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), **R1–R2**
-run in **Wave 2** (after Wave 1 `AI-CONTROLLABILITY` S1–S2; zero overlap with
-`M2.1`, which edits only `statements/data/taxonomy/corporate.json` and
-`statements/data/metrics/fin_*.json`). **R3–R4** run in **Wave 3**
-(coordinating `statements-analytics/src/{analysis,templates}/mod.rs` with
-Practitioner & Leveraged Credit Track 1 and Mauboussin). **R5** lands in
-**Wave 4**, feeding the final Wave 5 `AI-CONTROLLABILITY` S7 `llms.txt`
-refresh.
+In [Wave 2](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), coordinate
+R1 taxonomy work with M2.1 and deliver R2 after AI-S2. In Wave 3,
+R3 requires [PC-C1.2](PRACTITIONER-CREDIT-2026-12-30-GROUP6-LEVERAGED-CREDIT-DISTRESSED.md)
+and precedes R4. Land R5 in Wave 4 before AI-S7b.
 
 | Slice | Owning crates | Depends on | Primary deliverable |
 | --- | --- | --- | --- |
 | **R1** | `core`, `statements`, `statements-analytics`, bindings | — | `PeriodPlan` extend/advance, `ModelEdit` timeline variants, persisted taxonomy identity, `is_actual()` DSL fn, forecast-overlay templates |
 | **R2** | `statements`, bindings | `AI-CONTROLLABILITY` S2 | Structured `ErrorDetails` on `statements::Error`, multi-diagnostic `import_mapped` / `validate_semantics`, one-shot `preflight_import` & `preflight_model` |
-| **R3** | `statements`, bindings | R1, R2 | `roll_forward_mapped`, row continuity across epochs, `RestatementReport` & policy, optional YTD-to-discrete de-cumulation, forecast & refinancing roll-forward audit |
+| **R3** | `statements`, bindings | R1, R2, PC-C1.2 | `roll_forward_mapped`, row continuity across epochs, `RestatementReport` & policy, optional YTD-to-discrete de-cumulation, forecast & refinancing roll-forward audit |
 | **R4** | `statements-analytics`, bindings | R3 | `roll_forward_variance` two-part report (`actual_vs_forecast`, `outlook_shift`, `restatement_impact`, covenant & DCF shift) + tabular exports |
 | **R5** | `core`, `statements`, docs/notebooks | `AI-CONTROLLABILITY` S1, R3, R4 | `skeleton` `omit_fields` pruning for Path B, `SourceSection` caption/page metadata, end-to-end notebook, `AI-SKILLS` tasks `T11`–`T12` |
 
@@ -117,9 +113,10 @@ Cross-cutting rules for every slice:
 
 ## R1 · Timeline evolution, taxonomy persistence, and forecast-overlay templates
 
-**Depends on:** none (can start immediately in Wave 2 alongside `M2.1`).
+R1 can start independently in Wave 2. Coordinate taxonomy changes with M2.1.
 
 **Owning files:**
+
 - [finstack-quant/core/src/dates/periods/plan.rs](../../../finstack-quant/core/src/dates/periods/plan.rs)
 - [finstack-quant/core/src/dates/periods/calendar.rs](../../../finstack-quant/core/src/dates/periods/calendar.rs)
 - [finstack-quant/statements/src/types/edit.rs](../../../finstack-quant/statements/src/types/edit.rs)
@@ -228,6 +225,7 @@ pub enum TemplateOverlayMode {
 (`ErrorDetails` type and host attachment).
 
 **Owning files:**
+
 - [finstack-quant/statements/src/error.rs](../../../finstack-quant/statements/src/error.rs)
 - [finstack-quant/statements/src/builder/mapped.rs](../../../finstack-quant/statements/src/builder/mapped.rs)
 - [finstack-quant/statements/src/types/model/spec.rs](../../../finstack-quant/statements/src/types/model/spec.rs)
@@ -343,9 +341,10 @@ pub struct ModelPreflightReport {
 
 ## R3 · Incremental quarterly roll-forward, row continuity, restatements, and YTD de-cumulation
 
-**Depends on:** R1, R2.
+**Depends on** R1, R2 and PC-C1.2.
 
 **Owning files:**
+
 - New: `finstack-quant/statements/src/source/roll_forward.rs`
 - New: `finstack-quant/statements/src/builder/roll_forward.rs`
 - [finstack-quant/statements/src/source/mapping.rs](../../../finstack-quant/statements/src/source/mapping.rs) (optional `replaces` lineage on `MappedRow`)
@@ -401,10 +400,11 @@ pub enum CurvePctRollPolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RefinancingRollPolicy {
-    /// Reject if any `RefinancingSpec` now has `issue_date < new_forecast_start`.
+    /// Reject unresolved groups effective before the new forecast start.
     #[default]
     Reject,
-    /// Drop past refinancings from the rolled model and emit a structured warning
+    /// Remove only confirmed unexecuted groups, recording their IDs.
+    DropUnexecutedWithWarning,
     /// (caller must record executed debt on `debt_instruments` explicitly).
     DropPastWithWarning,
 }
@@ -441,6 +441,7 @@ pub struct RollForwardConfig {
 ```
 
 `RollForwardResult` returns:
+
 - `model: FinancialModelSpec` (validated, runnable, ready for downstream analysis)
 - `mapping: SourceMapping` (the updated saved mapping for the next quarter)
 - `diff: MappingDiff` (structural diff between `prev_mapping` and `new_source`)
@@ -459,6 +460,12 @@ Key behavioral contracts:
    point-in-time replay), custom user formulas, attached `ForecastSpec`s,
    `where` clauses, and `CapitalStructureSpec`. Merge only new-period
    observations and policy-approved restatements; stamp new/restated cells
+   Keep immutable prior model and mapping snapshots addressable by their
+   source IDs. AcceptLatest creates a new vintage. Record effective period,
+   prior and new availability dates, plus both source IDs for changed
+   cells. A replay before publication selects the earlier vintage.
+   Derived quarterly data becomes available only when all inputs are
+   available. Reject incompatible fiscal windows or restatement bases.
    with the new filing's `available_on`.
 2. **Row continuity across filing epochs (solves the missing-cell sum trap).**
    Today, if multiple `src.*` rows sum into one item (`cogs = -src.a - src.b`),
@@ -488,7 +495,7 @@ Key behavioral contracts:
    - Record `meta["source"]["derived_from_ytd"] = true` and verify against
      `tie_out.ytd.*` automatically.
 4. **Forecast & capital-structure roll-forward audit.** Inspect every
-   `ForecastSpec` and `RefinancingSpec` against the new `forecast_start`:
+   `ForecastSpec` and `RefinancingGroupSpec` against the new `forecast_start`:
    - `ExplicitStartPinned`: warn when `forecast.start().is_some()`; clear
      `start` only when `reanchor_pinned_starts: true`.
    - `CurvePctShifted`: apply `curve_pct_policy` when `CurvePct.curve` is
@@ -496,8 +503,12 @@ Key behavioral contracts:
    - `StaticHistoryNotRefreshed`: warn on `TimeSeries`, `Seasonal`, and
      `Bootstrap` nodes whose inline `history` array was not updated.
    - `StaleOverrides`: warn on `Override` keys whose periods are now actuals.
-   - `RefinancingBeforeForecastStart`: apply `refinancing_policy` before
-     `validate_refinancing_date` runs, avoiding opaque validation failures.
+   - Resolve each group's effective date against the new forecast start.
+     Keep future groups. Reconcile executed groups to observed debt, fees,
+     proceeds and retired balances exactly once before removing the forecast.
+     Reject partial, conflicting or unknown outcomes atomically. The optional
+     warning policy can drop only confirmed unexecuted groups. Revalidate
+     every retained group against the rolled capital structure.
 
 ### Design invariants and pitfalls
 
@@ -526,8 +537,11 @@ Key behavioral contracts:
 - A 9M YTD-only cash flow column derives `2025Q3` discrete `cfo` and `capex`
   under `DeriveDiscrete` and leaves `2025Q3` empty with a warning when `2025Q2`
   YTD/discrete is absent.
-- A `CurvePct` forecast, pinned `start`, and past `RefinancingSpec` are each
-  flagged or rejected deterministically according to `RollForwardConfig`.
+- Cover pinned starts and curve shifts, plus a two-retirement, two-issue
+  group immediately before, on and after the new forecast start. Verify
+  an executed group cannot fund twice, and an unresolved group leaves the
+  prior snapshot intact. Replay both sides of a restatement publication
+  and verify unchanged pre-publication values and missingness.
 
 ---
 
@@ -536,6 +550,7 @@ Key behavioral contracts:
 **Depends on:** R3.
 
 **Owning files:**
+
 - New: `finstack-quant/statements-analytics/src/analysis/scenarios/roll_forward_variance.rs`
 - [finstack-quant/statements-analytics/src/analysis/scenarios/variance.rs](../../../finstack-quant/statements-analytics/src/analysis/scenarios/variance.rs) (reuse `run_variance`, `variance_bridge`)
 - [finstack-quant/statements-analytics/src/analysis/backtesting.rs](../../../finstack-quant/statements-analytics/src/analysis/backtesting.rs) (reuse `backtest_forecast`)
@@ -585,6 +600,7 @@ pub struct RollForwardVarianceSpec {
 ```
 
 `RollForwardVarianceReport` exposes:
+
 - `actual_vs_forecast: VarianceReport` (actual in rolled minus prior forecast
   on `closed_periods`, with exact `abs_var` and `variance_fraction`).
 - `outlook_shift: VarianceReport` (re-anchored forecast in rolled minus prior
@@ -630,6 +646,7 @@ pub struct RollForwardVarianceSpec {
 **Depends on:** [AI-CONTROLLABILITY](AI-CONTROLLABILITY-2026-12-31.md) S1, R3, R4.
 
 **Owning files:**
+
 - [finstack-quant/core/src/schema/compact.rs](../../../finstack-quant/core/src/schema/compact.rs) (and S1 `skeleton.rs`)
 - [finstack-quant/statements/src/source/table.rs](../../../finstack-quant/statements/src/source/table.rs)
 - [finstack-quant/statements/src/source/markdown.rs](../../../finstack-quant/statements/src/source/markdown.rs)
@@ -640,7 +657,7 @@ pub struct RollForwardVarianceSpec {
 
 1. **Optional-property pruning (`omit_fields`) on `"skeleton"`.** Plug
    `omit_fields: Option<&[&str]>` into the shared `core/schema`
-   `SchemaViewOptions` pipeline built in Wave 1 Lane `1C`
+   `SchemaViewOptions` pipeline built in Wave 1 with UI-U1b
    ([AI-CONTROLLABILITY](AI-CONTROLLABILITY-2026-12-31.md) `S1` +
    [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1`, reusing
    its `$defs` GC and tree walker — no duplicate pruner) so callers using Path B
@@ -721,10 +738,10 @@ Resolve each choice before starting the owning slice:
      item id for the new line.
 4. **Default `CurvePctRollPolicy` (R3).** Choose between `Reject` (default
    proposed above — zero silent shifts) vs. `TrimLeading` with a warning.
-5. **`RefinancingSpec` crossing `forecast_start` on roll-forward (R3).**
-   Choose between `Reject` (default proposed above — caller explicitly promotes
-   executed debt to `debt_instruments` or removes the spec) vs. opt-in
-   `DropPastWithWarning`.
+5. **Grouped refinancing at the R3 cutoff.** Review mandatory
+   reconciliation of executed groups and rejection of unknown outcomes.
+   Decide whether to permit `DropUnexecutedWithWarning` for a documented
+   non-execution. Default to rejection pending approval.
 
 ## Common acceptance and verification gate
 

@@ -288,8 +288,9 @@ Start: `P_0 = 50`, `S_0 = 10`, `E_0 = 500`, `NetDebt_0 = 100`, `EV_0 = 600`,
 
 - `Taxonomy::validate` passes with zero alias collisions and every bundled
   metric input remains a `corporate` item.
-- `fin.nopat_margin * fin.invested_capital_turnover == fin.roic` within
-  floating tolerance on every valid period.
+- Compare `fin.nopat_margin`, `fin.invested_capital_turnover` and `fin.roic`
+  separately to independently fixed values for each valid period. Check
+  the identity during reference preparation, outside test execution.
 - `IntangibleFcfInvarianceCheck` reports zero discrepancy under
   `CashTaxUnchanged` on the 3-year straight-line pin and on multi-stream
   R&D + SG&A fixtures.

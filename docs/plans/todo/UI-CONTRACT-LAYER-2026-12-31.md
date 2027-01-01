@@ -46,13 +46,13 @@ duplication:
 
 | Concern | Shared canonical primitive (defined once) | AI view ([AI controllability](AI-CONTROLLABILITY-2026-12-31.md)) | UI view (this plan) |
 | --- | --- | --- | --- |
-| Units & scaling | `core/base::QuantityUnit` (replaces `valuations/core::MetricUnit`) + canonical `x-finstack-unit` | Preserved in `"skeleton"`, reused in `S6` summaries and `S7` `llms.txt` | Preserved in `"form"`, `TableColumnPresentation.unit`, and `ChartAxis.unit` |
+| Units & scaling | `core/base::QuantityUnit` (replaces `valuations/core::MetricUnit`) + canonical `x-finstack-unit` | Preserved in `"skeleton"`, reused in `S6` summaries and `S7b` `llms.txt` | Preserved in `"form"`, `TableColumnPresentation.unit`, and `ChartAxis.unit` |
 | References & widgets | Canonical `x-finstack-ref` (typed with `MarketFactorCategory`) and `x-finstack-widget` on Rust types | Preserved in `"skeleton"` so agents see exact curve/calendar/expression types without verbose prose | Drives typed pickers and domain editors in `"form"` |
 | Layout hints | `x-finstack-group`, `x-finstack-order`, `x-finstack-tier` | Stripped from `"skeleton"` to save tokens | Kept in `"form"` for sections, ordering, and progressive disclosure |
 | Market-factor categories | `core/base::MarketFactorCategory` (`discount_curve`, `forward_curve`, `hazard_curve`, `inflation_curve`, `price_curve`, `base_correlation`, `vol_surface`, `vol_cube`, `fx_surface`, `credit_index`, `scalar`, `series`, `fx_pair`) | `MissingDependency.category` in `S3` `DependencyAudit` + `MarketContext::inventory()` | `x-finstack-ref` targets + `MarketContext::inventory()` picker catalogs |
 | Schema view pipeline | Single `core/schema` visitor engine (`SchemaViewOptions`: `prune_tags`, `omit_fields`, `collapse_unions`, `$defs` GC, `clean_description`) | `"skeleton"` preset (`S1` `prune_tags`, `R5` `omit_fields`, strips examples/layout/titles, collapses large leaf enums) | `"form"` preset (`U1` keeps full enums/bounds/defaults/layout, generates `title`s, optional `collapse_unions`) |
 | Tables & summaries | `TableEnvelope` with typed `TableColumnPresentation` (`unit`, `currency_column`, `format`, `aggregation`) | Complements `S6` `.summary()` KPIs with unambiguous unit/currency safety | Drives data-grid formatting, safe rollups, and hierarchy rendering |
-| Discovery & operations | `schema.operations()` + `DataSlotSpec` (`U6`) | `S7` `schema.capabilities()` points to `operations()`; `docs-site/gen/build_llms.py` reads `operations()` + canonical `x-finstack-*` metadata | Discovers multi-argument inputs, option catalogs, table exports, and `chart_views` |
+| Discovery & operations | `schema.operations()` + `DataSlotSpec` (`U6`) | `S7a` `schema.capabilities()` points to `operations()` after U6. `docs-site/gen/build_llms.py` reads `operations()` + canonical `x-finstack-*` metadata | Discovers multi-argument inputs, option catalogs, table exports, and `chart_views` |
 
 ## Measured baseline and gap summary
 
@@ -90,26 +90,22 @@ duplication:
 
 ## Delivery order and architectural rules
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), **`U1`**
-runs in **Wave 1** (Lane `1C`, alongside
-[AI controllability](AI-CONTROLLABILITY-2026-12-31.md) `S1–S3`, after
-[CORE-CRATE-SPLIT](CORE-CRATE-SPLIT-2026-12-31.md) Wave 0) so Wave 2–3 domain
-work adopts `QuantityUnit`, typed `TableEnvelope` presentation metadata, and
-`ChartDataset` primitives from day one. **`U2–U5`** run in parallel in
-**Wave 4** (Lanes `4F–4I`) once Wave 3 domain surfaces and
-[ECON-VALIDATION](ECON-2026-12-31-VALIDATION.md) `S4–S6` settle. **`U6`** runs
-in **Wave 5** (Lane `5A`, alongside `AI-CONTROLLABILITY` `S7`) to emit the
-complete workspace Operation Manifest, CI checks, and Python `reporting`
-convergence.
+In [Wave 1](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) deliver three
+usable increments. [Core](CORE-CRATE-SPLIT-2026-12-31.md) paths below
+describe the candidate split. Where extraction is deferred, use the
+corresponding existing module. Start U2–U5 in Wave 4 as domains stabilize
+and complete them in Wave 5 before U6 and the final AI documentation.
 
 | Slice | Owning crates | Depends on | Primary deliverable |
 | --- | --- | --- | --- |
-| **U1** | `core/{base,schema,market-data}`, `valuations/core`, bindings | `CORE-CRATE-SPLIT` 0A | `QuantityUnit`, typed `TableColumnPresentation` / `TablePresentation`, `"form"` schema profile + `x-finstack-*` vocabulary, `ChartDataset` / `ChartViews` primitives, `MarketContext::inventory()` & registry catalogs |
-| **U2** | `core/market-data`, `valuations`, `models`, `cashflows`, `calibration`, `scenarios`, `curve_fit`, bindings | U1, Wave 3 stabilization | Form annotations, `TableColumnRole` + presentation metadata, and `ChartViews` across pricing, market data, models, calibration, and scenarios |
-| **U3** | `statements`, `statements-analytics`, `covenants`, bindings | U1, `STATEMENTS-LLM-WORKFLOW` R3–R4, `AI-CONTROLLABILITY` S6 | Expression/ref/subform annotations, taxonomy/template catalogs, hierarchical & status table contracts, and `ChartViews` |
-| **U4** | `portfolio`, `backtest`, `attribution`, `margin`, `factor`, `analytics`, `features`, bindings | U1, Wave 3 `PM`/`BT`/`G`/`C` stabilization | Subform/ref/unit annotations, currency-safe non-additive table contracts, and `ChartViews` across portfolio, backtest, margin, and factor domains |
-| **U5** | `econ/*`, bindings | U1, `ECON-CRATE-SPLIT` 1A, `ECON-VALIDATION` S4–S6 | `DataSlotSpec` declarations, `to_table()` backfill across output families, `"form"` metadata across 240 input specs, and `ChartViews` |
-| **U6** | umbrella (`finstack-quant`), `scripts/checks/`, `finstack-quant-py/finstack_quant/reporting/`, bindings | U2–U5, `AI-CONTROLLABILITY` S7 | Workspace `OperationDescriptor` manifest (`schema.operations()`), CI contract gates, and Python `reporting/plots/` convergence onto Rust `ChartDataset` |
+| **U1a** | Core, Valuations Core, bindings | Decisions 1–2 | Units, typed tables, factor categories and inventory on one priced bond |
+| **U1b** | Core schema, codec, bindings | U1a, decision 3, schema ownership | Checked semantic annotations and a shared visitor with AI-S1 |
+| **U1c** | Core, market data, bindings | U1b, decision 4 | One complete discount-curve table and chart through Rust, Python and WASM |
+| **U2** | `core/market-data`, `valuations`, `models`, `cashflows`, `calibration`, `scenarios`, `curve_fit`, bindings | U1c, domain stabilization | Form annotations, `TableColumnRole` + presentation metadata, and `ChartViews` across pricing, market data, models, calibration, and scenarios |
+| **U3** | `statements`, `statements-analytics`, `covenants`, bindings | U1c, `STATEMENTS-LLM-WORKFLOW` R3–R4, `AI-CONTROLLABILITY` S6 | Expression/ref/subform annotations, taxonomy/template catalogs, hierarchical & status table contracts, and `ChartViews` |
+| **U4** | `portfolio`, `backtest`, `attribution`, `margin`, `factor`, `analytics`, `features`, bindings | U1c, relevant PM, BT and credit results | Subform/ref/unit annotations, currency-safe non-additive table contracts, and `ChartViews` across portfolio, backtest, margin, and factor domains |
+| **U5** | `econ/*`, bindings | U1c and affected Econ evidence | `DataSlotSpec` declarations, `to_table()` backfill across output families, `"form"` metadata across 240 input specs, and `ChartViews` |
+| **U6** | umbrella (`finstack-quant`), `scripts/checks/`, `finstack-quant-py/finstack_quant/reporting/`, bindings | U2–U5, AI-S7a | Workspace `OperationDescriptor` manifest (`schema.operations()`), CI contract gates, and Python `reporting/plots/` convergence onto Rust `ChartDataset` |
 
 Cross-cutting rules for every slice:
 
@@ -135,23 +131,26 @@ Cross-cutting rules for every slice:
 
 ## U1 · Core presentation primitives, `"form"` schema profile, and option catalogs
 
-**Depends on:** [CORE-CRATE-SPLIT](CORE-CRATE-SPLIT-2026-12-31.md) Wave 0
-(targets post-split `core/{base,schema,market-data}` paths). Coordinates with
-[AI controllability](AI-CONTROLLABILITY-2026-12-31.md) `S1–S3` on Lane `1C`.
+Deliver U1a → U1b → U1c independently. Each increment ships with its
+own production examples, bindings, parity entries and verification. Keep
+the chart vocabulary limited to the curve pilot until its acceptance
+criteria pass. U1a uses typed result metadata only. Wait for codec
+support in U1b before annotating canonical schemas. Extend the vocabulary below only with a domain consumer.
 
 **Owning files:**
-- Post-split `finstack-quant/core/base/src/units.rs` *(new)*,
+
+- Candidate `finstack-quant/core/base/src/units.rs` *(new)*,
   `finstack-quant/core/base/src/table.rs` *(from
   [`core/src/table.rs`](../../../finstack-quant/core/src/table.rs))*,
   `finstack-quant/core/base/src/chart.rs` *(new)*
-- Post-split `finstack-quant/core/schema/src/form.rs` *(new)*,
+- Candidate `finstack-quant/core/schema/src/form.rs` *(new)*,
   `finstack-quant/core/schema/src/compact.rs` *(from
   [`core/src/schema/compact.rs`](../../../finstack-quant/core/src/schema/compact.rs))*,
   `finstack-quant/core/schema/src/registry.rs` *(from
   [`core/src/schema/registry.rs`](../../../finstack-quant/core/src/schema/registry.rs))*,
   `finstack-quant/core/schema/src/validator.rs` *(from
   [`core/src/schema/validator.rs`](../../../finstack-quant/core/src/schema/validator.rs))*
-- Post-split `finstack-quant/core/market-data/src/context/inventory.rs` *(new,
+- Candidate `finstack-quant/core/market-data/src/context/inventory.rs` *(new,
   beside
   [`core/src/market_data/context/market_context.rs`](../../../finstack-quant/core/src/market_data/context/market_context.rs))*
 - [`finstack-quant/valuations/core/src/metrics/ids/unit.rs`](../../../finstack-quant/valuations/core/src/metrics/ids/unit.rs)
@@ -259,9 +258,9 @@ Cross-cutting rules for every slice:
        `x-finstack-subform: "<domain>/<selector>"` for giant nested unions such
        as `InstrumentJson` (shrinking 12k–30k-line specs into lazy sub-form
        links).
-   - Standardize the closed `x-finstack-*` annotation vocabulary (already
-     ignored as harmless annotations by
-     [`codec/schema.mjs`](../../../finstack-quant-wasm/codec/schema.mjs)):
+   - Standardize the closed `x-finstack-*` annotation vocabulary in
+     [the codec](../../../finstack-quant-wasm/codec/schema.mjs#L97).
+     The current closed-union allowlists reject additional keys. Cover
      semantic (`x-finstack-unit`, `x-finstack-ref`, `x-finstack-widget`),
      layout (`x-finstack-group`, `x-finstack-order`, `x-finstack-tier`), and
      composition (`x-finstack-subform`).
@@ -297,20 +296,24 @@ Cross-cutting rules for every slice:
 
 ### Design invariants and pitfalls
 
-- Canonical and bundled schemas carry only non-validating semantic annotations
-  (`x-finstack-unit`, `x-finstack-ref`, `x-finstack-widget`); validation rules
-  remain unchanged (verified passthrough in
-  [`codec/schema.mjs`](../../../finstack-quant-wasm/codec/schema.mjs)), while
-  `"form-v1"` itself remains a non-validatable view rejected by
-  `ValidatorCache`.
+- U1b must first teach both closed-object and branch allowlists to
+  recognize the approved semantic annotations. Verify the unchanged and
+  annotated `CalibrationStep` and `ImpairedEclOutcome` unions through
+  `createWireCodec`. Require identical valid results and rejection of
+  unknown fields, invalid tags and unsupported constraints. Keep all
+  canonical assertions intact and reject authoring views as validator
+  roots. Only canonical and bundled documents carry validation authority.
 - `ChartDataset::new` rejects encodings pointing to nonexistent columns or
   mismatched units/currencies on a shared quantitative axis.
-- Keep `x-finstack-*` annotations compatible with
-  [`createWireCodec`](../../../finstack-quant-wasm/codec/codec.mjs); add a
-  regression test proving form annotations never break Zod lowering.
+- Use the bundled schema for payload checks. Validate layout and subform
+  links separately. Never lower a collapsed view as a complete validator.
 
 ### Exit criteria
 
+- U1a reports the same metric units and referenced factor IDs on all hosts.
+- U1c exposes the same ordered curve data, units, nulls and axis labels on
+  all hosts. Exercise a missing column and incompatible axis units. Verify
+  the Python plot consumes the Rust dataset before any further rollout.
 - `schema.get("bond.schema.json", "form")` emits clean titles, zero raw
   Rustdoc fences/links, full enum lists, and `ValidatorCache` rejects it.
 - `schema.get("portfolio_spec.schema.json", "form")` with `collapse_unions`
@@ -326,10 +329,11 @@ Cross-cutting rules for every slice:
 
 ## U2 · Valuation, markets, models, cashflows, calibration, scenarios, and curve-fit adoption
 
-**Depends on:** U1; Wave 3 stabilization of `valuations`, `models`, and
+**Depends on:** U1c and stabilization of `valuations`, `models`, and
 `scenarios`.
 
 **Owning files:**
+
 - `finstack-quant/core/market-data/src/` (`table_exports.rs`, curves, surfaces)
 - `finstack-quant/valuations/` (`core/`, instruments, pricer, results)
 - `finstack-quant/models/src/`, `finstack-quant/cashflows/src/`
@@ -378,10 +382,11 @@ Cross-cutting rules for every slice:
 
 ## U3 · Statements, statements-analytics, and covenants adoption
 
-**Depends on:** U1; [STATEMENTS-LLM-WORKFLOW](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md)
+**Depends on:** U1c and [STATEMENTS-LLM-WORKFLOW](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md)
 `R3–R4` and [AI controllability](AI-CONTROLLABILITY-2026-12-31.md) `S6`.
 
 **Owning files:**
+
 - `finstack-quant/statements/src/`
 - `finstack-quant/statements-analytics/src/`
 - `finstack-quant/covenants/src/`
@@ -428,9 +433,10 @@ Cross-cutting rules for every slice:
 
 ## U4 · Portfolio, backtest, attribution, margin, factor, analytics, and features adoption
 
-**Depends on:** U1; Wave 3 stabilization of `PM`, `BT`, `G`, and `C` tracks.
+**Depends on** U1c and stabilization of the relevant PM, BT and credit results.
 
 **Owning files:**
+
 - `finstack-quant/portfolio/src/`, `finstack-quant/backtest/src/` *(new in
   [BACKTESTING-ENGINE](BACKTESTING-ENGINE-2026-12-31.md))*
 - `finstack-quant/attribution/src/`, `finstack-quant/margin/src/`
@@ -475,12 +481,13 @@ Cross-cutting rules for every slice:
 
 ## U5 · Econometrics (`econ/*`) data slots, tables, form metadata, and chart views
 
-**Depends on:** U1; [ECON-CRATE-SPLIT](ECON-CRATE-SPLIT-2026-12-31.md) `1A`;
-[ECON-VALIDATION](ECON-2026-12-31-VALIDATION.md) `S4–S6`. Coordinate shared
-`econ/*` edits with Wave 4 Lanes `4B` and `4D`.
+**Depends on** U1c, the chosen [Econ owners](ECON-CRATE-SPLIT-2026-12-31.md)
+and [validation evidence](ECON-2026-12-31-VALIDATION.md) for affected
+methods. Add each table and chart impl in the crate defining the result.
 
 **Owning files:**
-- Post-split `finstack-quant/econ/{core,io,empirical,time-series,forecast,markets,latent,structural}/src/`
+
+- Econ modules or extracted families retained after the pilot
   *(including table renderers derived from
   [`econ/src/reporting/render.rs`](../../../finstack-quant/econ/src/reporting/render.rs))*
 - [`finstack-quant-py/finstack_quant/reporting/tables.py`](../../../finstack-quant-py/finstack_quant/reporting/tables.py)
@@ -531,10 +538,11 @@ Cross-cutting rules for every slice:
 
 ## U6 · Workspace Operation Manifest, CI contract gates, and Python `reporting` convergence
 
-**Depends on:** U2–U5; [AI controllability](AI-CONTROLLABILITY-2026-12-31.md)
-`S7`.
+**Depends on** U2–U5 and [AI-S7a](AI-CONTROLLABILITY-2026-12-31.md).
+Publish the manifest before AI-S7b generates the discovery documents.
 
 **Owning files:**
+
 - [`finstack-quant/src/schema.rs`](../../../finstack-quant/src/schema.rs)
 - [`scripts/checks/`](../../../scripts/checks/) *(new presentation-contract
   checker)*
@@ -546,8 +554,8 @@ Cross-cutting rules for every slice:
 1. **Workspace Operation Manifest.** Add schema-backed `OperationDescriptor`
    exposed via `schema.operations(domain?)` and `schema.operation(id)` across
    Rust, Python, and WASM — the single operation catalog consumed by external
-   UI libraries, AI agents, and `docs-site/gen/build_llms.py` (`S7`), while
-   `schema.capabilities()` (`S7`) remains the compact (<2 KB) top-level entry
+   UI libraries, AI agents, and `docs-site/gen/build_llms.py` (`S7b`), while
+   `schema.capabilities()` (`S7a`) remains the compact (<2 KB) top-level entry
    pointer. Link each public operation to:
    - `id`, `domain`, `summary`, and triplet names (`rust`, `python`, `wasm`).
    - `input_specs` (schema selectors), `data_slots` (`DataSlotSpec`s),
@@ -556,9 +564,10 @@ Cross-cutting rules for every slice:
      `marketContext.inventory`).
    - `output_schema`, `table_exports`, and `chart_views`.
 2. **CI contract gates in `scripts/checks/`.** Enforce:
-   - `"form"` views contain no raw Rustdoc code fences or ``[`Type`]`` links,
-     emit only allowed `x-finstack-*` keys, and pass
-     [`createWireCodec`](../../../finstack-quant-wasm/codec/codec.mjs) checks.
+   - `"form"` views contain no raw Rustdoc fences or intra-doc links.
+     Check allowed annotation keys and resolve all subform selectors.
+     Run [createWireCodec](../../../finstack-quant-wasm/codec/codec.mjs)
+     on the corresponding bundled validation schemas.
    - `TableEnvelope` examples carry `TableColumnRole` on all columns and valid
      `currency_column` references.
    - `ChartDataset` examples pass encoding column-existence and axis-unit
@@ -577,8 +586,10 @@ Cross-cutting rules for every slice:
 
 ### Exit criteria
 
-- `schema.operations()` covers all 17 domains (plus `backtest`) with valid
-  input/output schema selectors and data-slot shapes.
+- In the full build, `schema.operations()` covers all 17 domains and
+  `backtest` once shipped. In each reduced build, expose only enabled
+  operations. Resolve all schema selectors and data slots and verify the
+  advertised operations through that package's public facade.
 - New CI checks run cleanly inside `mise run all`.
 - Migrated Python `obj.plot` helpers read Rust `ChartDataset` directly and
   match existing visual/data expectations under ADR 0039.

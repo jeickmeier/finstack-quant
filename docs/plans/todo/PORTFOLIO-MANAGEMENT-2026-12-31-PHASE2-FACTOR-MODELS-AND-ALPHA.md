@@ -64,8 +64,12 @@ the existing hierarchical credit calibrator in
    - Optional Menchero–Orr–Wang Monte Carlo / analytic eigenfactor risk
      adjustment (seeded deterministic simulation) to correct small-sample bias
      in minimum-variance directions.
-   - Enforce PSD via Core's
-     [`nearest_correlation`](../../../finstack-quant/core/src/math/linalg/nearest_correlation.rs).
+   - Validate covariance with the shared Core policy used by `PM1.1`.
+     Review any projection separately. If approved, isolate zero-variance
+     factors, scale the positive-variance block to correlation, apply
+     [`nearest_correlation`](../../../finstack-quant/core/src/math/linalg/nearest_correlation.rs)
+     and restore original volatilities. Report the adjustment and verify
+     variances, PSD and rank against fixed external examples.
 3. **Specific variance $D$:**
    EWMA variance of specific residuals $\epsilon_{i,t}$ with optional Bayesian
    shrinkage toward cap-decile/sector cross-sectional mean variance and
@@ -86,6 +90,10 @@ the existing hierarchical credit calibrator in
   - $\epsilon = [+0.010000, -0.010000, 0.000000]$.
 
 ## PM2.2 · Statistical PCA factor risk model & crowding diagnostics (`factor`)
+
+Require `PM2.1` and `PC-G5.1` first. Share the Core decomposition and
+conditioning policy. Qualify repeated eigenvalues by subspace and risk
+outputs using independent references, since individual axes can rotate.
 
 ### Specification
 

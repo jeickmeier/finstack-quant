@@ -35,13 +35,14 @@ plans.
 
 ## Relationship to existing roadmaps
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), these
-phases execute in **Waves 2–3** after
-[CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) and
-[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) (so `econ`
-slices target post-split family crates). **`PM1.1`** (`clarabel` conic kernel)
-is the workspace-wide critical-path unblocker for `PM1.2`–`PM1.4`, `PM3.1`,
-`PM4.4`, `PM4.6` (boxed mode), `BT2`, and `G5.5`.
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) places
+`PM1.1` and `PM1.2` in Wave 2. Agree on cost units, execution timing and
+financing with `BT0`. Release the constrained solver before its consumers
+`PM1.2–PM1.4`, `PM3.1`, `PM4.4`, boxed `PM4.6`, `BT2` and `PC-G5.5`.
+Wave 3 covers `PM1.3–PM1.4` and Phase 2. Require `PC-G5.1` and `PM2.1`
+before `PM2.2`. Use the current owner wherever a crate move stops.
+Wave 4 covers Phase 3 and Phase 4. Deliver simulation before capacity and
+attribution, and pacing before liquidity stress and dynamic rebalancing.
 
 These four phases complement — and do not duplicate — the
 [practitioner credit roadmap (Group 5)](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md)
@@ -56,7 +57,7 @@ extension points align as follows:
 | [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.4`) | `PM4.4`, `PM4.7` | `G5.4` adds `cma_expected_returns` and `macro_quadrant_attribution`. `PM4.4` and `PM4.7` consume CMA inputs for surplus/TPA optimization and macro-factor rebalancing analysis. |
 | [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.5`) | `PM1.1` | `G5.5` adds `AllocationScheme::FractionalKelly`; its box/leverage-constrained QP projection reuses the `clarabel` solver kernel introduced in `PM1.1`. |
 | [`MAUBOUSSIN-2026-12-30-PHASE3-ECON.md`](MAUBOUSSIN-2026-12-30-PHASE3-ECON.md) (`M3.6`) | `PM2.5` | `M3.6` adds historical panel `drawdown_base_rates`; `PM2.5` adds stop-loss/de-risking ladder policy evaluation and sustainable leverage sizing under drawdown ceilings. |
-| [`BACKTESTING-ENGINE-2026-12-31.md`](BACKTESTING-ENGINE-2026-12-31.md) (`BT1`–`BT3`) | `PM1.1`, `PM3.1`–`PM3.3` | `BT1`–`BT3` adds a separate `finstack-quant-backtest` crate for multi-instrument `MarketContext` backtesting (cashflows, rolls, `Decimal` cash ledger, in-loop `ScenarioSpec` stress gates, NautilusTrader seam). `PM3.1` stays strictly return-panel-based; both share cost/financing conventions and `TableEnvelope` schemas, and `BT2` reuses `PM1.1`/`PM1.2` optimizers while feeding `PM3.2`/`PM3.3` analytics. |
+| [Backtesting](BACKTESTING-ENGINE-2026-12-31.md) (`BT0–BT3`) | `PM1.1–PM1.2`, `PM3.1–PM3.3` | BT0 defines eligible events and shared execution assumptions. BT2 reuses the optimizers. PM3.1 uses return panels. PM3.2 needs replay and liquidity inputs, and PM3.3 needs holdings, factor histories and counterfactual weights. |
 
 ## Architectural boundaries and existing launchpads
 
@@ -156,7 +157,8 @@ financial ADR before implementing each slice.
 4. **Dynamic backtest execution, financing and PM behavioral attribution.**
    Confirm point-in-time trade execution lags, spread/impact/borrow/cash
    accrual ordering, corporate-action handling, capacity-curve bracketing, and
-   counterfactual weight baselines for selection/sizing/timing closure.
+   selection/sizing/timing baselines and the proposed contribution-weighted
+   definition of slugging. Agree on the funding rule for a fully invested trade.
 5. **Institutional TPA, unsmoothing, PE pacing, spending and LCR
    conventions.** Confirm Geltner vs. GLM MA($q$) smoothing-weight constraints,
    Takahashi–Alexander bow-factor/contribution schedules, Yale hybrid spending
@@ -210,10 +212,10 @@ financial ADR before implementing each slice.
 | PM2.2 | Statistical PCA risk model & crowding diagnostics (`estimate_statistical_model`, `crowding_diagnostics`) | PM2.1, `G5.1` | `factor` | Rank-1 exact synthetic panel pin ($\lambda_1 = 14.0$, $D = 0$) |
 | PM2.3 | Score-to-alpha conversion & IC decay breadth (`scores_to_alphas`, `signal_decay_study`) | Review gate 3 | `features`, `econ` | $\alpha = \text{vol} \cdot IC \cdot z$ pin and AR(1) effective-breadth pin |
 | PM2.4 | Multivariate signal combining (`pls_regression`, `cca`, `combine_alpha_signals`) | Review gate 3 | `econ` | Recover synthetic latent component and MV-optimal signal weights |
-| PM2.5 | Paleologo sizing, stop-loss analysis & sustainable leverage | Review gate 3 | `portfolio` | Idiosyncratic sizing pin and Brownian drawdown probability pin |
+| PM2.5 | Paleologo sizing, stop-loss analysis & sustainable leverage | Review gate 3, M3.6 | `portfolio` | Idiosyncratic sizing pin and Brownian drawdown probability pin |
 | PM3.1 | Dynamic multi-period strategy simulator (`simulate_strategy`) | PM1.1, PM1.2, Review gate 4 | `portfolio` | 1-period net-of-cost TWRR and implementation shortfall closure pin |
 | PM3.2 | Strategy capacity curve sweep (`capacity_curve`) | PM3.1 | `portfolio` | Square-root impact half-Sharpe and breakeven AUM pins |
-| PM3.3 | PM skill attribution & Effective Number of Bets (`attribute_pm_skill`, `effective_number_of_bets`) | Review gate 4 | `portfolio` | Zero-residual selection/sizing/timing closure, hit/slugging and ENB pins |
+| PM3.3 | PM skill attribution & Effective Number of Bets (`attribute_pm_skill`, `effective_number_of_bets`) | PM3.1, Review gate 4 | `portfolio` | Zero-residual selection/sizing/timing closure, hit/slugging and ENB pins |
 | PM4.1 | Illiquid/appraisal return unsmoothing (`unsmooth_returns`) | Review gate 5 | `econ` | Geltner AR(1) recovery and $\sqrt{3}$ volatility-inflation pins |
 | PM4.2 | PE commitment pacing & J-curve engine (`pace_commitments`) | Review gate 5 | `portfolio` | Takahashi–Alexander Year-1 call/unfunded/distribution/NAV pin |
 | PM4.3 | Endowment spending rules & corpus simulation (`simulate_spending`) | Review gate 5 | `portfolio` | Yale hybrid Year-1 spending pin and seeded real-corpus quantiles |

@@ -243,7 +243,7 @@ the boundary. Require C7 draw coupling for simulation-based probabilities.
 
 ### C7 · Structured credit and stochastic valuation
 
-**Depends on A3, C3 and C4.** Begin with a deterministic tranche value
+**Depends on A3, C3, C4 and qualified underlying valuation engines.** Begin with a deterministic tranche value
 using the [existing pricer](../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs).
 Keep deal and waterfall rules fixed. Group primitive default, recovery,
 prepayment, reinvestment and dependence assumptions. Recompute endogenous

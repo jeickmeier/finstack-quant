@@ -34,7 +34,7 @@ extension points align as follows:
 | [VALUATIONS-STRUCTURED-CREDIT-02](../../decisions/financial/valuations-structured-credit/02-pool-normalization-and-statistics.md) (#5, #6) | `S0.3`, `S1.5` | Reconciles effective obligor labeling, identified-par fraction and genuine pari-passu loss bands |
 | [VALUATIONS-STRUCTURED-CREDIT-12](../../decisions/financial/valuations-structured-credit/12-coverage-and-cures.md) (#3) | `S0.2` | Reconciles lowest-market-value Excess-CCC allocation and single-lowest carrying value without double-haircutting |
 | [VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md) (#1, #4, #6) | `S0.1`, `S2.2` | Reconciles zero-drawn commitments, removal of the 1.0 draw threshold, and intra-period commitment fees inside the waterfall |
-| [SHAPLEY-2026-12-30-CHANGES.md](SHAPLEY-2026-12-30-CHANGES.md) (`C7`) | `S0`–`S4` | Downstream consumer: `C7` (stochastic/structured-credit Shapley attribution in `pricing_methods.rs` with CRN) runs in Wave 4 after this roadmap stabilizes |
+| [SHAPLEY-2026-12-30-CHANGES.md](SHAPLEY-2026-12-30-CHANGES.md) (`C7`) | `S0`–`S4` | Downstream consumer: `C7` (stochastic/structured-credit Shapley attribution in `pricing_methods.rs` with CRN) runs in Wave 5 after the relevant engines qualify |
 
 ## Strict non-proprietary methodology policy
 
@@ -128,7 +128,7 @@ Existing structured-credit launchpads:
 
 ## Review order
 
-Review one methodology group at a time and record accepted choices in the
+Review one methodology choice at a time and record accepted choices in the
 owning financial ADR before implementing each slice.
 
 1. **Immediate reconciliations (`S0`).** Confirm commitment-fee payer default
@@ -142,7 +142,7 @@ owning financial ADR before implementing each slice.
 3. **Private structures and regulatory capital (`S2`).** Confirm NAV pacing
    conventions, LTV sweep and margin-call cure ordering, warehouse A/B and
    MTM/VAE exclusion priority, whole-loan behavioral and forward-flow vintage
-   clocks, bespoke SRT SES rules, and BCBS CRE40–CRE44 parameter defaults.
+   clocks, bespoke SRT SES rules, and versioned Basel eligibility, seniority and risk-weight floors.
 4. **Multi-currency, hedges and asset-class depth (`S3`).** Confirm `DealHedge`
    upfront/periodic settlement priority, FX haircut policies, CQT
    maintain-or-improve checks, endogenous OAS call rules, CMBS A/B/rake
@@ -193,11 +193,11 @@ owning financial ADR before implementing each slice.
 ## Delivery sequence
 
 > **Wave sequencing** ([master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)):
-> **`S2.5`** (`margin`) is independent of `S0`–`S4` and runs in **Wave 1**.
-> **`S4.2`** sits on the critical path ahead of `S3.2`, `S4.1`, and `S4.3` (and
-> shares `metrics/scenario.rs` with `G4.2`), so pull it forward into **Wave 2**
-> right after `S0`. Keep the waterfall core (`spec.rs`, `execute.rs`,
-> `evaluator.rs`, `simulation_engine/*`) on one serialized lane.
+> Prioritize S0 in Wave 0 under Gate 1. Deliver S4.2 after S0 in Wave 2
+> before PC-G4.2, S3.2, S4.1 and S4.3. Review the regulatory part of Gate 3
+> separately for S2.5 in Wave 2. Deliver S1 in Wave 3. Serialize waterfall
+> edits before the remaining private, asset-class and trading work in Wave 4.
+> Each slice requires its own accepted methodology and wire review.
 
 | Slice | Scope | Depends on | Owning crate(s) | Release evidence |
 | --- | --- | --- | --- | --- |
@@ -220,9 +220,9 @@ owning financial ADR before implementing each slice.
 | `S3.3` | `PropertyBalloonModel`, umbrella `RealEstateAsset` bridge, `SplitLoanSpec`/rakes, `Defeasance` | Review gate 4 | `valuations/structured-credit`, `valuations` | `42.0M` max refi, `18.0M` shortfall, `5.0%` severity pin |
 | `S3.4` | `YsoaSpec`, `ReserveTarget::TriggerStepped`, time-varying `CardPortfolioSpec` curves | `S1.2`, `S1.3`, Review gate 4 | `valuations/structured-credit` | YSOA `833.036668` / adjusted pool `9,166.963332` pin |
 | `S4.1` | `size_capital_structure` top-down sizing and arbitrage optimizer | `S1.5`, `S4.2`, Review gate 5 | `valuations/structured-credit` | All constraints met on final sized deal |
-| `S4.2` | Parallel single-pass `deal_scenario_matrix`, parallel `tranche_oas`, spread-to-price, I/G-spread | Review gate 5 | `valuations/structured-credit` | `parallel ≡ serial` and `99.44963867` bullet pin |
+| `S4.2` | Parallel single-pass `deal_scenario_matrix`, parallel `tranche_oas`, spread-to-price, I/G-spread | S0, Review gate 5 | `valuations/structured-credit` | `parallel ≡ serial` and `99.44963867` bullet pin |
 | `S4.3` | Generalized `tranche_breakeven` (axes, target events, non-monotone guard) | `S4.2` | `valuations/structured-credit` | Curve-multiplier and interest-shortfall pins |
-| `S4.4` | Shared-deal portfolio cache, cross-book look-through JTD, `BasisDv01` curve-pair shock | Review gate 5 | `portfolio`, `valuations/core`, `valuations/structured-credit` | Single-pass cache hit and `3.5M` loss JTD attribution |
+| `S4.4` | Shared-deal portfolio cache, cross-book look-through JTD, `BasisDv01` curve-pair shock | Review gate 5 | `portfolio`, `valuations/core`, `valuations/structured-credit` | Single-pass cache hit, collateral loss and independently pinned tranche and portfolio PV changes |
 | `S4.5` | `TrusteeSnapshot` reconciliation and `AssetPool::from_table` / `to_table` Arrow tape I/O | Review gate 5 | `valuations/structured-credit` | Exact round-trip and factor/OC variance check |
 
 ## Common acceptance criteria for every public slice

@@ -132,9 +132,10 @@ Composes over
 
 ### `econ::brier_decomposition(&BrierDecompositionSpec)`
 
-Exact Murphy (1973) decomposition over explicit probability bins (or unique
-forecast levels), reusable on the mature scored sample of
-[`evaluate_events`](../../../finstack-quant/econ/src/evaluation/events.rs):
+Preserve the raw score on the mature sample from
+[evaluate_events](../../../finstack-quant/econ/src/evaluation/events.rs#L402).
+Use the three Murphy components below when grouping by distinct issued
+probabilities. For arbitrary bins let `f_k` denote the bin mean forecast.
 
 $$
 \text{Brier} =
@@ -143,9 +144,16 @@ $$
 \underbrace{\bar{o}(1-\bar{o})}_{\text{Uncertainty}}.
 $$
 
-Also report Expected Calibration Error (ECE), Brier Skill Score
-`1 - Brier / Uncertainty` (absent when `Uncertainty == 0`), numerical
-residual and per-bin reliability-diagram rows (`to_table()`).
+For mixed probabilities the expression above scores the bin means.
+Return that grouped score separately. Recover raw Brier by adding the
+count-weighted within-bin population variance of forecasts and subtracting
+twice the count-weighted within-bin population covariance of forecasts
+and outcomes. Use `n_k/N` weights and omit empty bins. Report both terms
+separately from the numerical residual. See
+[Stephenson et al. (2008)](https://journals.ametsoc.org/doi/10.1175/2007WAF2006116.1).
+
+Report ECE, raw-score skill `1 - raw_brier / uncertainty` (unavailable
+at zero uncertainty), the bin edges, boundary convention and diagram rows.
 
 ### `econ::bin_decomposition(&BinDecompositionSpec)`
 
@@ -168,11 +176,18 @@ $$
 \underbrace{\frac{1}{M}\sum_{i=1}^M (f_{i,t} - \bar{f}_t)^2}_{\text{Prediction diversity}}.
 $$
 
+With unequal weights use the same normalized nonnegative weights for the
+mean and both second moments. Reject zero total weight and misaligned IDs.
+
 ### Worked reference pins
 
 - Murphy Brier: `p = [0.2, 0.2, 0.8, 0.8]`, `y = [0, 1, 1, 1]` gives
   `brier = 0.19`, `reliability = 0.065`, `resolution = 0.0625`,
   `uncertainty = 0.1875`, residual `0.0`.
+- Mixed bin with `p = [0.2, 0.8]` and `y = [0, 1]` gives raw Brier
+  `0.04`, grouped Brier `0.25`, variance `0.09` and covariance `0.15`.
+  Check the returned reconciliation against zero and verify that changing
+  diagnostic bins preserves the raw score.
 - Diversity Prediction: `y = 10`, `f = [8, 11, 14]` gives `mean = 11`,
   `collective_mse = 1.0`, `avg_individual_mse = 7.0`, `diversity = 6.0`,
   residual `0.0`.

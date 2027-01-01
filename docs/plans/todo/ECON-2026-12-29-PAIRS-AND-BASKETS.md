@@ -4,11 +4,11 @@
 [Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
 [Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md)
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), these
-items run in **Wave 4** (Lane 4D) after
-[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md)
-(`econ/markets`) and Wave 3 updates to `portfolio/src/allocation/engine.rs`
-(`G5.1`/`G5.5`).
+In [Wave 4](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), deliver 1
+before 2 after PC-G5.1 and PC-G5.5. Review 3 independently under its
+stopping policy. Use the selected Econ owner and review optional items
+4–6 in Wave 5. Signals produce targets and diagnostics. Execution and
+realized fills belong to the [backtest](BACKTESTING-ENGINE-2026-12-31.md).
 
 These six items are proposals. Review each open financial choice before
 implementation. The first three address portfolio construction and decision

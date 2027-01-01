@@ -45,26 +45,24 @@ is approved and implemented.
 
 ## Delivery order and architectural rules
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), **S1–S3**
-run in **Wave 1** after
-[CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) (targeting
-final `core/base`, `core/schema`, and `core/market-data` paths) to unblock
-[AI-SKILLS-2026-12-31.md](AI-SKILLS-2026-12-31.md) `E2`/`K1`/`K2`. **S4**
-(`econ` named metrics) follows
-[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md); **S5–S6** run
-in **Wave 3** alongside stabilizing domain results; **S7** may start after
-`S1` + `S3` with a final refresh in **Wave 5** once new domains (including
-`backtest`) land.
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md),
+Wave 1 pairs S1 with [UI-U1b](UI-CONTRACT-LAYER-2026-12-31.md) after the
+schema ownership decision. S3 uses S2 and UI-U1a. Deliver S7a before the
+[skills evaluation](AI-SKILLS-2026-12-31.md) in Wave 2. Implement S4 on
+the retained Econ owners and S5 in Wave 2. Deliver S6 with stable results in
+Wave 3. Generate S7b after UI-U6 in Wave 5. Use the actual Core paths
+selected by the [pilot](CORE-CRATE-SPLIT-2026-12-31.md).
 
 | Slice | Owning crates | Depends on | Primary deliverable |
 | --- | --- | --- | --- |
-| **S1** | `core`, umbrella (`finstack-quant`), bindings | — | `schema.example`/`examples`, `"skeleton"` profile with `prune_tags`, `schema.search`, `envelope_marker`, union pointer narrowing |
+| **S1** | `core`, umbrella (`finstack-quant`), bindings | Schema owner and UI-U1b codec checks | `schema.example`/`examples`, `"skeleton"` profile with `prune_tags`, `schema.search`, `envelope_marker`, union pointer narrowing |
 | **S2** | `core`, `valuations`, bindings | — | Canonical `ErrorDetails` + structured `code`/`details` on Python & WASM errors + expanded fuzzy suggestions |
-| **S3** | `valuations/core`, `valuations`, `portfolio`, `scenarios`, bindings | S2 | `ParsedInstrument` metadata/deps, `DependencyAudit`, `Portfolio` deps, one-shot `preflight_*` entry points |
+| **S3** | `valuations/core`, `valuations`, `portfolio`, `scenarios`, bindings | S2, UI-U1a | `ParsedInstrument` metadata/deps, `DependencyAudit`, `Portfolio` deps, one-shot `preflight_*` entry points |
 | **S4** | `valuations`, `econ`, bindings | — | `RiskLadderSpec` / `risk_ladder_from_spec` and `NamedMetric` declarative variants for `metric_test` / `joint_metric_test` |
 | **S5** | `core`, `models`, `valuations/core`, `valuations`, `calibration`, `portfolio`, `scenarios`, bindings | S2 | Serializable `ExecutionBudget` with preflight work checks and cooperative abort-only limits |
 | **S6** | `core`, `cashflows`, `valuations/core`, `calibration`, `statements`, `scenarios`, `portfolio`, bindings | S5 (optional receipt field) | Compact `.summary()` views and uniform `ExecutionReceipt` built on `content_hash` |
-| **S7** | umbrella (`finstack-quant`), `docs-site` | S1, S3 | Engine-side `schema.conventions()` / `schema.capabilities()` and docs-site `llms.txt` generator |
+| **S7a** | umbrella (`finstack-quant`) and bindings | S1, S3 | Live `schema.conventions()` and `schema.capabilities()` |
+| **S7b** | `docs-site` | S7a, UI-U6, ST-R5 | Generated `llms.txt` and per-domain reference pages |
 
 Cross-cutting rules for every slice:
 
@@ -88,9 +86,10 @@ Cross-cutting rules for every slice:
 
 ## S1 · Low-token schema views, example extraction, search, envelope markers, and pointer narrowing
 
-**Depends on:** none.
+**Depends on** the schema ownership decision and UI-U1b codec checks. Deliver the shared visitor once with U1b.
 
 **Owning files:**
+
 - [finstack-quant/core/src/schema/compact.rs](../../../finstack-quant/core/src/schema/compact.rs)
 - [finstack-quant/core/src/schema/registry.rs](../../../finstack-quant/core/src/schema/registry.rs)
 - [finstack-quant/core/src/schema/validator.rs](../../../finstack-quant/core/src/schema/validator.rs)
@@ -164,8 +163,8 @@ Cross-cutting rules for every slice:
 
 ### Design invariants and pitfalls
 
-- Never alter canonical or bundled schemas; `"skeleton"` is strictly an
-  authoring view alongside `"compact"`.
+- Keep canonical validation behavior intact. Project `"skeleton"` from
+  the canonical source without mutating it. U1b owns semantic annotations.
 - Keep all `schema_index_row` enrichment derived from the rendered Rust schema
   so no second metadata list can drift.
 - Reject blank/oversized search queries cleanly and ensure `example()` fails
@@ -192,6 +191,7 @@ Cross-cutting rules for every slice:
 **Depends on:** none.
 
 **Owning files:**
+
 - [finstack-quant/core/src/error/types.rs](../../../finstack-quant/core/src/error/types.rs)
 - [finstack-quant/core/src/error/inputs.rs](../../../finstack-quant/core/src/error/inputs.rs)
 - [finstack-quant/core/src/error/suggestions.rs](../../../finstack-quant/core/src/error/suggestions.rs)
@@ -296,9 +296,10 @@ pub struct ErrorDetails {
 
 ## S3 · One-shot preflight and market-dependency audits
 
-**Depends on:** S2 (for structured error codes and fuzzy suggestions).
+**Depends on** S2 and UI-U1a for diagnostics and factor inventory.
 
 **Owning files:**
+
 - [finstack-quant/valuations/core/src/instruments/dependencies.rs](../../../finstack-quant/valuations/core/src/instruments/dependencies.rs)
 - [finstack-quant/valuations/src/pricer/json/dispatch.rs](../../../finstack-quant/valuations/src/pricer/json/dispatch.rs)
 - [finstack-quant/valuations/src/pricer/catalog.rs](../../../finstack-quant/valuations/src/pricer/catalog.rs)
@@ -344,9 +345,8 @@ pub struct ErrorDetails {
    ```
 
    Reuse `core/base::MarketFactorCategory` from
-   [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1` (built on
-   the same Lane `1C`) instead of defining a second category enum, and pair
-   this audit with `MarketContext::inventory()` (`U1`) for read-only listing
+   [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1a` and
+   pair this audit with `MarketContext::inventory()` for read-only listing
    of loaded factors. Expose `check_market_dependencies(deps, market, as_of) -> DependencyAudit`
    returning **every** missing dependency in deterministic order with category-
    scoped fuzzy suggestions from `MarketContext`.
@@ -395,6 +395,7 @@ pub struct ErrorDetails {
 **Depends on:** none.
 
 **Owning files:**
+
 - [finstack-quant/valuations/src/pricer/ladder.rs](../../../finstack-quant/valuations/src/pricer/ladder.rs)
 - [finstack-quant/econ/src/series/metric.rs](../../../finstack-quant/econ/src/series/metric.rs)
 - [finstack-quant/econ/src/joint.rs](../../../finstack-quant/econ/src/joint.rs)
@@ -455,6 +456,7 @@ pub struct ErrorDetails {
 **Depends on:** S2 (for structured `execution_budget_exceeded` payloads).
 
 **Owning files:**
+
 - [finstack-quant/core/src/math/limits.rs](../../../finstack-quant/core/src/math/limits.rs)
 - [finstack-quant/core/src/schema/validator.rs](../../../finstack-quant/core/src/schema/validator.rs)
 - [finstack-quant/valuations/core/src/instruments/traits/pricing_options.rs](../../../finstack-quant/valuations/core/src/instruments/traits/pricing_options.rs)
@@ -483,6 +485,11 @@ pub struct ExecutionBudget {
     pub max_wall_ms: Option<u64>,
 }
 ```
+
+Core owns deterministic work accounting shared with scenario grids,
+backtests and Shapley evaluation. Charge nested work against the same
+request limit. Record estimates and actual work separately. Wall-clock
+interruptions are environment-dependent and cannot certify replay.
 
 1. **Preflight before allocation.** Check `max_mc_paths`, `max_grid_nodes`,
    `max_reprice_evals`, and `max_workspace_bytes` (always clamped to
@@ -531,6 +538,7 @@ pub struct ExecutionBudget {
 **Depends on:** optional alignment with S5 (`ExecutionBudget` metadata).
 
 **Owning files:**
+
 - [finstack-quant/core/src/canonical/digest.rs](../../../finstack-quant/core/src/canonical/digest.rs)
 - [finstack-quant/valuations/core/src/results/valuation_result.rs](../../../finstack-quant/valuations/core/src/results/valuation_result.rs)
 - [finstack-quant/valuations/core/src/results/provenance.rs](../../../finstack-quant/valuations/core/src/results/provenance.rs)
@@ -596,9 +604,13 @@ pub struct ExecutionBudget {
 
 ## S7 · Self-describing capability metadata and generated `llms.txt` docs
 
-**Depends on:** S1 (`envelope_marker`, `schema.search`), S3 (preflight APIs).
+**S7a** follows S1 and S3. Report only operations available in the built
+profile. **S7b** follows [UI-U6](UI-CONTRACT-LAYER-2026-12-31.md) and
+[ST-R5](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md).
+The operation manifest consumes S7a and supplies S7b.
 
 **Owning files:**
+
 - [finstack-quant/src/schema.rs](../../../finstack-quant/src/schema.rs)
   (engine-only metadata; zero `docs-site` references)
 - `docs-site/gen/` (new generator script, e.g., `build_llms.py`, wired into
@@ -614,8 +626,9 @@ pub struct ExecutionBudget {
    - Canonical wire conventions: ISO-8601 `YYYY-MM-DD` dates, exact string
      decimals, decimal rates vs bp vs percent indicators, snake_case tags,
      `deny_unknown_fields`, and the three envelope markers.
-   - Names of discovery and preflight entry points (`schema.search`,
-     `schema.example`, `schema.get(..., "skeleton")`, `schema.operations`,
+   - Names of available discovery and preflight entry points (include
+     `schema.operations` only once U6 ships, along with `schema.search`,
+     `schema.example`, `schema.get(..., "skeleton")`,
      `MarketContext.inventory`, `listModelsGrouped`, `metricsForInstrument`,
      `metricMetadata`, `preflight_*`).
 2. **Generated `llms.txt` corpus in `docs-site`.** Reading strictly from

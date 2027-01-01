@@ -45,25 +45,30 @@ P(L \cap H) = W \cdot P(H) + (1 - W) \cdot P(L) \cdot P(H),
 $$
 
 $$
-P(L \cap H \mid S) = (1 - S) \cdot P(L) + S \cdot P(L \cap H),
+p_{\mathrm{supported}} = (1 - S) P(L) + S P(L \cap H),
 $$
 
 where:
 
-- `P(L)` is the supported entity's standalone failure probability (or
-  relative-risk value on a caller-supplied scale);
-- `P(H)` is the supporter's standalone failure probability (`P(H) <= P(L)` or
-  explicitly checked — reject inverted support where `P(H) > P(L)` unless the
-  caller opts into symmetric joint risk);
+- `P(L)` and `P(H)` are calibrated standalone failure probabilities
+  in [0, 1] for the supported entity and supporter. Require the same
+  horizon, default definition, observation cutoff and calibration basis.
+  Reject inverted support (`P(H) > P(L)`) for this ordered formulation.
+  A separate symmetric model would require its own approval.
 - `W` in `[0, 1]` is the default-dependence weight (`0` independent, `1`
-  perfectly dependent);
-- `S` in `[0, 1]` is the probability of timely support.
+  nested default events);
+- `S` in [0, 1] is the proposed timely-support mixture weight. The output
+  is the supported entity's failure probability. Report the joint event
+  separately. No support must reproduce the standalone PD and full support
+  the joint PD. Reject uncalibrated scores, ranks and relative-risk indices
+  as probability inputs.
 
 Accept scalar or `[low, mid, high]` range inputs for `W` and `S` so callers get
 `min_uplift_notches`, `mid_uplift_notches` and `max_uplift_notches`. Map
-continuous joint probabilities onto a caller-supplied ordered relative-risk
-scale using **geometric-mean thresholds** `sqrt(r_k * r_{k+1})` between
-adjacent notches (zero embedded agency risk weights). Support sequential
+continuous supported PDs onto an ordered rating scale only through
+caller-supplied, strictly increasing positive PD anchors at that horizon.
+Use proposed geometric thresholds `sqrt(p_k * p_{k+1})`, with an approved
+tie rule. If anchors are absent, return PDs without notches. Support sequential
 chaining (standalone -> affiliate support -> government support) with explicit
 audit rows in `JdaSupportReport::to_table()`.
 
@@ -71,8 +76,8 @@ audit rows in `JdaSupportReport::to_table()`.
 
 - `P(L) = 0.01`, `P(H) = 0.001`, `W = 0.5`, `S = 0.6`:
   - `P(L ∩ H) = 0.5 * 0.001 + 0.5 * 0.01 * 0.001 = 0.0005050000`
-  - `P(L ∩ H | S) = 0.4 * 0.01 + 0.6 * 0.000505 = 0.0043030000`
-- Geometric-mean threshold between adjacent relative-risk anchors `0.001` and
+  - `supported_pd = 0.4 * 0.01 + 0.6 * 0.000505 = 0.0043030000`
+- Geometric-mean threshold between adjacent PD anchors `0.001` and
   `0.005`: `sqrt(0.001 * 0.005) = 0.0022360680`.
 
 ## G3.2 · Generic Liability-Waterfall / Loss-Given-Failure (LGF) and hybrid notching

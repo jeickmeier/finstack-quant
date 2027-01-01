@@ -66,9 +66,13 @@ New module under `finstack-quant/portfolio/src/optimization/conic/`:
      Lower into Clarabel using auxiliary factor-exposure variables
      $f = B^\top (h - h_b)$ so the quadratic objective matrix $P$ is
      block-diagonal $(\lambda D, \lambda F)$ rather than dense $N \times N$.
-     Per-iteration factorization cost drops from $O(N^3)$ to $O(N K^2 + K^3)$
-     for large equity and stat-arb universes ($N \approx 500\text{–}5{,}000$,
-     $K \approx 10\text{–}100$).
+     Benchmark dense and factor forms with identical constraints, tolerances
+     and hardware. Record dimensions, nonzeros, peak memory, setup time,
+     solve time and iterations before making a scaling claim.
+   - Proposed PSD policy for both forms. Use a rank-revealing square root
+     for singular inputs, retaining the null space. Agree on a scale-aware
+     rank tolerance. Reject material negative eigenvalues and report rank
+     and numerical adjustments. Never add silent jitter or repair inputs.
 2. **Objective (`QuadraticObjective`):**
    - `MaxUtility { risk_aversion: f64 }` — maximize
      $\alpha^\top h - \frac{\lambda}{2} (h - h_b)^\top \Sigma (h - h_b) - \text{TC}(h - h_0)$.
@@ -86,14 +90,17 @@ New module under `finstack-quant/portfolio/src/optimization/conic/`:
      factor/sector/beta neutrality when $l_{f,k} = u_{f,k} = 0$).
    - Linear group/custom constraints $a^\top h \lesseqgtr b$.
    - Ex-ante volatility / tracking-error SOCP cap:
-     $\|L^\top (h - h_b)\|_2 \le \sigma_{\max}$ (Cholesky or block-diagonal
+     $\|L^\top (h - h_b)\|_2 \le \sigma_{\max}$ (PSD square root or
      factor-space SOCP norm constraint $\| [D^{1/2}(h-h_b); L_F^\top f] \|_2 \le \sigma_{\max}$).
    - Turnover cap: $\sum_i |h_i - h_{0,i}| \le \tau_{\max}$.
    - ADV participation cap: $|h_i - h_{0,i}| \cdot V \le \kappa_i \cdot \text{ADV}_i$.
 4. **Result & verification (`QuadraticOptimizationResult`):**
-   - Strictly verify primal/dual feasibility tolerances and constraint slacks
-     after Clarabel returns (rejecting `PrimalInfeasible`, `DualInfeasible`, or
-     `InsufficientProgress` without emitting silently clipped weights).
+   - Proposed acceptance rule. Require `Solved` and verify unscaled primal
+     and dual residuals, cone feasibility, slacks, complementarity and
+     objective gap in production against predeclared absolute and relative
+     tolerances. Return diagnostics without usable weights for all other
+     statuses or failed checks. For nonunique solutions qualify feasibility
+     and objective, reserving weight comparisons for unique optima.
    - Report optimal weights $h^*$, trades $\Delta h = h^* - h_0$, active
      factor exposures $f^*$, total/factor/specific ex-ante variance and
      volatility, expected alpha, estimated TC, leverage/turnover diagnostics,
@@ -109,6 +116,16 @@ New module under `finstack-quant/portfolio/src/optimization/conic/`:
   - $h^* = [0.8333333333, -0.0416666667]$
   - $f^* = 0.7916666667$
   - $\sigma_p^2 = 0.0320833333$, $\sigma_p = 0.1791182105$.
+- **Binding constraint.** Minimize variance with diagonal entries 0.01
+  and 0.04, zero covariance, no benchmark exposure or costs, long-only,
+  fully invested, first weight capped at 0.60. The unconstrained budget
+  optimum exceeds the cap. The constrained weights are [0.60, 0.40],
+  the first upper slack is zero and variance is 0.0100.
+- Freeze independent solver results or analytic certificates for this case,
+  a binding volatility cone, rank-one risk with zero specific variance,
+  inconsistent bounds and an indefinite matrix. Include dense and factor
+  representations and a failed convergence case. Tests consume fixed
+  references and production diagnostics only.
 
 ## PM1.2 · Transaction-cost-aware & multi-period optimization (`optimize_multi_period`)
 
@@ -123,14 +140,19 @@ New module under `finstack-quant/portfolio/src/optimization/conic/`:
    with $s = 1$). Directly accepts parameters exported from
    [`AlmgrenChrissModel`](../../../finstack-quant/models/src/liquidity/almgren_chriss.rs)
    plus portfolio AUM $V$ and ADV normalization.
+   Use `models::liquidity` for cost conventions shared with `PM3.1` and
+   `BT0`. Document participation, horizon, notional and currency scaling
+   for each supported term. Reconcile optimizer estimates and realized
+   costs against the same independent trade example. Identify omitted
+   permanent impact or financing explicitly.
 2. **Multi-period horizon problem ($t = 1, \dots, T$):**
    Jointly optimize trade path $\{h_1, \dots, h_T\}$ maximizing discounted
    expected alpha minus risk penalty minus trading costs:
    $$\sum_{t=1}^{T} \beta^{t-1} \left[ \alpha_t^\top h_t - \frac{\lambda}{2} (h_t - h_{b,t})^\top \Sigma_t (h_t - h_{b,t}) - \text{TC}(h_t - h_{t-1}) \right],$$
    where $\alpha_t$ may be supplied explicitly or generated from initial alphas
    via per-signal exponential decay rates $\phi_k \in [0, 1]$ (Grinold–Kahn
-   Ch. 13/16, Isichenko Ch. 6). Execute $h_1^*$ immediately; emit full
-   planned trajectory $\{h_t^*\}$ for diagnostics.
+   Ch. 13/16, Isichenko Ch. 6). Return $h_1^*$ as the first target subject
+   to the caller's execution lag. Emit the full planned trajectory $\{h_t^*\}$ for diagnostics.
 3. **Gârleanu–Pedersen steady-state diagnostic:**
    For unconstrained quadratic-TC problems, also compute the closed-form
    infinite-horizon discrete Riccati value matrix $V$, trade-rate matrix

@@ -76,6 +76,10 @@ and
 ### Specification
 
 1. **`deal_scenario_matrix(deal, tranche_ids, market, as_of, grid: &TradingScenarioGrid)`:**
+   - Share the bounded ordered executor with
+     [PC-G4.2](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md).
+     Keep trading and rating measures separate. Apply the request work
+     budget before allocation and benchmark time and memory by grid size.
    - **Single-pass per cell:** Simulate each scenario cell once and extract
      metrics for every requested tranche simultaneously.
    - **Deterministic Rayon parallelism:** Gate parallel iteration with
@@ -166,12 +170,27 @@ lacks collateral-vs-liability index basis risk (e.g., 1M vs. 3M SOFR).
 
 ### Worked reference pin
 
-Deal holds `USD 5M` par of `OBLIGOR-X` inside a `USD 100M` pool (`5%` share).
-Instantaneous default at `30%` recovery creates `5M × (1 - 0.30) = USD 3.50M`
-net collateral loss. A portfolio holding `100%` of Equity and `50%` of Class B
-reports `book_jtd("OBLIGOR-X", 0.30)` equal to
-`1.0 × (PV_eq_shock - PV_eq_base) + 0.5 × (PV_b_shock - PV_b_base)` from one
-shocked simulation of the deal.
+The existing `USD 5M` exposure with 30% recovery establishes a
+`USD 3.50M` collateral loss only. Freeze a separate, independently
+reproducible case for `book_jtd` before implementing the cache.
+
+Proposed arithmetic control in USD millions, subject to terminal settlement
+approval. Use a single remaining payment, zero discount rate, immediate
+recovery, no coupons, fees or other losses, and a pool of 100 with senior
+debt of 90, Class B of 8 and residual equity of 2. Apply losses to equity
+first and then B. Independently fixed terminal cash amounts equal PV here.
+
+| Claim | Holding | Base claim PV | Default claim PV | Held PV change |
+| --- | ---: | ---: | ---: | ---: |
+| Equity | 100% | 2.00 | 0.00 | −2.00 |
+| Class B | 50% | 8.00 | 6.50 | −0.75 |
+
+The held portfolio moves from 6.00 to 3.25, a signed JTD of −2.75.
+Confirm these terms can be represented by a validated production deal.
+Require a separate discounted, multi-period external case before release.
+Assert returned base, shock, allocation and total fields directly. Verify
+one simulation per distinct state and invalidate on changed deal, market,
+cutoff, shock, model or randomness settings.
 
 ## S4.5 · Trustee-report snapshot reconciliation and loan-tape I/O
 

@@ -155,8 +155,9 @@ income pricers.
    - `return_on_net_operating_assets` (`rnoa = oi_after_tax / noa`)
    - `net_borrowing_cost` (`nbc = nfe_after_tax / nfo`, unavailable when `nfo == 0`)
    - `financial_leverage_penman` (`flev = nfo / (noa - nfo)`, unavailable when CSE `<= 0`)
-   Enforce the exact identity in tests:
-   `roe == rnoa + flev * (rnoa - nbc)`.
+   Report the production reconciliation residual for
+   `roe = rnoa + flev * (rnoa - nbc)` when defined. Compare each returned
+   field to independent fixed references, including unavailable cases.
 2. **`residual_income_valuation(spec)` (Edwards–Bell–Ohlson):**
 
    $$

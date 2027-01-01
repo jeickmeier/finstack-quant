@@ -212,13 +212,15 @@ complete out-of-sample backtest paths.
 1. **`AllocationScheme::FractionalKelly` (`portfolio/src/allocation/engine.rs`):**
    Extend `allocate_weights` (complementing scalar `kelly_risk_fraction` in
    [`aggregation.rs`](../../../finstack-quant/analytics/src/aggregation.rs))
-   with multi-asset fractional Kelly maximizing
-   `mu^T w - 0.5 * w^T Sigma w` scaled by `kelly_fraction` `c` in `(0, 1]`,
-   supporting:
-   - Unconstrained closed form `f* = c * Sigma^-1 * mu`;
-   - Long-only, box-bound and gross/net leverage caps via QP projection;
-   - Optional covariance shrinkage (`ledoit_wolf_shrinkage`) and mean
-     shrinkage (James–Stein) for estimation-error control.
+   `c * mu^T w - 0.5 * w^T Sigma w` for `kelly_fraction` `c` in (0, 1].
+   This proposed convention scales the expected-return term only.
+   - For positive-definite unconstrained covariance the solution is
+     `c * Sigma^-1 * mu`. Solve the system without forming an inverse.
+   - For long-only, box and gross/net bounds solve the scaled objective
+     directly with PM1.1 against the original constraints. Never scale or
+     clip the solved weights. Apply PM1.1 singularity and failure policies.
+   - Report shrinkage settings, active bounds, slacks and solver diagnostics.
+     Review shrinkage and objective conventions independently at Gate 5.
 2. **`pot_gpd_fit` (`econ/src/fit/`) and `evt_tail_risk` (`analytics/src/risk_metrics/tail_risk.rs`):**
    Pairs cleanly with Mauboussin `M3.4` `power_law`:
    - Fit Generalized Pareto Distribution `(xi, beta)` to exceedances `x - u`
@@ -238,6 +240,10 @@ complete out-of-sample backtest paths.
 
 - **Diagonal 2-asset Kelly (`c = 0.5`):** `mu = [0.08, 0.06]`,
   `diag(Sigma) = [0.04, 0.09]` → `f* = [1.000000, 0.333333]`.
+- **Constrained scalar Kelly.** With `mu = 0.08`, variance `0.04`,
+  `c = 0.5` and bounds `[0, 0.75]`, the proposed objective has its maximum
+  at `0.75`. Scaling the capped full-Kelly allocation would produce `0.375`.
+  Compare the returned weight and binding status to fixed references.
 - **GPD VaR & ES:** `u = 0.02`, `p_u = 0.05`, `alpha = 0.99`, `xi = 0.25`,
   `beta = 0.01` → `VaR_0.99 = 0.0398139512`, `ES_0.99 = 0.0597519350`.
 

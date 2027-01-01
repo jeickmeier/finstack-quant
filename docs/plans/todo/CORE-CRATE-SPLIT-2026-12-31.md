@@ -50,7 +50,7 @@ Measured non-test LOC and consumer count across the 25 library crates:
 | `rating_scales` | 782 | 0.7% | 1 / 25 | Retained in `core/base` for future credit-rating / WARF reuse |
 | Shared plumbing | ~16,900 | 15% | — | `types`, `generated`, `wire`, `contract`, `error`, `canonical`, `config`, `table`, `decimal`, `currency`, `validation`, `explain`, `parallel`, `embedded_registry`, `serde_guard` |
 
-### Key architectural decisions settled
+### Proposed ownership
 
 - **Umbrella pattern like `valuations/`.** Keep `finstack-quant-core`
   re-exporting `math`, `market_data`, `cashflow`, and `schema` at unchanged
@@ -65,10 +65,9 @@ Measured non-test LOC and consumer count across the 25 library crates:
 
 ## Target `core/` sub-crate map
 
-Splitting `core` into 6+ micro-crates (`core-dates`, `core-money`, `core-table`,
-etc.) would add orphan-rule friction and manifest overhead without shrinking the
-pricing stack, because 19–25 of 25 crates share `dates`, `money`, `error`, and
-`wire`. Four sub-crates plus a thin umbrella capture nearly all of the win:
+The target is conditional on the pilot. Most consumers share dates,
+money, errors and wire types. Keep those together and measure each
+additional boundary against the simpler layout.
 
 | Package / path | Approx. LOC | Modules owned | Workspace and notable third-party deps |
 | --- | ---: | --- | --- |
@@ -78,17 +77,17 @@ pricing stack, because 19–25 of 25 crates share `dates`, `money`, `error`, and
 | `finstack-quant-core-schema` (`core/schema`) | ~3k | `ValidatorCache`, `bundle`, `compact_schema`, `generator` (`run_schema_generator`, `run_schema_publication`, `build_schema_index`, `sync_generated_files`), and `core::schema::ARTIFACTS` | `core/base`, `core/math`, `core/market-data`, `jsonschema` (**isolates `jsonschema`**) |
 | `finstack-quant-core` (`core` umbrella) | ~2k | `expr` (1,688 LOC) + flat re-exports of all four sub-crates at unchanged `finstack_quant_core::*` paths | All 4 sub-crates |
 
-## Verified internal DAG and code seams
+## Proposed dependency graph and code seams
 
 ```text
 Level 0:  core/base         (~38k LOC: primitives, dates, money, wire, table, rating_scales, schema metadata)
-Level 1:  core/math         (~37k LOC: math/* + BFGS & power-of-two scaling; owns nalgebra, num-*, libm)
+Level 1:  core/math         (~37k LOC: math/* and approved promotions; owns nalgebra, num-*, libm)
 Level 2:  core/market-data  (~32k LOC: market_data/*, cashflow/*, market_data table_exports)
 Level 3:  core/schema       (~3k LOC: ValidatorCache, bundle, compact, generator, ARTIFACTS; owns jsonschema)
 Umbrella: finstack-quant-core (expr + unchanged finstack_quant_core::* re-exports)
 ```
 
-Five verified code seams make this DAG strictly acyclic:
+Verify these boundaries at each extraction.
 
 1. **[`types/rates.rs`](../../../finstack-quant/core/src/types/rates.rs) line 36**
    imports a single constant from `math`: `BASIS_POINTS_PER_UNIT`. Define it in
@@ -102,22 +101,22 @@ Five verified code seams make this DAG strictly acyclic:
 3. **`core/src/wire` is clean in production code.** It does not import
    `market_data` or `jsonschema` outside `#[cfg(test)]` (`wire/tests.rs` uses
    `jsonschema` only for tests).
-4. **[`core/src/table_exports.rs`](../../../finstack-quant/core/src/table_exports.rs)**
-   holds `to_table()` impls on `market_data` types (`context`, `scalars`,
-   `surfaces`, `term_structures`). Those move naturally into `core/market-data`,
-   while `money::fx` and `math::Compounding` impls stay in their owning crates.
-5. **[`core/src/schema/registry.rs`](../../../finstack-quant/core/src/schema/registry.rs)
-   line 274** calls `jsonschema::Uri::parse(self.id)` once for URI syntax
-   validation. Replace that single call with a lightweight zero-dependency URI
-   validator so `SchemaArtifact` metadata stays in `core/base` without
-   `jsonschema`.
+4. Move each inherent method with its type. In
+   [table exports](../../../finstack-quant/core/src/table_exports.rs),
+   `Schedule`, `PeriodPlan`, `FxRateResult` and `FxMatrix` belong in base.
+   `ConvertedMoney` and market-data methods follow their market owners.
+5. [SchemaArtifact::generate](../../../finstack-quant/core/src/schema/registry.rs#L260)
+   builds a validator and checks examples. Metadata validation uses both
+   `validate_relative_path` and `jsonschema::Uri`. Keep metadata and typed
+   render callbacks below validation. The umbrella owns validated rendering
+   until Slice 3. Base must never depend on the validator.
 
 ### Downstream consumer slimming
 
 | Workspace crates | New core dependency | What gets dropped from normal builds |
 | --- | --- | --- |
 | `arrow-interchange` | `core/base` | `math`, `market_data`, `cashflow`, `jsonschema` |
-| `econ` (and future `econ/*`), `analytics`, `features`, `curve_fit`, `covenants` | `core/base` + `core/math` | ~32k LOC of `market_data` + `cashflow`, plus `jsonschema` (retained only on `[[bin]]` schema generators and dev-tests) |
+| `econ` (and future `econ/*`), `analytics`, `features`, `curve_fit`, `covenants` | `core/base` + `core/math` | ~32k LOC of `market_data` + `cashflow`, plus `jsonschema` (validation tooling and dev-tests only) |
 | Pricing, valuations, statements, portfolio, bindings | `finstack-quant-core` umbrella | Unchanged paths; `core/schema` can be dropped from leaf pricing crates later if desired |
 
 ## Shared math promotions from `econ` to `core/math`
@@ -154,15 +153,27 @@ Five verified code seams make this DAG strictly acyclic:
   `exact_period_pairs`, `critical_value`, `require_score_overlap`), which belong
   in `econ/core` per [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md).
 
+## Measurement and stop rule
+
+In Wave 0 record revision, hardware, toolchain, jobs, target, build profile,
+cache state and enabled features. Use at least three matched trials per
+configuration. Record median and range for clean builds, incremental
+market-data, regression and schema edits, peak memory, crates rebuilt,
+`mise run python-build` and the same optimized WASM package (raw and gzip
+bytes). Isolate cold runs. Repeat after each pilot with unrelated changes
+held constant.
+
+Declare the workload that must improve and acceptable regressions before
+measuring. Proceed only for repeatable gains beyond observed noise within
+those limits and unchanged numerical, schema and host behavior. Otherwise
+retain the smaller proven layout. Domain work proceeds on retained owners.
+
 ## Delivery slices
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), Slices 1–4
-run in **Wave 0** alongside
-[ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) Slices 1–3.
-**Slice 5 acts as the Wave 0→1 sync bridge:** execute it right after
-`ECON-2026-12-31-VALIDATION.md` Slice 2 and *before*
-[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) Slice 1 so
-`econ/src/{optimize,scale}.rs` move once directly into `core/math`.
+Pilot Slice 1 in Wave 1. Settle schema ownership before AI and UI work.
+In Wave 2 apply justified Slices 2–4 in order. Evaluate Slice 5 after
+[EV-S2](ECON-2026-12-31-VALIDATION.md) and before moving its consumers
+in the [Econ split](ECON-CRATE-SPLIT-2026-12-31.md). IO is independent.
 
 ### Slice 1 · Extract `core/base` and `core/math`
 
@@ -176,9 +187,16 @@ run in **Wave 0** alongside
   `default-members`) and re-export from
   [`finstack-quant/core/src/lib.rs`](../../../finstack-quant/core/src/lib.rs).
 
-**Done when** `mise run rust-lint-crate` passes for `finstack-quant-core-base`,
-`finstack-quant-core-math`, and `finstack-quant-core`, and
-`mise run slice-gate` passes.
+Move the date and FX table methods with their owners. Keep cross-owner
+tests at the umbrella. Move schema metadata into base in this slice.
+Since an inherent method must live with its type, replace the validated
+`SchemaArtifact::generate()` here with a schema function in the umbrella
+and change all callers together. Check invalid IDs, documents and examples
+before moving on. Build a base/math consumer without market data or
+`jsonschema`.
+
+**Done when** scoped lint and tests pass for base, math, the umbrella and
+the pilot consumer, the slice gate passes and the comparison is recorded.
 
 ### Slice 2 · Extract `core/market-data`
 
@@ -196,19 +214,19 @@ run in **Wave 0** alongside
 
 **Edit and create**
 
-- Keep `SchemaArtifact`, `SchemaKind`, `SerdeSchema`, `JSON_SCHEMA_DIALECT`,
-  `example*`, and `find_schema_artifact` in `core/base`, replacing
-  `jsonschema::Uri::parse` in `registry.rs` with a zero-dependency URI check.
-- Create `finstack-quant/core/schema` (`finstack-quant-core-schema`) owning
-  `ValidatorCache`, `bundle`, `compact_schema`, `generator`, `ARTIFACTS`, and
-  the `jsonschema` dependency.
-- Re-export at `finstack_quant_core::schema`, keeping
-  [`finstack-quant/src/schema.rs`](../../../finstack-quant/src/schema.rs) and
-  `gen_core_schemas` unchanged.
+- Keep `SchemaArtifact` data, `SchemaKind`, `SerdeSchema`, example helpers,
+  `find_schema_artifact` and typed schema construction in base.
+- Move the validated function from Slice 1 with the registry. Keep
+  `ValidatorCache`, `compact::check_source`, path
+  checks, bundling, publication, `ARTIFACTS` and `jsonschema::Uri::parse`
+  in `core/schema`. Ensure all public rendering and publication paths
+  validate IDs, documents and examples.
+- Prove rejection of malformed IDs, invalid paths, authoring views and
+  invalid examples. Compare the canonical corpus before and after.
 
-**Done when** `cargo tree -p finstack-quant-core-base -p finstack-quant-core-math -p finstack-quant-core-market-data`
-shows zero `jsonschema` dependency, `mise run gen-check` is clean, and
-`mise run slice-gate` passes.
+**Done when** `cargo tree -e normal` for base, math and market data shows
+no validator dependency, `mise run gen-check` passes and all registration
+and publication tests still reject invalid documents.
 
 ### Slice 4 · Switch non-market-data workspace crates to lean `core` sub-crates
 
@@ -217,20 +235,23 @@ shows zero `jsonschema` dependency, `mise run gen-check` is clean, and
 - Point `arrow-interchange` at `finstack-quant-core-base`.
 - Point `econ` (or `econ/*`), `analytics`, `features`, `curve_fit`, and
   `covenants` at `finstack-quant-core-base` and `finstack-quant-core-math`
-  (using `finstack-quant-core-schema` only for `[[bin]]` schema generators and
-  dev-tests).
+  (put generators requiring validation in a separate tooling package
+  outside the normal consumer dependency graph).
 - Verify [`scripts/tests/test_build_feature_alignment.py`](../../../scripts/tests/test_build_feature_alignment.py)
   remains green, and confirm editing `core/market-data` no longer recompiles
   `econ`, `analytics`, `features`, `curve_fit`, or `covenants`.
 
-**Done when** `mise run all` passes.
+**Done when** affected consumers pass scoped checks and build isolation is verified.
 
 ### Slice 5 · Promote BFGS and power-of-two scaling from `econ` and update docs
 
 **Edit**
 
-- Move dense unconstrained BFGS (`econ/src/optimize.rs`) to
-  `core/math/src/solver_multi/` and power-of-two scaling (`econ/src/scale.rs`)
+- Promote only reusable inverse-BFGS and power-of-two primitives.
+  [Scaling](../../../finstack-quant/econ/src/scale.rs) calls Econ checks
+  and `map_core_numeric`. Keep estimator-specific checks and error mapping
+  in Econ. Preserve solver limits and failure behavior. Without a second
+  consumer, leave the helpers with their Econ owner.
   to `core/math/src/scaled.rs`; switch `econ` to call the `core/math` APIs.
 - Evaluate B-spline basis deduplication (`econ/src/smooth/spline.rs` vs
   `curve_fit/src/design.rs`) per [D3](#open-decisions).

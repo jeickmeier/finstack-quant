@@ -39,7 +39,7 @@ complementary layers with a strict non-overlapping boundary:
 | Dimension | `portfolio::simulate_strategy` (`PM3.1`) | `finstack-quant-backtest` (`BT1`–`BT3`) |
 | --- | --- | --- |
 | Primary input | Dated asset **return panel** + weight matrix | Dated **`MarketContext`** snapshots + `Instrument`s |
-| Instruments & lifecycle | Abstract asset tickers; no pricing, coupons, or maturities | Full `valuations` universe; contractual cashflows, maturities, expiry, and rolling |
+| Instruments & lifecycle | Abstract asset tickers; no pricing, coupons, or maturities | `BT0`-eligible instruments and supported lifecycle events |
 | Cash ledger | Single-currency return-space accounting | Multi-currency `Decimal` `CashLedger` + explicit `FxSweepPolicy` |
 | Stress tests & margin | Out of scope (return-panel only) | In-loop `ScenarioSpec` stress gates/monitors and `portfolio_margin` |
 | Best fit | Fast alpha research, `PM3.2` AUM capacity sweeps, `PM3.3` PM skill attribution | Multi-asset desk strategies, rates/credit/FX/options books, risk-gated rebalancing, NautilusTrader migration seam |
@@ -49,17 +49,15 @@ complementary layers with a strict non-overlapping boundary:
 - **No scope creep in `PM3.1`**: `portfolio::simulate_strategy` remains
   strictly return-panel-based and never grows `MarketContext`, `Instrument`
   pricing, contractual cashflow schedules, or `ScenarioSpec` evaluation.
-- **Shared cost and financing conventions**: both engines adopt the same
-  decimal definitions for linear half-spread,
-  [`AlmgrenChrissModel`](../../../finstack-quant/models/src/liquidity/almgren_chriss.rs)
-  impact parameters, short-borrow fees, cash yields, and margin financing
-  spreads.
-- **Shared downstream analytics**: `BacktestResult` emits `NavStep`,
-  `FillRecord`, and `TableEnvelope` views compatible with
-  `StrategySimulationResult`, so `analytics::Performance`,
-  [`portfolio::performance::twrr_linked`](../../../finstack-quant/portfolio/src/performance.rs),
-  `PM3.2` (`capacity_curve`), and `PM3.3` (`attribute_pm_skill`) consume
-  outputs from either engine.
+- **Costs.** Share `models::liquidity` with `PM1.2` and `BT0`. Convert
+  basis points once at entry. Pin notional, participation, impact horizon,
+  annual decimal financing rates, accrual bases and rounding. Compare a
+  common fixed trade and financing example across engines.
+- **Results.** Share dated NAV, flows, returns and fills for performance.
+  `PM3.2` also requires replayable decisions or a frozen trade schedule,
+  liquidity inputs and cost assumptions. `PM3.3` needs dated holdings,
+  returns, factor exposures, factor returns and counterfactual baselines.
+  Reject missing inputs and report which replay mode was used.
 - **Optimizer reuse**: `finstack-quant-backtest`'s `Size::Optimize` step
   delegates to `portfolio::optimization` and `PM1.1`/`PM1.2` convex optimizers
   rather than duplicating solver logic.
@@ -75,7 +73,7 @@ New module under `finstack-quant/portfolio/src/simulation/`:
      split/corporate-action adjustment flags, delisting terminal returns, ADV,
      volatility and borrow-rate columns).
    - Initial NAV $V_0 > 0$, optional starting holdings $h_0$, and strict
-     point-in-time trade lag (`execution_lag >= 1` periods by default so signals
+     point-in-time trade lag (`execution_lag >= 1` periods so signals
      at $t$ cannot trade on $t$'s close return).
    - Rebalancing policy (`RebalanceSource`):
      - `TargetWeights`: caller-supplied dated target weight matrix.
@@ -101,13 +99,14 @@ New module under `finstack-quant/portfolio/src/simulation/`:
 
 ### Worked reference pin
 
-- **Single-asset 1-period net-of-cost pin:**
-  $V_0 = 100.0$, initial cash $100\%$, target weight $w = 1.0$, linear cost
-  $c = 0.001$ (10 bps) deducted at trade execution, asset gross return $+5\%$:
-  - Post-trade invested value $= 100.0 \times (1 - 0.001) = 99.900000$
-  - Ending value $V_1 = 99.90 \times 1.05 = 104.895000$
-  - Net TWRR $= 0.048950$
-  - Implementation shortfall $= 0.050000 - 0.048950 = 0.001050$.
+- **Proposed fully funded trade.** The signal is known one period before
+  execution. At execution NAV is 100 in cash. Target 100% invested, permit
+  fractional units and disallow borrowing. Charge 0.001 on executed
+  notional. The asset earns 5% after execution, with no other flows.
+  Under this proposal the trade and its fee exhaust cash. Expected
+  notional is 99.9000999001, fee 0.0999000999, ending NAV 104.8951048951,
+  net TWRR 0.0489510490 and shortfall 0.0010489510. Review the funding
+  convention and freeze independent evidence before using these values.
 
 ## PM3.2 · Strategy capacity curve sweep (`capacity_curve`)
 
@@ -171,7 +170,8 @@ re-solving under ADV caps if configured):
   - Total idiosyncratic return $= 0.070000$
   - Selection $= 0.50(0.10) + 0.50(-0.02) = 0.040000$
   - Sizing $= (0.25)(0.10) + (-0.25)(-0.02) = +0.030000$
-  - Hit rate $= 0.500000$, slugging ratio $= 0.10 / 0.02 = 5.000000$.
+  - Proposed contribution definition for review. Contributions are +0.075
+    and −0.005. Hit rate is 0.500000 and slugging is 15.000000.
 - **Effective Number of Bets:**
   - $p = [0.5, 0.5] \Rightarrow \text{ENB} = 2.000000$.
   - $p = [0.8, 0.2] \Rightarrow \text{ENB} = \exp(-(0.8\ln 0.8 + 0.2\ln 0.2)) = 1.6493848885$.

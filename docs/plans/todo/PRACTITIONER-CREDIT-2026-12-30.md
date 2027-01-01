@@ -20,7 +20,7 @@ plans.
 
 ## Relationship to the Mauboussin roadmap
 
-These five specifications complement — and do not duplicate — the
+These six specifications complement — and do not duplicate — the
 [Mauboussin roadmap](MAUBOUSSIN-2026-12-30.md). Shared extension points align
 as follows:
 
@@ -32,9 +32,11 @@ as follows:
 | `M3.4` `market_concentration` (HHI) | `G4.1` and `G4.5` | Shares HHI conventions with log-HHI diversity and CMBS inverse-HHI |
 | `M3.4` `power_law` (CSN tail fitting) | `G5.5` `pot_gpd_fit` | Pairs continuous Pareto power-law MLE with Peaks-Over-Threshold GPD EVT |
 
-Other sibling roadmaps coordinated in the
-[master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) (Groups 1–6 execute
-together as a single unified phase in **Wave 3**):
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md#practitioner-credit-batches)
+keeps Groups 1–6 together with independent release batches. Review C1.2
+first for Wave 2. Land G1, G2, G5.1 and C1.1/C1.3 in Wave 3. Schedule
+remaining work in Wave 4 after its prerequisites. Gate numbers identify
+the owning decisions. Review them in delivery order.
 
 - [STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md):
   coordinate `G4.1` with `S0.3` (`pool/analytics.rs`), `G4.2` with `S4.2`
@@ -44,8 +46,8 @@ together as a single unified phase in **Wave 3**):
   `G5.1` unblocks `PM2.2`, while `PM1.1` unblocks `G5.5` (`FractionalKelly`).
 - [CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) and
   [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md): `G5.1`
-  targets `core/math`; `G5.2`, `G5.4`, `G5.5`, and `C5` target post-split
-  `econ/*` family crates.
+  uses Core math. G5.2, G5.4, G5.5 and C5 use the Econ modules retained
+  after the pilot. No feature depends on a specific number of crates.
 
 ## Strict non-proprietary methodology policy
 
@@ -177,7 +179,7 @@ financial ADR before implementing each slice.
    override predicate typing, within-group vs. global redistribution, and DAG
    rounding/weak-link/asymmetric-overlay ordering.
 3. **JDA/LGF support, notching and post-reorg dilution rules.** Confirm
-   geometric-mean threshold ties, LGF perimeter runoff conventions, corporate
+   PD calibration and horizon, geometric-mean threshold ties, LGF perimeter runoff conventions, corporate
    LGD recovery-band notching, and rights-offering/backstop/MIP dilution order.
 4. **Structured-credit EL/TL and CMBS proceeds-sizing contracts.** Confirm
    log-HHI floor/ceiling clamping, WAL interpolation for idealized loss
@@ -186,7 +188,7 @@ financial ADR before implementing each slice.
 5. **Denoising, CPCV/PBO, posterior views and EVT conventions.** Confirm MP
    eigenvalue replacement vs. shrinkage, HRP/HERC linkage options, CPCV path
    reconstruction, Idzorek vs. He–Litterman view variance, Entropy Pooling
-   dual tolerances, Kelly shrinkage and GPD threshold diagnostics.
+   dual tolerances, constrained Kelly objective and shrinkage and GPD threshold diagnostics.
 6. **Leveraged credit, incurrence covenants, Chapter 11 and cycle
    econometrics (`C1`–`C5`).** Confirm ABL overadvance-cure priority and
    multi-tranche refinancing allocation/fee ordering (`corporate.json` alias
@@ -248,15 +250,15 @@ financial ADR before implementing each slice.
 | G2.3 | Template `variants`, `RatingConstraint::{Ceiling, Floor}`, indicative ranges, `execute_periods`, `scorecard_stress_delta` | G2.2 | `statements-analytics` | Variant routing, ceiling cap and stress-delta notch pins |
 | G2.4 | Composable multi-stage DAG `ScorecardPipeline` (exposure-weighted, matrix, asymmetric overlay, weak-link cap) | G2.3 | `statements-analytics` | Topological multi-stage bank/insurer synthetic DAG pin |
 | G2.5 | Opt-in `banking.json` and `insurance.json` statement taxonomies | G2.4 | `statements` | Schema/identity checks and non-overlap with `corporate.json` |
-| G3.1 | `models::credit::jda` probabilistic support uplift and sequential chaining | Review gate 3 | `models` | Exact `P(L∩H)`, `P(L∩H\|S)` and geometric-mean notch pins |
+| G3.1 | `models::credit::jda` probabilistic support uplift and sequential chaining | Review gate 3 | `models` | Exact `P(L∩H)`, `supported_pd` and geometric-mean notch pins |
 | G3.2 | `models::credit::lgf` liability-waterfall notching, regime blends and hybrid triggers | G3.1 | `models` | Runoff perimeter, 2D table and `de jure`/`de facto` blend pins |
 | G3.3 | `scorecard_instrument_notching` bridge from `ScorecardReport` and `RecoveryWaterfallReport` | G2.3 | `statements-analytics` | Tranche recovery-band offset and cap pins |
 | G3.4 | `reorg_plan` (post-reorg equity, rights offering, backstop, MIP) and `recovery_waterfall_with_lme` | Review gate 3 | `statements-analytics`, `models` | Exact dilution ownership shares and post-LME delta pins |
 | G3.5 | `credit_cycle_diagnostics` (distressed ratio, OAS decomposition) and `aggregate_exceedance_curve` | Review gate 3 | `models`, `statements-analytics` | Exact EDL/LRP split and discrete AEP convolution pins |
 | G4.1 | `risk_weighted_diversity` (log-HHI `pDiv`/`sDiv`, effective tenor, rating multipliers) | Review gate 4 (coordinate with `S0.3`, `M3.4`) | `valuations/structured-credit` | Exact log-HHI, tenor and multiplier haircut pins |
-| G4.2 | `tranche_rating_scenario_grid` (timing × rate vectors, EL vs. TL, EL cushion) | G4.1 (coordinate with `S4.2`) | `valuations/structured-credit` | Exact mean/worst EL, WAL-interpolated TL and passing grade |
+| G4.2 | `tranche_rating_scenario_grid` (timing × rate vectors, EL vs. TL, EL cushion) | G4.1 and `SC-S4.2` | `valuations/structured-credit` | Exact mean/worst EL, WAL-interpolated TL and passing grade |
 | G4.3 | `synthesize_stress_pool` deterministic covenant-compliant worst-case pool builder | G4.1 | `valuations/structured-credit` | All covenant constraints satisfied and reproducible output |
-| G4.4 | `add_cre_underwriting_metrics` / `cre_underwriting_summary` (UW NCF, value, LTV, DY, Term/Maturity DSCR) | Review gate 4 | `statements-analytics` | Exact direct-cap, floating-cap Term DSCR and balloon DSCR |
+| G4.4 | `add_cre_underwriting_metrics` / `cre_underwriting_summary` (UW NCF, value, LTV, DY, Term/Maturity DSCR) | Review gate 4, ST-R1 for templates | `statements-analytics` | Exact direct-cap, floating-cap Term DSCR and balloon DSCR |
 | G4.5 | `cmbs_proceeds_sizing` (LTV grid, adjustments, DSCR curtailment, pooling CE credit) | G4.4 (coordinate with `S3.3`) | `valuations/structured-credit` | SASB adjustment stack and 2-loan pooling CE pins |
 | G5.1 | `denoise_covariance`, `detone_covariance` and `AllocationScheme::{HierarchicalRiskParity, HierarchicalEqualRiskContribution}` | Review gate 5 | `core`, `portfolio` | MP upper-edge pin, trace preservation and 3-asset HRP pin |
 | G5.2 | `cpcv_folds`, `probability_of_backtest_overfitting`, `triple_barrier_labels`, `meta_label` | Review gate 5 | `econ`, `features` | `C(6,2)=15` splits / 5 paths, PBO logit and barrier tie pins |

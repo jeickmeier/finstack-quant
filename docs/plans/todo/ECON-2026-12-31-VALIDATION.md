@@ -63,16 +63,17 @@ closes that gap.
 
 ## Slice 1 · Delete the Julia tooling
 
-> **Wave placement** ([master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)):
-> **Slices 1–3** run in **Wave 0** *before*
-> [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) so dead code
-> and Julia tooling are deleted before splitting. **Slices 4–6** run in **Wave 2**
-> *after* the split so `coverage.json` records final `econ/*` crate paths once
-> and stabilizes estimators (`exuber`, DCC, regimes) for `FINANCIAL-NETWORKS`
-> and `SHAPLEY` `P6`. **Slices 7–8** close in **Wave 4**.
+[Wave order](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) starts S1–S3
+in Wave 0 and mapping and comparisons in Wave 1. Keep S4–S6 active through
+each source move and update `coverage.json` in that change. Replay hosts
+in Wave 4 and reconcile the inventory in Wave 5. Dependent forecast and
+network work needs passing evidence for the methods it uses. A recorded
+exception alone cannot unlock that work.
 
-Nothing later in this plan uses Julia. Remove it first, so that no new work is
-built around it.
+Before deletion, trace each retained reference to independent evidence.
+Preserve provenance and record gaps and discrepancies. Obtain approval for
+any replacement value before changing it. Keep the fixed inventory intact.
+Then remove Julia tooling before building the replacement runners.
 
 **Delete**
 
@@ -245,8 +246,8 @@ was never chosen on purpose. Known examples are the staggered adoption weights,
 the fuzzy cutoff correction, the GMM pilot weights and the Granger test
 distribution.
 
-The maintainer accepts records. A passing test does not. Present them in groups by
-stage, each with its comparison results.
+Present the evidence by stage and obtain an explicit decision on each
+methodology choice individually. Keep unresolved choices visible.
 
 **Done when** every exported method has a record or a stated reason for none, the
 catalogue includes Econ, and each record is accepted or lists what blocks it.
@@ -361,9 +362,14 @@ remains:
   [decision record](../../decisions/financial/econ/README.md).
 - Run both reference commands and `mise run all --full`.
 
-The plan is complete when no row is "not compared" without a reason, every
-difference has an explanation, and every method has an accepted decision record.
-Claim agreement only for the cases compared, never for a whole method family.
+Close inventory accounting only when every row has a disposition, every
+difference has an explanation and every retained method has an accepted
+decision record. Publish counts totaling 338 across removed, uncompared,
+discrepant, partially compared and fully compared rows. Record blocked
+replays and named package limitations separately. Keep comparison evidence
+by method, convention, case, version and host. A justified omission closes
+the inventory entry but leaves that numerical claim unqualified. Qualify
+only passing cases with independent evidence and the required host replays.
 
 ## Decisions
 

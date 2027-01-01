@@ -8,12 +8,12 @@ Track these milestones separately from the
 [remaining Econ validation](ECON-2026-12-31-VALIDATION.md) and its
 [fixed inventory](../complete/ECON-2026-12-13-COVERAGE.csv).
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), this plan
-runs in **Wave 4** after
-[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) and
-[ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) S5–S6 stabilize
-`exuber`, DCC, and regimes. Once `9.15` Baseline lands, `9.10` (→ `9.11`),
-`9.13`, `9.12`, and `9.14` can execute in parallel across `econ/*`.
+In [Wave 5](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) require qualified
+[Econ evidence](ECON-2026-12-31-VALIDATION.md) for each input method,
+including the relevant bubble, DCC and regime models. Use the actual
+owner after the extraction pilots. Freeze 9.15 event labels, baseline
+forecasts and the holdout first. Then run 9.10 → 9.11, 9.12, 9.13 and
+9.14 independently. Reserve the holdout for the final comparison.
 
 ## Objective and delivery order
 

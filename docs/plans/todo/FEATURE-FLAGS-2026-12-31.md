@@ -64,21 +64,14 @@ Non-test Rust LOC under `finstack-quant/` (excluding `tests/` and `benches/`):
 
 ## Relationship to sibling plans
 
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), this plan
-runs in **Wave 1** after
-[CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) (Slices 1–4)
-and alongside [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md)
-(coordinate Slices 3–4 here with optional per-family `econ` features in Econ
-Split Slice 5). Two planned Wave 2 manifest additions must follow these
-assembly-boundary gating rules:
-
-- **`finstack-quant-backtest`**
-  ([BACKTESTING-ENGINE-2026-12-31.md](BACKTESTING-ENGINE-2026-12-31.md)) joins
-  the umbrella and WASM profiles without adding feature flags to leaf crates.
-- **`valuations/structured-credit` → `finstack-quant-covenants`**
-  ([STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md)
-  `S1.3`) is cycle-free because `covenants` depends only on
-  `finstack-quant-core-base` and `finstack-quant-core-math`.
+In [Wave 2](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) use the
+[Core pilot](CORE-CRATE-SPLIT-2026-12-31.md#measurement-and-stop-rule)
+and [Econ pilot](ECON-CRATE-SPLIT-2026-12-31.md) results to choose boundaries.
+Full remains the reference build. Enable optional family profiles only
+when timed builds and packaged sizes justify their maintenance cost.
+Register [backtest](BACKTESTING-ENGINE-2026-12-31.md) with the portfolio
+and full profiles when BT1 lands. Recheck pricing and credit profile
+closure when [SC-S1.3](STRUCTURED-CREDIT-DESK-2026-12-30.md) adds covenants.
 
 ## Design rules and explicit non-goals
 
@@ -95,9 +88,9 @@ assembly-boundary gating rules:
   on `finstack-quant-valuations`). Existing consumers, notebooks, Python/WASM
   parity checks, and `mise run all` continue to work unchanged; slim callers opt
   in with `default-features = false`.
-- **Single source of truth for schemas.** Umbrella schema lookups continue to
-  work for any enabled subset because Cargo's dependency graph ensures every
-  transitive `$ref` target of an enabled crate is also compiled in.
+- **Schema closure.** Register each enabled domain and every referenced
+  artifact. Resolve every bundled reference in each profile. Compilation
+  alone cannot demonstrate that an artifact was registered.
 
 ### Explicit non-goals
 
@@ -127,7 +120,7 @@ depend on that workspace crate directly).
 | `analytics` | `analytics`, `features`, `curve_fit`, `factor` (~48k LOC) | Quant PM, systematic research, performance analytics | Depends only on `core`; zero pricing, cashflow, or statement weight. |
 | `econ` | `econ` (~180k LOC) | Macro and econometric research (VAR/VECM, GMM, panel, GARCH, event studies) | Depends only on `core`, but is ~4× larger than `analytics`; keeping it separate avoids a 180k LOC tax on factor/performance users. |
 | `pricing` | `cashflows`, `models`, `valuations`, `calibration`, `margin` (~565k LOC) | Sell-side, derivatives, fixed income, treasury, XVA desk | Self-contained pricing, curve-bootstrapping, Greeks, and CSA/SIMM/FRTB/SA-CCR stack without `econ`, `statements`, or `portfolio`. |
-| `corporate` | `cashflows`, `covenants`, `statements`, `statements_analytics`, `valuations` | Corporate finance, private credit, IB, PE, FP&A | Three-statement models, corkscrews, DCF, covenant breach forecasting, and CECL/ECL without `econ`, `margin`, `calibration`, or `portfolio`. |
+| `corporate` | `cashflows`, `covenants`, `statements`, `statements_analytics`, `valuations` | Corporate finance, private credit, IB, PE, FP&A | Three-statement models, corkscrews, DCF, covenant breach forecasting, and CECL/ECL without the public Econ, Margin, Calibration or Portfolio namespaces. Valuations Core still depends on Margin internally. |
 | `portfolio` | `pricing`, `corporate`, `factor`, `attribution`, `scenarios`, `portfolio` | Buy-side multi-asset PM, risk, and attribution | Sits at the top of the DAG; implies `corporate` today because `scenarios` depends on `statements`. |
 | `full` *(default)* | All five profiles above | Full-suite apps, notebooks, docs, parity suites | Preserves today's umbrella surface. |
 | `arrow` *(opt-in)* | `finstack-quant-arrow` | Data engineering, PyArrow, DuckDB, Polars pipelines | Exposes `TableEnvelope` → Arrow `RecordBatch` without taxing default builds. |
@@ -268,9 +261,22 @@ passes.
   [`finstack-quant-wasm/scripts/measure-web.mjs`](../../../finstack-quant-wasm/scripts/measure-web.mjs)
   to record before/after raw, `wasm-opt -Oz`, and compressed sizes per profile.
 
-**Done when** each profile builds via `build-web.mjs`, size reports are
-recorded for comparison against `full`, and `mise run wasm-test` still passes on
-`full`.
+- Disable default features on the [WASM umbrella dependency](../../../finstack-quant-wasm/Cargo.toml#L35)
+  and forward the selected profile explicitly. Inspect the resolved normal
+  dependency tree for unintended activation via another dependency.
+- Build each profile in a separate output directory. Generate its public
+  [facade](../../../finstack-quant-wasm/index.js), declarations, contract
+  types, surface inventory and schema index from the enabled exports.
+  Reuse [the declaration generator](../../../finstack-quant-wasm/scripts/gen-facade-dts.mjs).
+  Keep checked-in full artifacts and parity checks on the full build.
+- Import each packaged facade in Node and a browser. Type-check and run
+  a public example per enabled namespace, verify omitted namespaces are
+  absent at runtime and rejected by TypeScript, and exercise bundled
+  schema lookup and codec round-trips. Compare runtime keys to declarations.
+
+**Done when** every offered package passes these checks in isolation,
+full parity stays green, and matched timing and size reports show the
+predeclared benefit. Withhold profiles with missing exports or unproven gains.
 
 ### Slice 4 · Bounded CI feature checks and user-facing docs
 
@@ -283,6 +289,8 @@ recorded for comparison against `full`, and `mise run wasm-test` still passes on
   - `finstack-quant-valuations` (after Slice 2): `rates,fixed-income`;
     `rates,fixed-income,credit,structured-credit`; and
     `rates,equity,fx,exotics`.
+- Include the isolated package checks from Slice 3 in the bounded matrix
+  for every published WASM profile.
 - [`README.md`](../../../README.md), [`ARCHITECTURE.md`](../../../ARCHITECTURE.md),
   and [`.agents/rules/rust/code-standards.md`](../../../.agents/rules/rust/code-standards.md):
   document how Rust and WASM consumers select practitioner profiles.

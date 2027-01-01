@@ -116,7 +116,7 @@ large level. Validate fitted dimensions and labels even on constant models.
 Extend the [Python estimators](../../../finstack-quant-py/src/bindings/econ/estimators.rs)
 and [WASM regressions](../../../finstack-quant-wasm/src/api/econ/regression.rs).
 Add a signed contribution table and a waterfall to the
-[borrower example](../../../finstack-quant-py/examples/notebooks/08_econometrics/borrower_regression.ipynb).
+[borrower example](../../../finstack-quant-py/examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb).
 Show the base borrower and full training population separately.
 Use the production prediction for the endpoint marker.
 
@@ -124,8 +124,9 @@ Use the production prediction for the endpoint marker.
 with independently sourced OLS and WLS references, unequal background
 weights, reordered names, through-origin and intercept-only fits. Check
 errors for empty backgrounds, bad groups and unavailable point estimates.
-Run `mise run rust-test-integration -- finstack-quant-econ econ`.
-Benchmark the `econ` target with a prepared background and a cold call.
+Run `mise run rust-test-integration -- finstack-quant-econ econ` while
+that binary owns the cases. After a move, run the owning package's
+integration suite. Benchmark prepared and cold calls on the same inputs.
 
 ### P2 · Robust, penalized and quantile regression
 
@@ -218,7 +219,7 @@ portfolio references and a labelled linear-versus-repriced comparison.
 
 ### P6 · Dated forecasts
 
-**Depends on A1 and P1.** Start with
+**Depends on A1, P1 and qualified evidence for each forecast method.** Start with
 [Diebold–Li](../../../finstack-quant/models/src/rates/dtsm/diebold_li.rs).
 Hold dynamics and loadings fixed. Explain one tenor and horizon from the
 starting level, slope and curvature relative to a reference state. Propagate
@@ -247,6 +248,9 @@ adding a scalar adapter.
 
 ### P7 · Dependence, reporting and research extensions
 
+For each candidate, document a user decision that existing explanations
+cannot support. Set runtime and memory limits and an independent
+reference before implementation. Keep extensions without evidence deferred.
 **Depends on qualified earlier adapters.** Review conditional Gaussian
 SHAP first for continuous linear models. Define the game by conditional
 expectation given observed features. Use a checked covariance solve for

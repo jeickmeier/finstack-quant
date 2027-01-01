@@ -9,7 +9,7 @@
 
 ## Objective
 
-Extend `statements`, `statements-analytics`, and post-split `econ/*` family
+Extend `statements`, `statements-analytics`, and the selected `econ`
 crates with the remaining quantitative gaps from Michael A. Gatto, *The Credit
 Investor's Handbook: Leveraged Loans, High Yield Bonds, and Distressed Debt*
 (Wiley Finance, 2023): dynamic ABL borrowing bases and many-to-many refinancing
@@ -31,10 +31,11 @@ Cross-references:
   `C5` complements point-in-time `credit_cycle_diagnostics` with time-series
   turning-point dating, $K$-state Markov switching, fractional/ZOIB recovery
   regression and PD–LGD cycle coupling.
-- **`ECON-CRATE-SPLIT`** ([Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md)):
-  `C5` targets post-split `econ/*` family crates in **Wave 3** alongside the
-  rest of Groups 1–6 in the
-  [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md).
+- **C1.2** supplies the only refinancing contract to
+  [statement roll-forward](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md)
+  R3. Land it in Wave 2. C1.1 and C1.3 follow in Wave 3. C2–C5 run in
+  Wave 4 under the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md).
+  Use the selected [Econ owner](ECON-CRATE-SPLIT-2026-12-31.md) for C5.
 
 ## Proposed public surface
 
@@ -117,6 +118,13 @@ Generalize one-to-one
 to a many-to-many refinancing group without adding backward-compatibility
 layers:
 
+- Require a unique group ID and one effective refinancing date. Validate
+  that every replacement issue date matches it. Reject conflicting dates,
+  duplicate retirements across groups and reused replacement IDs. Migrate
+  all builders, validators, schemas, bindings and examples together.
+- Record a single group outcome and its effective date, including failure
+  or non-execution. R3 must consume that result atomically. A forecast
+  crossing the cutoff alone gives no evidence that the group executed.
 - `retires`: non-empty list of unique existing facility/bond IDs retired on the
   refinancing date (principal + contractual call/make-whole premium + accrued
   interest).
@@ -466,7 +474,7 @@ Review order (Gate 6), shared cross-cutting contracts, delivery sequence
 [PRACTITIONER-CREDIT-2026-12-30.md](PRACTITIONER-CREDIT-2026-12-30.md).
 
 - Register every new wire type in the owning crate's schema registry
-  (`statements`, `statements-analytics`, and post-split `econ/*`), run
+  (`statements`, `statements-analytics`, and the selected Econ package), run
   `mise run gen-write && mise run gen-check`, and update
   [`parity_contract.toml`](../../../finstack-quant-py/parity_contract.toml), PyO3
   wrappers / `.pyi` stubs and WASM exports / JS facades in the same slice.

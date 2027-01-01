@@ -16,6 +16,15 @@ and
 [VALUATIONS-STRUCTURED-CREDIT-02](../../decisions/financial/valuations-structured-credit/02-pool-normalization-and-statistics.md)
 before layering new structuring and trading features on top.
 
+## Wave 0 release conditions
+
+Reproduce each discrepancy on the production path before changing it.
+Record independent expected values and tolerances before running regressions.
+Separate existing accepted rules from proposed fee priority, missing-data
+and diversity elections. Confirm each open election with the owner.
+Require all three hosts to agree on cash, coverage and missing-data status.
+Keep unrelated S1–S4 features out of these corrections.
+
 ## Proposed public surface
 
 | Capability | Rust | Python | WASM |
@@ -70,7 +79,7 @@ items #1, #4 and #6:
    ```
 
 2. Add `CommitmentFeePayer` on `AssetBackedFacility`:
-   - `WaterfallSenior` (default): placed in the senior fee tier, drawing from
+   - `WaterfallSenior` (proposed default subject to authorized terms): placed in the senior fee tier, drawing from
      `InterestThenPrincipal` ahead of the residual.
    - `WaterfallPariPassuWithInterest`: shares the facility note's interest tier
      (pro-rata on shortfall).
@@ -143,8 +152,8 @@ Replace the `excess_ccc` deduction in `collateral_value` in place:
 2. For each asset `i`, compute its baseline non-CCC carrying factor
    `base_factor_i = min(1.0, 1.0 - rating_haircut_i, discount_factor_i)`.
    Distinguish `rating: None` from `rating: Some(CreditRating::NR)`.
-3. Add `MissingPricePolicy::{Error, CarryAtPar}` (default `Error` per shared
-   missing-data rules) on `CccBucketRule` when `carry_at_market_value == true`
+3. Proposed for review. Use `MissingPricePolicy::Error` on `CccBucketRule`
+   when `carry_at_market_value == true`
    and a CCC asset has `market_price_pct == None`.
 4. Collect CCC-and-below assets (`is_ccc_or_below`) and sort ascending by
    `(effective_ccc_factor_i, asset.id.as_str())` for deterministic tie-breaking,
@@ -240,6 +249,18 @@ Synthetic illustrative caller table: `[(0.0, 0.0), (1.0, 1.0), (2.0, 1.5),
    - `EU(O3) = 0.8`, `EU(O4) = 0.8` → Industry B `EU = 1.6`, interpolated score
      `1.0 + 0.6 × 0.5 = 1.300000`.
    - Total `industry_diversity_score = 2.700000`.
+
+### Boundary cases
+
+- S0.1 covers a live undrawn facility, a mid-period draw, shortfall,
+  outside payment and a positive sub-unit draw. Report paid cash and
+  unpaid claims separately and verify the production conservation report.
+- S0.2 covers overlapping discounts, tied prices, missing versus explicit
+  NR, a missing required price and a fractional last bucket. A missing
+  price cannot imply par without an approved contractual treatment.
+- S0.3 covers missing industry, partial identification, conflicting
+  industries for one obligor and an empty eligible population. Record the
+  denominator and the approved failure behavior.
 
 ## Binding, schema and verification checklist
 
