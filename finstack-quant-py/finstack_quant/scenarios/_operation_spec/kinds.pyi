@@ -23,6 +23,8 @@ class CurveKind(_FactoryOnly):
     """Forward/projection rate curve."""
     PAR_CDS: CurveKind
     """Par CDS hazard/credit spread curve."""
+    HAZARD_INTENSITY: CurveKind
+    """Native hazard intensity parameters in annual decimal units."""
     INFLATION: CurveKind
     """Inflation curve."""
     COMMODITY: CurveKind
@@ -37,7 +39,7 @@ class CurveKind(_FactoryOnly):
         ----------
         name : str
             One of ``"discount"``, ``"forward"``, ``"par_cds"``,
-            ``"inflation"``, or ``"commodity"``.
+            ``"hazard_intensity"``, ``"inflation"``, or ``"commodity"``.
 
         Returns
         -------
@@ -252,12 +254,22 @@ class TimeRollMode(_FactoryOnly):
     >>> from finstack_quant.scenarios import TimeRollMode
     >>> str(TimeRollMode.CALENDAR_DAYS)
     'calendar_days'
-    >>> TimeRollMode.from_name("business_days") == TimeRollMode.BUSINESS_DAYS
+    >>> TimeRollMode.from_name("modified_following") == TimeRollMode.MODIFIED_FOLLOWING
     True
     """
 
-    BUSINESS_DAYS: TimeRollMode
-    """Advance by business days using the configured calendar."""
+    EXACT_DATE: TimeRollMode
+    """Use a literal, unadjusted civil date."""
+    FOLLOWING: TimeRollMode
+    """Adjust forward to an open date on the supplied calendar."""
+    MODIFIED_FOLLOWING: TimeRollMode
+    """Adjust forward unless it changes month, then adjust backward."""
+    PRECEDING: TimeRollMode
+    """Adjust backward to an open date on the supplied calendar."""
+    MODIFIED_PRECEDING: TimeRollMode
+    """Adjust backward unless it changes month, then adjust forward."""
+    WEEKENDS_ONLY_MODIFIED_FOLLOWING: TimeRollMode
+    """Apply Modified Following with Saturdays and Sundays closed."""
     CALENDAR_DAYS: TimeRollMode
     """Advance by calendar days."""
 
@@ -269,7 +281,9 @@ class TimeRollMode(_FactoryOnly):
         Parameters
         ----------
         name : str
-            One of ``"business_days"`` or ``"calendar_days"``.
+            One of ``exact_date``, ``calendar_days``, ``following``,
+            ``modified_following``, ``preceding``, ``modified_preceding``
+            or ``weekends_only_modified_following``.
 
         Returns
         -------
@@ -284,7 +298,7 @@ class TimeRollMode(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.scenarios import TimeRollMode
-        >>> TimeRollMode.from_name("business_days") == TimeRollMode.BUSINESS_DAYS
+        >>> TimeRollMode.from_name("modified_following") == TimeRollMode.MODIFIED_FOLLOWING
         True
         """
         ...
@@ -333,7 +347,7 @@ class TimeRollMode(_FactoryOnly):
         Returns
         -------
         str
-            ``"business_days"`` or ``"calendar_days"``.
+            The explicit mode label, such as ``"calendar_days"``.
         """
         ...
 
@@ -344,7 +358,7 @@ class TimeRollMode(_FactoryOnly):
         Returns
         -------
         str
-            Variant representation such as ``"TimeRollMode.BUSINESS_DAYS"``.
+            Variant representation such as ``"TimeRollMode.MODIFIED_FOLLOWING"``.
         """
         ...
 

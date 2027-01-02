@@ -467,6 +467,54 @@ impl MarketContext {
         self.get_cloned(self.credit_indices.as_ref(), id.as_ref())
     }
 
+    /// Resolve the owner of a correlation curve and all its authorized uses.
+    ///
+    /// A numeric curve can back multiple contracts in one pool. A parameter
+    /// shock affects all of them. Registration enforces one owner and a
+    /// common origin across the curve's bindings.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve_id` - Exact base correlation curve ID in the curve store.
+    /// * `as_of` - Effective market date. No selected binding may originate later.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unbound curve or an origin after the effective market date.
+    pub fn get_tranche_correlation_scope(
+        &self,
+        curve_id: &CurveId,
+        as_of: crate::dates::Date,
+    ) -> Result<(
+        CurveId,
+        Vec<crate::market_data::term_structures::TrancheCorrelationBinding>,
+    )> {
+        for (id, index) in self
+            .credit_indices
+            .as_deref()
+            .into_iter()
+            .flat_map(|map| map.iter())
+        {
+            let bindings: Vec<_> = index
+                .correlation_bindings()
+                .iter()
+                .filter(|binding| &binding.curve_id == curve_id)
+                .cloned()
+                .collect();
+            if bindings.iter().any(|binding| binding.market_origin > as_of) {
+                return Err(crate::Error::Validation(format!(
+                    "base correlation {curve_id} originates after {as_of}"
+                )));
+            }
+            if !bindings.is_empty() {
+                return Ok((id.clone(), bindings));
+            }
+        }
+        Err(crate::Error::Validation(format!(
+            "base correlation {curve_id} has no qualified tranche binding"
+        )))
+    }
+
     /// Resolve the pool and correlation for a tranche's exact contract.
     ///
     /// # Arguments

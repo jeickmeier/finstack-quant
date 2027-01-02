@@ -26,6 +26,31 @@ fn test_residual_tolerance() {
 }
 
 #[test]
+fn native_and_relative_residual_limits_preserve_the_last_cent() {
+    // USD 2e16 total less USD 9999999999999999.99 attributed leaves
+    // USD 10000000000000000.01, one cent above both USD 1e16 and 50%.
+    // Binary64 rounds these two distinct amounts to the same value.
+    let mut pnl = PnlAttribution::new(
+        Money::from_decimal_str("20000000000000000", Currency::USD).expect("headline"),
+        "USD-BOOK",
+        date!(2025 - 01 - 15),
+        date!(2025 - 01 - 16),
+        AttributionMethod::Parallel,
+    );
+    pnl.carry = Money::from_decimal_str("9999999999999999.99", Currency::USD).expect("carry");
+    pnl.compute_residual().expect("same-currency attribution");
+    assert_eq!(
+        pnl.residual,
+        Money::from_decimal_str("10000000000000000.01", Currency::USD).expect("residual")
+    );
+    assert!(!pnl.residual_within_tolerance(Some(50.0), Some(1e16)));
+    pnl.carry = Money::from_decimal_str("10000000000000000", Currency::USD).expect("carry");
+    pnl.compute_residual().expect("same-currency attribution");
+    assert!(pnl.residual_within_tolerance(Some(50.0), Some(0.0)));
+    assert!(pnl.residual_within_tolerance(Some(0.0), Some(1e16)));
+}
+
+#[test]
 fn test_currency_validation() {
     let total = Money::new(1000.0, Currency::USD).expect("valid money fixture");
     let mut attr = PnlAttribution::new(

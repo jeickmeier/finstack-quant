@@ -399,6 +399,9 @@ impl PnlAttribution {
                 ),
                 fx_policy: None,
                 execution_policy: None,
+                full_cross_attribution: None,
+                opening_provenance: None,
+                closing_provenance: None,
                 notes: Vec::new(),
             },
         };
@@ -434,6 +437,10 @@ impl PnlAttribution {
         &mut self,
         mut f: impl FnMut(&mut Money) -> Result<()>,
     ) -> Result<()> {
+        // Raw model outputs belong only to unscaled native working.
+        for step in &mut self.sensitivity_steps {
+            step.gamma_model_value = None;
+        }
         let mut visit = |_: &str, money: &mut Money| f(money);
         visit_factor_money!(self, visit, values_mut, mut)
     }
@@ -565,8 +572,94 @@ impl PnlAttribution {
             *target = target.checked_add(source)?;
         }
         self.result_invalid |= other.result_invalid;
+        // A reduction no longer represents one registry valuation pair.
+        self.meta.opening_provenance = None;
+        self.meta.closing_provenance = None;
+        self.meta.full_cross_attribution = None;
         self.meta.num_repricings += other.meta.num_repricings;
         self.meta.notes.extend(other.meta.notes);
+        Ok(())
+    }
+
+    /// Book the actual pair amounts, summing once in the native currency.
+    pub(crate) fn set_cross_factor_pairs(
+        &mut self,
+        by_pair: indexmap::IndexMap<String, Money>,
+    ) -> Result<()> {
+        let total =
+            Money::zero(self.total_pnl.currency()).checked_sum(by_pair.values().copied())?;
+        self.cross_factor_pnl = total;
+        self.cross_factor_detail =
+            (!by_pair.is_empty()).then_some(CrossFactorDetail { total, by_pair });
+        Ok(())
+    }
+
+    /// Check native horizon factors and interactions against their opening
+    /// declarations, elected attribution method and additive cross-factor bucket.
+    ///
+    /// # Errors
+    ///
+    /// Rejects undeclared repricing factors and missing, extraneous,
+    /// mislabeled or unreconciled interactions.
+    pub fn validate_horizon_cross_factors(&self) -> Result<()> {
+        let opening = self
+            .meta
+            .opening_provenance
+            .as_ref()
+            .ok_or_else(|| Error::Validation("missing horizon opening provenance".into()))?;
+        let deps = &opening.market_dependencies;
+        let declared = crate::pnl_support::InstrumentFactorUse::from_provenance(deps);
+        // Parallel and Waterfall both skip undeclared factors. A zero
+        // first-order P&L does not exclude a nonzero interaction.
+        if matches!(
+            self.meta.method,
+            AttributionMethod::Parallel | AttributionMethod::Waterfall(_)
+        ) {
+            for factor in crate::default_waterfall_order() {
+                if !declared.uses_attribution_factor(&factor)
+                    && !self.get_factor_pnl(&factor).amount_decimal().is_zero()
+                {
+                    return Err(Error::Validation(format!(
+                        "undeclared horizon factor {}",
+                        factor.as_str()
+                    )));
+                }
+            }
+        }
+        let Some(detail) = &self.cross_factor_detail else {
+            return if self.cross_factor_pnl.amount_decimal().is_zero() {
+                Ok(())
+            } else {
+                Err(Error::Validation(
+                    "missing horizon cross-factor pairs".into(),
+                ))
+            };
+        };
+        for (label, amount) in &detail.by_pair {
+            let admitted = match &self.meta.method {
+                AttributionMethod::Parallel => {
+                    self.meta.full_cross_attribution.is_some_and(|full| {
+                        crate::parallel::admits_horizon_pair(label, *amount, full, declared)
+                    })
+                }
+                AttributionMethod::MetricsBased => {
+                    crate::metrics_based::cross_factor::admits_pair(label, *amount, deps)
+                }
+                AttributionMethod::Waterfall(_) | AttributionMethod::Taylor(_) => false,
+            };
+            if !admitted {
+                return Err(Error::Validation(format!(
+                    "unexpected horizon interaction {label}"
+                )));
+            }
+        }
+        let total =
+            Money::zero(self.total_pnl.currency()).checked_sum(detail.by_pair.values().copied())?;
+        if detail.by_pair.is_empty() || total != detail.total || total != self.cross_factor_pnl {
+            return Err(Error::Validation(
+                "horizon cross-factor pairs do not reconcile".into(),
+            ));
+        }
         Ok(())
     }
 

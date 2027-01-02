@@ -68,7 +68,13 @@ test('time roll preserves the raw crossed fixing and supports repeated rolls', (
   const spec = {
     id: 'cross-reset',
     operations: [
-      { kind: 'time_roll_forward', period: '4D', apply_shocks: false, roll_mode: 'calendar_days' },
+      {
+        kind: 'time_roll_forward',
+        period: '4D',
+        apply_shocks: false,
+        roll_mode: 'calendar_days',
+        policy: { fixings: 'project', volatility: 'preserve', carry: true, hazard_rolls: [] },
+      },
     ],
   };
   const result = scenarios.applyScenario(
@@ -134,18 +140,26 @@ test('overnight time roll records daily raw observations across a weekend', () =
       },
     },
   };
-  const scenario = {
+  // The direct roll has inventory. The horizon API uses its held instrument
+  // for fixing discovery and measures horizon cash independently of inventory carry.
+  const scenario = (carry) => ({
     id: 'overnight-roll',
     operations: [
-      { kind: 'time_roll_forward', period: '5D', apply_shocks: false, roll_mode: 'calendar_days' },
+      {
+        kind: 'time_roll_forward',
+        period: '5D',
+        apply_shocks: false,
+        roll_mode: 'calendar_days',
+        policy: { fixings: 'project', volatility: 'preserve', carry, hazard_rolls: [] },
+      },
     ],
-  };
+  });
   f.market.series.push(emptyUsdFixings('USD-OIS'));
   for (const afterRelease of [false, true]) {
     const market = structuredClone(f.market);
     if (afterRelease) market.published_fixings = { 'USD-OIS': f.as_of };
     const result = scenarios.applyScenario(
-      JSON.stringify(scenario),
+      JSON.stringify(scenario(true)),
       JSON.stringify(market),
       f.as_of,
       undefined,
@@ -174,8 +188,14 @@ test('overnight time roll records daily raw observations across a weekend', () =
       JSON.stringify(instrument),
       JSON.stringify(market),
       f.as_of,
-      JSON.stringify(scenario),
-      'parallel'
+      JSON.stringify(scenario(false)),
+      {
+        method: 'parallel',
+        execution_policy: 'parallel',
+        full_cross_attribution: false,
+        residual_abs: 1,
+        residual_fraction: 0.001,
+      }
     );
     const closing = valuations.instruments.priceInstrument(
       JSON.stringify(instrument),
@@ -258,7 +278,13 @@ test('basis swap rolls both raw overnight indices without spread contamination',
   const scenario = {
     id: 'basis-roll',
     operations: [
-      { kind: 'time_roll_forward', period: '4D', apply_shocks: false, roll_mode: 'calendar_days' },
+      {
+        kind: 'time_roll_forward',
+        period: '4D',
+        apply_shocks: false,
+        roll_mode: 'calendar_days',
+        policy: { fixings: 'project', volatility: 'preserve', carry: true, hazard_rolls: [] },
+      },
     ],
   };
   const result = scenarios.applyScenario(
@@ -296,7 +322,13 @@ test('crossed fixing projection reports a missing dependency before rolling the 
   const scenario = {
     id: 'missing-projection',
     operations: [
-      { kind: 'time_roll_forward', period: '4D', apply_shocks: false, roll_mode: 'calendar_days' },
+      {
+        kind: 'time_roll_forward',
+        period: '4D',
+        apply_shocks: false,
+        roll_mode: 'calendar_days',
+        policy: { fixings: 'project', volatility: 'preserve', carry: true, hazard_rolls: [] },
+      },
     ],
   };
   assert.throws(

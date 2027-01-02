@@ -20,7 +20,7 @@ use crate::bindings::macros::{
 use crate::errors::core_to_py;
 
 typed_or_label!(
-    pub(super) fn extract_fx_policy -> FxConversionPolicy,
+    pub(crate) fn extract_fx_policy -> FxConversionPolicy,
     PyFxConversionPolicy,
     "FxConversionPolicy or str",
     |label| label.parse().map_err(core_to_py)

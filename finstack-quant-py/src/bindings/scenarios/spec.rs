@@ -2,7 +2,7 @@
 
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::extract::parse_label;
-use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::scenarios_to_py;
 use pyo3::prelude::*;
@@ -31,6 +31,11 @@ impl PyScenarioSpec {
 
 #[pymethods]
 impl PyScenarioSpec {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.specification_id")]
+    fn specification_id(&self) -> PyResult<String> {
+        self.inner.specification_id().map_err(scenarios_to_py)
+    }
+
     #[new]
     #[pyo3(signature = (
         id,
@@ -45,7 +50,9 @@ impl PyScenarioSpec {
         operations: Vec<PyOperationSpec>,
         name: Option<&str>,
         description: Option<&str>,
-        priority: Option<i32>,
+        #[pyo3(from_py_with = crate::bindings::dataframe_utils::optional_integer)] priority: Option<
+            i32,
+        >,
         resolution_mode: Option<&str>,
     ) -> PyResult<Self> {
         let defaults = finstack_quant_scenarios::ScenarioSpec::default();
@@ -58,6 +65,7 @@ impl PyScenarioSpec {
                 .map(|operation| operation.inner)
                 .collect(),
             priority: priority.unwrap_or(defaults.priority),
+            template_lineage: Vec::new(),
             resolution_mode: resolution_mode
                 .map(|label| {
                     parse_label::<finstack_quant_core::market_data::hierarchy::ResolutionMode>(
@@ -70,12 +78,6 @@ impl PyScenarioSpec {
         };
         inner.validate().map_err(scenarios_to_py)?;
         Ok(Self { inner })
-    }
-
-    fn __add__(&self, other: PyRef<Self>) -> PyResult<Self> {
-        finstack_quant_scenarios::compose_scenarios(vec![self.inner.clone(), other.inner.clone()])
-            .map(Self::from_inner)
-            .map_err(scenarios_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.requires_instruments")]
@@ -120,6 +122,11 @@ py_getters!(PyScenarioSpec("ScenarioSpec", module = "finstack_quant.scenarios._s
     priority -> i32 = s.inner.priority;
     resolution_mode -> PyResult<String> = crate::bindings::extract::label(&s.inner.resolution_mode);
 });
+serde_getters!(
+    PyScenarioSpec("ScenarioSpec", module = "finstack_quant.scenarios._spec") | s | {
+        template_lineage = &s.inner.template_lineage;
+    }
+);
 serde_repr!(PyScenarioSpec, "ScenarioSpec");
 
 impl PyScenarioSpec {
@@ -166,6 +173,7 @@ py_getters!(PyTemplateMetadata("TemplateMetadata", module = "finstack_quant.scen
         .map(crate::bindings::extract::label)
         .collect();
     tags -> Vec<String> = s.inner.tags.clone();
+    classification -> PyResult<String> = crate::bindings::extract::label(&s.inner.classification);
     severity -> PyResult<String> = crate::bindings::extract::label(&s.inner.severity);
     components -> Vec<String> = s.inner.components.clone();
 });

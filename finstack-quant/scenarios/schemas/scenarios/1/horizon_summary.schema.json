@@ -817,25 +817,37 @@
   "description": "Derived total, annualized and per-factor returns of a horizon result.",
   "examples": [
     {
-      "annualized_return": 0.15750306488287333,
+      "annualized_return": 3.140268797583242e-11,
+      "cross_factor_contribution": 0.0,
       "currency": "USD",
       "factor_contributions": {
-        "carry": 0.0125,
+        "carry": 0.003403037503054755,
         "correlations": 0.0,
         "credit_curves": 0.0,
         "fx": 0.0,
         "inflation_curves": 0.0,
         "market_scalars": 0.0,
         "model_parameters": 0.0,
-        "rates_curves": 0.0,
+        "rates_curves": -0.003403037500387677,
         "volatility": 0.0
       },
-      "total_return": 0.0125
+      "fx_translation_active": false,
+      "fx_translation_contribution": null,
+      "residual_contribution": 0.0,
+      "total_return": 2.667077608867995e-12
     }
   ],
   "properties": {
     "annualized_return": {
       "description": "Annualized total return as a decimal fraction; `None` without a time\nroll or when the total return is undefined.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cross_factor_contribution": {
+      "description": "Cross-factor interaction P&L divided by positive opening capital.",
       "format": "double",
       "type": [
         "number",
@@ -857,6 +869,26 @@
       "description": "Each attribution factor's P&L as a fraction of the initial value, keyed\nby the factor's serde name in the default waterfall order; `None` when\nundefined.",
       "type": "object"
     },
+    "fx_translation_active": {
+      "description": "Whether a reporting currency translation was elected.",
+      "type": "boolean"
+    },
+    "fx_translation_contribution": {
+      "description": "Reporting FX contribution, inactive on the native horizon basis.\nPricing FX exposure remains in the `fx` factor.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "residual_contribution": {
+      "description": "Unexplained P&L divided by positive opening capital.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
     "total_return": {
       "description": "Total return as a decimal fraction (`0.05` = +5%); `None` when undefined.",
       "format": "double",
@@ -868,7 +900,8 @@
   },
   "required": [
     "currency",
-    "factor_contributions"
+    "factor_contributions",
+    "fx_translation_active"
   ],
   "title": "HorizonSummary",
   "type": "object"

@@ -344,6 +344,8 @@ mod tests {
             instrument: InstrumentJson::Bond(bond),
             inputs: crate::AttributionInputs {
                 market_t0: MarketContextState {
+                    fixing_cutoff: None,
+                    fixings_known_through: None,
                     published_fixings: Default::default(),
                     schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                     curves: vec![],
@@ -362,6 +364,8 @@ mod tests {
                     hierarchy: None,
                 },
                 market_t1: MarketContextState {
+                    fixing_cutoff: None,
+                    fixings_known_through: None,
                     published_fixings: Default::default(),
                     schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                     curves: vec![],
@@ -452,6 +456,8 @@ mod tests {
             instrument: InstrumentJson::Bond(bond),
             inputs: crate::AttributionInputs {
                 market_t0: MarketContextState {
+                    fixing_cutoff: None,
+                    fixings_known_through: None,
                     published_fixings: Default::default(),
                     schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                     curves: vec![],
@@ -470,6 +476,8 @@ mod tests {
                     hierarchy: None,
                 },
                 market_t1: MarketContextState {
+                    fixing_cutoff: None,
+                    fixings_known_through: None,
                     published_fixings: Default::default(),
                     schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                     curves: vec![],

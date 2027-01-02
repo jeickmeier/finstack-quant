@@ -1,8 +1,8 @@
 # SCENARIOS-002: Execution phases, effect ordering and partial success
 
 - Decision status: **Accepted 2026-11-15 — complete ordered execution, atomic publication, failure and replay-state package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent state-transition and error-order checks completed.** Production execution, rollback and host qualification remain pending.
+- Implementation status: **Implemented.** Serial candidate execution, staged statement evaluation and atomic publication are implemented.
+- Validation status: **Scoped controls and independent review completed.** Serial first failures, hierarchy conflicts and rollback after a late statement error passed production-path checks. The ordered controls exercise the original batch sequences.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -70,6 +70,32 @@
    [Accepted cache contract](../calibration-framework/23-recalibration-cache.md#accepted-decision-for-exact-request-local-recalibration-caching) ·
    [Accepted portfolio execution](../../architecture/0046-portfolio-execution-operational-contract.md#decision-and-scope).
 
+## Implementation evidence, 2027-01-01
+
+The [runner](../../../../finstack-quant/scenarios/src/engine/runner.rs)
+expands once against the opening market. It binds each retained action in
+sequence, applies its changes and flushes its effects before binding the next
+action. Roll, instrument edits and statement evaluation use private candidate
+state. Publication follows admission of the complete report. The owned path
+additionally checks the serializable application. A recalibration factory
+creates request-local providers. A new credit source requires an admitted
+refit or elected horizon requote. A conditional roll alone supplies no such
+authority.
+
+The [error-order control](../../../../finstack-quant/scenarios/tests/hierarchy_targeting/mod.rs)
+stages a 10% equity loss on USD 100, then encounters two missing hazard curves.
+The first direct action must name `FIRST` even though the later hierarchy
+member `LATER` is also absent. The caller retains USD 100. The owner approved replacing the former
+private batching assertions with production execution controls on
+2027-01-01. The [execution tests](../../../../finstack-quant/scenarios/src/engine/effects.rs)
+retain the distinct, repeated, interleaved, single and paired CDS,
+inflation and mixed sequences. They name the first missing curve and
+check the opening date and USD 100 after rejection. Reversing A and B
+must reverse the named failure. The [shared error-order case](../../../../finstack-quant/scenarios/tests/data/first_error.json)
+supplies those named targets to both host suites.
+[Statement controls](../../../../finstack-quant/scenarios/tests/integration/statement_test.rs)
+cover late failure and the boundary between configured and inline actions.
+
 ## Independent state-transition checks
 
 - A `+10%` equity shock on `100` gives candidate `110`. A later
@@ -118,5 +144,6 @@ Owning source: [engine/runner.rs](../../../../finstack-quant/scenarios/src/engin
 
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

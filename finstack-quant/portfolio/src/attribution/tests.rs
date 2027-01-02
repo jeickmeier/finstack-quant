@@ -297,7 +297,7 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
         (as_of_t0, as_of_t1),
         &config,
         &AttributionMethod::MetricsBased,
-        false,
+        None,
     )?;
 
     assert!(
@@ -1125,6 +1125,226 @@ fn reconciliation_check_rejects_non_finite_and_negative_tolerances() {
 }
 
 #[test]
+fn simulated_taylor_rejects_missing_rate_factors_on_direct_and_composite_holdings() -> Result<()> {
+    use crate::scenarios::attribute_scenario_pnl;
+    use finstack_quant_scenarios::{OperationSpec, ScenarioSpec};
+    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+
+    // A spot quote suffices to price the share but cannot supply the
+    // instrument's declared USD-OIS factor for Taylor attribution.
+    let date = date!(2025 - 01 - 15);
+    let share = Equity::new("SHARE", "ABC", Currency::USD, "USD-OIS").with_spot_id("ABC");
+    let other = Equity::new("OTHER", "ABC", Currency::USD, "USD-OIS").with_spot_id("ABC");
+    let composite = CompositeSpec::new(
+        "FUND",
+        Currency::USD,
+        Money::from((100_i64, Currency::USD)),
+        vec![
+            CompositeLegSpec::new("SHARE", InstrumentJson::Equity(share.clone()), 0.5),
+            CompositeLegSpec::new("OTHER", InstrumentJson::Equity(other), 0.5),
+        ],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    )
+    .initialize_fixed(date)?
+    .instrument;
+    let opening = MarketContext::new().insert_price(
+        "ABC",
+        MarketScalar::price(Money::from((100_i64, Currency::USD))),
+    );
+    let closing = MarketContext::new().insert_price(
+        "ABC",
+        MarketScalar::price(Money::from((110_i64, Currency::USD))),
+    );
+    let scenario = ScenarioSpec {
+        id: "share-price".into(),
+        operations: vec![OperationSpec::EquityPricePct {
+            ids: vec!["ABC".into()],
+            pct: 10.0,
+        }],
+        ..Default::default()
+    };
+    let method = AttributionMethod::Taylor(TaylorAttributionConfig::default());
+    let config = FinstackConfig::default();
+    let instruments: [Arc<dyn Instrument>; 2] = [Arc::new(share), Arc::new(composite)];
+    for instrument in instruments {
+        let position = Position::new(
+            "HOLDING",
+            "ENTITY",
+            instrument.id().to_owned(),
+            instrument,
+            1.0,
+            PositionUnit::Units,
+        )?;
+        let book = Portfolio::builder("EQUITIES")
+            .base_currency(Currency::USD)
+            .as_of(date)
+            .entity(Entity::new("ENTITY"))
+            .position(position)
+            .build()?;
+        // Recorded attribution retains the diagnostic and the USD 10 move
+        // of one share (or two half shares) from USD 100 to USD 110.
+        let recorded = attribute_portfolio_pnl(
+            &book,
+            &opening,
+            &closing,
+            date,
+            date,
+            &config,
+            method.clone(),
+        )?;
+        assert_eq!(recorded.total_pnl, Money::from((10_i64, Currency::USD)));
+        assert!(recorded.result_invalid);
+        let error = attribute_scenario_pnl(&book, &scenario, &opening, &config, &method)
+            .expect_err("simulated attribution must reject the failed rate factor");
+        let message = error.to_string();
+        assert!(message.contains("strict validation"), "{message}");
+        assert!(
+            message.contains("Taylor rate factor 'USD-OIS' failed"),
+            "{message}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn scenario_attributes_ordinary_and_composite_positions_on_the_elected_volatility_clock()
+-> Result<()> {
+    use crate::scenarios::attribute_scenario_pnl;
+    use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_scenarios::{
+        OperationSpec, RollFixings, RollVolatility, ScenarioSpec, TimeRollMode, TimeRollPolicy,
+    };
+    use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+
+    let start = date!(2025 - 01 - 01);
+    let mut call = EquityOption::example()?;
+    call.id = "CALL".into();
+    call.strike = 100.0;
+    call.expiry = date!(2027 - 01 - 01);
+    call.div_yield_id = None;
+    let mut other = call.clone();
+    other.id = "OTHER".into();
+    let basket = CompositeSpec::new(
+        "BASKET",
+        Currency::USD,
+        Money::from((10_000_i64, Currency::USD)),
+        vec![
+            CompositeLegSpec::new("CALL", InstrumentJson::EquityOption(call.clone()), 0.5),
+            CompositeLegSpec::new("OTHER", InstrumentJson::EquityOption(other), 0.5),
+        ],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    )
+    .initialize_fixed(start)?
+    .instrument;
+    let book = Portfolio::builder("EQUITY")
+        .base_currency(Currency::USD)
+        .as_of(start)
+        .entity(Entity::new("FUND"))
+        .position(Position::new(
+            "DIRECT",
+            "FUND",
+            "CALL",
+            Arc::new(call),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .position(Position::new(
+            "COMPOSITE",
+            "FUND",
+            "BASKET",
+            Arc::new(basket),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+    let surface = VolSurface::builder("EQUITY-VOL")
+        .expiry_clock(VolatilityClock::new(
+            start,
+            DayCount::Act365F,
+            DayCountContextState::default(),
+        )?)
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&[90.0, 100.0, 110.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.20, 0.20, 0.20])
+        .row(&[0.25, 0.25, 0.25])
+        .build()?;
+    let opening = MarketContext::new()
+        .insert(DiscountCurve::flat(
+            "USD-OIS",
+            start,
+            0.0,
+            DayCount::Act365F,
+        )?)?
+        .insert_surface(surface)
+        .insert_price(
+            "EQUITY-SPOT",
+            MarketScalar::price(Money::from((100_i64, Currency::USD))),
+        );
+    let scenario = ScenarioSpec {
+        id: "constant-tenor".into(),
+        operations: vec![OperationSpec::time_roll_forward(
+            "1Y",
+            true,
+            TimeRollMode::CalendarDays,
+            TimeRollPolicy {
+                fixings: RollFixings::Preserve,
+                volatility: RollVolatility::ConstantTenor,
+                carry: false,
+                hazard_rolls: vec![],
+            },
+        )],
+        ..Default::default()
+    };
+    let view = attribute_scenario_pnl(
+        &book,
+        &scenario,
+        &opening,
+        &FinstackConfig::default(),
+        &AttributionMethod::Parallel,
+    )?;
+    // Independent Black-Scholes at S=K=100, zero rates and dividends.
+    // Each position is one 100-share call. Offline libm erf pricing gives
+    // USD 1403.162048013338 at 2y/25% and USD 796.5567455405795 at 1y/20%.
+    // Holding the 25% quote would introduce USD -198.207751 of false vol P&L.
+    // 1e-8 USD covers binary64 CDF and subtraction error.
+    assert_eq!(view.market_attribution.by_position.len(), 2);
+    for position in view.market_attribution.by_position.values() {
+        assert!((position.carry.amount() + 606.6053024727586).abs() < 1e-8);
+        assert!((position.total_pnl.amount() + 606.6053024727586).abs() < 1e-8);
+        assert_eq!(position.vol_pnl, Money::zero(Currency::USD));
+        assert_eq!(
+            position
+                .meta
+                .opening_provenance
+                .as_ref()
+                .unwrap()
+                .requested_as_of,
+            start
+        );
+        assert_eq!(
+            position
+                .meta
+                .closing_provenance
+                .as_ref()
+                .unwrap()
+                .requested_as_of,
+            date!(2026 - 01 - 01)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn composite_attribution_forwards_simulated_closing_on_time_roll_scenario() -> Result<()> {
     use crate::scenarios::attribute_scenario_pnl;
     use finstack_quant_core::dates::DayCount;
@@ -1192,11 +1412,18 @@ fn composite_attribution_forwards_simulated_closing_on_time_roll_scenario() -> R
         name: None,
         description: None,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
         operations: vec![OperationSpec::TimeRollForward {
             period: "4D".into(),
             apply_shocks: true,
             roll_mode: TimeRollMode::CalendarDays,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
     };
 

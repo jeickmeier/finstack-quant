@@ -1,12 +1,70 @@
 import { z } from 'zod';
 import { converterSchema, mapChildren, schemaAt } from './schema.mjs';
 
-function structuralSchema(schema) {
+function structuralSchema(schema, features) {
   if (typeof schema === 'boolean') return schema;
-  for (const key of ['not', 'contains', 'patternProperties', 'propertyNames']) {
+  for (const key of ['not', 'contains', 'patternProperties']) {
     if (Object.hasOwn(schema, key)) throw new Error(`Unsupported codec constraint: ${key}`);
   }
-  return mapChildren(schema, structuralSchema);
+  if (Object.hasOwn(schema, 'propertyNames')) {
+    // The pinned Zod converter checks the name pattern on every raw key
+    // before applying the map's value schema. Keep other shapes closed.
+    const names = schema.propertyNames;
+    if (
+      schema.type !== 'object' ||
+      names?.type !== 'string' ||
+      typeof names.pattern !== 'string' ||
+      Object.keys(names).some((key) => key !== 'type' && key !== 'pattern') ||
+      schema.additionalProperties?.type !== 'string' ||
+      Object.keys(schema.additionalProperties).length !== 1 ||
+      Object.keys(schema).some(
+        (key) => !['type', 'description', 'propertyNames', 'additionalProperties'].includes(key)
+      )
+    ) {
+      throw new Error('Unsupported codec constraint: propertyNames');
+    }
+    features.mapKeys = true;
+  }
+  return mapChildren(schema, (child) => structuralSchema(child, features));
+}
+
+// Zod strips __proto__ before a catchall runs. Apply the compiled value
+// validator to that raw entry *inside* each map, so anyOf and oneOf select
+// branches using every value. Keep Zod's key guards, references and checks.
+function guardMapValues(root) {
+  const cache = new WeakMap();
+  function visit(schema) {
+    if (cache.has(schema)) return cache.get(schema);
+    const def = { ...schema.def };
+    const children = ['innerType', 'element', 'rest', 'left', 'right', 'in', 'out', 'catchall'];
+    for (const key of children) if (def[key]) def[key] = visit(def[key]);
+    if (def.type === 'lazy') def.getter = () => visit(schema.def.getter());
+    if (def.type === 'tuple') def.items = def.items.map(visit);
+    if (def.type === 'union') def.options = def.options.map(visit);
+    if (def.type === 'object')
+      def.shape = Object.fromEntries(
+        Object.entries(def.shape).map(([key, child]) => [key, visit(child)])
+      );
+    let result = schema.clone(def);
+    const declared = def.type === 'object' && Object.hasOwn(def.shape, '__proto__');
+    const entry = declared ? def.shape.__proto__ : def.catchall;
+    if (declared || (entry && !['never', 'unknown', 'any'].includes(entry.type))) {
+      result = z.preprocess((value, context) => {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          const present = Object.hasOwn(value, '__proto__');
+          if (!present && !declared) return value;
+          const parsed = entry.safeParse(present ? value.__proto__ : undefined);
+          if (!parsed.success)
+            for (const issue of parsed.error.issues)
+              context.addIssue({ ...issue, path: ['__proto__', ...issue.path] });
+        }
+        return value;
+      }, result);
+    }
+    cache.set(schema, result);
+    return result;
+  }
+  return visit(root);
 }
 
 // Keep machine-readable path segments beside transport diagnostics. Consumers must
@@ -66,8 +124,10 @@ function tree(value, leaf, path = [], ancestors = new Set()) {
  */
 export function createWireCodec(source) {
   const schema = converterSchema(source);
-  const structural = structuralSchema(schema);
-  const rootValidator = z.fromJSONSchema(structural);
+  const features = {};
+  const structural = structuralSchema(schema, features);
+  const compiled = z.fromJSONSchema(structural);
+  const rootValidator = features.mapKeys ? guardMapValues(compiled) : compiled;
   /** Whether `value` carries every tag constant `branch` declares (and it declares one). */
   function carriesTag(branch, value) {
     if (typeof branch === 'boolean' || !value || typeof value !== 'object') return false;

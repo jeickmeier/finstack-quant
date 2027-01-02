@@ -106,11 +106,12 @@ pub fn spec(id: &str, operations: Vec<OperationSpec>) -> ScenarioSpec {
         description: None,
         operations,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     }
 }
 
-pub fn sample_bond(id: &str, maturity_year_offset: i32) -> Bond {
+pub fn sample_bond(id: &str, maturity_year_offset: i32, quoted_z_spread: Option<f64>) -> Bond {
     let maturity = Date::from_calendar_date(2025 + maturity_year_offset, Month::January, 1)
         .expect("valid bond fixture");
     let mut bond = Bond::fixed(
@@ -123,6 +124,9 @@ pub fn sample_bond(id: &str, maturity_year_offset: i32) -> Bond {
         USD_SOFR,
     )
     .expect("valid bond fixture");
+    bond.instrument_pricing_overrides
+        .market_quotes
+        .quoted_z_spread = quoted_z_spread;
     bond.attributes
         .meta
         .insert("sector".to_string(), "financials".to_string());
@@ -164,6 +168,7 @@ pub fn compose_specs(count: usize) -> Vec<ScenarioSpec> {
             },
         ],
         priority: (i % 3) as i32,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     })
     .collect()

@@ -16,7 +16,7 @@ from math import isfinite
 from typing import TYPE_CHECKING
 
 from ._accessor import _ObjectPlots
-from ._attribution import _WF_FIELD, _WF_TAIL, _attribution_note
+from ._attribution import _WF_FIELD, _WF_TAIL
 from ._style import (
     _INK,
     _MUTED,
@@ -334,7 +334,8 @@ def scenario_comparison(
         row by the scenario's name, or by its ID when it has no name, and
         keeps the original order, including repeated labels.
         Each affected batch row lists the warning kinds from the application
-        report. A zero with an unmatched target can reflect an unapplied shock.
+        report. A zero with an empty bucket warning can reflect an
+        intentionally empty selection. Missing required targets fail the batch.
     unit : str or None
         Horizontal axis label. Without ``currency`` it is the whole label in
         supplied units and keeps the ticks unscaled. Defaults to "Value" for
@@ -682,6 +683,32 @@ class BridgeChartPlots(_ObjectPlots):
         )
 
 
+def _horizon_bars(contributions: Mapping[str, float | None], total: float | None, title: str, ax: Axes | None) -> Axes:
+    """Draw already-normalized engine contributions in waterfall order."""
+    if total is None or not isfinite(total):
+        raise ValueError("Undefined holding-period return. Check initial value and currency.")
+    labels, values = [], []
+    order = {key: label for key, (label, _) in _WF_FIELD.items()}
+    order.update((field.removesuffix("_pnl"), label) for label, field in _WF_TAIL)
+    for key, label in order.items():
+        if key not in contributions:
+            continue
+        contribution = contributions[key]
+        if contribution is None or not isfinite(contribution):
+            raise ValueError(f"Undefined horizon contribution for {label}.")
+        if abs(contribution) > _ZERO_RETURN:
+            labels.append(label)
+            values.append(contribution)
+    ax = _axes(ax, title=title, xlabel="", ylabel="Return")
+    colors = _sign_colors(values, losses=True)
+    x = range(len(values) + 1)
+    ax.bar(x, [*values, total], color=[*colors, _INK], width=0.62)
+    ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")
+    ax.axhline(0, color=_MUTED, linewidth=0.85)
+    _percent(ax)
+    return ax
+
+
 class HorizonResultPlots(_ObjectPlots):
     """Charts of a ``HorizonResult``, reached as ``result.plot``.
 
@@ -697,7 +724,19 @@ class HorizonResultPlots(_ObjectPlots):
     >>> day = "2025-01-15"
     >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     >>> op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 25)
-    >>> result = compute_horizon_return(bond, market, day, ScenarioSpec("up", [op]))
+    >>> result = compute_horizon_return(
+    ...     bond,
+    ...     market,
+    ...     day,
+    ...     ScenarioSpec("up", [op]),
+    ...     {
+    ...         "method": "parallel",
+    ...         "execution_policy": "parallel",
+    ...         "full_cross_attribution": False,
+    ...         "residual_abs": 1,
+    ...         "residual_fraction": 0.001,
+    ...     },
+    ... )
     >>> result.plot(ax=Figure().subplots()).get_ylabel()
     'Return'
     """
@@ -725,7 +764,7 @@ class HorizonResultPlots(_ObjectPlots):
             A bucket whose return is within 1e-12 of zero (round-off, under one
             cent per 10 billion of opening value) is left out, so a carry-only
             roll draws no empty rates or credit category.
-            A note flags invalid attribution or an out-of-tolerance residual.
+            Horizon validation rejects invalid attribution or a residual outside the elected limits before plotting.
 
         Raises:
         ------
@@ -736,27 +775,16 @@ class HorizonResultPlots(_ObjectPlots):
             If Matplotlib is unavailable.
         """
         result = self._obj
-        attribution = result.attribution
-        attribution.validate_currencies()
-        if not isfinite(result.total_return):
-            raise ValueError("Undefined holding-period return. Check initial value and currency.")
-        amounts = {row["field"]: float(row["amount"]["amount"]) for row in attribution.pct_of_total_by_bucket()}
-        labels, values = [], []
-        for label, field in (*_WF_FIELD.values(), *_WF_TAIL):
-            contribution = amounts[field] / result.initial_value
-            if abs(contribution) > _ZERO_RETURN:
-                labels.append(label)
-                values.append(contribution)
-        title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"
-        ax = _axes(ax, title=title, xlabel="", ylabel="Return")
-        _attribution_note(ax, attribution)
-        colors = _sign_colors(values, losses=True)
-        x = range(len(values) + 1)
-        ax.bar(x, [*values, result.total_return], color=[*colors, _INK], width=0.62)
-        ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")
-        ax.axhline(0, color=_MUTED, linewidth=0.85)
-        _percent(ax)
-        return ax
+        row = result.to_arrow().to_records()[0]
+        contributions = {
+            name.removesuffix("_contribution"): value
+            for name, value in row.items()
+            if name.endswith("_contribution")
+            and (name != "fx_translation_contribution" or row["fx_translation_active"])
+        }
+        days = result.horizon_days
+        title = "Horizon returns" if days is None else f"Horizon returns · {days} days"
+        return _horizon_bars(contributions, row["total_return"], title, ax)
 
 
 class HorizonSweepPlots(_ObjectPlots):
@@ -774,7 +802,19 @@ class HorizonSweepPlots(_ObjectPlots):
     >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     >>> def shocked(bp):
     ...     op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, bp)
-    ...     return compute_horizon_return(bond, market, day, ScenarioSpec(f"up-{bp}", [op]))
+    ...     return compute_horizon_return(
+    ...         bond,
+    ...         market,
+    ...         day,
+    ...         ScenarioSpec(f"up-{bp}", [op]),
+    ...         {
+    ...             "method": "parallel",
+    ...             "execution_policy": "parallel",
+    ...             "full_cross_attribution": False,
+    ...             "residual_abs": 1,
+    ...             "residual_fraction": 0.001,
+    ...         },
+    ...     )
     >>> ax = reporting.HorizonSweep({bp: shocked(bp) for bp in (0, 25, 50)}).plot(
     ...     xlabel="Rates (bp)", ax=Figure().subplots()
     ... )
@@ -822,7 +862,19 @@ class HorizonSweepPlots(_ObjectPlots):
         >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
         >>> def shocked(bp):
         ...     op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, bp)
-        ...     return compute_horizon_return(bond, market, day, ScenarioSpec(f"up-{bp}", [op]))
+        ...     return compute_horizon_return(
+        ...         bond,
+        ...         market,
+        ...         day,
+        ...         ScenarioSpec(f"up-{bp}", [op]),
+        ...         {
+        ...             "method": "parallel",
+        ...             "execution_policy": "parallel",
+        ...             "full_cross_attribution": False,
+        ...             "residual_abs": 1,
+        ...             "residual_fraction": 0.001,
+        ...         },
+        ...     )
         >>> ax = reporting.HorizonSweep.sweep((0, 25, 50), shocked).plot(xlabel="Rates (bp)", ax=Figure().subplots())
         >>> ax.lines[0].get_xdata().tolist()
         [0, 25, 50]
@@ -831,9 +883,12 @@ class HorizonSweepPlots(_ObjectPlots):
         if not results:
             raise ValueError("Supply at least one horizon result.")
         keys = sorted(results)
-        returns = [results[k].total_return for k in keys]
-        if not all(isfinite(value) for value in returns):
-            raise ValueError("Undefined holding-period return. Check initial value and currency.")
+        returns: list[float] = []
+        for key in keys:
+            value = results[key].total_return
+            if value is None or not isfinite(value):
+                raise ValueError("Undefined holding-period return. Check initial value and currency.")
+            returns.append(value)
         days = {results[k].horizon_days for k in keys}
         title = "Horizon total return"
         if len(days) == 1 and (common := days.pop()) is not None:

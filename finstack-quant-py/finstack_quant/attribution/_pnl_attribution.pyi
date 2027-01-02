@@ -707,9 +707,11 @@ class PnlAttribution(_FactoryOnly):
             ``explained_pnl`` and, where they apply, ``move_unit``,
             ``sensitivity``, ``market_move``, ``buckets`` (``tenor_years``,
             ``sensitivity``, ``market_move``), ``repriced_pv`` and
-            ``gamma_pnl``; money values are ``{"amount", "currency"}`` dicts
-            with a decimal-string amount. Empty for the parallel and waterfall
-            methods.
+            ``gamma_pnl``. Money values are ``{"amount", "currency"}`` dicts
+            with a decimal-string amount. On unscaled native results
+            ``gamma_model_value`` retains the second-order model output in
+            major currency units before Decimal rounding. Empty for the
+            parallel and waterfall methods.
 
         Raises
         ------

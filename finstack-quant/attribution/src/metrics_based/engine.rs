@@ -102,7 +102,7 @@ pub fn attribute_pnl_metrics_based(
         (market_t0, market_t1),
         (val_t0, val_t1),
         (as_of_t0, as_of_t1),
-        false,
+        None,
     )
 }
 
@@ -113,7 +113,7 @@ fn attribute_measures(
     (market_t0, market_t1): (&MarketContext, &MarketContext),
     (val_t0, val_t1): (&ValuationResult, &ValuationResult),
     (as_of_t0, as_of_t1): (Date, Date),
-    simulated: bool,
+    scenario: Option<&crate::AttributionRequest<'_>>,
 ) -> Result<PnlAttribution> {
     validate_attribution_period(as_of_t0, as_of_t1)?;
 
@@ -141,27 +141,30 @@ fn attribute_measures(
     // the result prevents residual tolerance from reporting a clean result.
     let mut non_finite_detected = false;
 
-    // Total-return basis : `PnlAttribution::new` captured the
-    // raw MTM (`val_t1 − val_t0`) in `mark_to_market_pnl`; add cashflows paid
-    // inside [T₀, T₁) so `total_pnl` matches the total-return convention the
-    // carry metrics use (Theta / CarryTotal include period cashflows — see
-    // `valuations::metrics::sensitivities::theta`). Without this, a coupon
-    // payment date produced `residual ≈ −coupon` and a spurious tolerance
-    // breach. Mirrors `apply_total_return_carry` on the reprice-based paths;
-    // carry itself is NOT adjusted here because the metrics already carry the
-    // cashflow component.
-    let projected_period_cash = collect_period_cash(
-        instrument.as_ref(),
-        market_t0,
-        as_of_t0,
-        as_of_t1,
-        val_t1.value.currency(),
-    )?
+    // The headline includes the cash eligible between the two settlement
+    // cuts. A simulated request uses its precomputed period cash.
+    let projected_period_cash = match scenario {
+        Some(request) => request.settlement.ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing simulated period cash".into())
+        })?,
+        None => collect_period_cash(
+            instrument.as_ref(),
+            market_t0,
+            as_of_t0,
+            as_of_t1,
+            val_t1.value.currency(),
+        )?,
+    }
     .total;
-    attribution.total_pnl = attribution.total_pnl.checked_add(projected_period_cash)?;
 
     let inputs = MetricsContext::new(
-        instrument, market_t0, market_t1, val_t0, val_t1, as_of_t0, as_of_t1,
+        instrument,
+        market_t0,
+        market_t1,
+        val_t0,
+        val_t1,
+        (as_of_t0, as_of_t1),
+        scenario.and_then(|request| request.pre_shock),
     )?;
     if let Some(error) = &inputs.shifts.vol_shift_error
         && inputs.val_t0.get_measures().keys().any(|id| {
@@ -181,18 +184,47 @@ fn attribute_measures(
             .push(format!("Volatility attribution failed: {error}"));
         non_finite_detected = true;
     }
-    super::carry::apply(
-        &inputs,
-        &mut attribution,
-        projected_period_cash,
-        &mut non_finite_detected,
-    )?;
+    let window = match scenario {
+        Some(request) => {
+            HorizonWindow::for_request(request, instrument.as_ref(), &inputs.market_deps)
+        }
+        None => HorizonWindow::new(
+            instrument.as_ref(),
+            &inputs.market_deps,
+            (market_t0, market_t1),
+            (as_of_t0, as_of_t1),
+            false,
+        ),
+    };
+    let mut carry_reprices = 0;
+    if scenario.is_some() {
+        // Generic Theta can use a different volatility clock or expiry cap.
+        // Measure unpartitioned gross carry against the admitted held market
+        // and the same period cash as the headline.
+        let change = if as_of_t1 > as_of_t0 {
+            let held = window.frozen_market(instrument.as_ref())?;
+            let mark = window.value(instrument.as_ref(), &held, MarketRestoreFlags::all())?;
+            carry_reprices = 1;
+            mark.checked_sub(val_t0.value)?
+        } else {
+            Money::zero(val_t0.value.currency())
+        };
+        apply_simulated_carry(&mut attribution, change, projected_period_cash)?;
+    } else {
+        attribution.total_pnl = attribution.total_pnl.checked_add(projected_period_cash)?;
+        super::carry::apply(
+            &inputs,
+            &mut attribution,
+            projected_period_cash,
+            &mut non_finite_detected,
+        )?;
+    }
     super::rates::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::credit::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::fx::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::volatility::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::equity::apply_spot(&inputs, &mut attribution, &mut non_finite_detected);
-    super::cross_factor::apply(&inputs, &mut attribution, &mut non_finite_detected);
+    super::cross_factor::apply(&inputs, &mut attribution, &mut non_finite_detected)?;
     super::inflation::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::unmeasured::apply(&inputs, &mut attribution, &mut non_finite_detected)?;
 
@@ -203,13 +235,6 @@ fn attribute_measures(
     // After every factor: cash the window paid beyond its opening projection. A
     // rate fixing has no sensitivity, so it adds to rates. Any other observed
     // level moved with a quote that delta or inflation risk already measures.
-    let window = HorizonWindow::new(
-        instrument.as_ref(),
-        &inputs.market_deps,
-        (market_t0, market_t1),
-        (as_of_t0, as_of_t1),
-        simulated,
-    );
     book_realized_period_cash(
         &mut attribution,
         instrument.as_ref(),
@@ -222,7 +247,7 @@ fn attribute_measures(
         &mut attribution,
         instrument.id(),
         "metrics_based",
-        0,
+        carry_reprices,
         10.0,
         1.0,
     );
@@ -232,8 +257,9 @@ fn attribute_measures(
 
 /// Run the metrics-based method on a repricing request.
 ///
-/// Prices the T₀-parameter instrument at T₀ with `metrics` (its theta horizon
-/// set to the attribution window) and the instrument at T₁, then attributes
+/// Prices the T₀-parameter instrument at T₀ with `metrics` and the instrument
+/// at T₁. Recorded windows request matching theta. A simulated window
+/// reprices the held market with its own roll elections and period cash. Attribute
 /// with [`attribute_pnl_metrics_based`]. `None` requests the default menu
 /// narrowed to what the instrument type supports: that menu is a superset, not
 /// a request. Prepared endpoints on the request are not used, because the
@@ -279,9 +305,9 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
         (market_t0, market_t1),
         (&val_t0, &val_t1),
         (as_of_t0, as_of_t1),
-        request.simulated_closing,
+        request.simulated_closing.then_some(request),
     )?;
-    attribution.meta.num_repricings = repricings;
+    attribution.meta.num_repricings += repricings;
     if let Some(note) = menu_note {
         note_warning(&mut attribution, note, instrument.id(), "credit_curves");
     }
@@ -309,7 +335,7 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
 
 /// The request's pricing options with its configuration attached, so that
 /// sensitivity bump sizes (e.g. `rate_bump_bp`) reach the producers.
-fn pricing_options(request: &crate::AttributionRequest<'_>) -> PricingOptions {
+pub(crate) fn pricing_options(request: &crate::AttributionRequest<'_>) -> PricingOptions {
     request
         .pricing_options
         .cloned()
@@ -320,15 +346,28 @@ fn pricing_options(request: &crate::AttributionRequest<'_>) -> PricingOptions {
 /// Price the T₀ instrument with the request's metrics, or with the default
 /// menu narrowed as [`attribute_request`] describes. Returns the note naming
 /// credit metrics that menu had to drop.
-fn price_measures(
+pub(crate) fn price_measures(
     request: &crate::AttributionRequest<'_>,
     instrument_t0: &dyn Instrument,
     deps: &MarketDependencies,
 ) -> Result<(ValuationResult, Option<String>)> {
     let market_t0 = request.market_t0;
-    let metrics_instrument = with_window_theta(instrument_t0, request.as_of_t0, request.as_of_t1)?;
+    let metrics_instrument = if request.simulated_closing && request.metrics.is_none() {
+        instrument_t0.clone_box()
+    } else {
+        with_window_theta(instrument_t0, request.as_of_t0, request.as_of_t1)?
+    };
     let mut metrics = match request.metrics {
         Some(metrics) => metrics.to_vec(),
+        None if request.simulated_closing
+            && request.pricing_options.and_then(|p| p.model).is_none() =>
+        {
+            let registry = request
+                .pricing_options
+                .and_then(|p| p.metric_registry.as_deref())
+                .unwrap_or_else(|| finstack_quant_valuations::pricer::STANDARD.metrics());
+            metrics_instrument.applicable_metrics(&crate::default_attribution_metrics(), registry)
+        }
         None => finstack_quant_valuations::pricer::STANDARD
             .metrics()
             .applicable_subset(
@@ -337,6 +376,9 @@ fn price_measures(
             ),
     };
 
+    if request.simulated_closing && request.metrics.is_none() {
+        metrics.retain(|metric| *metric != MetricId::Theta);
+    }
     let pricing_options = pricing_options(request);
     use finstack_quant_valuations::pricer::{InstrumentType, ModelKey};
     let model = pricing_options
@@ -387,12 +429,22 @@ fn price_measures(
             metrics.retain(|metric| !QUOTE_SPACE_CREDIT_METRICS.contains(metric));
         }
     }
-    let val_t0 = metrics_instrument.price_with_metrics(
-        market_t0,
-        request.as_of_t0,
-        &metrics,
-        pricing_options,
-    )?;
+    let val_t0 = if request.simulated_closing {
+        crate::price_horizon_endpoint(
+            metrics_instrument.as_ref(),
+            market_t0,
+            request.as_of_t0,
+            &metrics,
+            pricing_options,
+        )?
+    } else {
+        metrics_instrument.price_with_metrics(
+            market_t0,
+            request.as_of_t0,
+            &metrics,
+            pricing_options,
+        )?
+    };
     Ok((val_t0, menu_note))
 }
 
@@ -466,7 +518,7 @@ pub(super) fn push_second_order_step(
         factor,
         FactorWorking::SecondOrder { unit, market_move },
         Money::from((0_i64, currency)),
-        Some(money_or_zero(gamma_pnl, currency)),
+        Some(gamma_pnl),
         &mut attribution.meta.notes,
     );
     attribution.sensitivity_steps.push(step);

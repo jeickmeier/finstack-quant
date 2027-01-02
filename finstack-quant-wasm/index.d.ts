@@ -259,6 +259,16 @@ declare module './pkg/finstack_quant_wasm.js' {
      */
     insertDiscountWithProjection(curve: DiscountCurve, projection: OvernightProjection | string | null): this;
     /**
+     * Store a numeric equity spot with its per-share currency basis.
+     *
+     * @param id - Exact security, listing and share-class key replacing any prior scalar.
+     * @param value - Finite nonnegative spot per share in major currency units, retained as binary64.
+     * @param currency - ISO 4217 quotation currency for one share.
+     * @returns This context, updated in place, so calls can be chained.
+     * @throws TypeError for mismatched argument types or FinstackError for invalid keys, currencies or spots.
+     */
+    insertEquityQuote(id: string, value: number, currency: string): this;
+    /**
      * Store historical observations under a contractual fixing identifier.
      *
      * @param indexId - Trimmed contractual index name without the FIXING prefix.
@@ -16372,12 +16382,13 @@ export interface PortfolioNamespace {
    * The Rust engine values the unstressed base leg once for the whole request,
    * then applies and revalues each scenario independently. Returns one
    * `ScenarioPnlBatchItem` (`scenario_id`, a structured `pnl` with
-   * base-currency `total` plus `by_position`, and `report`) per input scenario,
-   * in input order. Positions added or removed by a scenario are zero-filled
-   * against the missing side, so each drill-down sums to its total. An empty
-   * array returns `[]` without a valuation.
+   * base-currency `total` plus `by_position`, `report` and `reconciliation`)
+   * per input scenario, in input order. Reconciliation includes opening and
+   * stressed dates, scaled holding marks, the stressed value, the holding
+   * P&L subtotal and headline less subtotal. Money amounts are decimal
+   * strings. An empty array returns `[]` without a valuation.
    * @param portfolio - Built portfolio valued for the shared base and every scenario.
-   * @param scenarios - Array of one or more `ScenarioSpec` objects, or its JSON. A single scenario goes in an array of one.
+   * @param scenarios - Array of `ScenarioSpec` objects or its JSON. Nonempty arrays are validated item by item after base valuation.
    * @param market - `core.MarketContext` handle holding the unshocked market snapshot.
    * @returns The ordered `ScenarioPnlBatchItem` array.
    *
@@ -16397,10 +16408,10 @@ export interface PortfolioNamespace {
    * batch order, each the position's base-currency P&L (losses negative): the
    * `PositionRiskSource` a `PositionRiskRequest` takes for historical VaR, ES
    * and component VaR.
-   * @param batch - Ordered `ScenarioPnlBatchItem` array returned by `scenarioPnl`, one per historical scenario, or its JSON.
-   * @param positionIds - Positions to include, in the order the risk request names them; each must appear in every scenario's `by_position`.
+   * @param batch - Ordered `ScenarioPnlBatchItem` array returned by `scenarioPnl`, or its JSON. Each historical scenario must share the same opening holdings and values and valuation horizon.
+   * @param positionIds - Distinct positions to include, in risk-request order. Each must appear in every scenario's `by_position`.
    * @returns The `historical` `PositionRiskSource` as a plain object.
-   * @throws FinstackError (kind `validation`) when the batch is empty, a position has no P&L in some scenario, or a P&L is not finite.
+   * @throws FinstackError (kind `validation`) for an empty or inconsistent batch, invalid reconciliation, repeated position IDs or missing or nonfinite P&L.
    *
    * # Arguments
    *
@@ -16414,9 +16425,9 @@ export interface PortfolioNamespace {
   readonly historicalRiskSource: typeof wasm.historicalRiskSource;
   /**
    * Scenario P&L as a decimal share of the unstressed portfolio value.
-   * @param pnl - `ScenarioPnl` object (the `pnl` of a `scenarioPnl` item), or its JSON.
+   * @param pnl - `ScenarioPnl` object or JSON with base-currency values. An empty position map can carry a headline-only result. Full holding evidence is on the batch item.
    * @returns `total / base_value`; `-0.0172` is a loss of 1.72% of the book's value.
-   * @throws FinstackError (kind `validation`) for a malformed object or a zero base value.
+   * @throws FinstackError (kind `validation`) for a malformed object, inconsistent currencies or a zero base value.
    *
    * # Arguments
    *
@@ -17094,16 +17105,12 @@ export interface ScenariosNamespace {
   /**
    * Compose multiple scenario specifications into a single scenario.
    *
-   * Specs are merged in priority order (lower number runs first; equal
-   * priorities keep input order). The composed spec takes its `id` and `name`
-   * from the inputs joined with `+` / `" + "` (or `"composed"` /
-   * `"Composed Scenario"` for an empty array), its `description` from the
-   * present input descriptions joined with `" + "` (`null` when no input has
-   * one), and the lowest input `priority` (`0` for an empty array), all in
-   * execution order.
+   * Each input is an intact block, ordered by ascending priority and then
+   * input position. An empty array produces a named reference scenario.
+   * @param resultId - Exact nonblank identifier for the composed specification.
    * @param specs - Array of ScenarioSpec objects or JSON documents to validate and compose in priority order.
    * @returns Structured composed scenario specification.
-   * @throws FinstackError for a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message identifies the offending item), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
+   * @throws FinstackError for a blank result identifier, a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message identifies the offending item), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
    */
   readonly composeScenarios: typeof wasm.composeScenarios;
   /**
@@ -17114,7 +17121,7 @@ export interface ScenariosNamespace {
    */
   readonly validateScenarioSpecJson: typeof wasm.validateScenarioSpecJson;
   /**
-   * Get typed metadata for all built-in templates as plain JavaScript objects.
+   * List stylized event-inspired stress metadata in registry order. Magnitudes do not carry empirical probabilities.
    * @returns Metadata objects in deterministic registry order.
    * @throws FinstackError if the embedded template registry cannot be parsed and validated, or if its metadata cannot be serialized to JSON.
    */
@@ -17124,7 +17131,7 @@ export interface ScenariosNamespace {
    *
    * Returns a structured `ScenarioSpec` object.
    * @param templateId - Identifier of a built-in scenario template in the embedded registry.
-   * @returns Validated scenario specification from the built-in template.
+   * @returns Validated scenario specification with its ordered component list, document identity and effective market bindings in template_lineage.
    * @throws FinstackError with kind `"not_found"` for an unknown `templateId`, or for a failure to load the embedded registry, a template whose resolved scenario fails validation, or failure to serialize the scenario.
    */
   readonly buildFromTemplate: typeof wasm.buildFromTemplate;
@@ -17138,29 +17145,84 @@ export interface ScenariosNamespace {
   readonly buildTemplateComponent: typeof wasm.buildTemplateComponent;
   /**
    * Apply a scenario to copied market data and an optional financial model.
+   * Use `applyScenarioJson` for durable archives. JavaScript's object view
+   * can lose integer versus float distinctions inside calibration records,
+   * making a reserialized snapshot fail its c2 identity checks.
    *
    * Returns a JavaScript object with `market` and `model` (the mutated
    * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,
-   * `user_operations`, `expanded_operations`, `changes` (a
+   * `user_operations`, `expanded_operations`, `changed_actions`, `unchanged_actions`,
+   * `changed_effects`, `actions` (ordered deliveries), `statements` (the checked evaluation when active),
+   * `hierarchy_selections` (compatible
+   * targets in authored and placement order, including suppressed matches),
+   * `changes` (a
    * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp
    * carrying the numeric profile and known execution facts; omitted when
    * absent), and `time_roll` (a `RollForwardReport`, only present when the
    * scenario contained a `time_roll_forward` operation).
    *
+   * When the last payment falls strictly inside the roll window, that
+   * instrument's carry uses the last payment date for both the closing mark
+   * and the end of the cash window. The scenario remains at the roll horizon.
+   * FX forwards and swaps preserve principal exchanges in each leg's currency.
+   * Other instruments report period cash in the opening mark currency and may
+   * recognize entitlements before payment. `total_carry` excludes failed rows
+   * and sums successful rows by currency without further FX conversion.
+   *
    * Optional instrument envelopes are copied and returned in `instruments`, in
    * input order. The Rust engine rejects instrument-scoped operations without
-   * an inventory. No holiday calendar is supplied; business-day rolls adjust
-   * without holiday information.
+   * an inventory. Supply a calendar for adjusted rolls unless weekends-only
+   * Modified Following is explicitly elected.
    * @param scenarioJson - `ScenarioSpec` object or JSON text to validate and apply.
    * @param marketJson - Canonical market context object or JSON text supplying curves, quotes, and FX data.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param modelJson - Optional `FinancialModelSpec` object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
    * @param instrumentsJson - Optional array (or JSON text array) of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
    * @param configJson - Optional `FinstackConfig` object or JSON text; requested policies do not establish applied rounding. Omit for the library default.
-   * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.
-   * @throws FinstackError for a malformed or invalid scenario (checked before the market is parsed), malformed market, model, instrument, or configuration JSON, instrument-scoped operations without `instrumentsJson`, a model that fails semantic validation (`FinancialModelSpec::from_json`), an invalid ISO `asOf` date, an invalid scenario operation, missing market objects or hierarchy context, a statement operation or rate binding without a model or naming a missing node or curve, a forecast shock with no forecast period to change, or serialization failure. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
+   * @param options - Optional scenario controls including calendar_id for adjusted rolls and statements with cutoff, ordered bindings and optional checks when evaluating a statement model. Set replay_build_id to the caller-attested immutable deployment identity to archive the exact opening inputs for replay.
+   * @returns Checked snapshot with scenario, valuation dates, final market, optional model and instruments, report and c2 identities. Model nodes retain their declaration order. Elected replay archives include the original market and holdings.
+   * @throws FinstackError for a malformed or invalid scenario (checked before the market is parsed), malformed market, model, instrument, or configuration JSON, instrument-scoped operations without `instrumentsJson`, a model that fails semantic validation (`FinancialModelSpec::from_json`), an invalid ISO `asOf` date, an invalid scenario operation, missing market objects or hierarchy context, a statement operation or rate binding without a model or naming a missing node or curve, a forecast shock with no forecast period to change, or serialization failure. Unresolved active equity identifiers and instrument filters also abort application.
    */
   readonly applyScenario: typeof wasm.applyScenario;
+  /**
+   * Apply a scenario and preserve the checked application envelope as original Rust JSON text.
+   * Pass this text directly to `parseApplicationResult` or `applicationResultReplay`.
+   * Parsing and reserializing through JavaScript can change numeric tokens
+   * inside calibration records covered by the c2 digest.
+   * Carry uses the same cash currencies and last-payment cutoffs as `applyScenario`.
+   * @param scenarioJson - Scenario specification object or JSON text to validate and execute.
+   * @param marketJson - Opening market state object or JSON text containing the required curves and quotes.
+   * @param asOf - ISO-8601 opening valuation date for pricing and rolls.
+   * @param modelJson - Optional statement model object or JSON text, required by statement actions.
+   * @param instrumentsJson - Optional inventory of instrument envelopes as an array or JSON text, required by instrument actions.
+   * @param configJson - Optional pricing configuration object or JSON text. Omission selects Rust defaults.
+   * @param options - Optional calendar, statement controls and replay_build_id. Set replay_build_id to an independently attested deployment identity to capture replay inputs.
+   * @returns Original JSON text containing the checked final state, application report, c2 identities and any elected replay inputs.
+   * @throws FinstackError for invalid inputs, missing market data, failed execution or serialization, or inconsistent evidence.
+   */
+  readonly applyScenarioJson: typeof wasm.applyScenarioJson;
+  /**
+   * Restore an applied snapshot through the bounded Rust loader.
+   * @param applicationJson - Original `applyScenarioJson` text or an application envelope object preserving all c2 identities and number forms.
+   * @returns Checked application snapshot with its optional executable manifest.
+   * @throws FinstackError for malformed or unbounded inputs, invalid state, or inconsistent evidence.
+   */
+  readonly parseApplicationResult: typeof wasm.parseApplicationResult;
+  /**
+   * Execute a captured application and require exact financial agreement on the producing build and target.
+   * @param applicationJson - Original `applyScenarioJson` text or an identity-preserving application envelope object containing the elected opening inputs.
+   * @param buildId - Independently attested immutable deployment identity covering the executable, dependencies, features, execution settings and data editions. Never copy this from the saved snapshot.
+   * @returns Verified fresh result. Statement execution time may differ.
+   * @throws FinstackError for an invalid snapshot, missing replay manifest, mismatched inputs or build, or an irreproducible result.
+   */
+  readonly applicationResultReplay: typeof wasm.applicationResultReplay;
+  /**
+   * Compute the scoped c2 identity of the validated scenario instructions.
+   * @param scenarioJson - Scenario object or exact JSON text, including executable operation order.
+   * @returns SHA-256 digest scoped to the scenario schema, independent of the opening market.
+   * @throws FinstackError for malformed, inadmissible or noncanonicalizable scenario inputs.
+   */
+  readonly scenarioSpecSpecificationIdText: typeof wasm.scenarioSpecSpecificationIdText;
   /**
    * Apply a scenario and return the shocked pricing inputs for one instrument.
    * @param scenarioJson - `ScenarioSpec` object or JSON text to validate and apply.
@@ -17168,7 +17230,7 @@ export interface ScenariosNamespace {
    * @param asOf - ISO-8601 opening valuation date used for pricing and time rolls.
    * @param instrumentJson - Canonical v1 instrument JSON. Rust loads it only when the scenario needs instruments.
    * @returns The application report, canonical shocked market JSON, effective date and instrument JSON. Market and time-roll-only applications preserve the supplied instrument text.
-   * @throws FinstackError when the scenario, market, date or required instrument is invalid, an operation fails, a statement node or rate-binding curve is missing, or shocked contexts cannot be serialized. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
+   * @throws FinstackError when the scenario, market, date or required instrument is invalid, an operation fails, a statement node or rate-binding curve is missing, or shocked contexts cannot be serialized. Unresolved active equity identifiers and instrument filters also abort application.
    */
   readonly applyMarketScenario: typeof wasm.applyMarketScenario;
   /**
@@ -17176,17 +17238,30 @@ export interface ScenariosNamespace {
    *
    * Applies a scenario specification to project an instrument forward, then
    * decomposes the resulting P&L using factor-based attribution.
+   * `settlement_cash` reports period cash in the opening mark currency.
+   * The instrument may recognize an entitlement before payment. Use settlement
+   * records to confirm actual payments.
    * @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope object or JSON text.
    * @param marketJson - Market context object or JSON text.
    * @param asOf - Valuation date (ISO 8601).
    * @param scenarioJson - `ScenarioSpec` object or JSON text.
-   * @param method - `AttributionMethod` wire value: a unit variant name such as `"parallel"` or `"metrics_based"`, an object such as `{ waterfall: ["carry", "rates_curves"] }` or `{ taylor: {} }`, or the same value as JSON text. Omit for the Rust default (`AttributionMethod::default()`, currently "parallel"). "metrics_based" calculates the canonical registry's applicable subset of default attribution metrics at the opening snapshot; metrics unsupported by the instrument type are omitted, and when a hazard curve of the instrument has no calibration recipe and that menu fails, the quote-space credit metrics are dropped with a note and credit-curve P&L flows to residual; any other failure calculating selected metrics throws.
+   * @param controls - Supply method, execution_policy, full_cross_attribution, residual_abs (native currency) and residual_fraction (decimal fraction of absolute P&L). All five must be present and non-null. Both budgets must be nonnegative. Select scheduling independently. Only Parallel admits pairwise effects. Set calendar_id for a named adjustment calendar. An optional model selects the registered pricer for both marks and all factor repricings. Omission uses the instrument's own model. A residual exceeding both limits fails.
    * @param configJson - Optional `FinstackConfig` object or JSON text for horizon analysis; omit to use defaults.
-   * @param calendarId - Optional built-in holiday calendar (e.g. "nyse", "target") used to business-day adjust `time_roll_forward` targets under `business_days` mode. Omit for a weekends-only calendar; unknown identifiers throw.
    * @returns The `HorizonReport` with exact-decimal Money objects and Rust's summary of total, annualized and factor returns. `explain` is the Rust display text, and `attributionBuckets` lists the money buckets in result order with signed percentage-point shares of total P&L. Undefined returns and shares are null. Total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.
-   * @throws FinstackError for a malformed or invalid scenario, malformed instrument, market, or configuration JSON, an invalid ISO `asOf` date, an unsupported attribution `method`, an unknown `calendarId`, invalid, unsupported, or unresolved scenario operations, missing market data, pricing or attribution failures, or serialization failure.
+   * @throws TypeError when controls is omitted or null. FinstackError for missing or null elections, a malformed or invalid scenario, malformed instrument, market, or configuration JSON, an invalid ISO `asOf` date, an unsupported attribution `method`, an unknown `calendar_id`, invalid, unsupported, or unresolved scenario operations, missing market data, pricing or attribution failures, or serialization failure.
    */
   readonly computeHorizonReturn: typeof wasm.computeHorizonReturn;
+  /**
+   * Normalize cash-inclusive holder P&L into holding-period and ACT/365F annual returns.
+   *
+   * @param initialValue - Exact opening holder mark in major currency units. Nonpositive marks make both returns unavailable.
+   * @param totalPnl - Signed profit or loss including eligible settlements in the same currency and units as the opening mark.
+   * @param start - Opening civil date in ISO YYYY-MM-DD format.
+   * @param end - Closing civil date on or after the opening date in ISO YYYY-MM-DD format.
+   * @returns Decimal fractions or null when unavailable. Same-day and excess-loss returns have no annual equivalent. Exact wipeout over positive days annualizes to -1.
+   * @throws TypeError for non-string endpoints. FinstackError for invalid or reversed dates, mixed currencies, or an annual return that cannot be represented without overflow or a false wipeout.
+   */
+  readonly normalizeHorizonReturn: typeof wasm.normalizeHorizonReturn;
   /**
    * Find the parallel curve move that makes an instrument's horizon P&L zero.
    *
@@ -17198,17 +17273,17 @@ export interface ScenariosNamespace {
    * @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope.
    * @param marketJson - JSON-serialized `MarketContext`.
    * @param asOf - Opening valuation date (ISO 8601).
-   * @param scenarioJson - The horizon without the move, usually a `time_roll_forward` holding period, as a `ScenarioSpec` object or JSON. It must not already contain a `curve_parallel_bp` of the curve `shiftJson` names, directly or through the hierarchy, and its roll must apply shocks.
+   * @param scenarioJson - The horizon without the move, usually a `time_roll_forward` holding period, as a `ScenarioSpec` object or JSON. It must not already contain a `curve_parallel_bp` of the curve `shiftJson` names, directly or through the hierarchy, and its roll must apply shocks. First pass any catalogue template or component through `composeScenarios("trial_id", [component])` to give the trial and result their own ID while retaining the source blocks.
    * @param shiftJson - A `curve_parallel_bp` operation naming the curve to move; its `bp` is the far end of the search (the breakeven is sought between 0 bp and `bp`).
+   * @param controls - Supply method, execution_policy, full_cross_attribution, residual_abs (native currency) and residual_fraction (decimal fraction of absolute P&L). All five must be present and non-null. Both budgets must be nonnegative. Select scheduling independently. Only Parallel admits pairwise effects. Set calendar_id for a named adjustment calendar. An optional model selects the registered pricer for both marks and all factor repricings. Omission uses the instrument's own model. A residual exceeding both limits fails.
    * @param configJson - Optional FinstackConfig JSON; omit to use defaults.
-   * @param calendarId - Optional built-in holiday calendar for business-day roll adjustment; omit for weekends only.
    * @returns `shift_bp`, the breakeven size in basis points, and `result`, the horizon result there.
-   * @throws For malformed inputs, a shift that is not a nonzero `curve_parallel_bp`, a scenario that already moves the same curve in parallel or rolls with `apply_shocks` false, no sign change of the horizon P&L between 0 bp and `bp`, an unknown calendar, missing market data, or pricing failures.
+   * @throws TypeError when controls is omitted or null. FinstackError for missing or null elections, malformed inputs, a shift that is not a nonzero `curve_parallel_bp`, a scenario that retains a registered ID, already moves the same curve in parallel or rolls with `apply_shocks` false, no sign change of the horizon P&L between 0 bp and `bp`, an unknown calendar, missing market data, or pricing failures.
    */
   readonly horizonBreakeven: typeof wasm.horizonBreakeven;
   /**
    * Expand a parallel shift into one operation per curve identifier.
-   * @param curveKind - Canonical discount, forward, par_cds or inflation family label.
+   * @param curveKind - Canonical discount, forward, hazard_intensity, par_cds or inflation family label.
    * @param curveIds - Ordered array of curve identifiers; empty input returns an empty array.
    * @param bp - Additive rate basis points.
    * @param discountCurveId - ParCDS discount curve copied onto every operation; required with
@@ -17228,15 +17303,12 @@ export interface ScenariosNamespace {
    *
    * Free-function twin of Python `OperationSpec.time_roll_forward` (Rust
    * `OperationSpec::time_roll_forward`).
-   * @param period - Tenor-style roll period such as `"1D"`, `"1W"`, `"1M"` or `"1Y"`; parsed when the operation is validated.
-   * @param applyShocks - Whether the remaining operations run after the roll; omit for the Rust default, `true`.
-   * @param rollMode - Optional roll semantics label: `"business_days"` or `"calendar_days"`; omit for the Rust default, `"business_days"`.
-   * @returns The `time_roll_forward` operation object.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` for wrongly typed arguments and a `validation` error
-   * for an unknown `rollMode` label.
+   * @param period - Positive calendar tenor or YYYY-MM-DD for exact_date.
+   * @param applyShocks - Whether to continue with other actions after the roll. A false election requires a sole roll.
+   * @param rollMode - Exact date, unadjusted calendar tenor, explicit weekends-only Modified Following or a named-calendar convention.
+   * @param policy - Required fixings (preserve or project), volatility (preserve original clocks or constant_tenor for unchanged quotes at the same remaining tenors), carry flag and ordered hazard requotes.
+   * @returns A time_roll_forward operation for validation in a scenario specification.
+   * @throws TypeError for arguments of the wrong type or FinstackError for an unknown roll mode or malformed policy.
    */
   readonly operationSpecTimeRollForward: typeof wasm.operationSpecTimeRollForward;
   /**
@@ -17266,7 +17338,7 @@ export interface ScenariosNamespace {
    * # Errors
    *
    * Throws a `TypeError` when `operation` is not an object or JSON string, and
-   * a `validation` error when it matches no `OperationSpec` variant.
+   * a `validation` error when its shape or fields fail operation validation.
    */
   readonly operationSpecRequiresInstruments: typeof wasm.operationSpecRequiresInstruments;
   /**
@@ -17280,21 +17352,19 @@ export interface ScenariosNamespace {
    * # Errors
    *
    * Throws a `TypeError` when `operation` is not an object or JSON string, and
-   * a `validation` error when it matches no `OperationSpec` variant.
+   * a `validation` error when its shape or fields fail operation validation.
    */
   readonly operationSpecMutatesInstruments: typeof wasm.operationSpecMutatesInstruments;
   /**
-   * Validate a rate binding's identifiers and tenor.
+   * Validate a rate binding's identifiers, resolved dates and output accrual.
    *
    * Free-function twin of Python `RateBindingSpec.validate` (Rust
    * `RateBindingSpec::validate`). Returns `undefined` when valid.
-   * @param binding - `RateBindingSpec` object or JSON: `node_id`, `curve_id`, `tenor`, optional `compounding` and `day_count`.
+   * @param binding - `RateBindingSpec` object or JSON with node_id, typed source, ISO start and end, compounding, day_count and any required day count context.
    *
-   * # Errors
-   *
-   * Throws a `TypeError` when `binding` is not an object or JSON string, and a
+   * @throws `TypeError` when `binding` is not an object or JSON string, and a
    * `validation` error when it does not match the `RateBindingSpec` contract,
-   * `node_id` or `curve_id` is blank, or `tenor` is not a valid tenor string.
+   * `node_id` or `curve_id` is blank, or the interval or quote accrual is invalid.
    */
   readonly rateBindingSpecValidate: typeof wasm.rateBindingSpecValidate;
   /**
@@ -17342,21 +17412,21 @@ export interface ScenariosNamespace {
    * @param report - `ApplicationReport` returned by `applyScenario`, as an object or JSON.
    * @param asOf - ISO-8601 valuation date the scenario was applied at, returned unchanged without a roll.
    * @returns ISO-8601 date: the roll's new date, else `asOf`.
-   * @throws TypeError when an argument has the wrong type, or `FinstackError` with kind `validation` when `report` is not an `ApplicationReport` or `asOf` is not an ISO date.
+   * @throws TypeError when an argument has the wrong type, or `FinstackError` with kind `validation` when `report` is malformed, its action evidence is inconsistent or `asOf` is not an ISO date.
    */
   readonly applicationReportEffectiveAsOf: typeof wasm.applicationReportEffectiveAsOf;
   /**
    * Count nonfatal warnings from applying a scenario.
    * @param report - Application report returned by `applyScenario`, as an object or JSON text.
    * @returns Number of warning entries in the report.
-   * @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for a malformed application report.
+   * @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for a malformed application report or inconsistent action evidence.
    */
   readonly applicationReportWarningCount: typeof wasm.applicationReportWarningCount;
   /**
    * Compound the total horizon return over a 365-day year.
    * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
-   * @returns Annualized return as a decimal fraction, or `undefined` without a positive horizon day count, for an undefined total return, for a loss beyond 100%, or when the compounded result is nonfinite.
-   * @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for a malformed horizon result.
+   * @returns Annualized decimal return on ACT/365F. Returns `null` without positive opening capital and elapsed days or for losses beyond 100%. Exact wipeout over positive days returns -1.
+   * @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for malformed data, inconsistent dates, marks or attribution, or an unrepresentable return.
    */
   readonly horizonResultAnnualizedReturn: typeof wasm.horizonResultAnnualizedReturn;
   /**
@@ -17379,15 +17449,15 @@ export interface ScenariosNamespace {
    * `HorizonResult::factor_contribution`).
    * @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
    * @param factor - Attribution factor serde name: `"carry"`, `"rates_curves"`, `"credit_curves"`, `"inflation_curves"`, `"correlations"`, `"fx"`, `"volatility"`, `"market_scalars"` or `"model_parameters"`.
-   * @returns Factor P&L divided by the initial value, as a decimal fraction (`0.01` = 1%); `NaN` when the initial value is zero or negative or the currencies differ.
-   * @throws TypeError for wrongly typed arguments, or `FinstackError` with kind `validation` when `result` is not a `HorizonResult` or `factor` is not an accepted name.
+   * @returns Factor P&L divided by the opening mark as a decimal fraction (`0.01` = 1%), or `null` when that mark is zero or negative.
+   * @throws TypeError for wrongly typed arguments, or `FinstackError` with kind `validation` when `result` fails horizon validation of the dates, marks, cash and attribution or `factor` is not an accepted name.
    */
   readonly horizonResultFactorContribution: typeof wasm.horizonResultFactorContribution;
   /**
    * Total horizon P&L divided by the initial capital base.
    * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
-   * @returns Total return as a decimal fraction (0.01 = 1%). Returns `NaN` if the initial value is zero or negative, or if its currency differs from the P&L currency.
-   * @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for a malformed horizon result.
+   * @returns Total return as a decimal fraction (0.01 = 1%), or `null` when the opening mark is zero or negative. A loss beyond 100% retains its signed return.
+   * @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for malformed data, inconsistent dates, marks or attribution, or an unrepresentable return.
    */
   readonly horizonResultTotalReturn: typeof wasm.horizonResultTotalReturn;
   readonly schema: ScenariosSchemaNamespace;

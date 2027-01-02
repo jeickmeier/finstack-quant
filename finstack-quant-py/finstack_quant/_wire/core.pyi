@@ -6,7 +6,6 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
-from finstack_quant.core.config import FinstackConfig as _host_FinstackConfig
 from finstack_quant.core.dates import Schedule as _host_Schedule
 from finstack_quant.core.market_data import VolCubeExpirySlice as _host_VolCubeExpirySlice
 from finstack_quant.core.math.stats import OlsResult as _host_OlsResult
@@ -18,11 +17,13 @@ from finstack_quant._wire._common import (
     CapFloorHullWhiteKey as CapFloorHullWhiteKey,
     CapFloorHullWhiteModel as CapFloorHullWhiteModel,
     CapFloorHullWhiteVolatility as CapFloorHullWhiteVolatility,
+    ConfigExtensions as ConfigExtensions,
     CreditCompositionState as CreditCompositionState,
     CreditIndexState as CreditIndexState,
     CreditMemberState as CreditMemberState,
     Currency as Currency,
     CurrencyPair as CurrencyPair,
+    CurrencyScalePolicy as CurrencyScalePolicy,
     CurveAdjustmentSegment as CurveAdjustmentSegment,
     CurveState as CurveState,
     DateWire as DateWire,
@@ -33,12 +34,14 @@ from finstack_quant._wire._common import (
     DividendEvent as DividendEvent,
     DividendSchedule as DividendSchedule,
     ExtrapolationPolicy as ExtrapolationPolicy,
+    FinstackConfig as FinstackConfig,
     FiscalConfig as FiscalConfig,
     ForwardCurveTransform as ForwardCurveTransform,
     FxConfig as FxConfig,
     FxConversionPolicy as FxConversionPolicy,
     FxDeltaVolSurface as FxDeltaVolSurface,
     FxMatrixState as FxMatrixState,
+    GeneratedFxQuote as GeneratedFxQuote,
     GridMode as GridMode,
     HazardCalibrationInput as HazardCalibrationInput,
     HazardCalibrationOrigin as HazardCalibrationOrigin,
@@ -81,6 +84,7 @@ from finstack_quant._wire._common import (
     RatingLevel as RatingLevel,
     RatingScaleEntry as RatingScaleEntry,
     RoundingMode as RoundingMode,
+    RoundingPolicy as RoundingPolicy,
     SabrParameterData as SabrParameterData,
     ScalarTimeSeries as ScalarTimeSeries,
     SchemaVersion as SchemaVersion,
@@ -110,31 +114,7 @@ from finstack_quant._wire._common import (
     VolatilityClock as VolatilityClock,
 )
 
-from typing import Any, NotRequired, TypedDict
-
-ConfigExtensions: TypeAlias = dict[str, Any]
-"""
-Versioned, namespaced extension map carried alongside the core config.
-
-Keys must match the `{crate}.{domain}.v{N}` pattern (one or more
-dot-separated `snake_case` segments followed by a `v{N}` version segment,
-e.g. `calibration.config.v1` or
-`valuations.structured_credit.ytm.v1`). Deserialization rejects keys that
-do not match, so obvious typos fail loudly instead of being silently
-carried along.
-"""
-
-class CurrencyScalePolicy(TypedDict):
-    """
-    Policy mapping that determines decimal places for each currency at ingest/output.
-
-    The policy stores currency-specific overrides only.
-    """
-
-    overrides: dict[str, int]
-    """
-    Explicit currency overrides, each within Decimal's supported 0..=28 scale.
-    """
+from typing import NotRequired, TypedDict
 
 class OlsResultDict(TypedDict):
     """
@@ -173,18 +153,6 @@ class OlsResultDict(TypedDict):
     """
     Observed minus fitted response in input row order.
     """
-
-class RoundingPolicy(TypedDict):
-    """
-    Full rounding policy used at IO boundaries and normalization steps.
-    """
-
-    ingest_scale: CurrencyScalePolicy
-    mode: NotRequired[RoundingMode | None]
-    """
-    Required whenever the ingest map has any entries.
-    """
-    output_scale: CurrencyScalePolicy
 
 class ScheduleDict(TypedDict):
     """
@@ -239,25 +207,6 @@ class VolCubeExpirySliceDict(TypedDict):
     tenors: list[float]
     vols_row_major: list[float]
 
-class FinstackConfigDict(TypedDict):
-    """
-    Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.
-    """
-
-    extensions: NotRequired[ConfigExtensions]
-    """
-    Optional module-specific configuration sections (versioned, namespaced keys).
-
-    Keys follow `{crate}.{domain}.v{N}`, e.g., `calibration.config.v1`.
-    Values are validated by the owning crate's strict serde schema.
-    """
-    rounding: RoundingPolicy
-    """
-    Detailed rounding policy (ingest/output scales by currency).
-    """
-
-FinstackConfig: TypeAlias = _host_FinstackConfig | FinstackConfigDict
-
 OlsResult: TypeAlias = _host_OlsResult | OlsResultDict
 
 Schedule: TypeAlias = _host_Schedule | ScheduleDict
@@ -294,6 +243,7 @@ __all__ = [
     "FxConversionPolicy",
     "FxDeltaVolSurface",
     "FxMatrixState",
+    "GeneratedFxQuote",
     "GridMode",
     "HazardCalibrationInput",
     "HazardCalibrationOrigin",

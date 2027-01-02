@@ -1,28 +1,53 @@
-use super::context::MetricsContext;
+use super::context::{MetricsContext, can_measure};
 use crate::pnl_support::factor_money_or_invalid;
-use crate::{CrossFactorDetail, PnlAttribution};
+use crate::{AttributionFactor as Factor, PnlAttribution};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::metrics::MetricId;
 use indexmap::IndexMap;
 
+const RATES_CREDIT: &str = "Rates×Credit";
+const SPOT_VOL: &str = "Spot×Vol";
+const SPOT_CREDIT: &str = "Spot×Credit";
+const FX_VOL: &str = "FX×Vol";
+const FX_RATES: &str = "FX×Rates";
+const CREDIT_VOL: &str = "Credit×Vol";
+const CROSS_FACTOR_TOLERANCE: f64 = 1e-12;
+
+pub(crate) fn admits_pair(
+    label: &str,
+    amount: Money,
+    deps: &finstack_quant_valuations::instruments::MarketDependencies,
+) -> bool {
+    // All registered FX cross-gammas use make_fx_bumper, which requires
+    // declared pairs even where the instrument can provide FX delta alone.
+    let active = |factor| match factor {
+        Factor::Fx => !deps.fx_pairs.is_empty(),
+        _ => can_measure(deps, &factor),
+    };
+    let (first, second) = match label {
+        RATES_CREDIT => (Factor::RatesCurves, Factor::CreditCurves),
+        SPOT_VOL => (Factor::MarketScalars, Factor::Volatility),
+        SPOT_CREDIT => (Factor::MarketScalars, Factor::CreditCurves),
+        FX_VOL => (Factor::Fx, Factor::Volatility),
+        FX_RATES => (Factor::Fx, Factor::RatesCurves),
+        CREDIT_VOL => (Factor::CreditCurves, Factor::Volatility),
+        _ => return false,
+    };
+    amount.amount().abs() >= CROSS_FACTOR_TOLERANCE && active(first) && active(second)
+}
+
 fn add_cross_factor_term(
     by_pair: &mut IndexMap<String, Money>,
-    total: &mut f64,
     label: &str,
     pnl: f64,
     currency: finstack_quant_core::currency::Currency,
     notes: &mut Vec<String>,
     result_invalid: &mut bool,
 ) {
-    if pnl.is_finite() && pnl.abs() < 1e-12 {
+    if pnl.is_finite() && pnl.abs() < CROSS_FACTOR_TOLERANCE {
         return;
     }
     let money = factor_money_or_invalid(pnl, currency, label, notes, result_invalid);
-    // Only accumulate into total if finite; the sentinel zero already keeps the
-    // sum well-behaved when result_invalid is set.
-    if pnl.is_finite() {
-        *total += pnl;
-    }
     by_pair.insert(label.to_string(), money);
 }
 
@@ -30,7 +55,7 @@ pub(super) fn apply(
     inputs: &MetricsContext<'_>,
     attribution: &mut PnlAttribution,
     non_finite_detected: &mut bool,
-) {
+) -> finstack_quant_core::Result<()> {
     // Cross-factor terms.
     //
     // The parallel attribution's pairs (see
@@ -70,44 +95,43 @@ pub(super) fn apply(
     // — the same caveat the rates/credit convexity blocks already emit a
     // twist note for. Prefer parallel/waterfall attribution when curves are
     // twisted and cross-gamma materiality matters.
-    let mut cross_total = 0.0;
     let mut cross_by_pair = IndexMap::new();
     let currency = inputs.ccy;
 
     let pairs = [
         (
             MetricId::CrossGammaRatesCredit,
-            "Rates×Credit",
+            RATES_CREDIT,
             inputs.shifts.avg_rate_shift_bp,
             inputs.shifts.avg_credit_shift_bp,
         ),
         (
             MetricId::CrossGammaSpotVol,
-            "Spot×Vol",
+            SPOT_VOL,
             inputs.shifts.avg_spot_shift_pct,
             inputs.shifts.avg_vol_shift_abs,
         ),
         (
             MetricId::CrossGammaSpotCredit,
-            "Spot×Credit",
+            SPOT_CREDIT,
             inputs.shifts.avg_spot_shift_pct,
             inputs.shifts.avg_credit_shift_bp,
         ),
         (
             MetricId::CrossGammaFxVol,
-            "FX×Vol",
+            FX_VOL,
             inputs.shifts.fx_shift_pct,
             inputs.shifts.avg_vol_shift_abs,
         ),
         (
             MetricId::CrossGammaFxRates,
-            "FX×Rates",
+            FX_RATES,
             inputs.shifts.fx_shift_pct,
             inputs.shifts.avg_rate_shift_bp,
         ),
         (
             MetricId::CrossGammaCreditVol,
-            "Credit×Vol",
+            CREDIT_VOL,
             inputs.shifts.avg_credit_shift_bp,
             inputs.shifts.avg_vol_shift_abs,
         ),
@@ -120,7 +144,6 @@ pub(super) fn apply(
         ) {
             add_cross_factor_term(
                 &mut cross_by_pair,
-                &mut cross_total,
                 label,
                 cross_gamma * first_move * second_move,
                 currency,
@@ -130,17 +153,5 @@ pub(super) fn apply(
         }
     }
 
-    if !cross_by_pair.is_empty() {
-        attribution.cross_factor_pnl = factor_money_or_invalid(
-            cross_total,
-            currency,
-            "cross-factor P&L total",
-            &mut attribution.meta.notes,
-            non_finite_detected,
-        );
-        attribution.cross_factor_detail = Some(CrossFactorDetail {
-            total: attribution.cross_factor_pnl,
-            by_pair: cross_by_pair,
-        });
-    }
+    attribution.set_cross_factor_pairs(cross_by_pair)
 }

@@ -40,6 +40,16 @@
       "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
+    "TemplateClassification": {
+      "description": "Evidence basis of the catalogue's fixed shocks.",
+      "oneOf": [
+        {
+          "const": "stylized_event_inspired",
+          "description": "Descriptive stress inspired by an event, without empirical calibration.",
+          "type": "string"
+        }
+      ]
+    },
     "TemplateSeverity": {
       "description": "Severity classification for stress scenarios.\n\nThis label is intended for discovery and filtering rather than for pricing\nlogic. Registries and UIs can use it to group historical events by the\nmagnitude of the modeled dislocation.",
       "oneOf": [
@@ -74,6 +84,7 @@
         "volatility",
         "fx"
       ],
+      "classification": "stylized_event_inspired",
       "components": [
         "gfc_2008_rates",
         "gfc_2008_credit",
@@ -101,6 +112,10 @@
         "$ref": "#/$defs/AssetClass"
       },
       "type": "array"
+    },
+    "classification": {
+      "$ref": "#/$defs/TemplateClassification",
+      "description": "Evidence basis of these shock magnitudes and labels."
     },
     "components": {
       "description": "IDs of composable sub-component templates.\n\nEmpty when the template is atomic rather than a composite built from\nmultiple reusable scenario fragments.",
@@ -138,6 +153,7 @@
     }
   },
   "required": [
+    "classification",
     "id",
     "name",
     "description",

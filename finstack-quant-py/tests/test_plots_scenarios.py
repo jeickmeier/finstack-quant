@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 import json
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -10,12 +12,29 @@ import numpy as np
 import pytest
 
 from finstack_quant import econ, reporting, statements as st, statements_analytics as sa
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.attribution import PnlAttribution
+from finstack_quant.core.dates import DayCount, VolatilityClock
+from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import Portfolio, Position, ScenarioPnl, scenario_pnl
 from finstack_quant.reporting import plots
-from finstack_quant.scenarios import HorizonResult, OperationSpec, ScenarioSpec, compute_horizon_return
-from finstack_quant.valuations.instruments import Bond
+from finstack_quant.reporting.plots._scenarios import _horizon_bars
+from finstack_quant.scenarios import (
+    HorizonResult,
+    OperationSpec,
+    ScenarioSpec,
+    compute_horizon_return,
+    normalize_horizon_return,
+)
+from finstack_quant.valuations.instruments import Bond, Equity, EquityOption
+
+_PARALLEL_HORIZON = {
+    "method": "parallel",
+    "execution_policy": "parallel",
+    "full_cross_attribution": False,
+    "residual_abs": 1,
+    "residual_fraction": 0.001,
+}
 
 _DAY = "2024-12-31"
 type _Plan = tuple[st.FinancialModelSpec, st.StatementResult, sa.CorporateDcfRequest]
@@ -207,7 +226,13 @@ def test_horizon_and_batch_keep_return_and_pnl_scales_separate() -> None:
         for shock, name in ((25.0, "Rates +25 bp"), (-25.0, None))
     ]
     batch = scenario_pnl(book, cases, market)
-    horizon = compute_horizon_return(bond, market, day, cases[0])
+    horizon = compute_horizon_return(
+        bond,
+        market,
+        day,
+        cases[0],
+        controls=_PARALLEL_HORIZON,
+    )
     fig = Figure()
     first, second = fig.subplots(1, 2)
     plots.scenario_comparison(batch, ax=first)
@@ -224,17 +249,34 @@ def test_horizon_and_batch_keep_return_and_pnl_scales_separate() -> None:
     FigureCanvasAgg(fig).draw()
 
 
+def _quoted_holding(position_id: str, ticker: str, currency: str) -> Position:
+    share = (
+        Equity
+        .builder()
+        .id(ticker)
+        .ticker(ticker)
+        .currency(currency)
+        .quantity(1.0)
+        .spot_id(f"{ticker}-SPOT")
+        .discount_curve_id(f"{currency}-OIS")
+        .build()
+    )
+    return Position(position_id, share, 1.0)
+
+
 def test_comparison_refuses_mixed_currencies_and_nonfinite_scenarios() -> None:
-    markets = {
-        currency: ScenarioPnl.from_json(
-            json.dumps({
-                "total": {"amount": "1", "currency": currency},
-                "by_position": {},
-                "base_value": {"amount": "100", "currency": currency},
-            })
-        )
-        for currency in ("USD", "EUR")
-    }
+    # One quoted share in each native currency at 100. A 1% price rise
+    # yields a gain of one local unit in each separate portfolio.
+    markets = {}
+    for currency in ("USD", "EUR"):
+        market = MarketContext().insert_price("FUND-SPOT", 100.0, currency)
+        position = _quoted_holding("fund", "FUND", currency)
+        book = Portfolio.builder("book", currency, "2025-01-15").position(position).build()
+        case = ScenarioSpec("up", [OperationSpec.equity_price_pct(["FUND-SPOT"], 1.0)])
+        [priced] = scenario_pnl(book, [case], market)
+        pnl = ScenarioPnl.from_json(priced.pnl.to_json())
+        assert (pnl.currency, pnl.base_value, pnl.total) == (currency, 100.0, 1.0)
+        markets[currency] = pnl
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="currency"):
         plots.scenario_comparison(markets, ax=ax)
@@ -245,120 +287,165 @@ def test_comparison_refuses_mixed_currencies_and_nonfinite_scenarios() -> None:
     assert not ax.has_data()
 
 
-def _horizon_report(
-    rate_currency: str,
-    residual: str,
-    *,
-    invalid: bool,
-    total: str = "-1",
-    rates: str = "-1",
-    buckets: dict[str, str] | None = None,
-) -> HorizonResult:
-    # Independent, deliberately inconsistent inputs for the report validator.
-    zero = {"amount": "0", "currency": "USD"}
-    usd = {field: {"amount": amount, "currency": "USD"} for field, amount in (buckets or {}).items()}
-    return HorizonResult.from_json(
-        json.dumps({
-            "initial_value": {"amount": "100", "currency": "USD"},
-            "terminal_value": {"amount": "99", "currency": "USD"},
-            "scenario_report": {
-                "operations_applied": 1,
-                "expanded_operations": 1,
-                "user_operations": 1,
-                "changes": {
-                    "all_dirty": True,
-                    "as_of_changed": False,
-                    "changed_instrument_indices": [],
-                    "market_targets": [],
-                },
-                "warnings": [],
-            },
-            "attribution": {
-                "total_pnl": {"amount": total, "currency": "USD"},
-                "rates_curves_pnl": {"amount": rates, "currency": rate_currency},
-                "carry": zero,
-                "credit_curves_pnl": zero,
-                "fx_pnl": zero,
-                "fx_translation_pnl": zero,
-                "inflation_curves_pnl": zero,
-                "market_scalars_pnl": zero,
-                "vol_pnl": zero,
-                "model_params_pnl": zero,
-                "cross_factor_pnl": zero,
-                "correlations_pnl": zero,
-                **usd,
-                "result_invalid": invalid,
-                "residual": {"amount": residual, "currency": "USD"},
-                "meta": {
-                    "t0": "2025-01-15",
-                    "t1": "2025-01-15",
-                    "instrument_id": "bond",
-                    "method": "parallel",
-                    "notes": [],
-                    "num_repricings": 2,
-                    "tolerance_abs": 1,
-                    "tolerance_pct": 0.01,
-                    "rounding": {
-                        "mode": "bankers",
-                        "ingest_scale_by_currency": {},
-                        "output_scale_by_currency": {},
-                        "version": 2,
-                    },
-                },
-            },
-        })
-    )
-
-
 def test_horizon_rejects_mixed_buckets_before_drawing_and_preserves_reconciliation_flags() -> None:
-    mixed = _horizon_report("EUR", "0", invalid=False)
-    assert mixed.total_return == pytest.approx(-0.01)
-    assert np.isnan(mixed.factor_contribution("rates_curves"))
-    ax = Figure().subplots()
+    # The USD 1 loss on USD 100 remains a valid standalone return. An EUR
+    # component cannot be part of a USD-only horizon, even as an unavailable ratio.
+    standalone = normalize_horizon_return(Money(100, "USD"), Money(-1, "USD"), "2025-01-15", "2025-01-15")
+    assert standalone["total_return"] == pytest.approx(-0.01)
     with pytest.raises(ValueError, match="Currency mismatch"):
-        mixed.plot(ax=ax)
+        normalize_horizon_return(Money(100, "USD"), Money(-1, "EUR"), "2025-01-15", "2025-01-15")
+
+    day = "2025-01-15"
+    bond = Bond.example()
+    market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+    change = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 25.0)
+    result = compute_horizon_return(bond, market, day, ScenarioSpec("plot-test", [change]), controls=_PARALLEL_HORIZON)
+    ax = Figure().subplots()
+    mixed = json.loads(result.to_json())
+    mixed["attribution"]["rates_curves_pnl"]["currency"] = "EUR"
+    with pytest.raises(ValueError, match="Currency mismatch"):
+        HorizonResult.from_json(json.dumps(mixed)).plot(ax=ax)
     assert not ax.has_data()
     assert not ax.get_title()
 
-    bad = _horizon_report("USD", "100000", invalid=True)
+    bad = json.loads(result.to_json())
+    bad["attribution"]["residual"]["amount"] = "100000"
+    with pytest.raises(ValueError, match="buckets do not reconcile"):
+        HorizonResult.from_json(json.dumps(bad)).plot(ax=ax)
+    flagged = json.loads(result.to_json())
+    flagged["attribution"]["result_invalid"] = True
+    with pytest.raises(ValueError, match="inconsistent horizon dates or attribution elections"):
+        HorizonResult.from_json(json.dumps(flagged)).plot(ax=ax)
+    assert not ax.has_data()
+    assert not ax.get_title()
+    # A standalone attribution can carry these flags for inspection. A
+    # checked horizon rejects them before any chart can be constructed.
+    bad["attribution"]["result_invalid"] = True
     ax.set_title("Rates desk")
-    bad.plot(ax=ax)
+    PnlAttribution.from_json(json.dumps(bad["attribution"])).plot(ax=ax)
     assert ax.get_title() == "Rates desk"
     assert "Invalid result" in ax.texts[0].get_text()
     assert "Residual outside tolerance" in ax.texts[0].get_text()
 
 
 def test_horizon_bars_include_cross_factor_and_residual_and_add_up_to_the_total() -> None:
-    # Opening value 100 USD. Buckets: rates -3, credit -1.5, cross-factor -0.2,
-    # residual 0.1, carry 0.4; total -4.2, so the total return is -4.2%.
-    result = _horizon_report(
-        "USD",
-        "0.1",
-        invalid=False,
-        total="-4.2",
-        rates="-3",
-        buckets={"carry": "0.4", "credit_curves_pnl": "-1.5", "cross_factor_pnl": "-0.2"},
-    )
-    ax = result.plot(ax=Figure().subplots())
+    # The original cash controls on USD 100 are standalone chart inputs.
+    # Use the production normalizer on each exact amount, with no synthetic
+    # attribution or local sum. The independent reconciled total is -4.2%.
+    opening = Money(100, "USD")
+    day = "2025-01-15"
+    contributions = {
+        name: normalize_horizon_return(opening, Money.from_decimal(Decimal(amount), "USD"), day, day)["total_return"]
+        for name, amount in [
+            ("rates_curves", "-3"),
+            ("credit_curves", "-1.5"),
+            ("cross_factor", "-0.2"),
+            ("residual", "0.1"),
+            ("carry", "0.4"),
+        ]
+    }
+    total = normalize_horizon_return(opening, Money.from_decimal(Decimal("-4.2"), "USD"), day, day)
+    ax = _horizon_bars(contributions, total["total_return"], "Horizon returns", Figure().subplots())
     labels = [tick.get_text() for tick in ax.get_xticklabels()]
     heights = [p.get_height() for p in ax.patches]
     assert labels == ["Carry", "Rates", "Credit", "Cross-Factor", "Residual", "Total"]
     assert heights == pytest.approx([0.004, -0.03, -0.015, -0.002, 0.001, -0.042], abs=1e-15)
-    assert sum(heights[:-1]) == pytest.approx(heights[-1], abs=1e-15)
+    assert heights[-1] == pytest.approx(-0.042, abs=1e-15)
 
 
 def test_horizon_drops_round_off_buckets_but_keeps_a_cent() -> None:
-    # Opening value 100 USD, carry-only roll of +1: a 1e-14 USD credit amount is
-    # round-off (1e-16 return) and is not drawn; a 0.01 USD rates amount is real
-    # P&L (1e-4 return) and is drawn.
-    roundoff = _horizon_report(
-        "USD", "0", invalid=False, total="1", rates="0", buckets={"carry": "1", "credit_curves_pnl": "0.00000000000001"}
+    # Exact USD inputs on USD 100. A 1e-14 USD credit amount is round-off
+    # (1e-16 return). A cent of rates P&L is visible (1e-4 return).
+    opening = Money(100, "USD")
+    day = "2025-01-15"
+    carry = normalize_horizon_return(opening, Money(1, "USD"), day, day)
+    credit = normalize_horizon_return(opening, Money.from_decimal(Decimal("0.00000000000001"), "USD"), day, day)
+    rates = normalize_horizon_return(opening, Money.from_decimal(Decimal("0.01"), "USD"), day, day)
+    total = normalize_horizon_return(opening, Money.from_decimal(Decimal("1.01"), "USD"), day, day)
+    ax = _horizon_bars(
+        {"carry": carry["total_return"], "credit_curves": credit["total_return"]},
+        carry["total_return"],
+        "Horizon returns",
+        Figure().subplots(),
     )
-    ax = roundoff.plot(ax=Figure().subplots())
     assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Carry", "Total"]
-    cent = _horizon_report("USD", "0", invalid=False, total="1.01", rates="0.01", buckets={"carry": "1"})
-    ax = cent.plot(ax=Figure().subplots())
+    assert [p.get_height() for p in ax.patches] == [0.01, 0.01]
+    ax = _horizon_bars(
+        {"carry": carry["total_return"], "rates_curves": rates["total_return"]},
+        total["total_return"],
+        "Horizon returns",
+        Figure().subplots(),
+    )
     assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Carry", "Rates", "Total"]
+    assert [p.get_height() for p in ax.patches] == [0.01, 0.0001, 0.0101]
+
+
+def test_priced_horizon_chart_attributes_spot_volatility_and_discount_interactions() -> None:
+    # SCENARIOS-015. The option and market are the dated European call from
+    # horizon_theta_parity.rs. An independent erfc worksheet gives all eight
+    # marks, the signed pair terms and the third-order residual (record 015).
+    day = date(2025, 1, 1)
+    call = EquityOption.european({
+        "id": "CALL",
+        "ticker": "EQUITY",
+        "strike": 100.0,
+        "expiry": "2027-01-01",
+        "quantity": 100.0,
+        "currency": "USD",
+        "option_type": "call",
+        "discount_curve_id": "USD-OIS",
+    })
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", day, 0.0, "act_365f"))
+    market.insert_price("EQUITY-SPOT", 100.0, currency="USD")
+    market.insert(
+        VolSurface(
+            "EQUITY-VOL",
+            [1.0, 2.0],
+            [90.0, 100.0, 110.0],
+            [[0.20, 0.20, 0.20], [0.25, 0.25, 0.25]],
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+            expiry_clock=VolatilityClock(day, DayCount.ACT_365F),
+        )
+    )
+    pair = [
+        OperationSpec.equity_price_pct(["EQUITY-SPOT"], 10.0),
+        OperationSpec.vol_surface_parallel_pct("EQUITY-VOL", 25.0),
+    ]
+    controls = {**_PARALLEL_HORIZON, "full_cross_attribution": True}
+    result = compute_horizon_return(call, market, day, ScenarioSpec("pair", pair), controls=controls)
+    assert result.initial_value == pytest.approx(1403.1620480133383, abs=1e-8)
+    assert result.terminal_value == pytest.approx(2378.1023073848437, abs=1e-8)
+    ax = result.plot(ax=Figure().subplots())
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Vol", "Market Scalars", "Cross-Factor", "Total"]
+    assert [p.get_height() for p in ax.patches] == pytest.approx(
+        [0.2509838597608312, 0.4484538776153977, -0.004621154536156636, 0.6948165828400724], abs=1e-11
+    )
+    moves = [*pair, OperationSpec.curve_parallel_bp("discount", "USD-OIS", 10.0)]
+    joint = compute_horizon_return(call, market, day, ScenarioSpec("triple", moves), controls=controls)
+    for priced in (joint, HorizonResult.from_json(joint.to_json())):
+        assert priced.terminal_value == pytest.approx(2388.0680303392423, abs=1e-8)
+        ax = priced.plot(ax=Figure().subplots())
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+            "Rates",
+            "Vol",
+            "Market Scalars",
+            "Cross-Factor",
+            "Residual",
+            "Total",
+        ]
+        assert [p.get_height() for p in ax.patches] == pytest.approx(
+            [
+                0.007102332170762867,
+                0.25042414782107075,
+                0.44966914456464596,
+                -0.004966388466572469,
+                -0.0003103210790718128,
+                0.7019189150108353,
+            ],
+            abs=1e-11,
+        )
 
 
 def test_batch_distinguishes_unapplied_shocks_from_clean_zero_pnl() -> None:
@@ -366,17 +453,43 @@ def test_batch_distinguishes_unapplied_shocks_from_clean_zero_pnl() -> None:
     bond = Bond.example()
     market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     book = Portfolio.builder("desk", "USD", day).position(Position("lot", bond, 1.0)).build()
+    # Mandatory missing or unsupported targets now fail before a batch exists.
+    loans = ScenarioSpec("Loans", [OperationSpec.instrument_spread_bp_by_type(["term_loan"], 25)])
+    correlation = ScenarioSpec("Correlation", [OperationSpec.asset_correlation_pts([bond.id], 0.05)])
+    flat = ScenarioSpec("Flat", [OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 0)])
+    with pytest.raises(ValueError, match="No instruments matched"):
+        scenario_pnl(book, [loans, correlation, flat], market)
+    with pytest.raises(ValueError, match="asset correlation shock"):
+        scenario_pnl(book, [correlation, flat], market)
+
+    # Keep both advisory categories distinct from a clean zero. The USD bond
+    # is unaffected by the empty bucket and by a discrepancy in the JPY cross.
+    from finstack_quant.core.market_data import FxMatrix, VolSurface
+
+    fx = FxMatrix("USD")
+    fx.set_quotes([("EUR", "USD", 1.2), ("USD", "JPY", 150.0), ("EUR", "JPY", 180.0)])
+    market.insert_fx(fx).insert(
+        VolSurface(
+            "RTY",
+            [0.5, 1.0],
+            [100.0],
+            [[0.2], [0.2]],
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+        )
+    )
     cases = [
-        ScenarioSpec("Loans", [OperationSpec.instrument_spread_bp_by_type(["term_loan"], 25)]),
-        ScenarioSpec("Correlation", [OperationSpec.asset_correlation_pts(0.05)]),
-        ScenarioSpec("Flat", [OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 0)]),
+        ScenarioSpec("Vol up", [OperationSpec.vol_surface_bucket_pct("RTY", 10.0, [])]),
+        ScenarioSpec("Cross", [OperationSpec.market_fx_pct("EUR", "USD", 10.0, "cashflow_date")]),
+        flat,
     ]
     batch = scenario_pnl(book, cases, market)
     ax = plots.scenario_comparison(batch, ax=Figure().subplots())
     assert [p.get_width() for p in ax.patches] == [0, 0, 0]
     assert [tick.get_text() for tick in ax.get_yticklabels()] == [
-        "Loans\nWarning · unresolved target",
-        "Correlation\nWarning · correlation shock no match",
+        "Vol up\nWarning · vol surface bucket empty selection",
+        "Cross\nWarning · fx triangulation inconsistent",
         "Flat",
     ]
 
@@ -391,6 +504,7 @@ def test_horizon_sweep_plots_engine_total_returns_against_the_shock() -> None:
             market,
             day,
             ScenarioSpec("rates", [OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, shock)]),
+            controls=_PARALLEL_HORIZON,
         )
         for shock in (25.0, 0.0)
     }
@@ -487,13 +601,24 @@ def test_scenario_comparison_scales_plain_amounts_and_breaks_one_scenario_down_b
     assert ax.get_xlabel() == "Actual less plan (USD m)"
     assert [p.get_width() for p in ax.patches] == [-4_000_000.0, 1_500_000.0]
     assert [t.get_text() for t in ax.texts] == ["-4.00", "+1.50"]
-    pnl = ScenarioPnl.from_json(
-        json.dumps({
-            "total": {"amount": "-3", "currency": "USD"},
-            "by_position": {"bond": {"amount": "-5", "currency": "USD"}, "swap": {"amount": "2", "currency": "USD"}},
-            "base_value": {"amount": "100", "currency": "USD"},
-        })
+    # Position IDs label one quoted share of each fund. The USD 50
+    # bond fund loses 10% and the USD 50 swap fund gains 4%.
+    market = MarketContext().insert_price("BOND-FUND-SPOT", 50.0, "USD").insert_price("SWAP-FUND-SPOT", 50.0, "USD")
+    book = (
+        Portfolio
+        .builder("book", "USD", "2025-01-15")
+        .position(_quoted_holding("bond", "BOND-FUND", "USD"))
+        .position(_quoted_holding("swap", "SWAP-FUND", "USD"))
+        .build()
     )
+    moves = [
+        OperationSpec.equity_price_pct(["BOND-FUND-SPOT"], -10.0),
+        OperationSpec.equity_price_pct(["SWAP-FUND-SPOT"], 4.0),
+    ]
+    [priced] = scenario_pnl(book, [ScenarioSpec("funds", moves)], market)
+    pnl = ScenarioPnl.from_json(priced.pnl.to_json())
+    assert (pnl.currency, pnl.base_value, pnl.total) == ("USD", 100.0, -3.0)
+    assert pnl.by_position == {"bond": -5.0, "swap": 2.0}
     positions = pnl.plot(ax=Figure().subplots())
     assert [p.get_width() for p in positions.patches] == [-5.0, 2.0]
     assert [t.get_text() for t in positions.get_yticklabels()] == ["bond", "swap"]
@@ -501,6 +626,13 @@ def test_scenario_comparison_scales_plain_amounts_and_breaks_one_scenario_down_b
     assert positions.get_xlabel() == "P&L (USD)"
     named = pnl.plot(unit="Loss by line", ylabel="Line", ax=Figure().subplots())
     assert (named.get_xlabel(), named.get_ylabel()) == ("Loss by line", "Line")
+    empty_book = Portfolio.builder("empty", "USD", "2025-01-15").build()
+    [empty_item] = scenario_pnl(empty_book, [ScenarioSpec("base", [])], MarketContext())
+    assert empty_item.pnl.by_position == {}
+    with pytest.raises(ValueError, match="No positions"):
+        empty_item.pnl.plot(ax=ax)
+
+    # A standalone headline may also omit position detail even with a loss.
     empty = json.loads(pnl.to_json())
     empty["by_position"] = {}
     with pytest.raises(ValueError, match="No positions"):

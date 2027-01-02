@@ -10,17 +10,15 @@ use crate::utils::to_js_err;
 use finstack_quant_scenarios::RateBindingSpec;
 use wasm_bindgen::prelude::*;
 
-/// Validate a rate binding's identifiers and tenor.
+/// Validate a rate binding's identifiers, resolved dates and output accrual.
 ///
 /// Free-function twin of Python `RateBindingSpec.validate` (Rust
 /// `RateBindingSpec::validate`). Returns `undefined` when valid.
-/// @param binding - `RateBindingSpec` object or JSON: `node_id`, `curve_id`, `tenor`, optional `compounding` and `day_count`.
+/// @param binding - `RateBindingSpec` object or JSON with node_id, typed source, ISO start and end, compounding, day_count and any required day count context.
 ///
-/// # Errors
-///
-/// Throws a `TypeError` when `binding` is not an object or JSON string, and a
+/// @throws `TypeError` when `binding` is not an object or JSON string, and a
 /// `validation` error when it does not match the `RateBindingSpec` contract,
-/// `node_id` or `curve_id` is blank, or `tenor` is not a valid tenor string.
+/// `node_id` or `curve_id` is blank, or the interval or quote accrual is invalid.
 #[wasm_bindgen(js_name = rateBindingSpecValidate)]
 pub fn rate_binding_spec_validate(
     #[wasm_bindgen(unchecked_param_type = "RateBindingSpec | string")] binding: JsValue,

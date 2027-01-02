@@ -77,7 +77,8 @@ fn scaling_instrument_spread(c: &mut Criterion) {
     let scenario = bond_spread_shock();
 
     for n in [50_usize, 200, 500] {
-        let inputs = bond_inputs(n);
+        let inputs = bond_inputs(n, Some(0.0));
+        timing::assert_spread(&scenario, &inputs, n, 25.0);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_function(BenchmarkId::from_parameter(n), |b| {
             bench_apply(b, &scenario, &inputs)
@@ -92,7 +93,7 @@ fn scaling_time_roll_instruments(c: &mut Criterion) {
     let scenario = month_roll();
 
     for n in [10_usize, 40, 80] {
-        let inputs = bond_inputs(n);
+        let inputs = bond_inputs(n, None);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_function(BenchmarkId::from_parameter(n), |b| {
             bench_apply(b, &scenario, &inputs)
@@ -108,7 +109,9 @@ fn scaling_compose(c: &mut Criterion) {
         let scenarios = compose_specs(n);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_function(BenchmarkId::from_parameter(n), |b| {
-            b.iter(|| compose_scenarios(black_box(scenarios.clone())).expect("compose"));
+            b.iter(|| {
+                compose_scenarios("composed", black_box(scenarios.clone())).expect("compose")
+            });
         });
     }
     group.finish();

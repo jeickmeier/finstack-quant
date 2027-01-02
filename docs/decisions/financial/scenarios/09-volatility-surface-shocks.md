@@ -1,8 +1,8 @@
 # SCENARIOS-009: Volatility bucket selection and post-shock diagnostics
 
 - Decision status: **Accepted 2026-11-15 — complete exact volatility bucket, native sigma shock and separate diagnostics package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent selective scaling, zero and range boundaries, and fixed-forward-moneyness comparison calculations verified.** Production execution, restoration and host qualification remain pending.
+- Implementation status: **Implemented.** The audited behavior below is historical.
+- Validation status: **Scoped controls and independent review completed.** The eleven volatility selection cases and parallel and bucket grid invariants passed. The separately requested fixed-strike diagnostic retains both independent variance controls.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -72,11 +72,68 @@
   `100`. At matched forward moneyness `K/F=1`, both values
   are `.050`.
 
+## Implementation evidence, 2027-01-01
+
+The [adapter](../../../../finstack-quant/scenarios/src/adapters/vol.rs)
+binds the surface namespace, even when a cube or FX-delta source has
+the same ID. The [selectors](../../../../finstack-quant/scenarios/src/spec/coordinates.rs)
+accept native `time:0.25`, ISO dates, and unadjusted tenors. A bare
+tenor uses the execution date and requires a matching source origin.
+An explicitly dated tenor such as `2025-03-01+1M` uses that date as
+its origin. Both dated forms resolve on the unchanged source clock.
+The `secondary` filter names the exact strike or tenor axis. An
+explicit empty selection retains its own typed warning.
+
+The [core kernel](../../../../finstack-quant/core/src/market_data/surfaces/vol_surface.rs)
+checks both filters and scales stored quotes once. The
+[engine](../../../../finstack-quant/scenarios/src/engine/effects.rs)
+publishes that replacement. Its construction snapshot describes the
+original source only. A scenario grants no fit qualification to a
+modified grid. Reuse as a fitted surface requires fresh qualification.
+The [delivery ledger](../../../../finstack-quant/scenarios/src/report/volatility.rs)
+checks the authored factor, exact cells including unchanged selections,
+native before and after values, ordering and final-market consistency.
+[Executable replay](../../../../finstack-quant/scenarios/src/report/envelope/snapshot.rs)
+runs the checked scenario again from its captured opening state.
+
+**Diagnostic election approved 2027-01-01.** The owner confirmed §4
+supersedes the automatic fixed-strike warning introduced under D2
+(`a7218efb08`, `608dab2116`). The example above shows why a fall at
+one strike can coexist with unchanged variance at matched forward
+moneyness. There is no automatic scan, threshold warning or repair.
+The original M7 controls still call the core fixed-strike heuristic
+separately on the delivered grid. With 181 ACT/365F days to 6M,
+20% sigma raised by 60% gives `0.32² × 181/365 = 0.05077917808219178`.
+The unchanged 1Y quote gives `0.22² = 0.0484`. Both original strict
+absolute tolerances of `1e-12` and the exact zero case remain in force.
+
+The [integration controls](../../../../finstack-quant/scenarios/tests/shocks/bucket_filtering_test.rs)
+separately elect [the models diagnostic](../models-analytic/surface-arbitrage-diagnostics.md#accepted-decision-for-checked-surface-arbitrage-diagnostics-and-coverage)
+on a delivered unshifted Black strike grid under deterministic
+proportional carry. With forwards 100 and 110 and zero absolute
+variance threshold, four common-domain union probes include one
+calendar breach of `0.02` at `K/F=10/11`. A second case uses forwards
+64 and 128. Each of three fixed strikes shows a 75% drop, while both
+matched ratios (1 and 2) preserve variance exactly at 0.015625 and
+0.0625. Only the explicit fixed-strike heuristic flags that grid.
+Additional controls cover
+ACT/360, resolved duplicates, invalid filters paired with an empty
+axis, intentional zero, overflow and underflow rollback, displaced
+Black replay and a production FX-delta smile sampled onto a same-ID
+strike grid. Doubling the three 9% strike quotes preserves the original
+9% ATM delta quote and its construction inputs after restoration. The [Python](../../../../finstack-quant-py/tests/test_scenarios_engine_parity.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/scenarios.test.mjs)
+tests select one normal tenor quote on a total-variance grid and
+check the delivered quotes, cell evidence and wrong-axis rejection.
+The [Criterion scenarios](../../../../finstack-quant/scenarios/benches/scenarios.rs)
+check all selected SPX and credit volatilities against fixed decimal
+products before timing the parallel and filtered cases.
+
 ## Observed choice and rationale at the audit revision
 
 Observed choice: shock stored volatility quotes by a relative percentage while retaining the original surface and quote metadata. Parallel and unfiltered bucket operations deliberately share the same core kernel. The adapter previews the same operation it will execute, rejects nonpositive grid volatility, and records calendar-total-variance warnings without repairing the surface.
 
-## Domain, ordering and controls
+## Historical domain, ordering and controls
 
 1. Look up the exact `VolSurface`. A finite percentage is required. Emit a large-negative-shock warning when `pct<=-50`, regardless of whether the filters eventually select a cell.
 2. Convert requested tenor strings from scenario as-of using Act365F, the context calendar, and `Unadjusted`. Snap each time to its nearest surface expiry only if the distance is at most `max(0.02,0.02*grid_expiry)` years; otherwise error. The second axis is passed through as `strikes`, even for a surface whose axis represents another coordinate such as rate tenor.
@@ -86,12 +143,12 @@ Observed choice: shock stored volatility quotes by a relative percentage while r
 
 Thus a shock of -100% that hits a positive node becomes zero in the core preview and is rejected by the scenario adapter; a shock with empty/unmatched filters can leave the surface unchanged and still count as an applied effect.
 
-The live kernel already admits intentional zero and resolves both
-axes exactly. The live scenario still prechecks other same-ID source
-kinds, previews a separate candidate, and performs the fixed-strike
-comparison for unshifted Black strike surfaces.
+At the later review the kernel already admitted intentional zero and
+resolved both axes exactly. The scenario still prechecked other same-ID
+source kinds, previewed a separate candidate, and performed a fixed-strike
+comparison.
 
-Current behaviour (scenarios audit 2026-12-06 M7, owner decision D2): the
+Historical behaviour (scenarios audit 2026-12-06 M7, owner decision D2): the
 calendar check lives in core as `VolSurface::calendar_violations()`, a
 fixed-grid heuristic comparing `σ²·t` at adjacent stored expiries of each
 strike column of an unshifted strike surface (Black or normal); tenor-axis
@@ -103,13 +160,13 @@ zero (which falls in total variance after any positive earlier expiry and is
 reported as such); below -100% is rejected at validation. Downstream Black
 pricers at σ = 0 price at intrinsic forward value.
 
-## Limitations and alternatives
+## Historical limitations and alternatives
 
 The calendar diagnostic is a fixed-grid squared-quote-time check. It does not inspect butterfly convexity, density, forward/strike normalization, moneyness movement, displaced-Black shift changes, or cross-model arbitrage. A `VolSurface` can carry normal, lognormal or shifted quote conventions; the same diagnostic code does not establish a universal no-arbitrage theorem for all of them. No interpolation repair, recalibration of SVI/SABR, or dynamic smile response occurs.
 
 Alternatives are absolute vol-point moves, log-vol moves, calibrated parameter shocks or explicit no-arbitrage projection. They preserve different quantities and can change stress severity. The observed tolerance and -50% threshold are implementation controls, not market-calibrated evidence.
 
-## Evidence
+## Evidence at the original audit revision
 
 Owning source: [adapters/vol.rs](../../../../finstack-quant/scenarios/src/adapters/vol.rs); shared [volatility grids/shocks](../core-market/volatility-grids-and-shocks.md). Inspected unit tests compare parallel and unfiltered bucket shocks bit-for-bit, reject zeroing parallel/bucket shocks, flag a post-bump calendar variance decrease, and check invalid expiry order. [Bucket tests](../../../../finstack-quant/scenarios/tests/shocks/bucket_filtering_test.rs) locate snap/filter and preview/execution consistency checks. These are algorithmic invariants, not independent smile-arbitrage certification.
 
@@ -123,5 +180,6 @@ pricing methods own their zero-limit and dated pricing support.
 
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

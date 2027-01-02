@@ -2,7 +2,7 @@
 
 use super::instrument_shocks::apply_instrument_operation;
 use crate::adapters;
-use crate::adapters::curves::{CurveApplyCtx, HazardApplyEnv, par_cds_ids};
+use crate::adapters::curves::{CurveApplyCtx, HazardApplyEnv};
 use crate::adapters::effect::ScenarioEffect;
 use crate::context::ExecutionContext;
 use crate::error::{Error, Result};
@@ -12,9 +12,7 @@ use crate::report::changes::{
 };
 use crate::spec::{CurveKind, OperationSpec};
 use crate::warning::Warning;
-use finstack_quant_core::FxHashSet;
-use finstack_quant_core::market_data::bumps::{BumpSpec, BumpType, MarketBump, MarketDataTarget};
-use finstack_quant_core::market_data::scalars::{MarketScalar, MarketScalarKind};
+use finstack_quant_core::market_data::bumps::{BumpType, MarketBump};
 use finstack_quant_core::types::{CurveId, PriceId};
 
 /// Dispatch one operation to its adapter and produce effects.
@@ -29,11 +27,17 @@ fn generate_effects(
     env: &HazardApplyEnv<'_>,
 ) -> Result<Vec<ScenarioEffect>> {
     match op {
-        OperationSpec::MarketFxPct { base, quote, pct } => {
-            adapters::fx::fx_pct_effects(*base, *quote, *pct, ctx)
-        }
+        OperationSpec::MarketFxPct {
+            base,
+            quote,
+            pct,
+            policy,
+        } => adapters::fx::fx_pct_effects(*base, *quote, *pct, *policy, ctx),
         OperationSpec::EquityPricePct { ids, pct } => {
             adapters::equity::equity_pct_effects(ids, *pct, ctx)
+        }
+        OperationSpec::HazardReplay { curve_id, action } => {
+            adapters::curves::hazard_effects(curve_id, action, ctx.market, env)
         }
         OperationSpec::CurveParallelBp {
             curve_kind,
@@ -82,31 +86,25 @@ fn generate_effects(
             nodes,
             match_mode,
         } => adapters::curves::vol_index_node_effects(curve_id, nodes, *match_mode, ctx),
-        OperationSpec::BaseCorrParallelPts { surface_id, points } => {
-            adapters::basecorr::base_corr_effects(surface_id, None, *points)
-        }
-        OperationSpec::BaseCorrBucketPts {
-            surface_id,
-            detachment_bp,
-            points,
-        } => adapters::basecorr::base_corr_effects(surface_id, detachment_bp.as_deref(), *points),
         OperationSpec::VolSurfaceParallelPct {
             vol_surface_id,
             pct,
         } => adapters::vol::vol_effects(vol_surface_id, None, None, *pct, ctx),
         OperationSpec::VolSurfaceBucketPct {
             vol_surface_id,
-            tenors,
-            strikes,
+            expiries,
+            secondary,
             pct,
         } => adapters::vol::vol_effects(
             vol_surface_id,
-            tenors.as_deref(),
-            strikes.as_deref(),
+            expiries.as_deref(),
+            secondary.as_ref(),
             *pct,
             ctx,
         ),
-        OperationSpec::StmtForecastPercent { .. }
+        OperationSpec::BaseCorrParallelPts { .. }
+        | OperationSpec::BaseCorrBucketPts { .. }
+        | OperationSpec::StmtForecastPercent { .. }
         | OperationSpec::StmtForecastAssign { .. }
         | OperationSpec::RateBinding { .. }
         | OperationSpec::InstrumentPricePctByType { .. }
@@ -132,8 +130,9 @@ fn generate_effects(
 
 fn market_target_for_id(op: &OperationSpec, id: &CurveId) -> Option<ScenarioMarketTarget> {
     match op {
-        OperationSpec::EquityPricePct { .. } => Some(ScenarioMarketTarget::EquityPrice {
-            spot_id: PriceId::new(id.as_str()),
+        OperationSpec::HazardReplay { .. } => Some(ScenarioMarketTarget::Curve {
+            curve_kind: CurveKind::HazardIntensity,
+            curve_id: id.clone(),
         }),
         OperationSpec::CurveParallelBp { curve_kind, .. }
         | OperationSpec::CurveNodeBp { curve_kind, .. } => Some(ScenarioMarketTarget::Curve {
@@ -161,6 +160,7 @@ fn market_target_for_id(op: &OperationSpec, id: &CurveId) -> Option<ScenarioMark
             })
         }
         OperationSpec::MarketFxPct { .. }
+        | OperationSpec::EquityPricePct { .. }
         | OperationSpec::StmtForecastPercent { .. }
         | OperationSpec::StmtForecastAssign { .. }
         | OperationSpec::RateBinding { .. }
@@ -180,17 +180,9 @@ fn market_target_for_id(op: &OperationSpec, id: &CurveId) -> Option<ScenarioMark
 }
 
 fn market_target_for_bump(op: &OperationSpec, bump: &MarketBump) -> Option<ScenarioMarketTarget> {
-    match (op, bump) {
-        (OperationSpec::MarketFxPct { .. }, MarketBump::FxPct { base, quote, .. }) => {
-            Some(ScenarioMarketTarget::Fx {
-                base: *base,
-                quote: *quote,
-            })
-        }
-        (_, MarketBump::BaseCorrBucketPts { surface_id, .. }) => {
-            market_target_for_id(op, surface_id)
-        }
-        (_, other) => other
+    match bump {
+        MarketBump::BaseCorrBucketPts { surface_id, .. } => market_target_for_id(op, surface_id),
+        other => other
             .target_and_spec()
             .and_then(|(target, _)| market_target_for_id(op, target.id())),
     }
@@ -214,53 +206,36 @@ fn node_shock(nodes: &[(String, f64)], unit: ShockUnit) -> ShockMagnitude {
 /// `None` for operations that shock neither market data nor instruments
 /// (statement forecasts, rate bindings) and for the variants handled upstream
 /// of effect dispatch.
-fn requested_shock(op: &OperationSpec) -> Option<ShockMagnitude> {
+pub(crate) fn requested_shock(op: &OperationSpec) -> Option<ShockMagnitude> {
     let uniform = |value: f64, unit: ShockUnit| Some(ShockMagnitude::Uniform { value, unit });
     match op {
-        OperationSpec::MarketFxPct { pct, .. }
-        | OperationSpec::EquityPricePct { pct, .. }
-        | OperationSpec::CommodityCurveParallelPct { pct, .. }
-        | OperationSpec::VolSurfaceParallelPct { pct, .. }
+        OperationSpec::CommodityCurveParallelPct { pct, .. }
         | OperationSpec::InstrumentPricePctByType { pct, .. }
         | OperationSpec::InstrumentPricePctByAttr { pct, .. } => uniform(*pct, ShockUnit::Percent),
+        OperationSpec::HazardReplay { action, .. } => Some(ShockMagnitude::HazardReplay {
+            action: action.clone(),
+        }),
         OperationSpec::CurveNodeBp { nodes, .. } => Some(node_shock(nodes, ShockUnit::Bp)),
         OperationSpec::CommodityCurveNodePct { nodes, .. } => {
             Some(node_shock(nodes, ShockUnit::Percent))
         }
-        OperationSpec::VolIndexParallelPts { points, .. }
-        | OperationSpec::BaseCorrParallelPts { points, .. } => {
-            uniform(*points, ShockUnit::Absolute)
-        }
+        OperationSpec::VolIndexParallelPts { points, .. } => uniform(*points, ShockUnit::Absolute),
         OperationSpec::VolIndexNodePts { nodes, .. } => {
             Some(node_shock(nodes, ShockUnit::Absolute))
-        }
-        OperationSpec::BaseCorrBucketPts {
-            detachment_bp,
-            points,
-            ..
-        } => match detachment_bp {
-            Some(detachments_bp) => Some(ShockMagnitude::DetachmentBucket {
-                detachments_bp: detachments_bp.clone(),
-                value: *points,
-                unit: ShockUnit::Absolute,
-            }),
-            None => uniform(*points, ShockUnit::Absolute),
-        },
-        OperationSpec::VolSurfaceBucketPct { strikes, pct, .. } => {
-            Some(ShockMagnitude::VolBucket {
-                expiries_years: None,
-                strikes: strikes.clone(),
-                value: *pct,
-                unit: ShockUnit::Percent,
-            })
         }
         OperationSpec::CurveParallelBp { bp, .. }
         | OperationSpec::InstrumentSpreadBpByType { bp, .. }
         | OperationSpec::InstrumentSpreadBpByAttr { bp, .. } => uniform(*bp, ShockUnit::Bp),
-        OperationSpec::AssetCorrelationPts { delta_pts } => {
+        OperationSpec::AssetCorrelationPts { delta_pts, .. } => {
             uniform(*delta_pts, ShockUnit::Absolute)
         }
-        OperationSpec::StmtForecastPercent { .. }
+        OperationSpec::MarketFxPct { .. }
+        | OperationSpec::EquityPricePct { .. }
+        | OperationSpec::VolSurfaceBucketPct { .. }
+        | OperationSpec::VolSurfaceParallelPct { .. }
+        | OperationSpec::BaseCorrParallelPts { .. }
+        | OperationSpec::BaseCorrBucketPts { .. }
+        | OperationSpec::StmtForecastPercent { .. }
         | OperationSpec::StmtForecastAssign { .. }
         | OperationSpec::RateBinding { .. }
         | OperationSpec::StructuredCreditAssumptions { .. }
@@ -295,107 +270,6 @@ fn shock_for_bump(op: &OperationSpec, bump: &MarketBump) -> Option<ShockMagnitud
     }
 }
 
-/// Numeric level of a stored scalar: the value itself, or a price's amount.
-fn scalar_level(scalar: &MarketScalar) -> f64 {
-    match scalar.get_kind() {
-        MarketScalarKind::Unitless(v) => v,
-        MarketScalarKind::Price(money) => money.amount(),
-    }
-}
-
-fn replace_curve_id(op: &OperationSpec) -> Option<&CurveId> {
-    if let Some((curve_id, _)) = par_cds_ids(op) {
-        return Some(curve_id);
-    }
-    match op {
-        OperationSpec::CurveParallelBp {
-            curve_kind: CurveKind::Inflation,
-            curve_id,
-            ..
-        }
-        | OperationSpec::CurveNodeBp {
-            curve_kind: CurveKind::Inflation,
-            curve_id,
-            ..
-        } => Some(curve_id),
-        _ => None,
-    }
-}
-
-/// Length of the leading run of independent ParCDS / inflation replacements.
-pub(super) fn independent_replace_curve_run_len(ops: &[OperationSpec]) -> usize {
-    let mut seen: FxHashSet<&str> = FxHashSet::default();
-    let mut n = 0;
-    for op in ops {
-        let Some(id) = replace_curve_id(op) else {
-            break;
-        };
-        if !seen.insert(id.as_str()) {
-            break;
-        }
-        n += 1;
-    }
-    n
-}
-
-/// Whether a replace-curve run should generate in parallel.
-///
-/// Parallel generation is enabled only when the run contains at least two
-/// ParCDS bootstrap replacements. Inflation-only runs stay serial.
-pub(super) fn should_parallel_replace_curves(ops: &[OperationSpec]) -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = ops;
-        false
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        ops.iter().filter(|op| par_cds_ids(op).is_some()).count() >= 2
-    }
-}
-
-/// Generate ParCDS / inflation replacement effects, in parallel when enabled.
-pub(super) fn generate_replace_curve_effects_parallel(
-    ops: &[OperationSpec],
-    ctx: &ExecutionContext,
-    env: &HazardApplyEnv<'_>,
-) -> Result<Vec<Vec<ScenarioEffect>>> {
-    let apply_ctx = CurveApplyCtx::new(ctx, env);
-    // Several failing ops report the first failing op in op order, the same
-    // error the serial path returns.
-    finstack_quant_core::parallel::try_map_ordered(ops, |op| match op {
-        OperationSpec::CurveParallelBp {
-            curve_kind,
-            curve_id,
-            discount_curve_id,
-            bp,
-        } => adapters::curves::curve_parallel_effects(
-            *curve_kind,
-            curve_id,
-            discount_curve_id.as_ref(),
-            *bp,
-            &apply_ctx,
-        ),
-        OperationSpec::CurveNodeBp {
-            curve_kind,
-            curve_id,
-            discount_curve_id,
-            nodes,
-            match_mode,
-        } => adapters::curves::curve_node_effects(
-            *curve_kind,
-            curve_id,
-            discount_curve_id.as_ref(),
-            nodes,
-            *match_mode,
-            &apply_ctx,
-        ),
-        _ => Err(Error::Internal(format!(
-            "parallel replace-curve dispatch received a non-replace op: {op:?}"
-        ))),
-    })
-}
-
 /// Mutable sinks shared while applying one operation's effects.
 pub(super) struct EffectSink<'a> {
     pub pending_bumps: &'a mut Vec<MarketBump>,
@@ -426,21 +300,34 @@ impl EffectSink<'_> {
     }
 
     /// Record instruments mutated in place together with the size of their shock.
-    fn record_instrument_shock(&mut self, op: &OperationSpec, changed_indices: Vec<usize>) {
-        if changed_indices.is_empty() {
-            return;
-        }
-        if let Some(shock) = requested_shock(op) {
-            let mut indices = changed_indices.clone();
+    fn record_instrument_shock(
+        &mut self,
+        op: &OperationSpec,
+        outcome: crate::adapters::instruments::InstrumentShockOutcome,
+    ) {
+        let shock = match op {
+            OperationSpec::StructuredCreditAssumptions { .. } => {
+                Some(ShockMagnitude::CollateralAssumptions {
+                    changes: outcome.collateral,
+                })
+            }
+            _ => requested_shock(op),
+        };
+        if let Some(shock) = shock {
+            let mut indices = outcome.changed_indices.clone();
             indices.sort_unstable();
             indices.dedup();
             self.applied_shocks.push(AppliedShock {
-                applies_to: AppliedShockTarget::Instruments { indices },
+                applies_to: AppliedShockTarget::Instruments {
+                    indices,
+                    overrides: outcome.overrides,
+                },
                 shock,
                 level_change: None,
             });
         }
-        self.changes.record_instrument_indices(changed_indices);
+        self.changes
+            .record_instrument_indices(outcome.changed_indices);
     }
 }
 
@@ -450,18 +337,196 @@ pub(super) fn process_effects(
     env: &HazardApplyEnv<'_>,
     sink: &mut EffectSink<'_>,
 ) -> Result<()> {
-    if let Some(outcome) = apply_instrument_operation(op, &mut ctx.instruments)? {
+    if let Some(outcome) = apply_instrument_operation(op, &mut ctx.instruments, ctx.as_of)? {
         *sink.applied += outcome.count;
-        sink.record_instrument_shock(op, outcome.changed_indices);
-        sink.warnings.extend(outcome.warnings);
+        sink.record_instrument_shock(op, outcome);
+        return Ok(());
+    }
+    if let OperationSpec::BaseCorrParallelPts { surface_id, points }
+    | OperationSpec::BaseCorrBucketPts {
+        surface_id, points, ..
+    } = op
+    {
+        let filter = match op {
+            OperationSpec::BaseCorrBucketPts { detachment_bp, .. } => detachment_bp.as_deref(),
+            _ => None,
+        };
+        let shock = adapters::basecorr::apply_base_corr(
+            ctx.market, ctx.as_of, surface_id, filter, *points,
+        )?;
+        let target = ScenarioMarketTarget::BaseCorrelation {
+            surface_id: surface_id.clone(),
+        };
+        if let ShockMagnitude::BaseCorrelation { levels, .. } = &shock
+            && levels
+                .iter()
+                .any(|level| level.before.to_bits() != level.after.to_bits())
+        {
+            *sink.applied += 1;
+            sink.changes.record_market_target(target.clone());
+        }
+        sink.applied_shocks.push(AppliedShock {
+            applies_to: AppliedShockTarget::Market { target },
+            shock,
+            level_change: None,
+        });
         return Ok(());
     }
     let effects = generate_effects(op, ctx, env)?;
     apply_generated_effects(op, effects, ctx, sink)
 }
 
+/// Check the snapshot's local transition using the same direct adapter and
+/// bump flush as execution. Only a calibration replay needs external inputs.
+pub(crate) fn verify_curve_change(
+    op: &OperationSpec,
+    change: &crate::CurveDelivery,
+    shocks: &[AppliedShock],
+    warnings: &mut Vec<Warning>,
+) -> Result<()> {
+    use finstack_quant_core::canonical::to_canonical_bytes;
+    use finstack_quant_core::market_data::context::{CurveState, MarketContext};
+    let invalid = || Error::Validation("Curve delivery disagrees with its declared action".into());
+    let id = change.before.id();
+    if let Some(refit) = adapters::curves::hazard_refit_id(op) {
+        let [shock] = shocks else {
+            return Err(invalid());
+        };
+        let (CurveState::Hazard(before), CurveState::Hazard(after)) =
+            (&change.before, &change.after)
+        else {
+            return Err(invalid());
+        };
+        if id != refit
+            || requested_shock(op).as_ref() != Some(&shock.shock)
+            || shock.level_change.is_some()
+            || !matches!(&shock.applies_to, AppliedShockTarget::Market { target }
+                if Some(target) == market_target_for_id(op, id).as_ref())
+        {
+            return Err(invalid());
+        }
+        return adapters::curves::verify_hazard_action(op, before, after, warnings);
+    }
+    let (mut market, as_of) = match &change.before {
+        CurveState::Discount(c) => (MarketContext::new().insert(c.clone())?, c.base_date()),
+        CurveState::Forward(c) => (MarketContext::new().insert(c.clone())?, c.base_date()),
+        CurveState::Inflation(c) => (MarketContext::new().insert(c.clone())?, c.base_date()),
+        CurveState::Price(c) => (MarketContext::new().insert(c.clone())?, c.base_date()),
+        CurveState::Hazard(c) => (MarketContext::new().insert(c.clone())?, c.base_date()),
+        _ => return Err(invalid()),
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let mut sink = EffectSink {
+        pending_bumps: &mut Vec::new(),
+        warnings,
+        applied: &mut 0,
+        changes: &mut ScenarioChangeManifest::default(),
+        applied_shocks: &mut Vec::new(),
+    };
+    let env = HazardApplyEnv {
+        provider: &finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default(
+        ),
+        source_market: None,
+    };
+    process_effects(op, &mut ctx, &env, &mut sink)?;
+    flush_pending_bumps(sink.pending_bumps, ctx.market)?;
+    let observed = ctx.market.curve(id).ok_or_else(invalid)?.to_state();
+    if shocks != sink.applied_shocks.as_slice()
+        || to_canonical_bytes(&observed)? != to_canonical_bytes(&change.after)?
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// Reconstruct every market action on the frozen inputs in execution order.
+/// Curve deliveries have separate owner validation. Insert their admitted
+/// states here to rebind dependants before verifying subsequent actions.
+pub(crate) fn verify_market_actions(
+    opening: &finstack_quant_core::market_data::context::MarketContext,
+    ctx: &mut ExecutionContext,
+    expanded: &[OperationSpec],
+    report: &crate::ApplicationReport,
+) -> Result<()> {
+    let mut sink = EffectSink {
+        pending_bumps: &mut Vec::new(),
+        warnings: &mut Vec::new(),
+        applied: &mut 0,
+        changes: &mut ScenarioChangeManifest::default(),
+        applied_shocks: &mut Vec::new(),
+    };
+    let env = HazardApplyEnv {
+        provider: &finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default(
+        ),
+        source_market: None,
+    };
+    let mut sources =
+        super::runner::hazard_sources(expanded, opening, ctx.market, report.time_roll.as_ref());
+    // The report validator has already checked this bijection and the
+    // complete contiguous range of every action.
+    let market_ops = expanded
+        .iter()
+        .filter(|op| !matches!(op, OperationSpec::TimeRollForward { .. }) && !op.is_statement());
+    let actions = report
+        .actions
+        .iter()
+        .filter(|action| action.phase == crate::ActionPhase::Market);
+    for (op, action) in market_ops.zip(actions) {
+        if let Some(change) = &action.curve {
+            use finstack_quant_core::canonical::content_hash;
+            let before = crate::report::curves::curve_snapshot(op, ctx.market)?
+                .ok_or_else(|| Error::Replay("missing opening curve".into()))?;
+            if content_hash(&before)? != content_hash(&change.before)? {
+                return Err(Error::Replay(
+                    "curve delivery differs from frozen opening".into(),
+                ));
+            }
+            // The discount in the staged market may already include an earlier
+            // shock. Bind the incoming fit only to its own source snapshot.
+            let source = if let Some(id) = adapters::curves::hazard_refit_id(op) {
+                let source = sources
+                    .get_mut(id)
+                    .ok_or_else(|| Error::Replay("missing hazard source market".into()))?;
+                let discount = adapters::curves::refit_discount_id(op)
+                    .ok_or_else(|| Error::Replay("missing hazard discount curve".into()))?;
+                let hazard = ctx.market.get_hazard(id)?;
+                finstack_quant_calibration::recalibration::verify_hazard_source(
+                    &hazard,
+                    discount,
+                    source.as_ref(),
+                )?;
+                Some(source)
+            } else {
+                None
+            };
+            ctx.market.insert_mut(change.after.clone())?;
+            if let Some(source) = source {
+                *source = std::sync::Arc::new(ctx.market.clone());
+            }
+            continue;
+        }
+        sink.applied_shocks.clear();
+        process_effects(op, ctx, &env, &mut sink)?;
+        flush_pending_bumps(sink.pending_bumps, ctx.market)?;
+        let expected =
+            &report.applied_shocks[action.shock_start..action.shock_start + action.shock_count];
+        if sink.applied_shocks.as_slice() != expected {
+            return Err(Error::Replay(
+                "delivered shock disagrees with frozen opening inputs".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Apply precomputed effects for one operation, preserving flush-before-write order.
-pub(super) fn apply_generated_effects(
+fn apply_generated_effects(
     op: &OperationSpec,
     effects: Vec<ScenarioEffect>,
     ctx: &mut ExecutionContext,
@@ -469,35 +534,17 @@ pub(super) fn apply_generated_effects(
 ) -> Result<()> {
     for effect in effects {
         match effect {
-            ScenarioEffect::PriceBump { id, pct } => {
+            ScenarioEffect::PriceBump { id, delivery } => {
                 flush_pending_bumps(sink.pending_bumps, ctx.market)?;
-                let current = ctx.market.get_price(id.as_str())?;
-                let before = scalar_level(current);
-                if pct.to_bits() == (-100.0_f64).to_bits() {
-                    // The in-place bump needs a positive multiplier; the typed
-                    // scalar bump takes zero and guards fixings the same way.
-                    let spec = BumpSpec::multiplier(0.0);
-                    let wipeout = if current.is_unitless() {
-                        MarketDataTarget::UnitlessScalar(id.clone()).into_bump(spec)
-                    } else {
-                        MarketDataTarget::PriceScalar(id.clone()).into_bump(spec)
-                    };
-                    *ctx.market = ctx.market.bump([wipeout])?;
-                } else {
-                    let factor = (100.0 + pct) / 100.0;
-                    ctx.market
-                        .apply_price_multiplier_in_place(id.as_str(), factor)?;
-                }
-                let after = scalar_level(ctx.market.get_price(id.as_str())?);
+                let levels = delivery.levels();
+                ctx.market
+                    .insert_price_mut(id.as_str(), delivery.after.clone());
                 sink.record_market_shock(
                     ScenarioMarketTarget::EquityPrice {
                         spot_id: PriceId::new(id.as_str()),
                     },
-                    Some(ShockMagnitude::Uniform {
-                        value: pct,
-                        unit: ShockUnit::Percent,
-                    }),
-                    Some(LevelChange { before, after }),
+                    Some(ShockMagnitude::Equity(delivery)),
+                    Some(levels),
                 );
                 *sink.applied += 1;
             }
@@ -510,44 +557,26 @@ pub(super) fn apply_generated_effects(
                 *sink.applied += 1;
             }
             ScenarioEffect::Warning(w) => sink.warnings.push(w),
-            ScenarioEffect::UpdateVolSurface {
-                surface,
-                expiries_years,
-            } => {
+            ScenarioEffect::UpdateVolSurface { surface, shock } => {
                 flush_pending_bumps(sink.pending_bumps, ctx.market)?;
-                let target = market_target_for_id(op, surface.id());
-                ctx.market.insert_surface_mut(surface);
-                let shock = match op {
-                    OperationSpec::VolSurfaceBucketPct { strikes, pct, .. } => {
-                        Some(ShockMagnitude::VolBucket {
-                            expiries_years,
-                            strikes: strikes.clone(),
-                            value: *pct,
-                            unit: ShockUnit::Percent,
-                        })
-                    }
-                    _ => requested_shock(op),
+                let target = ScenarioMarketTarget::VolSurface {
+                    vol_surface_id: surface.id().clone(),
                 };
-                match target {
-                    Some(target) => sink.record_market_shock(target, shock, None),
-                    None => sink.changes.all_dirty = true,
-                }
+                ctx.market.insert_surface_mut(surface);
+                sink.record_market_shock(target, Some(*shock), None);
                 *sink.applied += 1;
             }
             ScenarioEffect::UpdateFx {
                 fx,
                 base,
                 quote,
-                pct,
+                delivery,
             } => {
                 flush_pending_bumps(sink.pending_bumps, ctx.market)?;
                 ctx.market.insert_fx_mut(fx);
                 sink.record_market_shock(
                     ScenarioMarketTarget::Fx { base, quote },
-                    Some(ShockMagnitude::Uniform {
-                        value: pct,
-                        unit: ShockUnit::Percent,
-                    }),
+                    Some(ShockMagnitude::Fx(delivery)),
                     None,
                 );
                 *sink.applied += 1;
@@ -586,11 +615,58 @@ mod replace_curve_tests {
     use super::*;
     use crate::spec::TenorMatchMode;
 
+    fn assert_first_failure(mut operations: Vec<OperationSpec>, expected: &str) {
+        use crate::{ScenarioEngine, ScenarioSpec};
+        use finstack_quant_core::{
+            currency::Currency,
+            market_data::{context::MarketContext, scalars::MarketScalar},
+            money::Money,
+        };
+        let opening = Money::from((100_i64, Currency::USD));
+        let mut market = MarketContext::new().insert_price("SPX", MarketScalar::price(opening));
+        let as_of = time::macros::date!(2025 - 01 - 15);
+        operations.insert(
+            0,
+            OperationSpec::EquityPricePct {
+                ids: vec!["SPX".into()],
+                pct: -10.0,
+            },
+        );
+        let spec = ScenarioSpec {
+            id: "replacement-order".into(),
+            operations,
+            ..Default::default()
+        };
+        let mut ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of,
+        };
+        let error = ScenarioEngine::default()
+            .apply(&spec, &mut ctx)
+            .expect_err("missing curve");
+        assert!(
+            matches!(error, Error::MarketDataNotFound { ref id } if id == expected),
+            "{error}"
+        );
+        assert_eq!(ctx.as_of, as_of);
+        assert_eq!(
+            ctx.market
+                .get_price("SPX")
+                .expect("SPX")
+                .get_price()
+                .expect("USD"),
+            opening
+        );
+    }
+
     fn par_cds_node(id: &str) -> OperationSpec {
         OperationSpec::CurveNodeBp {
             curve_kind: CurveKind::ParCDS,
             curve_id: id.into(),
-            discount_curve_id: None,
+            discount_curve_id: Some("USD-OIS".into()),
             nodes: vec![("5Y".into(), 10.0)],
             match_mode: TenorMatchMode::Exact,
         }
@@ -607,18 +683,18 @@ mod replace_curve_tests {
     }
 
     #[test]
-    fn independent_replace_curve_run_len_counts_distinct_ids() {
+    fn repeated_curve_does_not_reorder_earlier_distinct_targets() {
         let ops = vec![
             par_cds_node("A"),
             par_cds_node("B"),
             par_cds_node("A"),
             par_cds_node("C"),
         ];
-        assert_eq!(independent_replace_curve_run_len(&ops), 2);
+        assert_first_failure(ops, "A");
     }
 
     #[test]
-    fn independent_replace_curve_run_len_stops_at_non_replace_op() {
+    fn credit_failure_precedes_discount_action() {
         let ops = vec![
             par_cds_node("A"),
             OperationSpec::CurveParallelBp {
@@ -628,30 +704,28 @@ mod replace_curve_tests {
                 bp: 1.0,
             },
         ];
-        assert_eq!(independent_replace_curve_run_len(&ops), 1);
+        assert_first_failure(ops, "A");
     }
 
     #[test]
-    fn should_parallel_replace_curves_requires_two_par_cds() {
+    fn one_and_two_credit_actions_have_the_same_first_failure() {
         let one = vec![par_cds_node("A")];
-        assert!(!should_parallel_replace_curves(&one));
+        assert_first_failure(one, "A");
 
         let two = vec![par_cds_node("A"), par_cds_node("B")];
-        #[cfg(not(target_arch = "wasm32"))]
-        assert!(should_parallel_replace_curves(&two));
-        #[cfg(target_arch = "wasm32")]
-        assert!(!should_parallel_replace_curves(&two));
+        assert_first_failure(two, "A");
+        assert_first_failure(vec![par_cds_node("B"), par_cds_node("A")], "B");
     }
 
     #[test]
-    fn should_parallel_replace_curves_inflation_only_stays_serial() {
+    fn inflation_targets_fail_in_authored_order() {
         let ops = vec![inflation_node("CPI-US"), inflation_node("CPI-EU")];
-        assert!(!should_parallel_replace_curves(&ops));
+        assert_first_failure(ops, "CPI-US");
     }
 
     #[test]
-    fn should_parallel_replace_curves_one_par_cds_with_inflation_stays_serial() {
+    fn credit_failure_precedes_inflation() {
         let ops = vec![par_cds_node("A"), inflation_node("CPI")];
-        assert!(!should_parallel_replace_curves(&ops));
+        assert_first_failure(ops, "A");
     }
 }

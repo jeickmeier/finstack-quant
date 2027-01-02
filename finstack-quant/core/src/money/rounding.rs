@@ -84,21 +84,32 @@ pub(super) fn repr_sum(
 fn represent_sum(exact: BigInt, scale: u32, minor_unit_scale: u32) -> Result<Decimal, Error> {
     let negative = exact.sign() == num_bigint::Sign::Minus;
     let magnitude = if negative { -exact } else { exact };
-    // Below the minor unit's scale, strip only exact trailing zeros.
-    for target in (0..=scale).rev() {
+    let protected_scale = scale.min(minor_unit_scale);
+    for target in (protected_scale..=scale).rev() {
         let divisor = pow10(scale - target);
         let remainder = &magnitude % &divisor;
-        if target < minor_unit_scale && remainder != BigInt::from(0_u8) {
-            break;
-        }
         let quotient = &magnitude / &divisor;
         let twice_remainder = remainder * 2_u8;
         let odd = (&quotient % 2_u8) == BigInt::from(1_u8);
-        let rounded = if twice_remainder > divisor || (twice_remainder == divisor && odd) {
+        let mut rounded = if twice_remainder > divisor || (twice_remainder == divisor && odd) {
             quotient + 1_u8
         } else {
             quotient
         };
+        // At the protected scale the single rounding is final. A large
+        // amount may fit only after removing exact trailing zeros from
+        // that rounded coefficient (e.g. USD 1e28 plus 0.001). Never
+        // round a second time or discard a nonzero protected digit.
+        let mut stored_scale = target;
+        if target == protected_scale {
+            while stored_scale > 0
+                && rounded > BigInt::from(MAX_COEFFICIENT)
+                && &rounded % 10_u8 == BigInt::from(0_u8)
+            {
+                rounded /= 10_u8;
+                stored_scale -= 1;
+            }
+        }
         if let Some(coefficient) = u128::try_from(&rounded)
             .ok()
             .filter(|c| *c <= MAX_COEFFICIENT)
@@ -106,7 +117,7 @@ fn represent_sum(exact: BigInt, scale: u32, minor_unit_scale: u32) -> Result<Dec
             let signed = coefficient as i128;
             return Ok(Decimal::from_i128_with_scale(
                 if negative { -signed } else { signed },
-                target,
+                stored_scale,
             ));
         }
     }

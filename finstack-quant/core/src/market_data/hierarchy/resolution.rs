@@ -48,6 +48,7 @@ pub enum TagPredicate {
     /// Tag value must exactly equal the given value.
     Equals {
         /// Non-blank tag key to match.
+        #[schemars(regex(pattern = super::tree::tag_pattern()))]
         key: String,
         /// Expected tag value.
         value: String,
@@ -55,6 +56,7 @@ pub enum TagPredicate {
     /// Tag value must be one of the given values. An empty `values` list never matches.
     In {
         /// Non-blank tag key to match.
+        #[schemars(regex(pattern = super::tree::tag_pattern()))]
         key: String,
         /// Accepted tag values.
         values: Vec<String>,
@@ -62,6 +64,7 @@ pub enum TagPredicate {
     /// Tag key must exist (any value).
     Exists {
         /// Non-blank tag key that must be present.
+        #[schemars(regex(pattern = super::tree::tag_pattern()))]
         key: String,
     },
 }
@@ -168,6 +171,7 @@ fn tag_filter_is_empty(filter: &Option<TagFilter>) -> bool {
 #[serde(deny_unknown_fields, try_from = "RawHierarchyTarget")]
 pub struct HierarchyTarget {
     /// Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
+    #[schemars(length(min = 1), inner(regex(pattern = super::tree::segment_pattern())))]
     pub path: Vec<String>,
     /// Optional tag filter applied to nodes in the subtree; an empty filter
     /// canonicalizes to `None`.
@@ -265,8 +269,10 @@ impl HierarchyTarget {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::Error::Validation`] if serialization fails.
+    /// Returns [`crate::Error::Validation`] for an invalid path, predicate
+    /// or serialization failure.
     pub fn to_json(&self) -> crate::Result<String> {
+        self.validate()?;
         serde_json::to_string(self).map_err(|err| {
             crate::Error::Validation(format!("Failed to serialize HierarchyTarget: {err}"))
         })

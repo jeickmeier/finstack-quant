@@ -6,22 +6,23 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
-from finstack_quant.scenarios import HierarchyTarget as _host_HierarchyTarget
 from finstack_quant.scenarios import HorizonBreakeven as _host_HorizonBreakeven
 from finstack_quant.scenarios import HorizonResult as _host_HorizonResult
-from finstack_quant.scenarios import OperationSpec as _host_OperationSpec
-from finstack_quant.scenarios import RateBindingSpec as _host_RateBindingSpec
 from finstack_quant.scenarios import ScenarioSpec as _host_ScenarioSpec
 from finstack_quant.scenarios import ScenarioValidationReport as _host_ScenarioValidationReport
 from finstack_quant.scenarios import TemplateMetadata as _host_TemplateMetadata
-from finstack_quant.scenarios import TenorMatchMode as _host_TenorMatchMode
-from finstack_quant.scenarios import TimeRollMode as _host_TimeRollMode
 from typing import TypeAlias
 
 from finstack_quant._wire._common import (
     AblBalanceUpdate as AblBalanceUpdate,
     AblCollateralCategory as AblCollateralCategory,
     AblReserve as AblReserve,
+    ActionPhase as ActionPhase,
+    ActionReport as ActionReport,
+    Adjustment as Adjustment,
+    AdjustmentBasketCap as AdjustmentBasketCap,
+    AdjustmentCap as AdjustmentCap,
+    AdjustmentValue as AdjustmentValue,
     AdvanceRate as AdvanceRate,
     AdvancingPolicy as AdvancingPolicy,
     AfcSpec as AfcSpec,
@@ -29,6 +30,7 @@ from finstack_quant._wire._common import (
     AgencyMbsPassthrough as AgencyMbsPassthrough,
     AgencyProgram as AgencyProgram,
     AgencyTba as AgencyTba,
+    AllNodes as AllNodes,
     AllocationMode as AllocationMode,
     AmortizationEvent as AmortizationEvent,
     AmortizationSpec as AmortizationSpec,
@@ -50,6 +52,7 @@ from finstack_quant._wire._common import (
     AutocallRow as AutocallRow,
     Autocallable as Autocallable,
     AveragingMethod as AveragingMethod,
+    BalanceSheetArticulation as BalanceSheetArticulation,
     BalloonSpec as BalloonSpec,
     BarrierCrossing as BarrierCrossing,
     BarrierDirection as BarrierDirection,
@@ -61,6 +64,7 @@ from finstack_quant._wire._common import (
     BasketConstituent as BasketConstituent,
     BasketExpense as BasketExpense,
     BasketPricingConfig as BasketPricingConfig,
+    BasketSelector as BasketSelector,
     BermudanCallProvision as BermudanCallProvision,
     BermudanSchedule as BermudanSchedule,
     BermudanSwaption as BermudanSwaption,
@@ -71,14 +75,17 @@ from finstack_quant._wire._common import (
     BondRiskBasis as BondRiskBasis,
     BootstrapParams as BootstrapParams,
     BorrowingBaseRules as BorrowingBaseRules,
+    BoundKind as BoundKind,
     BoundsParams as BoundsParams,
     BoundsType as BoundsType,
     BreakevenConfig as BreakevenConfig,
     BreakevenMode as BreakevenMode,
     BreakevenTarget as BreakevenTarget,
+    BuiltinCheckSpec as BuiltinCheckSpec,
     BumpConfig as BumpConfig,
     BusinessDayConvention as BusinessDayConvention,
     CFKind as CFKind,
+    CalibrationOutcome as CalibrationOutcome,
     CalibrationParameter as CalibrationParameter,
     CalibrationSnapshot as CalibrationSnapshot,
     CallAssumption as CallAssumption,
@@ -88,21 +95,34 @@ from finstack_quant._wire._common import (
     CallRateModel as CallRateModel,
     CallScope as CallScope,
     CallableRangeAccrual as CallableRangeAccrual,
+    CapBaseMode as CapBaseMode,
     CapFloor as CapFloor,
+    CapFloorHullWhiteKey as CapFloorHullWhiteKey,
+    CapFloorHullWhiteModel as CapFloorHullWhiteModel,
+    CapFloorHullWhiteVolatility as CapFloorHullWhiteVolatility,
     CapFloorVolType as CapFloorVolType,
     CapitalFxPolicy as CapitalFxPolicy,
+    CapitalStructureCashflows as CapitalStructureCashflows,
     CapitalStructureCovenantsSpec as CapitalStructureCovenantsSpec,
     CapitalStructureSpec as CapitalStructureSpec,
+    CapitalStructureWarning as CapitalStructureWarning,
     CardPortfolioSpec as CardPortfolioSpec,
+    CarryCoverage as CarryCoverage,
     CarryDetail as CarryDetail,
+    CarryPosition as CarryPosition,
+    CarryRow as CarryRow,
+    CarryStage as CarryStage,
+    CarryStatus as CarryStatus,
     CashFlow as CashFlow,
     CashFlowAccrual as CashFlowAccrual,
     CashFlowMeta as CashFlowMeta,
     CashFlowSchedule as CashFlowSchedule,
+    CashReconciliation as CashReconciliation,
     CashSettlementMethod as CashSettlementMethod,
     CashSweepEvent as CashSweepEvent,
     CashTrapSpec as CashTrapSpec,
     CashTrapTrigger as CashTrapTrigger,
+    CashflowBreakdown as CashflowBreakdown,
     CashflowRepresentation as CashflowRepresentation,
     CashflowSpec as CashflowSpec,
     CatchUpMode as CatchUpMode,
@@ -119,6 +139,18 @@ from finstack_quant._wire._common import (
     CdsOptionStrike as CdsOptionStrike,
     CdsTranche as CdsTranche,
     CdsValuationConvention as CdsValuationConvention,
+    CellSource as CellSource,
+    CellStatus as CellStatus,
+    CheckCategory as CheckCategory,
+    CheckComparison as CheckComparison,
+    CheckConfig as CheckConfig,
+    CheckFinding as CheckFinding,
+    CheckOutcome as CheckOutcome,
+    CheckReport as CheckReport,
+    CheckResult as CheckResult,
+    CheckSeverity as CheckSeverity,
+    CheckSuiteSpec as CheckSuiteSpec,
+    CheckSummary as CheckSummary,
     ClawbackSpec as ClawbackSpec,
     ClearingStatus as ClearingStatus,
     CliquetOption as CliquetOption,
@@ -131,7 +163,9 @@ from finstack_quant._wire._common import (
     CmsSpreadOption as CmsSpreadOption,
     CmsSwap as CmsSwap,
     CollateralAssetClass as CollateralAssetClass,
+    CollateralChange as CollateralChange,
     CollateralEligibility as CollateralEligibility,
+    CollateralModels as CollateralModels,
     CollateralSpec as CollateralSpec,
     CollateralType as CollateralType,
     CommitmentFeeBase as CommitmentFeeBase,
@@ -155,6 +189,9 @@ from finstack_quant._wire._common import (
     Compounding as Compounding,
     ConcentrationLimit as ConcentrationLimit,
     ConcentrationScope as ConcentrationScope,
+    ConfigExtensions as ConfigExtensions,
+    ConsequenceApplication as ConsequenceApplication,
+    ConsequenceApplicationOutcome as ConsequenceApplicationOutcome,
     ConsequenceConflictPolicy as ConsequenceConflictPolicy,
     ConstituentReference as ConstituentReference,
     ControlledAccumulationSpec as ControlledAccumulationSpec,
@@ -172,6 +209,7 @@ from finstack_quant._wire._common import (
     CouponDeferral as CouponDeferral,
     CouponType as CouponType,
     Covenant as Covenant,
+    CovenantBreach as CovenantBreach,
     CovenantConsequence as CovenantConsequence,
     CovenantObservationBinding as CovenantObservationBinding,
     CovenantScope as CovenantScope,
@@ -188,18 +226,30 @@ from finstack_quant._wire._common import (
     CoverageTrigger as CoverageTrigger,
     CreditCarryByLevel as CreditCarryByLevel,
     CreditCarryDecomposition as CreditCarryDecomposition,
+    CreditCompositionState as CreditCompositionState,
     CreditDefaultSwap as CreditDefaultSwap,
     CreditFactorAttribution as CreditFactorAttribution,
+    CreditIndexState as CreditIndexState,
+    CreditMemberState as CreditMemberState,
     CreditParams as CreditParams,
     CreditRating as CreditRating,
     CreditSpreadProcessSpec as CreditSpreadProcessSpec,
     CreditStateVariable as CreditStateVariable,
     CrossFactorDetail as CrossFactorDetail,
     CsaSpec as CsaSpec,
+    CureBasis as CureBasis,
+    CureRecord as CureRecord,
+    CureRule as CureRule,
     Currency as Currency,
+    CurrencyPair as CurrencyPair,
+    CurrencyScalePolicy as CurrencyScalePolicy,
+    CurveAdjustmentSegment as CurveAdjustmentSegment,
+    CurveDelivery as CurveDelivery,
     CurveKind as CurveKind,
     CurvePctParams as CurvePctParams,
+    CurveState as CurveState,
     DateWire as DateWire,
+    DatedOpening as DatedOpening,
     DayCount as DayCount,
     DayCountContextState as DayCountContextState,
     DdtlSpec as DdtlSpec,
@@ -215,14 +265,19 @@ from finstack_quant._wire._common import (
     DelinquencyModel as DelinquencyModel,
     DeliverableBond as DeliverableBond,
     Deposit as Deposit,
+    DetachmentChange as DetachmentChange,
     DigitalPayoutType as DigitalPayoutType,
     DilutionEvent as DilutionEvent,
     DilutionSecurity as DilutionSecurity,
+    DiscountCurveTransform as DiscountCurveTransform,
     DiscountObligationRule as DiscountObligationRule,
     DiscountedCashFlow as DiscountedCashFlow,
+    DistressCashflow as DistressCashflow,
     DistributionGateSpec as DistributionGateSpec,
     DistributionParams as DistributionParams,
     DividendAdjustment as DividendAdjustment,
+    DividendEvent as DividendEvent,
+    DividendSchedule as DividendSchedule,
     DollarRoll as DollarRoll,
     DrawEvent as DrawEvent,
     DrawRepayEvent as DrawRepayEvent,
@@ -247,11 +302,13 @@ from finstack_quant._wire._common import (
     EquityTotalReturnFuture as EquityTotalReturnFuture,
     EquityTotalReturnSwap as EquityTotalReturnSwap,
     EquityUnderlyingParams as EquityUnderlyingParams,
+    EvalWarning as EvalWarning,
     ExcessSpreadSpec as ExcessSpreadSpec,
     ExecutionPolicy as ExecutionPolicy,
     ExerciseStyle as ExerciseStyle,
     Expr as Expr,
     ExprNode as ExprNode,
+    ExtrapolationPolicy as ExtrapolationPolicy,
     FacilitySelection as FacilitySelection,
     FadeToTargetParams as FadeToTargetParams,
     FeeStep as FeeStep,
@@ -261,6 +318,7 @@ from finstack_quant._wire._common import (
     FinancialModelSpec as FinancialModelSpec,
     FinancialStatementInstrument as FinancialStatementInstrument,
     FinancingLegSpec as FinancingLegSpec,
+    FinstackConfig as FinstackConfig,
     FiscalConfig as FiscalConfig,
     FixedCouponSpec as FixedCouponSpec,
     FixedLegSpec as FixedLegSpec,
@@ -271,8 +329,12 @@ from finstack_quant._wire._common import (
     ForecastBootstrapMode as ForecastBootstrapMode,
     ForecastFadeShape as ForecastFadeShape,
     ForecastSpec as ForecastSpec,
+    ForecastStream as ForecastStream,
     ForecastTiming as ForecastTiming,
     ForecastTrendMethod as ForecastTrendMethod,
+    FormulaCheckMode as FormulaCheckMode,
+    FormulaCheckSpec as FormulaCheckSpec,
+    ForwardCurveTransform as ForwardCurveTransform,
     ForwardRateAgreement as ForwardRateAgreement,
     Function as Function,
     FundEvent as FundEvent,
@@ -287,12 +349,18 @@ from finstack_quant._wire._common import (
     FutureOptionSettlement as FutureOptionSettlement,
     FutureOptionTerms as FutureOptionTerms,
     FxBarrierOption as FxBarrierOption,
+    FxConfig as FxConfig,
     FxConversionPolicy as FxConversionPolicy,
+    FxConversionRecord as FxConversionRecord,
+    FxCrossComparison as FxCrossComparison,
+    FxCrossOutcome as FxCrossOutcome,
     FxDeltaConvention as FxDeltaConvention,
+    FxDeltaVolSurface as FxDeltaVolSurface,
     FxDigitalOption as FxDigitalOption,
     FxForward as FxForward,
     FxFuture as FxFuture,
     FxFutureOption as FxFutureOption,
+    FxMatrixState as FxMatrixState,
     FxOption as FxOption,
     FxOptionDelivery as FxOptionDelivery,
     FxOptionPosition as FxOptionPosition,
@@ -303,29 +371,49 @@ from finstack_quant._wire._common import (
     FxSwap as FxSwap,
     FxTouchOption as FxTouchOption,
     FxVarianceSwap as FxVarianceSwap,
+    GeneratedFxQuote as GeneratedFxQuote,
     GridMode as GridMode,
     GrowthPctParams as GrowthPctParams,
+    HazardAction as HazardAction,
+    HazardCalibrationInput as HazardCalibrationInput,
+    HazardCalibrationOrigin as HazardCalibrationOrigin,
+    HazardCalibrationRecipe as HazardCalibrationRecipe,
+    HazardConditionSource as HazardConditionSource,
+    HazardCurve as HazardCurve,
+    HazardRoll as HazardRoll,
+    HazardRollEvidence as HazardRollEvidence,
     HedgeSwap as HedgeSwap,
+    HierarchyNode as HierarchyNode,
+    HierarchyNodeEntry as HierarchyNodeEntry,
+    HierarchySelection as HierarchySelection,
+    HierarchyTarget as HierarchyTarget,
     Id as Id,
     ImMethodology as ImMethodology,
     ImParameters as ImParameters,
     IncentiveFeeSpec as IncentiveFeeSpec,
     IndeterminatePolicy as IndeterminatePolicy,
+    IndeterminateReason as IndeterminateReason,
     IndexEvent as IndexEvent,
     IndexEventCash as IndexEventCash,
     IndexPricing as IndexPricing,
     IndexUnderlyingParams as IndexUnderlyingParams,
     IndexationMethod as IndexationMethod,
     InflationCapFloor as InflationCapFloor,
+    InflationExpectedRelease as InflationExpectedRelease,
+    InflationIndex as InflationIndex,
     InflationLag as InflationLag,
     InflationLinkedBond as InflationLinkedBond,
+    InflationObservation as InflationObservation,
     InflationSeries as InflationSeries,
     InflationSwap as InflationSwap,
     InflationVolatilityExpiry as InflationVolatilityExpiry,
     InstrumentCollateral as InstrumentCollateral,
+    InstrumentCurves as InstrumentCurves,
     InstrumentEnvelope as InstrumentEnvelope,
     InstrumentExerciseOverride as InstrumentExerciseOverride,
     InstrumentJson as InstrumentJson,
+    InstrumentOverrideEffect as InstrumentOverrideEffect,
+    InstrumentParameter as InstrumentParameter,
     InstrumentPricingOverrides as InstrumentPricingOverrides,
     InstrumentSchema as InstrumentSchema,
     InstrumentType as InstrumentType,
@@ -333,6 +421,7 @@ from finstack_quant._wire._common import (
     InterestRateFutureOption as InterestRateFutureOption,
     InterestRateProcessSpec as InterestRateProcessSpec,
     InterestRateSwap as InterestRateSwap,
+    InterpStyle as InterpStyle,
     IssuePrice as IssuePrice,
     LcEvent as LcEvent,
     LetterOfCreditSpec as LetterOfCreditSpec,
@@ -348,6 +437,8 @@ from finstack_quant._wire._common import (
     LoanCall as LoanCall,
     LoanCallSchedule as LoanCallSchedule,
     LoanCallType as LoanCallType,
+    LoanPricingChange as LoanPricingChange,
+    LoanPricingSource as LoanPricingSource,
     LookbackOption as LookbackOption,
     LookbackType as LookbackType,
     LossAllocationPolicy as LossAllocationPolicy,
@@ -357,7 +448,13 @@ from finstack_quant._wire._common import (
     MarginStep as MarginStep,
     MarginTenor as MarginTenor,
     MarketConditions as MarketConditions,
+    MarketContextState as MarketContextState,
+    MarketDataHierarchy as MarketDataHierarchy,
+    MarketDataTarget as MarketDataTarget,
+    MarketDependencies as MarketDependencies,
     MarketQuoteOverrides as MarketQuoteOverrides,
+    MarketScalar as MarketScalar,
+    Materiality as Materiality,
     MaturityConflictRule as MaturityConflictRule,
     MaturityConstraints as MaturityConstraints,
     McConfig as McConfig,
@@ -370,7 +467,9 @@ from finstack_quant._wire._common import (
     MetricId as MetricId,
     MetricPricingOverrides as MetricPricingOverrides,
     MissingMetric as MissingMetric,
+    MissingValueCheck as MissingValueCheck,
     ModelConfig as ModelConfig,
+    ModelKey as ModelKey,
     ModificationSpec as ModificationSpec,
     Money as Money,
     Monitoring as Monitoring,
@@ -379,14 +478,22 @@ from finstack_quant._wire._common import (
     Ndf as Ndf,
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
+    NelsonSiegelModel as NelsonSiegelModel,
+    NodeSelection as NodeSelection,
     NodeSpec as NodeSpec,
     NodeType as NodeType,
     NodeValueType as NodeValueType,
+    NonFiniteCheck as NonFiniteCheck,
+    NonFiniteF64Wire as NonFiniteF64Wire,
+    NonFiniteSentinel as NonFiniteSentinel,
+    NormalizationConfig as NormalizationConfig,
     NotionalExchange as NotionalExchange,
+    ObservationCutoff as ObservationCutoff,
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
     Opening as Opening,
+    OperationSpec as OperationSpec,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -394,11 +501,13 @@ from finstack_quant._wire._common import (
     OvernightCouponConvention as OvernightCouponConvention,
     OvernightFixing as OvernightFixing,
     OvernightIndexConstraintApplication as OvernightIndexConstraintApplication,
+    OvernightProjection as OvernightProjection,
     OvernightSpreadCompounding as OvernightSpreadCompounding,
     OverrideParams as OverrideParams,
     PacCollar as PacCollar,
     PacPayment as PacPayment,
     PacSchedule as PacSchedule,
+    ParSpreadChange as ParSpreadChange,
     PayReceive as PayReceive,
     PaymentCalculation as PaymentCalculation,
     PaymentClassSpec as PaymentClassSpec,
@@ -412,8 +521,11 @@ from finstack_quant._wire._common import (
     Period as Period,
     PeriodCalendar as PeriodCalendar,
     PeriodId as PeriodId,
+    PeriodKind as PeriodKind,
     PeriodPlan as PeriodPlan,
+    PeriodScope as PeriodScope,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
+    PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
     PikElectionSpec as PikElectionSpec,
     PikMode as PikMode,
     PikSchedule as PikSchedule,
@@ -430,9 +542,11 @@ from finstack_quant._wire._common import (
     PrepaymentApplicationOrder as PrepaymentApplicationOrder,
     PrepaymentCurve as PrepaymentCurve,
     PrepaymentModelSpec as PrepaymentModelSpec,
+    PrepaymentOutcome as PrepaymentOutcome,
     PrepaymentPenalty as PrepaymentPenalty,
     PrepaymentPrice as PrepaymentPrice,
     PrepaymentSpec as PrepaymentSpec,
+    PriceCurveKind as PriceCurveKind,
     PriceTrigger as PriceTrigger,
     PricingGridSpec as PricingGridSpec,
     PricingTier as PricingTier,
@@ -450,8 +564,19 @@ from finstack_quant._wire._common import (
     QuantoSpec as QuantoSpec,
     RangeAccrual as RangeAccrual,
     RangeAccrualTerms as RangeAccrualTerms,
+    RateBindingSpec as RateBindingSpec,
+    RateCalibrationCurveRole as RateCalibrationCurveRole,
+    RateCalibrationExecution as RateCalibrationExecution,
+    RateCalibrationMethod as RateCalibrationMethod,
+    RateCalibrationOisCompounding as RateCalibrationOisCompounding,
+    RateCalibrationOrigin as RateCalibrationOrigin,
+    RateCalibrationPillar as RateCalibrationPillar,
+    RateCalibrationQuote as RateCalibrationQuote,
+    RateCalibrationRecipe as RateCalibrationRecipe,
     RateConflictRule as RateConflictRule,
     RateOptionType as RateOptionType,
+    RateQuoteBinding as RateQuoteBinding,
+    RateSource as RateSource,
     RateSpec as RateSpec,
     RatingFactorRow as RatingFactorRow,
     RatingFactorTable as RatingFactorTable,
@@ -468,7 +593,9 @@ from finstack_quant._wire._common import (
     RecoverySpec as RecoverySpec,
     RefinancingGate as RefinancingGate,
     RefinancingLimit as RefinancingLimit,
+    RefinancingOutcome as RefinancingOutcome,
     RefinancingSpec as RefinancingSpec,
+    RefinancingStatus as RefinancingStatus,
     RegimeInitialization as RegimeInitialization,
     ReinvestmentAssumptions as ReinvestmentAssumptions,
     ReinvestmentCriteria as ReinvestmentCriteria,
@@ -476,6 +603,7 @@ from finstack_quant._wire._common import (
     RepLine as RepLine,
     Repo as Repo,
     RepoDayCountWire as RepoDayCountWire,
+    RepriceReason as RepriceReason,
     ReserveAccountSpec as ReserveAccountSpec,
     ReserveInterestDestination as ReserveInterestDestination,
     ReserveSpec as ReserveSpec,
@@ -483,32 +611,42 @@ from finstack_quant._wire._common import (
     ReserveTargetSpec as ReserveTargetSpec,
     ResettingSide as ResettingSide,
     ResolvedCompositeLeg as ResolvedCompositeLeg,
+    ResultCell as ResultCell,
     ResultsMeta as ResultsMeta,
+    RetainedEarningsReconciliation as RetainedEarningsReconciliation,
     ReturnFloorKind as ReturnFloorKind,
     ReturnFloorSpec as ReturnFloorSpec,
     RevolverLiquiditySpec as RevolverLiquiditySpec,
     RevolverTermOutSpec as RevolverTermOutSpec,
     RevolvingCredit as RevolvingCredit,
     RevolvingCreditFees as RevolvingCreditFees,
+    RollFixings as RollFixings,
     RollForwardReport as RollForwardReport,
+    RollVolatility as RollVolatility,
     RollupMethod as RollupMethod,
+    RollupProvenance as RollupProvenance,
     RoughHestonControls as RoughHestonControls,
     RoundingContext as RoundingContext,
     RoundingConvention as RoundingConvention,
     RoundingMode as RoundingMode,
+    RoundingPolicy as RoundingPolicy,
+    RunProvenance as RunProvenance,
     SabrParameterData as SabrParameterData,
     SabrParameters as SabrParameters,
     ScalarTimeSeries as ScalarTimeSeries,
     ScenarioChangeManifest as ScenarioChangeManifest,
     ScenarioMarketTarget as ScenarioMarketTarget,
     ScenarioPricingOverrides as ScenarioPricingOverrides,
+    ScenarioTemplateSchema as ScenarioTemplateSchema,
     ScheduleParams as ScheduleParams,
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
     SeasonalMode as SeasonalMode,
     SeasonalParams as SeasonalParams,
     SeedWire as SeedWire,
+    Seniority as Seniority,
     SensitivityBucket as SensitivityBucket,
+    SensitivityBumps as SensitivityBumps,
     SensitivityStep as SensitivityStep,
     SeriesAuthority as SeriesAuthority,
     SeriesExtrapolation as SeriesExtrapolation,
@@ -521,8 +659,12 @@ from finstack_quant._wire._common import (
     ShockMagnitude as ShockMagnitude,
     ShockNode as ShockNode,
     ShockUnit as ShockUnit,
+    ShortRatePeriod as ShortRatePeriod,
+    ShortRateQuotes as ShortRateQuotes,
     ShortRateTreeModel as ShortRateTreeModel,
     SifmaSettlementClass as SifmaSettlementClass,
+    SignConventionCheck as SignConventionCheck,
+    SignConventionPolicy as SignConventionPolicy,
     SimmCreditClassification as SimmCreditClassification,
     SimmCreditSector as SimmCreditSector,
     Snowball as Snowball,
@@ -530,7 +672,14 @@ from finstack_quant._wire._common import (
     SourceLine as SourceLine,
     SpecialServicingSpec as SpecialServicingSpec,
     SpringingCondition as SpringingCondition,
+    StatementAction as StatementAction,
+    StatementConfig as StatementConfig,
+    StatementEffect as StatementEffect,
+    StatementEvalStats as StatementEvalStats,
     StatementProceedsSweepSpec as StatementProceedsSweepSpec,
+    StatementReport as StatementReport,
+    StatementRequest as StatementRequest,
+    StatementResult as StatementResult,
     StepDownSpec as StepDownSpec,
     StepDownTrigger as StepDownTrigger,
     StepUpCouponSpec as StepUpCouponSpec,
@@ -541,17 +690,24 @@ from finstack_quant._wire._common import (
     StructuredCredit as StructuredCredit,
     StructuredCreditTranche as StructuredCreditTranche,
     StubKind as StubKind,
+    StudentTFit as StudentTFit,
     SwapNotional as SwapNotional,
     SwapPriority as SwapPriority,
     Swaption as Swaption,
     SweepConflictRule as SweepConflictRule,
+    TagFilter as TagFilter,
+    TagPredicate as TagPredicate,
     TailConfidenceF64Wire as TailConfidenceF64Wire,
     TargetOcSpec as TargetOcSpec,
     Tarn as Tarn,
     TaylorAttributionConfig as TaylorAttributionConfig,
     TbaTerm as TbaTerm,
+    TemplateClassification as TemplateClassification,
+    TemplateLineage as TemplateLineage,
     Tenor as Tenor,
+    TenorMatchMode as TenorMatchMode,
     TenorUnit as TenorUnit,
+    TermBasisQuotes as TermBasisQuotes,
     TermLoan as TermLoan,
     TermLoanCovenantEvents as TermLoanCovenantEvents,
     TermObservation as TermObservation,
@@ -560,8 +716,11 @@ from finstack_quant._wire._common import (
     ThetaDayBasis as ThetaDayBasis,
     ThresholdDirection as ThresholdDirection,
     ThresholdSchedule as ThresholdSchedule,
+    ThresholdSource as ThresholdSource,
     ThresholdTest as ThresholdTest,
     ThresholdToggle as ThresholdToggle,
+    TimeRollMode as TimeRollMode,
+    TimeRollPolicy as TimeRollPolicy,
     TimeSeriesParams as TimeSeriesParams,
     ToggleExerciseModel as ToggleExerciseModel,
     TouchType as TouchType,
@@ -570,6 +729,7 @@ from finstack_quant._wire._common import (
     TrancheClaimKind as TrancheClaimKind,
     TrancheClaims as TrancheClaims,
     TrancheCopula as TrancheCopula,
+    TrancheCorrelationBinding as TrancheCorrelationBinding,
     TrancheCreditEvent as TrancheCreditEvent,
     TrancheDraw as TrancheDraw,
     TrancheLimits as TrancheLimits,
@@ -585,10 +745,11 @@ from finstack_quant._wire._common import (
     TrsDividendSettlement as TrsDividendSettlement,
     TrsScheduleSpec as TrsScheduleSpec,
     UnaryOp as UnaryOp,
-    UnresolvedTargetKind as UnresolvedTargetKind,
+    UnavailableReason as UnavailableReason,
     UpfrontFee as UpfrontFee,
     UtilizationProcess as UtilizationProcess,
     ValuationDiscounts as ValuationDiscounts,
+    ValuationProvenance as ValuationProvenance,
     VarConfig as VarConfig,
     VarMethod as VarMethod,
     VariancePayment as VariancePayment,
@@ -596,7 +757,17 @@ from finstack_quant._wire._common import (
     VariancePublication as VariancePublication,
     VarianceSwap as VarianceSwap,
     VmParameters as VmParameters,
+    VolCellChange as VolCellChange,
+    VolConstruction as VolConstruction,
+    VolCube as VolCube,
+    VolInterpolationMode as VolInterpolationMode,
+    VolQuoteType as VolQuoteType,
+    VolSurface as VolSurface,
+    VolSurfaceAxis as VolSurfaceAxis,
     VolSurfaceExtrapolation as VolSurfaceExtrapolation,
+    VolSurfaceFilter as VolSurfaceFilter,
+    VolatilityClock as VolatilityClock,
+    VolatilityDependency as VolatilityDependency,
     VolatilityIndexFuture as VolatilityIndexFuture,
     VolatilityIndexFutureOption as VolatilityIndexFutureOption,
     VolatilityModel as VolatilityModel,
@@ -614,30 +785,7 @@ from finstack_quant._wire._common import (
     YoYInflationSwap as YoYInflationSwap,
 )
 
-from typing import Any, Literal, NotRequired, TypedDict
-
-class ApplicationEnvelope(TypedDict):
-    """
-    Scenario application result: mutated market, model and instruments with the report.
-    """
-
-    instruments: NotRequired[list[InstrumentEnvelope] | None]
-    """
-    Mutated instruments in input order, encoded as canonical envelopes.
-    Absent when no inventory was supplied; an empty inventory stays empty.
-    """
-    market: Any
-    """
-    Mutated market context.
-    """
-    model: NotRequired[FinancialModelSpec | None]
-    """
-    Mutated financial model in declaration order, when a model was supplied.
-    """
-    report: ApplicationReport
-    """
-    Canonical application counters, change manifest, warnings and policy stamp.
-    """
+from typing import Literal, NotRequired, TypedDict
 
 AssetClass: TypeAlias = Literal["rates", "credit", "equity", "fx", "volatility", "commodity"]
 """
@@ -646,6 +794,44 @@ Asset class categories affected by a stress template.
 These values describe the primary risk buckets touched by a historical
 scenario so registries can expose coarse filtering and search.
 """
+
+class HorizonControls(TypedDict):
+    """
+    Financial and execution elections for a single-instrument horizon.
+
+    Supply the method, scheduling policy, pairwise attribution flag and both
+    residual limits explicitly. Only the model and calendar are optional.
+    """
+
+    calendar_id: NotRequired[str | None]
+    """
+    Exact built-in calendar identifier for a named adjustment, absent otherwise.
+    """
+    execution_policy: ExecutionPolicy
+    """
+    Schedule independent factor repricings. Waterfall always executes serially.
+    """
+    full_cross_attribution: bool
+    """
+    Include all pairwise interactions in Parallel attribution. False for other methods.
+    """
+    method: AttributionMethod
+    """
+    Factor algorithm, with the ordered factors or Taylor controls when applicable.
+    """
+    model: NotRequired[ModelKey | None]
+    """
+    Registered model for both endpoints and factor repricings.
+    Omission uses the authored instrument's default pricing model.
+    """
+    residual_abs: float
+    """
+    Inclusive nonnegative absolute residual budget in native mark currency units.
+    """
+    residual_fraction: float
+    """
+    Inclusive nonnegative fractional budget on absolute headline P&L (0.01 = 1%).
+    """
 
 class HorizonResultDict(TypedDict):
     """
@@ -659,6 +845,10 @@ class HorizonResultDict(TypedDict):
     """
     Full factor-decomposed P&L from the attribution framework.
     """
+    controls: HorizonControls
+    """
+    Attribution, scheduling and residual elections used for this result.
+    """
     horizon_days: NotRequired[int | None]
     """
     Number of calendar days in the horizon (`None` if no time-roll in spec).
@@ -671,9 +861,28 @@ class HorizonResultDict(TypedDict):
     """
     Report from scenario engine application.
     """
+    settlement_cash: Money
+    """
+    Signed product period cash including principal in native mark currency.
+    """
     terminal_value: Money
     """
-    Final instrument value at (market_t1, as_of_t1).
+    Closing instrument value at the simulated market and valuation date.
+    """
+
+class HorizonReturns(TypedDict):
+    """
+    Holding and annualized decimal returns on positive opening capital.
+    """
+
+    annualized_return: float | None
+    """
+    Annual decimal return, unavailable without positive elapsed days,
+    positive opening capital or when losses exceed opening capital.
+    """
+    total_return: float | None
+    """
+    Signed P&L divided by positive opening capital, or `None` without a positive base.
     """
 
 class HorizonSummary(TypedDict):
@@ -686,6 +895,10 @@ class HorizonSummary(TypedDict):
     Annualized total return as a decimal fraction; `None` without a time
     roll or when the total return is undefined.
     """
+    cross_factor_contribution: NotRequired[float | None]
+    """
+    Cross-factor interaction P&L divided by positive opening capital.
+    """
     currency: Currency
     """
     ISO-4217 currency of the initial and terminal values.
@@ -696,421 +909,106 @@ class HorizonSummary(TypedDict):
     by the factor's serde name in the default waterfall order; `None` when
     undefined.
     """
+    fx_translation_active: bool
+    """
+    Whether a reporting currency translation was elected.
+    """
+    fx_translation_contribution: NotRequired[float | None]
+    """
+    Reporting FX contribution, inactive on the native horizon basis.
+    Pricing FX exposure remains in the `fx` factor.
+    """
+    residual_contribution: NotRequired[float | None]
+    """
+    Unexplained P&L divided by positive opening capital.
+    """
     total_return: NotRequired[float | None]
     """
     Total return as a decimal fraction (`0.05` = +5%); `None` when undefined.
     """
 
-class OperationSpecMarketFxPct(TypedDict):
-    """
-    FX rate percent shift.
-    """
-
-    base: Currency
-    """
-    Base currency in the FX pair.
-    """
-    kind: Literal["market_fx_pct"]
-    pct: float
-    """
-    Percentage change (positive means base strengthens).
-    """
-    quote: Currency
-    """
-    Quote currency in the FX pair.
-    """
-
-class OperationSpecEquityPricePct(TypedDict):
-    """
-    Equity price percent shock.
-
-    `pct >= -100`: exactly -100% wipes the price to zero (a default-style
-    stress); below -100% is rejected at validation.
-    """
-
-    ids: list[str]
-    """
-    Equity identifiers to shock, each listed once. Historical fixings
-    (`FIXING:` identifiers) cannot be shocked.
-    """
-    kind: Literal["equity_price_pct"]
-    pct: float
-    """
-    Percentage price change.
-    """
-
-class OperationSpecInstrumentPricePctByAttr(TypedDict):
-    """
-    Instrument price shock by exact attribute match.
-
-    `pct >= -100`: exactly -100% is a full write-down; below -100% is
-    rejected at validation.
-    """
-
-    attrs: dict[str, str]
-    """
-    Attributes to match. Matching uses AND semantics with
-    case-insensitive key/value comparison.
-    """
-    kind: Literal["instrument_price_pct_by_attr"]
-    pct: float
-    """
-    Percentage price change.
-    """
-
-class OperationSpecCurveParallelBp(TypedDict):
-    """
-    Parallel additive shift in rate basis points for a discount, forward,
-    par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
-
-    The rate shifted depends on the curve kind: the continuous zero rate
-    for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
-    shock moves a 12M simple forward at 10% by about 110.6bp), the
-    annual-compounded CPI growth rate for inflation curves, and the par
-    CDS spread quotes (re-solved to par) for par CDS curves.
-    Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
-    Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
-    """
-
-    bp: float
-    """
-    Additive rate shift in basis points.
-    """
-    curve_id: Id
-    """
-    Curve identifier.
-    """
-    curve_kind: CurveKind
-    """
-    Rate curve family (Discount, Forward, ParCDS or Inflation).
-    """
-    discount_curve_id: NotRequired[Id | None]
-    """
-    Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-    Required when `curve_kind` is `ParCDS` and rejected for every other
-    kind; no discount curve is inferred from the market or a currency.
-    """
-    kind: Literal["curve_parallel_bp"]
-
-class OperationSpecCommodityCurveParallelPct(TypedDict):
-    """
-    Parallel relative price shock to a commodity forward curve.
-    """
-
-    curve_id: Id
-    """
-    Identifier of the commodity price curve.
-    """
-    kind: Literal["commodity_curve_parallel_pct"]
-    pct: float
-    """
-    Percentage change, such that `5.0` raises prices by five percent.
-    """
-
-class OperationSpecVolIndexParallelPts(TypedDict):
-    """
-    Parallel shock to a volatility-index curve in absolute index points.
-
-    `points` is in absolute vol-index points (e.g. `+0.5` lifts every knot
-    of a VIX curve by 0.5 vol points). This is intentionally distinct from
-    the basis-point semantics used by [`OperationSpec::CurveParallelBp`].
-    """
-
-    curve_id: Id
-    """
-    Curve identifier.
-    """
-    kind: Literal["vol_index_parallel_pts"]
-    points: float
-    """
-    Absolute index-point shift.
-    """
-
-class OperationSpecBaseCorrParallelPts(TypedDict):
-    """
-    Parallel shift to base correlation surface (absolute points).
-    """
-
-    kind: Literal["base_corr_parallel_pts"]
-    points: float
-    """
-    Absolute shift in decimal correlation (`0.02` = +0.02).
-    """
-    surface_id: Id
-    """
-    Surface identifier.
-    """
-
-class OperationSpecBaseCorrBucketPts(TypedDict):
-    """
-    Bucket-specific base correlation shifts by detachment.
-    """
-
-    detachment_bp: NotRequired[list[int] | None]
-    """
-    Unique original-pool detachments in whole basis points from 0 through
-    10,000, e.g. 700 for 7%. Each must identify an exact curve knot.
-    Omitting the filter selects all knots and an empty list selects none.
-    """
-    kind: Literal["base_corr_bucket_pts"]
-    points: float
-    """
-    Absolute shift in decimal correlation (`0.02` = +0.02).
-    """
-    surface_id: Id
-    """
-    Surface identifier.
-    """
-
-class OperationSpecVolSurfaceParallelPct(TypedDict):
-    """
-    Parallel percent shift to a volatility surface.
-
-    Shocks are **sticky-strike** multiplicative grid moves: each stored
-    `(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.
-    Each calendar-arbitrage violation on the shocked grid (total variance
-    falling with expiry in a column) is reported as a
-    `VolSurfaceCalendarArbitrage` warning; the shock still applies.
-
-    `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
-    vols to `0.0`; `pct < -100` fails validation).
-    """
-
-    kind: Literal["vol_surface_parallel_pct"]
-    pct: float
-    """
-    Percentage change in volatility.
-    """
-    vol_surface_id: Id
-    """
-    Volatility-surface identifier.
-    """
-
-class OperationSpecVolSurfaceBucketPct(TypedDict):
-    """
-    Bucketed volatility surface shock.
-
-    Same sticky-strike multiplicative convention as
-    [`OperationSpec::VolSurfaceParallelPct`], restricted to the selected
-    expiry/strike buckets (`pct >= -100`). Tenor selection requires an
-    explicit `expiry_clock` on the target surface anchored at the execution
-    date; strike filtering requires a `Strike` secondary axis.
-    """
-
-    kind: Literal["vol_surface_bucket_pct"]
-    pct: float
-    """
-    Percentage change in volatility.
-    """
-    strikes: NotRequired[list[float] | None]
-    """
-    Optional strike levels.
-    """
-    tenors: NotRequired[list[str] | None]
-    """
-    Optional tenor strings (e.g., "1M", "3M"). Each must fall exactly on
-    a stored expiry on the surface's clock; there is no snapping.
-    """
-    vol_surface_id: Id
-    """
-    Volatility-surface identifier.
-    """
-
-class OperationSpecStmtForecastPercent(TypedDict):
-    """
-    Statement forecast percent change.
-
-    Scales every forecast period of the node: explicit forecast values in
-    place and, for a node with a forecast spec, each spec-driven period's
-    evaluated value, written back as an explicit value. A node with neither
-    is a validation error; actual periods are never changed.
-    """
-
-    kind: Literal["stmt_forecast_percent"]
-    node_id: Id
-    """
-    Statement node identifier.
-    """
-    pct: float
-    """
-    Percentage change to apply.
-    """
-
-class OperationSpecStmtForecastAssign(TypedDict):
-    """
-    Statement forecast value assignment.
-
-    Assigns the value to every forecast period of the node, including the
-    spec-driven periods of a node with a forecast spec. A node with neither
-    explicit forecast values nor a forecast spec is a validation error.
-    """
-
-    kind: Literal["stmt_forecast_assign"]
-    node_id: Id
-    """
-    Statement node identifier.
-    """
-    value: float
-    """
-    Finite absolute value in the node's units; monetary nodes retain
-    their currency and interpret this as major currency units.
-    """
-
-class OperationSpecInstrumentSpreadBpByAttr(TypedDict):
-    """
-    Instrument spread shock by exact attribute match (FI only).
-
-    Matches whose pricer cannot read the scenario spread are left unchanged
-    and reported, as for [`OperationSpec::InstrumentSpreadBpByType`].
-    """
-
-    attrs: dict[str, str]
-    """
-    Attributes to match. Matching uses AND semantics with
-    case-insensitive key/value comparison.
-    """
-    bp: float
-    """
-    Basis point shift to apply.
-    """
-    kind: Literal["instrument_spread_bp_by_attr"]
-
-class OperationSpecInstrumentPricePctByType(TypedDict):
-    """
-    Instrument price shock by type.
-
-    `pct >= -100`: exactly -100% is a full write-down; below -100% is
-    rejected at validation.
-    """
-
-    instrument_types: list[InstrumentType]
-    """
-    Instrument types to shock; at least one.
-    """
-    kind: Literal["instrument_price_pct_by_type"]
-    pct: float
-    """
-    Percentage price change.
-    """
-
-class OperationSpecInstrumentSpreadBpByType(TypedDict):
-    """
-    Instrument spread shock by type.
-
-    Only instruments whose pricer reads the scenario spread take the shock
-    (today bonds with no options, no credit curve and no price-pinning
-    quote). Any other match is left unchanged, is not counted as applied and
-    raises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).
-    """
-
-    bp: float
-    """
-    Basis point shift to apply.
-    """
-    instrument_types: list[InstrumentType]
-    """
-    Instrument types to shock; at least one.
-    """
-    kind: Literal["instrument_spread_bp_by_type"]
-
-class OperationSpecAssetCorrelationPts(TypedDict):
-    """
-    Shock asset correlation for structured credit instruments.
-
-    Applies a parallel shift to asset correlation parameters without
-    clamping. For flat correlation structures, shifts `asset_correlation`
-    within `[0, 0.99]`. For sectored structures, shifts both `intra_sector`
-    and `inter_sector` by the full `delta_pts` (preserving their spread and
-    enforcing `0 <= inter_sector <= intra_sector <= 0.99`). For matrix
-    structures, shifts all off-diagonal entries by `delta_pts` within
-    `[-0.99, 0.99]` and validates positive semidefiniteness. A `delta_pts`
-    of `0.0` validates the existing structure and leaves it unchanged.
-
-    # Arguments
-    - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02).
-
-    # Errors
-    Out-of-range, non-finite, inverted sectored (`inter_sector > intra_sector`),
-    or non-PSD results are rejected with a validation error rather than clamped.
-    """
-
-    delta_pts: float
-    """
-    Additive shock in decimal correlation (`0.02` = +0.02).
-    """
-    kind: Literal["asset_correlation_pts"]
-
-class OperationSpecStructuredCreditAssumptions(TypedDict):
-    """
-    Replace the collateral prepayment, default and recovery assumptions of
-    every structured-credit deal and structured-credit note in the
-    instrument inventory.
-
-    Each supplied spec replaces the deal's own; an omitted one is left as
-    it is. At least one spec is required. A note is repriced on its deal
-    with the new assumptions; its identifier and tranche are kept.
-    """
-
-    default_spec: NotRequired[DefaultModelSpec | None]
-    """
-    Replacement default model (annual CDR or SDA curve).
-    """
-    kind: Literal["structured_credit_assumptions"]
-    prepayment_spec: NotRequired[PrepaymentModelSpec | None]
-    """
-    Replacement prepayment model (annual CPR or PSA curve).
-    """
-    recovery_spec: NotRequired[RecoveryModelSpec | None]
-    """
-    Replacement recovery rate and recovery lag.
-    """
-
-class RateBindingSpecDict(TypedDict):
-    """
-    Configuration for rate binding between curves and statement nodes.
-
-    Specifies how to extract a rate from a market curve and link it to a
-    statement forecast node. This enables automatic propagation of market
-    rate shocks to financial statement projections.
-
-    The extracted rate is written into the statement model as a decimal scalar
-    (for example `0.0525` for 5.25%). `compounding` controls the output quote
-    convention, while `day_count` optionally overrides the curve's native day
-    count when converting `tenor` into a year fraction. Monetary target nodes
-    are rejected during application because a rate is dimensionless.
-
-    Persisted `day_count` override values are the canonical snake_case
-    [`DayCount`] labels: `act_360`, `act_365f`, `act_365l`, `nl_365`, `30_360`,
-    `30e_360`, `30e_360_isda`, `act_act`, `act_act_isma`, and `bus_252`.
-    """
-
-    compounding: NotRequired[Compounding]
-    """
-    Compounding convention for rate conversion.
-    """
-    curve_id: Id
-    """
-    Curve ID to extract rate from.
-    """
-    day_count: NotRequired[DayCount | None]
-    """
-    Output quote day-count convention. If `None`, uses the curve's convention.
-    Changes the annualized rate while preserving maturity dates and the
-    curve-implied accumulation factor; native curve query times are unchanged.
-    """
-    node_id: Id
-    """
-    Statement node ID to receive the rate.
-    """
-    tenor: str
-    """
-    Tenor for rate extraction (e.g., "3M", "1Y").
-    """
+ReplayGuarantee: TypeAlias = Literal["same_build_exact_c2"]
 
 ResolutionMode: TypeAlias = Literal["most_specific_wins", "cumulative"]
 """
 Controls how shocks at multiple hierarchy levels combine for a single market target.
 """
+
+class ScenarioOptions(TypedDict):
+    """
+    Request-local elections for applying an owned scenario.
+    """
+
+    calendar_id: NotRequired[str | None]
+    """
+    Exact calendar registry identifier when calendar adjustment is elected.
+    """
+    replay_build_id: NotRequired[str | None]
+    """
+    Elect executable replay capture with a caller-attested immutable build ID.
+    The ID must identify the archived executable, dependency versions,
+    features, execution settings and data editions. A mutable label
+    cannot identify these inputs. Replay requires independent attestation.
+    Omit it for an applied snapshot without the opening inputs.
+    """
+    statements: NotRequired[StatementConfig | None]
+    """
+    Required for inline statement actions or configured bindings.
+    """
+
+class ScenarioSpecDict(TypedDict):
+    """
+    A complete scenario specification with metadata and ordered operations.
+
+    # Fields
+    - `id`: Stable identifier used for persistence and reporting.
+    - `name`: Optional display name for UI or logs.
+    - `description`: Optional text describing the intent of the scenario.
+    - `operations`: Ordered list of [`OperationSpec`] values to execute.
+    - `priority`: Used by [`compose_scenarios`] to order concatenation
+      (lower numbers run first); it does not override operations.
+    - `template_lineage`: Source documents and bindings for any selected template blocks.
+    - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
+      levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
+    """
+
+    description: NotRequired[str | None]
+    """
+    Optional description.
+    """
+    id: str
+    """
+    Unique identifier for this scenario.
+    """
+    name: NotRequired[str | None]
+    """
+    Optional human-readable name.
+    """
+    operations: list[OperationSpec]
+    """
+    List of operations to apply.
+    """
+    priority: NotRequired[int]
+    """
+    Composition order for [`compose_scenarios`]: lower values are
+    concatenated first (ties keep input order). It only orders operations;
+    it does not let one scenario override another.
+    """
+    resolution_mode: NotRequired[ResolutionMode]
+    """
+    Resolution mode for hierarchy-targeted operations.
+
+    Only relevant when operations use hierarchy targeting.
+    Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+    expansion at the deepest matched depth of a target survives, so two
+    operations that reach a curve at the same depth (e.g. two composed
+    scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
+    """
+    template_lineage: NotRequired[list[TemplateLineage]]
+    """
+    Validated event-inspired template blocks in authored operation order.
+    Empty when the scenario makes no template provenance claim.
+    """
 
 class ScenarioValidationReportDict(TypedDict):
     """
@@ -1138,58 +1036,6 @@ class ScenarioValidationReportDict(TypedDict):
     Whether the specification passed all structural checks.
     """
 
-class Equals(TypedDict):
-    key: str
-    """
-    Non-blank tag key to match.
-    """
-    value: str
-    """
-    Expected tag value.
-    """
-
-class TagPredicateEquals(TypedDict):
-    """
-    Tag value must exactly equal the given value.
-    """
-
-    equals: Equals
-
-class In(TypedDict):
-    key: str
-    """
-    Non-blank tag key to match.
-    """
-    values: list[str]
-    """
-    Accepted tag values.
-    """
-
-TagPredicateIn = TypedDict(
-    "TagPredicateIn",
-    {
-        "in": In,
-    },
-)
-
-class Exists(TypedDict):
-    key: str
-    """
-    Non-blank tag key that must be present.
-    """
-
-class TagPredicateExists(TypedDict):
-    """
-    Tag key must exist (any value).
-    """
-
-    exists: Exists
-
-TagPredicate: TypeAlias = TagPredicateEquals | TagPredicateIn | TagPredicateExists
-"""
-A predicate for filtering nodes by their tags.
-"""
-
 TemplateSeverity: TypeAlias = Literal["mild", "moderate", "severe"]
 """
 Severity classification for stress scenarios.
@@ -1197,51 +1043,6 @@ Severity classification for stress scenarios.
 This label is intended for discovery and filtering rather than for pricing
 logic. Registries and UIs can use it to group historical events by the
 magnitude of the modeled dislocation.
-"""
-
-TenorMatchMode: TypeAlias = _host_TenorMatchMode | Literal["exact", "interpolate"]
-"""
-Strategy for aligning requested tenor bumps with curve pillars.
-
-[`TenorMatchMode::Exact`] requires each requested tenor to coincide with an
-existing pillar and moves only that pillar by the node's size.
-
-[`TenorMatchMode::Interpolate`] reads the nodes as a **shock curve in
-time**: linear in time between adjacent requested tenors, flat before the
-first and after the last. Every native pillar of the target curve moves by
-the shock curve's value at that pillar's time, in the coordinate each kind
-shocks (continuous zero rate for discount and forward curves, annual CPI
-growth for inflation, par spread quotes for par-CDS, relative price for
-commodity, absolute points for volatility index). A pillar exactly at a
-requested tenor moves by that node's size; a pillar between two requested
-tenors `t₁ < t < t₂` moves by `s₁ + (s₂ − s₁)(t − t₁)/(t₂ − t₁)`. A single
-node is therefore a parallel shift, and any steepener, flattener or twist
-applies as written. Between pillars the curve follows its own
-interpolation of the moved pillars, so a requested tenor that is not a
-pillar is not guaranteed to move by exactly its size where the shock
-curve has a kink between two pillars. A requested tenor outside the
-pillar range emits [`Warning::TenorExtrapolated`](crate::warning::Warning::TenorExtrapolated).
-An inflation curve's base CPI and a par-CDS curve's origin have no pillar
-to move.
-"""
-
-TimeRollMode: TypeAlias = _host_TimeRollMode | Literal["business_days", "calendar_days"]
-"""
-Controls how time roll-forward periods are interpreted.
-
-Use [`TimeRollMode::BusinessDays`] when the scenario should respect holiday
-calendars and business-day adjustment rules. Use
-[`TimeRollMode::CalendarDays`] when the tenor should be added without a
-business-day adjustment.
-
-# Reported day counts are always calendar days
-
-Every mode reports `RollForwardReport::days` (and `HorizonResult::horizon_days`)
-as the *calendar-day* span between the old and new as-of dates. `BusinessDays`
-adjusts the **target date**, not the unit of the count: a `1M` business-day
-roll whose target is carried from a Saturday to the following Monday reports
-33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F
-annualization depends on this.
 """
 
 class HorizonBreakevenDict(TypedDict):
@@ -1260,151 +1061,17 @@ class HorizonBreakevenDict(TypedDict):
     zero: the carry over the horizon exactly offsets the move.
     """
 
-class OperationSpecCurveNodeBp(TypedDict):
-    """
-    Node-specific additive rate shifts in basis points.
-
-    One basis point is 0.0001 in decimal rate space, in the rate named for
-    [`OperationSpec::CurveParallelBp`]. With
-    [`TenorMatchMode::Interpolate`] the nodes define a shock curve in time
-    (linear between adjacent requested tenors, flat beyond the first and
-    last) and every native pillar moves by its value at the pillar's time,
-    so steepeners, flatteners and twists apply as written; see
-    [`TenorMatchMode`]. An inflation curve's base CPI at t = 0 and a
-    par-CDS curve's origin are never moved.
-    Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
-    """
-
-    curve_id: Id
-    """
-    Curve identifier.
-    """
-    curve_kind: CurveKind
-    """
-    Rate curve family (Discount, Forward, ParCDS or Inflation).
-    """
-    discount_curve_id: NotRequired[Id | None]
-    """
-    Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-    Required when `curve_kind` is `ParCDS` and rejected for every other
-    kind; no discount curve is inferred from the market or a currency.
-    """
-    kind: Literal["curve_node_bp"]
-    match_mode: NotRequired[TenorMatchMode]
-    """
-    How requested tenors map to curve pillars: one pillar per node
-    (`Exact`), or a shock curve evaluated at every pillar
-    (`Interpolate`, the default).
-    """
-    nodes: list[tuple[str, float] | list[str | float]]
-    """
-    Vector of `(tenor, shift)` pairs where shift is in rate basis points.
-    Two tenors resolving to the same curve time must carry the same
-    shift (it is then applied once); different shifts are an error.
-    """
-
-class OperationSpecCommodityCurveNodePct(TypedDict):
-    """
-    Node-specific relative price shocks to a commodity forward curve.
-    """
-
-    curve_id: Id
-    """
-    Identifier of the commodity price curve.
-    """
-    kind: Literal["commodity_curve_node_pct"]
-    match_mode: NotRequired[TenorMatchMode]
-    """
-    Policy for requested tenors between curve pillars.
-    """
-    nodes: list[tuple[str, float] | list[str | float]]
-    """
-    Pairs of tenor and percentage price change; `5.0` raises price by five percent.
-    """
-
-class OperationSpecVolIndexNodePts(TypedDict):
-    """
-    Node-specific shock to a volatility-index curve in absolute index points.
-
-    Each `(tenor, points)` entry shifts the matching knot by `points`
-    absolute vol-index points.
-    """
-
-    curve_id: Id
-    """
-    Curve identifier.
-    """
-    kind: Literal["vol_index_node_pts"]
-    match_mode: NotRequired[TenorMatchMode]
-    """
-    How to handle tenors not in the curve.
-    """
-    nodes: list[tuple[str, float] | list[str | float]]
-    """
-    Vector of (tenor, points) pairs in absolute vol-index points.
-    """
-
-class OperationSpecRateBinding(TypedDict):
-    """
-    Bind a statement rate node to a market curve for this scenario.
-
-    The rate at the specified tenor is extracted from the curve after the
-    scenario's market operations and applied to the node, overriding any
-    static value. The update is one-shot: the binding is not persisted, so a
-    later scenario that should resynchronize the node carries its own
-    `RateBinding` operation.
-    """
-
-    binding: RateBindingSpec
-    """
-    The rate binding specification to apply.
-    """
-    kind: Literal["rate_binding"]
-
-class OperationSpecTimeRollForward(TypedDict):
-    """
-    Roll the valuation horizon forward before any later scenario operations run.
-
-    `period` uses tenor-style strings such as `"1D"`, `"1W"`, `"1M"`, and
-    `"1Y"`. [`TimeRollMode`] controls whether the roll uses business-day-aware
-    date arithmetic or pure calendar arithmetic.
-
-    This operation is handled in phase 0 of
-    [`crate::ScenarioEngine::apply`], before market or statement
-    shocks. If `apply_shocks` is `false`, this must be the sole operation in
-    the scenario; the engine returns an [`crate::ApplicationReport`]
-    immediately after the time roll.
-    """
-
-    apply_shocks: NotRequired[bool]
-    """
-    Whether to continue applying scenario shocks after the roll.
-
-    When `false`, this operation must be the sole operation in the
-    scenario and [`crate::ScenarioEngine::apply`] returns immediately
-    after the roll-forward step.
-    """
-    kind: Literal["time_roll_forward"]
-    period: str
-    """
-    Period to roll forward (e.g., "1D", "1W", "1M", "1Y")
-    """
-    roll_mode: NotRequired[TimeRollMode]
-    """
-    Roll mode controlling calendar vs business-day behaviour.
-
-    Defaults to `BusinessDays`, which respects calendars when provided.
-    """
-
-class TagFilter(TypedDict):
-    """
-    A filter combining multiple tag predicates (AND semantics).
-    """
-
-    predicates: list[TagPredicate]
-    """
-    All predicates must match (AND semantics).
-    """
+class ReplayInputs(TypedDict):
+    calendar_editions: list[str]
+    config: FinstackConfig
+    guarantee: ReplayGuarantee
+    instruments: NotRequired[list[InstrumentEnvelope]]
+    market: MarketContextState
+    model: NotRequired[FinancialModelSpec]
+    options: ScenarioOptions
+    package_version: str
+    provider: str
+    target: str
 
 class TemplateMetadataDict(TypedDict):
     """
@@ -1414,6 +1081,10 @@ class TemplateMetadataDict(TypedDict):
     asset_classes: list[AssetClass]
     """
     Asset classes materially affected by the scenario.
+    """
+    classification: TemplateClassification
+    """
+    Evidence basis of these shock magnitudes and labels.
     """
     components: list[str]
     """
@@ -1450,214 +1121,28 @@ class TemplateMetadataDict(TypedDict):
     Freeform tags used for filtering and discovery.
     """
 
-class HierarchyTargetDict(TypedDict):
+class ApplicationEnvelope(TypedDict):
     """
-    A target specifying a hierarchy path with an optional tag filter.
-    """
-
-    path: list[str]
-    """
-    Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
-    """
-    tag_filter: NotRequired[TagFilter | None]
-    """
-    Optional tag filter applied to nodes in the subtree; an empty filter
-    canonicalizes to `None`.
+    Scenario application result: mutated market, model and instruments with the report.
     """
 
-class OperationSpecHierarchyCurveParallelBp(TypedDict):
-    """
-    Hierarchy-targeted parallel curve shift.
-
-    During [`crate::ScenarioEngine::apply`], the engine resolves
-    `target` against the market-data hierarchy and expands this into one
-    [`OperationSpec::CurveParallelBp`] per matched curve. When multiple
-    hierarchy operations reach the same curve, [`ScenarioSpec::resolution_mode`]
-    determines whether they accumulate or only the most specific match survives.
-    """
-
-    bp: float
-    """
-    Additive rate shift in basis points.
-    """
-    curve_kind: CurveKind
-    """
-    Rate curve family (Discount, Forward, ParCDS or Inflation).
-    """
-    discount_curve_id: NotRequired[Id | None]
-    """
-    Discount curve for par-CDS hazard-curve recalibration.
-
-    Required when `curve_kind` is `ParCDS` and rejected for every other
-    kind; propagated to each expanded [`OperationSpec::CurveParallelBp`].
-    """
-    kind: Literal["hierarchy_curve_parallel_bp"]
-    target: HierarchyTarget
-    """
-    Hierarchy target to resolve to curves.
-    """
-
-class OperationSpecHierarchyCommodityCurveParallelPct(TypedDict):
-    """
-    Apply a relative price shock to every commodity curve matching the hierarchy target.
-    """
-
-    kind: Literal["hierarchy_commodity_curve_parallel_pct"]
-    pct: float
-    """
-    Percentage change, such that `5.0` raises prices by five percent.
-    """
-    target: HierarchyTarget
-    """
-    Predicate identifying the target commodity curves.
-    """
-
-class OperationSpecHierarchyVolSurfaceParallelPct(TypedDict):
-    """
-    Hierarchy-targeted vol-surface parallel shift.
-
-    Resolution follows the same hierarchy-expansion rules as
-    [`OperationSpec::HierarchyCurveParallelBp`], expanding into
-    [`OperationSpec::VolSurfaceParallelPct`] per matched surface (`pct >= -100`).
-    """
-
-    kind: Literal["hierarchy_vol_surface_parallel_pct"]
-    pct: float
-    """
-    Percentage change in volatility.
-    """
-    target: HierarchyTarget
-    """
-    Hierarchy target to resolve to surfaces.
-    """
-
-class OperationSpecHierarchyEquityPricePct(TypedDict):
-    """
-    Hierarchy-targeted equity price shift.
-
-    Resolution expands the hierarchy target into one direct equity-price
-    shock per matched identifier. Percent inputs use percentage points.
-    """
-
-    kind: Literal["hierarchy_equity_price_pct"]
-    pct: float
-    """
-    Percentage price change.
-    """
-    target: HierarchyTarget
-    """
-    Hierarchy target to resolve to equity IDs.
-    """
-
-class OperationSpecHierarchyBaseCorrParallelPts(TypedDict):
-    """
-    Hierarchy-targeted base-correlation parallel shift.
-
-    Resolution expands the hierarchy target into one direct
-    [`OperationSpec::BaseCorrParallelPts`] per matched surface.
-    """
-
-    kind: Literal["hierarchy_base_corr_parallel_pts"]
-    points: float
-    """
-    Absolute shift in decimal correlation (`0.02` = +0.02).
-    """
-    target: HierarchyTarget
-    """
-    Hierarchy target to resolve to surfaces.
-    """
-
-OperationSpec: TypeAlias = (
-    _host_OperationSpec
-    | OperationSpecMarketFxPct
-    | OperationSpecEquityPricePct
-    | OperationSpecInstrumentPricePctByAttr
-    | OperationSpecCurveParallelBp
-    | OperationSpecCurveNodeBp
-    | OperationSpecCommodityCurveParallelPct
-    | OperationSpecCommodityCurveNodePct
-    | OperationSpecVolIndexParallelPts
-    | OperationSpecVolIndexNodePts
-    | OperationSpecBaseCorrParallelPts
-    | OperationSpecBaseCorrBucketPts
-    | OperationSpecVolSurfaceParallelPct
-    | OperationSpecVolSurfaceBucketPct
-    | OperationSpecStmtForecastPercent
-    | OperationSpecStmtForecastAssign
-    | OperationSpecRateBinding
-    | OperationSpecInstrumentSpreadBpByAttr
-    | OperationSpecInstrumentPricePctByType
-    | OperationSpecInstrumentSpreadBpByType
-    | OperationSpecAssetCorrelationPts
-    | OperationSpecStructuredCreditAssumptions
-    | OperationSpecHierarchyCurveParallelBp
-    | OperationSpecHierarchyCommodityCurveParallelPct
-    | OperationSpecHierarchyVolSurfaceParallelPct
-    | OperationSpecHierarchyEquityPricePct
-    | OperationSpecHierarchyBaseCorrParallelPts
-    | OperationSpecTimeRollForward
-)
-"""
-Individual operation within a scenario.
-
-Each variant represents a specific type of shock or adjustment that can be
-applied to market data, instruments, statements, or the valuation horizon.
-Units are encoded in the variant name and field docs:
-- `Pct` fields use percentage points (`5.0 = +5%`)
-- `Bp` fields use additive rate basis points (1 bp = 1e-4)
-- Vol-index `Pts` are **index points** (`1.0` on 18.5 → 19.5)
-- Correlation / base-corr `Pts` are **decimal correlation** (`0.02` = +0.02)
-
-Hierarchy-targeted variants are resolved into direct identifiers during
-[`crate::ScenarioEngine::apply`] using the market hierarchy attached
-to the execution context.
-"""
-
-class ScenarioSpecDict(TypedDict):
-    """
-    Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.
-    """
-
-    description: NotRequired[str | None]
-    """
-    Optional description.
-    """
-    id: str
-    """
-    Unique identifier for this scenario.
-    """
-    name: NotRequired[str | None]
-    """
-    Optional human-readable name.
-    """
-    operations: list[OperationSpec]
-    """
-    List of operations to apply.
-    """
-    priority: NotRequired[int]
-    """
-    Composition order for [`compose_scenarios`]: lower values are
-    concatenated first (ties keep input order). It only orders operations;
-    it does not let one scenario override another.
-    """
-    resolution_mode: NotRequired[ResolutionMode]
-    """
-    Resolution mode for hierarchy-targeted operations.
-
-    Only relevant when operations use hierarchy targeting.
-    Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
-    expansion at the deepest matched depth of a target survives, so two
-    operations that reach a curve at the same depth (e.g. two composed
-    scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
-    """
-
-HierarchyTarget: TypeAlias = _host_HierarchyTarget | HierarchyTargetDict
+    application_id: str
+    canonical_version: Literal["c2"]
+    effective_as_of: DateWire
+    instruments: NotRequired[list[InstrumentEnvelope]]
+    market: MarketContextState
+    model: NotRequired[FinancialModelSpec]
+    replay: NotRequired[ReplayInputs]
+    replay_id: NotRequired[str]
+    report: ApplicationReport
+    requested_as_of: DateWire
+    scenario: ScenarioSpec
+    schema_version: SchemaVersion
+    specification_id: str
 
 HorizonBreakeven: TypeAlias = _host_HorizonBreakeven | HorizonBreakevenDict
 
 HorizonResult: TypeAlias = _host_HorizonResult | HorizonResultDict
-
-RateBindingSpec: TypeAlias = _host_RateBindingSpec | RateBindingSpecDict
 
 ScenarioSpec: TypeAlias = _host_ScenarioSpec | ScenarioSpecDict
 
@@ -1669,6 +1154,12 @@ __all__ = [
     "AblBalanceUpdate",
     "AblCollateralCategory",
     "AblReserve",
+    "ActionPhase",
+    "ActionReport",
+    "Adjustment",
+    "AdjustmentBasketCap",
+    "AdjustmentCap",
+    "AdjustmentValue",
     "AdvanceRate",
     "AdvancingPolicy",
     "AfcSpec",
@@ -1676,6 +1167,7 @@ __all__ = [
     "AgencyMbsPassthrough",
     "AgencyProgram",
     "AgencyTba",
+    "AllNodes",
     "AllocationMode",
     "AmortizationEvent",
     "AmortizationSpec",
@@ -1699,6 +1191,7 @@ __all__ = [
     "AutocallRow",
     "Autocallable",
     "AveragingMethod",
+    "BalanceSheetArticulation",
     "BalloonSpec",
     "BarrierCrossing",
     "BarrierDirection",
@@ -1710,6 +1203,7 @@ __all__ = [
     "BasketConstituent",
     "BasketExpense",
     "BasketPricingConfig",
+    "BasketSelector",
     "BermudanCallProvision",
     "BermudanSchedule",
     "BermudanSwaption",
@@ -1720,14 +1214,17 @@ __all__ = [
     "BondRiskBasis",
     "BootstrapParams",
     "BorrowingBaseRules",
+    "BoundKind",
     "BoundsParams",
     "BoundsType",
     "BreakevenConfig",
     "BreakevenMode",
     "BreakevenTarget",
+    "BuiltinCheckSpec",
     "BumpConfig",
     "BusinessDayConvention",
     "CFKind",
+    "CalibrationOutcome",
     "CalibrationParameter",
     "CalibrationSnapshot",
     "CallAssumption",
@@ -1737,21 +1234,34 @@ __all__ = [
     "CallRateModel",
     "CallScope",
     "CallableRangeAccrual",
+    "CapBaseMode",
     "CapFloor",
+    "CapFloorHullWhiteKey",
+    "CapFloorHullWhiteModel",
+    "CapFloorHullWhiteVolatility",
     "CapFloorVolType",
     "CapitalFxPolicy",
+    "CapitalStructureCashflows",
     "CapitalStructureCovenantsSpec",
     "CapitalStructureSpec",
+    "CapitalStructureWarning",
     "CardPortfolioSpec",
+    "CarryCoverage",
     "CarryDetail",
+    "CarryPosition",
+    "CarryRow",
+    "CarryStage",
+    "CarryStatus",
     "CashFlow",
     "CashFlowAccrual",
     "CashFlowMeta",
     "CashFlowSchedule",
+    "CashReconciliation",
     "CashSettlementMethod",
     "CashSweepEvent",
     "CashTrapSpec",
     "CashTrapTrigger",
+    "CashflowBreakdown",
     "CashflowRepresentation",
     "CashflowSpec",
     "CatchUpMode",
@@ -1768,6 +1278,18 @@ __all__ = [
     "CdsOptionStrike",
     "CdsTranche",
     "CdsValuationConvention",
+    "CellSource",
+    "CellStatus",
+    "CheckCategory",
+    "CheckComparison",
+    "CheckConfig",
+    "CheckFinding",
+    "CheckOutcome",
+    "CheckReport",
+    "CheckResult",
+    "CheckSeverity",
+    "CheckSuiteSpec",
+    "CheckSummary",
     "ClawbackSpec",
     "ClearingStatus",
     "CliquetOption",
@@ -1780,7 +1302,9 @@ __all__ = [
     "CmsSpreadOption",
     "CmsSwap",
     "CollateralAssetClass",
+    "CollateralChange",
     "CollateralEligibility",
+    "CollateralModels",
     "CollateralSpec",
     "CollateralType",
     "CommitmentFeeBase",
@@ -1804,6 +1328,9 @@ __all__ = [
     "Compounding",
     "ConcentrationLimit",
     "ConcentrationScope",
+    "ConfigExtensions",
+    "ConsequenceApplication",
+    "ConsequenceApplicationOutcome",
     "ConsequenceConflictPolicy",
     "ConstituentReference",
     "ControlledAccumulationSpec",
@@ -1821,6 +1348,7 @@ __all__ = [
     "CouponDeferral",
     "CouponType",
     "Covenant",
+    "CovenantBreach",
     "CovenantConsequence",
     "CovenantObservationBinding",
     "CovenantScope",
@@ -1837,18 +1365,30 @@ __all__ = [
     "CoverageTrigger",
     "CreditCarryByLevel",
     "CreditCarryDecomposition",
+    "CreditCompositionState",
     "CreditDefaultSwap",
     "CreditFactorAttribution",
+    "CreditIndexState",
+    "CreditMemberState",
     "CreditParams",
     "CreditRating",
     "CreditSpreadProcessSpec",
     "CreditStateVariable",
     "CrossFactorDetail",
     "CsaSpec",
+    "CureBasis",
+    "CureRecord",
+    "CureRule",
     "Currency",
+    "CurrencyPair",
+    "CurrencyScalePolicy",
+    "CurveAdjustmentSegment",
+    "CurveDelivery",
     "CurveKind",
     "CurvePctParams",
+    "CurveState",
     "DateWire",
+    "DatedOpening",
     "DayCount",
     "DayCountContextState",
     "DdtlSpec",
@@ -1864,14 +1404,19 @@ __all__ = [
     "DelinquencyModel",
     "DeliverableBond",
     "Deposit",
+    "DetachmentChange",
     "DigitalPayoutType",
     "DilutionEvent",
     "DilutionSecurity",
+    "DiscountCurveTransform",
     "DiscountObligationRule",
     "DiscountedCashFlow",
+    "DistressCashflow",
     "DistributionGateSpec",
     "DistributionParams",
     "DividendAdjustment",
+    "DividendEvent",
+    "DividendSchedule",
     "DollarRoll",
     "DrawEvent",
     "DrawRepayEvent",
@@ -1896,11 +1441,13 @@ __all__ = [
     "EquityTotalReturnFuture",
     "EquityTotalReturnSwap",
     "EquityUnderlyingParams",
+    "EvalWarning",
     "ExcessSpreadSpec",
     "ExecutionPolicy",
     "ExerciseStyle",
     "Expr",
     "ExprNode",
+    "ExtrapolationPolicy",
     "FacilitySelection",
     "FadeToTargetParams",
     "FeeStep",
@@ -1910,6 +1457,7 @@ __all__ = [
     "FinancialModelSpec",
     "FinancialStatementInstrument",
     "FinancingLegSpec",
+    "FinstackConfig",
     "FiscalConfig",
     "FixedCouponSpec",
     "FixedLegSpec",
@@ -1920,8 +1468,12 @@ __all__ = [
     "ForecastBootstrapMode",
     "ForecastFadeShape",
     "ForecastSpec",
+    "ForecastStream",
     "ForecastTiming",
     "ForecastTrendMethod",
+    "FormulaCheckMode",
+    "FormulaCheckSpec",
+    "ForwardCurveTransform",
     "ForwardRateAgreement",
     "Function",
     "FundEvent",
@@ -1936,12 +1488,18 @@ __all__ = [
     "FutureOptionSettlement",
     "FutureOptionTerms",
     "FxBarrierOption",
+    "FxConfig",
     "FxConversionPolicy",
+    "FxConversionRecord",
+    "FxCrossComparison",
+    "FxCrossOutcome",
     "FxDeltaConvention",
+    "FxDeltaVolSurface",
     "FxDigitalOption",
     "FxForward",
     "FxFuture",
     "FxFutureOption",
+    "FxMatrixState",
     "FxOption",
     "FxOptionDelivery",
     "FxOptionPosition",
@@ -1952,33 +1510,54 @@ __all__ = [
     "FxSwap",
     "FxTouchOption",
     "FxVarianceSwap",
+    "GeneratedFxQuote",
     "GridMode",
     "GrowthPctParams",
+    "HazardAction",
+    "HazardCalibrationInput",
+    "HazardCalibrationOrigin",
+    "HazardCalibrationRecipe",
+    "HazardConditionSource",
+    "HazardCurve",
+    "HazardRoll",
+    "HazardRollEvidence",
     "HedgeSwap",
+    "HierarchyNode",
+    "HierarchyNodeEntry",
+    "HierarchySelection",
     "HierarchyTarget",
     "HorizonBreakeven",
+    "HorizonControls",
     "HorizonResult",
+    "HorizonReturns",
     "HorizonSummary",
     "Id",
     "ImMethodology",
     "ImParameters",
     "IncentiveFeeSpec",
     "IndeterminatePolicy",
+    "IndeterminateReason",
     "IndexEvent",
     "IndexEventCash",
     "IndexPricing",
     "IndexUnderlyingParams",
     "IndexationMethod",
     "InflationCapFloor",
+    "InflationExpectedRelease",
+    "InflationIndex",
     "InflationLag",
     "InflationLinkedBond",
+    "InflationObservation",
     "InflationSeries",
     "InflationSwap",
     "InflationVolatilityExpiry",
     "InstrumentCollateral",
+    "InstrumentCurves",
     "InstrumentEnvelope",
     "InstrumentExerciseOverride",
     "InstrumentJson",
+    "InstrumentOverrideEffect",
+    "InstrumentParameter",
     "InstrumentPricingOverrides",
     "InstrumentSchema",
     "InstrumentType",
@@ -1986,6 +1565,7 @@ __all__ = [
     "InterestRateFutureOption",
     "InterestRateProcessSpec",
     "InterestRateSwap",
+    "InterpStyle",
     "IssuePrice",
     "LcEvent",
     "LetterOfCreditSpec",
@@ -2001,6 +1581,8 @@ __all__ = [
     "LoanCall",
     "LoanCallSchedule",
     "LoanCallType",
+    "LoanPricingChange",
+    "LoanPricingSource",
     "LookbackOption",
     "LookbackType",
     "LossAllocationPolicy",
@@ -2010,7 +1592,13 @@ __all__ = [
     "MarginStep",
     "MarginTenor",
     "MarketConditions",
+    "MarketContextState",
+    "MarketDataHierarchy",
+    "MarketDataTarget",
+    "MarketDependencies",
     "MarketQuoteOverrides",
+    "MarketScalar",
+    "Materiality",
     "MaturityConflictRule",
     "MaturityConstraints",
     "McConfig",
@@ -2023,7 +1611,9 @@ __all__ = [
     "MetricId",
     "MetricPricingOverrides",
     "MissingMetric",
+    "MissingValueCheck",
     "ModelConfig",
+    "ModelKey",
     "ModificationSpec",
     "Money",
     "Monitoring",
@@ -2032,10 +1622,17 @@ __all__ = [
     "Ndf",
     "NdfFixingSource",
     "NdfQuoteConvention",
+    "NelsonSiegelModel",
+    "NodeSelection",
     "NodeSpec",
     "NodeType",
     "NodeValueType",
+    "NonFiniteCheck",
+    "NonFiniteF64Wire",
+    "NonFiniteSentinel",
+    "NormalizationConfig",
     "NotionalExchange",
+    "ObservationCutoff",
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
@@ -2048,11 +1645,13 @@ __all__ = [
     "OvernightCouponConvention",
     "OvernightFixing",
     "OvernightIndexConstraintApplication",
+    "OvernightProjection",
     "OvernightSpreadCompounding",
     "OverrideParams",
     "PacCollar",
     "PacPayment",
     "PacSchedule",
+    "ParSpreadChange",
     "PayReceive",
     "PaymentCalculation",
     "PaymentClassSpec",
@@ -2066,8 +1665,11 @@ __all__ = [
     "Period",
     "PeriodCalendar",
     "PeriodId",
+    "PeriodKind",
     "PeriodPlan",
+    "PeriodScope",
     "PiecewiseConstantCurve",
+    "PiecewiseLinearAdjustment",
     "PikElectionSpec",
     "PikMode",
     "PikSchedule",
@@ -2084,9 +1686,11 @@ __all__ = [
     "PrepaymentApplicationOrder",
     "PrepaymentCurve",
     "PrepaymentModelSpec",
+    "PrepaymentOutcome",
     "PrepaymentPenalty",
     "PrepaymentPrice",
     "PrepaymentSpec",
+    "PriceCurveKind",
     "PriceTrigger",
     "PricingGridSpec",
     "PricingTier",
@@ -2105,8 +1709,18 @@ __all__ = [
     "RangeAccrual",
     "RangeAccrualTerms",
     "RateBindingSpec",
+    "RateCalibrationCurveRole",
+    "RateCalibrationExecution",
+    "RateCalibrationMethod",
+    "RateCalibrationOisCompounding",
+    "RateCalibrationOrigin",
+    "RateCalibrationPillar",
+    "RateCalibrationQuote",
+    "RateCalibrationRecipe",
     "RateConflictRule",
     "RateOptionType",
+    "RateQuoteBinding",
+    "RateSource",
     "RateSpec",
     "RatingFactorRow",
     "RatingFactorTable",
@@ -2123,14 +1737,19 @@ __all__ = [
     "RecoverySpec",
     "RefinancingGate",
     "RefinancingLimit",
+    "RefinancingOutcome",
     "RefinancingSpec",
+    "RefinancingStatus",
     "RegimeInitialization",
     "ReinvestmentAssumptions",
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",
     "RepLine",
+    "ReplayGuarantee",
+    "ReplayInputs",
     "Repo",
     "RepoDayCountWire",
+    "RepriceReason",
     "ReserveAccountSpec",
     "ReserveInterestDestination",
     "ReserveSpec",
@@ -2139,26 +1758,35 @@ __all__ = [
     "ResettingSide",
     "ResolutionMode",
     "ResolvedCompositeLeg",
+    "ResultCell",
     "ResultsMeta",
+    "RetainedEarningsReconciliation",
     "ReturnFloorKind",
     "ReturnFloorSpec",
     "RevolverLiquiditySpec",
     "RevolverTermOutSpec",
     "RevolvingCredit",
     "RevolvingCreditFees",
+    "RollFixings",
     "RollForwardReport",
+    "RollVolatility",
     "RollupMethod",
+    "RollupProvenance",
     "RoughHestonControls",
     "RoundingContext",
     "RoundingConvention",
     "RoundingMode",
+    "RoundingPolicy",
+    "RunProvenance",
     "SabrParameterData",
     "SabrParameters",
     "ScalarTimeSeries",
     "ScenarioChangeManifest",
     "ScenarioMarketTarget",
+    "ScenarioOptions",
     "ScenarioPricingOverrides",
     "ScenarioSpec",
+    "ScenarioTemplateSchema",
     "ScenarioValidationReport",
     "ScheduleParams",
     "ScheduledFee",
@@ -2166,7 +1794,9 @@ __all__ = [
     "SeasonalMode",
     "SeasonalParams",
     "SeedWire",
+    "Seniority",
     "SensitivityBucket",
+    "SensitivityBumps",
     "SensitivityStep",
     "SeriesAuthority",
     "SeriesExtrapolation",
@@ -2179,8 +1809,12 @@ __all__ = [
     "ShockMagnitude",
     "ShockNode",
     "ShockUnit",
+    "ShortRatePeriod",
+    "ShortRateQuotes",
     "ShortRateTreeModel",
     "SifmaSettlementClass",
+    "SignConventionCheck",
+    "SignConventionPolicy",
     "SimmCreditClassification",
     "SimmCreditSector",
     "Snowball",
@@ -2188,7 +1822,14 @@ __all__ = [
     "SourceLine",
     "SpecialServicingSpec",
     "SpringingCondition",
+    "StatementAction",
+    "StatementConfig",
+    "StatementEffect",
+    "StatementEvalStats",
     "StatementProceedsSweepSpec",
+    "StatementReport",
+    "StatementRequest",
+    "StatementResult",
     "StepDownSpec",
     "StepDownTrigger",
     "StepUpCouponSpec",
@@ -2199,6 +1840,7 @@ __all__ = [
     "StructuredCredit",
     "StructuredCreditTranche",
     "StubKind",
+    "StudentTFit",
     "SwapNotional",
     "SwapPriority",
     "Swaption",
@@ -2210,11 +1852,14 @@ __all__ = [
     "Tarn",
     "TaylorAttributionConfig",
     "TbaTerm",
+    "TemplateClassification",
+    "TemplateLineage",
     "TemplateMetadata",
     "TemplateSeverity",
     "Tenor",
     "TenorMatchMode",
     "TenorUnit",
+    "TermBasisQuotes",
     "TermLoan",
     "TermLoanCovenantEvents",
     "TermObservation",
@@ -2223,9 +1868,11 @@ __all__ = [
     "ThetaDayBasis",
     "ThresholdDirection",
     "ThresholdSchedule",
+    "ThresholdSource",
     "ThresholdTest",
     "ThresholdToggle",
     "TimeRollMode",
+    "TimeRollPolicy",
     "TimeSeriesParams",
     "ToggleExerciseModel",
     "TouchType",
@@ -2234,6 +1881,7 @@ __all__ = [
     "TrancheClaimKind",
     "TrancheClaims",
     "TrancheCopula",
+    "TrancheCorrelationBinding",
     "TrancheCreditEvent",
     "TrancheDraw",
     "TrancheLimits",
@@ -2249,10 +1897,11 @@ __all__ = [
     "TrsDividendSettlement",
     "TrsScheduleSpec",
     "UnaryOp",
-    "UnresolvedTargetKind",
+    "UnavailableReason",
     "UpfrontFee",
     "UtilizationProcess",
     "ValuationDiscounts",
+    "ValuationProvenance",
     "VarConfig",
     "VarMethod",
     "VariancePayment",
@@ -2260,7 +1909,17 @@ __all__ = [
     "VariancePublication",
     "VarianceSwap",
     "VmParameters",
+    "VolCellChange",
+    "VolConstruction",
+    "VolCube",
+    "VolInterpolationMode",
+    "VolQuoteType",
+    "VolSurface",
+    "VolSurfaceAxis",
     "VolSurfaceExtrapolation",
+    "VolSurfaceFilter",
+    "VolatilityClock",
+    "VolatilityDependency",
     "VolatilityIndexFuture",
     "VolatilityIndexFutureOption",
     "VolatilityModel",

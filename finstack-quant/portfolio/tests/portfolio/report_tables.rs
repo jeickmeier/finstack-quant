@@ -537,6 +537,7 @@ fn scenario_pnl_tables_carry_per_position_pnl() {
             bp: 100.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let item = scenario_pnl(

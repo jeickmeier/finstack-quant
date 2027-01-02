@@ -1,0 +1,28 @@
+{
+  "reference": "SCENARIOS-002 §3. Membership expansion finds LATER. The earlier direct CDS instruction must fail on FIRST before binding LATER. The preceding SPX loss cannot be published.",
+  "hierarchy": {
+    "roots": [
+      { "name": "Credit", "node": { "targets": [{ "kind": "hazard_curve", "id": "LATER" }] } }
+    ]
+  },
+  "scenario": {
+    "id": "error-order",
+    "operations": [
+      { "kind": "equity_price_pct", "ids": ["SPX"], "pct": -10 },
+      {
+        "kind": "curve_parallel_bp",
+        "curve_kind": "par_cds",
+        "curve_id": "FIRST",
+        "discount_curve_id": "USD-OIS",
+        "bp": 10
+      },
+      {
+        "kind": "hierarchy_curve_parallel_bp",
+        "curve_kind": "par_cds",
+        "target": { "path": ["Credit"] },
+        "discount_curve_id": "USD-OIS",
+        "bp": 10
+      }
+    ]
+  }
+}

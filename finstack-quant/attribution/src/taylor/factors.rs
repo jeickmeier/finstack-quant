@@ -91,6 +91,21 @@ pub(super) fn requoted_credit_market(
             deal_quote_override: None,
             action: HazardRecalibrationAction::TimeRollReplay,
         })?;
+        // Preserve Taylor's existing sampled survival control locally.
+        // Scenario rolls elect a dated integrated-hazard gate separately.
+        let rolled = target.get_hazard(curve_id)?;
+        let times = rolled.knots();
+        for t in times
+            .iter()
+            .copied()
+            .chain(times.windows(2).map(|w| (w[0] + w[1]) * 0.5))
+        {
+            if (requoted.sp(t)? - rolled.sp(t)?).abs() > 1e-8 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "horizon hazard replay for '{curve_id}' changed conditional survival at t={t}",
+                )));
+            }
+        }
         market.insert_mut(requoted.as_ref().clone())?;
     }
     Ok(market)
@@ -102,12 +117,7 @@ impl<'a> Horizon<'a> {
         instrument: &'a Arc<dyn Instrument>,
         window: HorizonWindow<'a>,
     ) -> Result<Self> {
-        let market = frozen_market_at_horizon(
-            instrument.as_ref(),
-            window.opening,
-            window.as_of_t0,
-            window.as_of_t1,
-        )?;
+        let market = window.frozen_market(instrument.as_ref())?;
         let pv = window.value(instrument.as_ref(), &market, MarketRestoreFlags::all())?;
         Ok(Self {
             instrument,
@@ -766,7 +776,7 @@ pub(super) fn record_fixing_factor(
 /// the opening value, plus all economic receipts in the period.
 pub(super) fn compute_theta_factor(
     instrument: &Arc<dyn Instrument>,
-    market_t0: &MarketContext,
+    request: &AttributionRequest<'_>,
     horizon: &Horizon<'_>,
     pv_t0: Money,
 ) -> Result<ThetaFactorOutcome> {
@@ -774,17 +784,20 @@ pub(super) fn compute_theta_factor(
 
     let (as_of_t0, as_of_t1) = (horizon.window.as_of_t0, horizon.window.as_of_t1);
     let pv_t0_at_t1 = horizon.pv;
-    let pv_diff = pv_t0_at_t1.amount() - pv_t0.amount();
+    let pv_diff = pv_t0_at_t1.checked_sub(pv_t0)?;
 
-    let cash = collect_period_cash(
-        instrument.as_ref(),
-        market_t0,
-        as_of_t0,
-        as_of_t1,
-        pv_t0.currency(),
-    )?;
+    let cash = match request.settlement {
+        Some(cash) => cash,
+        None => collect_period_cash(
+            instrument.as_ref(),
+            request.market_t0,
+            as_of_t0,
+            as_of_t1,
+            pv_t0.currency(),
+        )?,
+    };
 
-    let theta_pnl = pv_diff + cash.total.amount();
+    let theta_pnl = pv_diff.checked_add(cash.total)?.amount();
     Ok(ThetaFactorOutcome {
         factor: TaylorFactorResult {
             factor: AttributionFactor::Carry,

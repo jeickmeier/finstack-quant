@@ -52,6 +52,7 @@ fn test_discount_curve_df_monotonic_after_parallel_shock() {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -121,6 +122,7 @@ fn test_discount_curve_df_monotonic_after_node_shock() {
             match_mode: finstack_quant_scenarios::TenorMatchMode::Interpolate,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -228,6 +230,7 @@ fn test_forward_curve_rates_finite_after_parallel_shock() {
             bp: 100.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -278,6 +281,7 @@ fn test_forward_curve_rates_finite_after_node_shock() {
             match_mode: finstack_quant_scenarios::TenorMatchMode::Interpolate,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -328,6 +332,7 @@ fn test_base_correlation_bounds_after_parallel_shock() {
         .unwrap();
 
     market = market.insert(curve).expect("insert market curve");
+    crate::common::bind_cdx(&mut market);
 
     // Apply parallel shock (additive)
     let scenario = ScenarioSpec {
@@ -339,6 +344,7 @@ fn test_base_correlation_bounds_after_parallel_shock() {
             points: 0.15,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -374,6 +380,7 @@ fn parallel_base_correlation_shock_rejects_invalid_replacement() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
+    crate::common::bind_cdx(&mut market);
     let scenario = ScenarioSpec {
         id: "parallel_clamp".into(),
         name: None,
@@ -383,6 +390,7 @@ fn parallel_base_correlation_shock_rejects_invalid_replacement() {
             points: 0.40,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let mut ctx = ExecutionContext {
@@ -434,6 +442,7 @@ fn test_base_correlation_bounds_after_bucket_shock() {
         .unwrap();
 
     market = market.insert(curve).expect("insert market curve");
+    crate::common::bind_cdx(&mut market);
 
     // Apply bucket shock to 7% and 15% detachment points
     let scenario = ScenarioSpec {
@@ -446,6 +455,7 @@ fn test_base_correlation_bounds_after_bucket_shock() {
             points: 0.25,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -529,6 +539,7 @@ fn test_vol_surface_non_negative_after_parallel_shock() {
                 pct,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         };
 
@@ -572,20 +583,8 @@ fn test_vol_surface_non_negative_after_bucket_shock() {
         finstack_quant_core::dates::DayCountContextState::default(),
     )
     .expect("valid clock");
-    let expiries: Vec<f64> = ["3M", "6M", "1Y", "2Y"]
-        .iter()
-        .map(|s| {
-            let d = finstack_quant_core::dates::Tenor::parse(s)
-                .unwrap()
-                .add_to_date(
-                    as_of,
-                    None,
-                    finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-                )
-                .unwrap();
-            clock.expiry_time(d).unwrap()
-        })
-        .collect();
+    // ACT/365F from Jan 1, 2025 spans 90, 181, 365 and 730 days respectively.
+    let expiries = [0.2465753424657534, 0.4958904109589041, 1.0, 2.0];
 
     let expected_cases: [(f64, [[f64; 5]; 4]); 3] = [
         (
@@ -642,11 +641,15 @@ fn test_vol_surface_non_negative_after_bucket_shock() {
             description: None,
             operations: vec![OperationSpec::VolSurfaceBucketPct {
                 vol_surface_id: "SPX_VOL".into(),
-                tenors: Some(vec!["3M".into(), "1Y".into()]),
-                strikes: Some(vec![95.0, 100.0]),
+                expiries: Some(vec!["3M".into(), "1Y".into()]),
+                secondary: Some(finstack_quant_scenarios::VolSurfaceFilter {
+                    axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+                    values: vec![95.0, 100.0],
+                }),
                 pct,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         };
 

@@ -5,13 +5,20 @@ from __future__ import annotations
 import datetime
 import pandas as pd
 import polars as pl
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
+from finstack_quant._wire.scenarios import (
+    HorizonControls as _HorizonControls,
+    HorizonResultDict as _HorizonResultDict,
+    HorizonReturns as _HorizonReturns,
+    Money as _Money,
+)
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.attribution import PnlAttribution
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.reporting.accessors import HorizonResultPlots
 from finstack_quant.scenarios._engine import ApplicationReport
@@ -31,7 +38,19 @@ class HorizonResult(_FactoryOnly):
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.scenarios import compose_scenarios, compute_horizon_return
     >>> try:
-    ...     compute_horizon_return({}, MarketContext(), "2025-01-15", compose_scenarios([]))
+    ...     compute_horizon_return(
+    ...         {},
+    ...         MarketContext(),
+    ...         "2025-01-15",
+    ...         compose_scenarios("base", []),
+    ...         {
+    ...             "method": "parallel",
+    ...             "execution_policy": "parallel",
+    ...             "full_cross_attribution": False,
+    ...             "residual_abs": 1,
+    ...             "residual_fraction": 0.001,
+    ...         },
+    ...     )
     ... except ValueError as exc:
     ...     print(str(exc).split(":")[0])
     Validation error
@@ -54,6 +73,42 @@ class HorizonResult(_FactoryOnly):
         -----
         This accessor does not raise and does not import Matplotlib. Drawing a
         chart does.
+        """
+        ...
+
+    @property
+    def controls(self) -> _HorizonControls:
+        """
+        Attribution elections that qualified this result.
+
+        Returns
+        -------
+        HorizonControls
+            Pricing model election, method, execution policy, absolute native
+            and fractional residual limits, cross-factor setting and any calendar identifier.
+
+        Notes
+        -----
+        This accessor does not raise. It returns a copy.
+        """
+        ...
+
+    @property
+    def settlement_cash(self) -> _Money:
+        """
+        Signed period cash the instrument recognizes over the scenario window.
+
+        Returns
+        -------
+        Money
+            Exact decimal amount in the opening mark currency, including
+            eligible principal and coupons. The instrument may recognize
+            an entitlement before payment. Use settlement records to
+            confirm actual payments.
+
+        Notes
+        -----
+        This accessor does not raise. It returns a copy.
         """
         ...
 
@@ -93,7 +148,7 @@ class HorizonResult(_FactoryOnly):
     @property
     def terminal_value(self) -> float:
         """
-        Final instrument value after the scenario is applied.
+        Final instrument mark at the closing cut, with period cash reported separately.
 
         Returns
         -------
@@ -141,16 +196,16 @@ class HorizonResult(_FactoryOnly):
         ...
 
     @property
-    def total_return(self) -> float:
+    def total_return(self) -> float | None:
         """
         Total return as a decimal fraction (``0.05`` = +5%).
 
         Returns
         -------
-        float
-            ``total_pnl / initial_value``; ``nan`` when the initial value and
-            total P&L are in different currencies (no implicit FX) or the
-            initial value is zero or negative (no positive capital base).
+        float or None
+            Signed holder P&L including period cash divided by the
+            positive opening mark, or ``None`` for zero or negative opening
+            capital. Losses beyond 100% retain their full magnitude.
 
         Notes
         -----
@@ -166,10 +221,9 @@ class HorizonResult(_FactoryOnly):
         Returns
         -------
         float or None
-            ``(1 + total_return) ** (365 / horizon_days) - 1`` as a decimal
-            fraction; ``None`` when the horizon is absent or nonpositive,
-            total return is nonfinite or below -100%, or the compounded value
-            is nonfinite. Exactly -100% remains a total loss.
+            ACT/365F compound annual equivalent as a decimal fraction.
+            Returns ``None`` without positive opening capital and elapsed days
+            or for losses beyond 100%. Exact wipeout over positive days gives -1.
 
         Notes
         -----
@@ -211,7 +265,7 @@ class HorizonResult(_FactoryOnly):
         """
         ...
 
-    def factor_contribution(self, factor: str) -> float:
+    def factor_contribution(self, factor: str) -> float | None:
         """
         Factor contribution as decimal fraction of initial value.
 
@@ -227,9 +281,9 @@ class HorizonResult(_FactoryOnly):
 
         Returns
         -------
-        float
-            Contribution of the given factor as a decimal fraction. Returns ``nan``
-            for a zero or negative initial value, or mismatched currencies.
+        float or None
+            Signed factor P&L as a fraction of opening capital, or ``None``
+            for a zero or negative opening mark.
 
         Raises
         ------
@@ -238,15 +292,32 @@ class HorizonResult(_FactoryOnly):
         """
         ...
 
+    def to_dict(self) -> _HorizonResultDict:
+        """
+        Return the canonical horizon fields used when nesting this result in a wire input.
+
+        Returns
+        -------
+        HorizonResultDict
+            A detached dictionary of currency-tagged marks and cash, attribution,
+            controls, horizon days and the scenario report. The wire schema excludes
+            derived returns. Use :meth:`to_json` for the report with its return summary.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be serialized to its wire representation.
+        """
+        ...
+
     def to_json(self) -> str:
         """
-        Serialize the canonical horizon result and Rust-computed returns to JSON.
+        Serialize the checked horizon report and its Rust-computed return summary.
 
         Returns
         -------
         str
-            JSON-serialized ``HorizonResult`` with currency-tagged values,
-            attribution, scenario report and a ``summary`` containing decimal
+            JSON object with the fields of :meth:`to_dict` and a ``summary`` containing decimal
             ``total_return``, ``annualized_return`` and ``factor_contributions`` keyed
             by canonical attribution factor names. Undefined derived values are
             JSON ``null``, matching the WASM result shape.
@@ -278,7 +349,9 @@ class HorizonResult(_FactoryOnly):
         Raises
         ------
         ValueError
-            If *json* does not match the ``HorizonResult`` schema.
+            If the JSON is malformed, dates or attribution elections
+            conflict, endpoint marks, currencies, cash or attribution do not
+            reconcile, or normalization cannot be represented.
 
         Examples
         --------
@@ -334,10 +407,12 @@ class HorizonResult(_FactoryOnly):
         ``inflation_curves``, ``correlations``, ``fx``, ``volatility``,
         ``model_parameters``, ``market_scalars``), then
         ``user_operations``, ``expanded_operations``, ``operations_applied``,
-        ``warning_count``.
+        ``warning_count``, ``cross_factor_contribution``, ``residual_contribution``,
+        ``fx_translation_contribution`` and ``fx_translation_active``.
 
-        Returns and contributions are decimal fractions of the initial value
-        (``0.05`` = +5%); an undefined contribution is null. For the factor
+        Returns and contributions are decimal fractions of the opening mark
+        (``0.05`` = +5%). Undefined values are null. Reporting FX translation
+        is inactive on this native currency basis. For the factor
         P&L amounts use ``result.attribution.to_arrow()``.
 
         Returns
@@ -363,10 +438,12 @@ class HorizonResult(_FactoryOnly):
         ``inflation_curves``, ``correlations``, ``fx``, ``volatility``,
         ``model_parameters``, ``market_scalars``), then
         ``user_operations``, ``expanded_operations``, ``operations_applied``,
-        ``warning_count``.
+        ``warning_count``, ``cross_factor_contribution``, ``residual_contribution``,
+        ``fx_translation_contribution`` and ``fx_translation_active``.
 
-        Returns and contributions are decimal fractions of the initial value
-        (``0.05`` = +5%); an undefined contribution is null. For the factor
+        Returns and contributions are decimal fractions of the opening mark
+        (``0.05`` = +5%). Undefined values are null. Reporting FX translation
+        is inactive on this native currency basis. For the factor
         P&L amounts use ``result.attribution.to_pandas()``.
 
         Returns
@@ -461,9 +538,32 @@ class HorizonBreakeven(_FactoryOnly):
     >>> as_of = datetime.date(2025, 1, 15)
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
     >>> bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS")
-    >>> hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
+    >>> hold = ScenarioSpec(
+    ...     "hold",
+    ...     [
+    ...         OperationSpec.time_roll_forward(
+    ...             "3M",
+    ...             True,
+    ...             "weekends_only_modified_following",
+    ...             {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+    ...         )
+    ...     ],
+    ... )
     >>> rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
-    >>> breakeven = horizon_breakeven(bond, market, as_of, hold, rise)
+    >>> breakeven = horizon_breakeven(
+    ...     bond,
+    ...     market,
+    ...     as_of,
+    ...     hold,
+    ...     rise,
+    ...     {
+    ...         "method": "parallel",
+    ...         "execution_policy": "parallel",
+    ...         "full_cross_attribution": False,
+    ...         "residual_abs": 1,
+    ...         "residual_fraction": 0.001,
+    ...     },
+    ... )
     >>> 0.0 < breakeven.shift_bp < 200.0
     True
     """
@@ -608,7 +708,9 @@ class HorizonBreakeven(_FactoryOnly):
         Raises
         ------
         ValueError
-            If *json* does not match the ``HorizonBreakeven`` schema.
+            If the JSON is malformed, the horizon result fails its consistency
+            checks, or shift_bp differs from the final direct parallel curve
+            action. Restoring the evidence does not rerun the root search.
 
         Examples
         --------
@@ -622,9 +724,32 @@ class HorizonBreakeven(_FactoryOnly):
         >>> bond = Bond.fixed(
         ...     "NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS"
         ... )
-        >>> hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
+        >>> hold = ScenarioSpec(
+        ...     "hold",
+        ...     [
+        ...         OperationSpec.time_roll_forward(
+        ...             "3M",
+        ...             True,
+        ...             "weekends_only_modified_following",
+        ...             {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+        ...         )
+        ...     ],
+        ... )
         >>> rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
-        >>> breakeven = horizon_breakeven(bond, market, as_of, hold, rise)
+        >>> breakeven = horizon_breakeven(
+        ...     bond,
+        ...     market,
+        ...     as_of,
+        ...     hold,
+        ...     rise,
+        ...     {
+        ...         "method": "parallel",
+        ...         "execution_policy": "parallel",
+        ...         "full_cross_attribution": False,
+        ...         "residual_abs": 1,
+        ...         "residual_fraction": 0.001,
+        ...     },
+        ... )
         >>> HorizonBreakeven.from_json(breakeven.to_json()).shift_bp == breakeven.shift_bp
         True
         """
@@ -653,8 +778,8 @@ def horizon_breakeven(
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
     scenario: ScenarioSpec,
     shift: OperationSpec,
+    controls: _HorizonControls,
     config: FinstackConfig | None = None,
-    calendar_id: str | None = None,
 ) -> HorizonBreakeven:
     """
     Find the parallel curve move that makes an instrument's horizon P&L zero.
@@ -679,17 +804,27 @@ def horizon_breakeven(
         The horizon without the move: usually a ``time_roll_forward``
         holding period plus any fixed moves. It must not already contain a
         ``curve_parallel_bp`` of the curve ``shift`` names, directly or through
-        the hierarchy, and its roll must apply shocks.
+        the hierarchy, and its roll must apply shocks. For a catalogue template
+        or component use ``compose_scenarios("trial_id", [component])`` first.
+        The trial and result share this distinct ID and record the source blocks.
     shift : OperationSpec
         A :meth:`OperationSpec.curve_parallel_bp` naming the curve to move. Its
         ``bp`` is the far end of the search: the breakeven is sought between
         0 bp and ``bp`` (for example ``200.0`` for a widening of up to 200 bp,
         ``-200.0`` for a tightening).
+    controls : HorizonControls
+        Supply all five elections. The method is "parallel", "metrics_based",
+        an ordered waterfall or a Taylor configuration. Select execution_policy
+        ("parallel" or "serial") independently. Set full_cross_attribution to
+        false unless requesting pairwise effects under Parallel. Supply
+        nonnegative residual_abs in native currency units and residual_fraction
+        of absolute P&L (0.01 = 1%). Exceeding both budgets raises ValueError.
+        Optionally set model to a registered pricing model such as
+        "discounting". Omission selects the instrument's own model.
+        Set calendar_id for a named calendar adjustment. Metrics-based
+        uses the applicable standard metrics at the opening valuation.
     config : FinstackConfig | None, default None
         Library configuration; ``None`` uses the default.
-    calendar_id : str, optional
-        Holiday calendar for business-day roll adjustment; defaults to
-        weekends only.
 
     Returns
     -------
@@ -698,10 +833,14 @@ def horizon_breakeven(
 
     Raises
     ------
+    TypeError
+        If controls is omitted or is not a dictionary.
     ValueError
-        If an input fails to parse, ``shift`` is not a nonzero
+        If a required election is absent or None, an input fails to parse,
+        ``shift`` is not a nonzero
         ``curve_parallel_bp``, or ``scenario`` already moves the same curve in
-        parallel or rolls with ``apply_shocks=False``.
+        parallel, uses a registered template or component ID, or rolls with
+        ``apply_shocks=False``.
     KeyError
         If ``calendar_id`` is unknown or the scenario names missing market data.
     RuntimeError
@@ -714,10 +853,74 @@ def horizon_breakeven(
     >>> from finstack_quant.scenarios import OperationSpec, compose_scenarios, horizon_breakeven
     >>> shift = OperationSpec.curve_parallel_bp("par_cds", "ACME-HZD", 200.0, "USD-OIS")
     >>> try:
-    ...     horizon_breakeven({}, MarketContext(), "2025-01-15", compose_scenarios([]), shift)
+    ...     horizon_breakeven(
+    ...         {},
+    ...         MarketContext(),
+    ...         "2025-01-15",
+    ...         compose_scenarios("base", []),
+    ...         shift,
+    ...         {
+    ...             "method": "parallel",
+    ...             "execution_policy": "parallel",
+    ...             "full_cross_attribution": False,
+    ...             "residual_abs": 1,
+    ...             "residual_fraction": 0.001,
+    ...         },
+    ...     )
     ... except ValueError as exc:
     ...     print(str(exc).split(":")[0])
     Validation error
+    """
+    ...
+
+def normalize_horizon_return(
+    initial_value: Money,
+    total_pnl: Money,
+    start: datetime.date | datetime.datetime | pd.Timestamp | str,
+    end: datetime.date | datetime.datetime | pd.Timestamp | str,
+) -> _HorizonReturns:
+    """
+    Normalize cash-inclusive holder P&L on an ACT/365F horizon.
+
+    Parameters
+    ----------
+    initial_value : Money
+        Exact opening holder mark in major currency units. A zero or negative
+        mark makes both returns unavailable.
+    total_pnl : Money
+        Signed holding-period profit or loss including eligible settlements,
+        in the same currency and units as the opening mark.
+    start : datetime.date | datetime.datetime | pandas.Timestamp | str
+        Opening civil date. ISO date strings use YYYY-MM-DD.
+    end : datetime.date | datetime.datetime | pandas.Timestamp | str
+        Closing civil date on or after the opening date. Time of day is ignored.
+
+    Returns
+    -------
+    HorizonReturns
+        Dictionary of decimal fractions. ``total_return`` is P&L divided by
+        the positive opening mark. ``annualized_return`` compounds over actual
+        days on a 365-day year. Same-day results and losses exceeding the
+        opening mark have no annual equivalent. Exact wipeout over positive
+        days annualizes to -1. Unavailable values are ``None``.
+
+    Raises
+    ------
+    TypeError
+        If either amount is not Money or an endpoint is not date-like.
+    ValueError
+        If the currencies differ, an endpoint is invalid or the dates are reversed.
+    RuntimeError
+        If the annual equivalent cannot be represented without overflow or
+        reporting a positive monetary remainder as a complete loss.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.scenarios import normalize_horizon_return
+    >>> result = normalize_horizon_return(Money(100, "USD"), Money(5, "USD"), "2025-01-01", "2026-01-01")
+    >>> result["total_return"]
+    0.05
     """
     ...
 
@@ -726,12 +929,14 @@ def compute_horizon_return(
     market: MarketContext,
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
     scenario: ScenarioSpec,
-    method: str | Mapping[str, Any] | None = None,
+    controls: _HorizonControls,
     config: FinstackConfig | None = None,
-    calendar_id: str | None = None,
 ) -> HorizonResult:
     """
     Compute horizon total return under a scenario.
+
+    ``settlement_cash`` follows the instrument's period cash convention in
+    the opening mark currency. Entitlement can precede payment.
 
     Parameters
     ----------
@@ -745,33 +950,20 @@ def compute_horizon_return(
         Valuation date (ISO 8601 accepted).
     scenario : ScenarioSpec
         Scenario to apply. Load JSON text with ``ScenarioSpec.from_json``.
-    method : str | dict | None, default None
-        ``AttributionMethod`` wire value: ``"parallel"``,
-        ``"metrics_based"``, ``{"waterfall": [...factors]}`` (for example
-        ``{"waterfall": default_waterfall_order()}``) or
-        ``{"taylor": {...config}}`` (``{"taylor": {}}`` for the defaults). A
-        string is one of the two labels; it is not read as JSON text. ``None``
-        selects the Rust default
-        (``AttributionMethod::default()``, currently ``"parallel"``).
-        ``"metrics_based"`` calculates the instrument's applicable subset of
-        the default attribution metrics (DV01, CS01, vega, ...) at the opening
-        snapshot, using the same configuration and recalibration provider as
-        the scenario engine. The canonical Rust registry omits metrics
-        unsupported by that instrument type. When a hazard curve of the
-        instrument has no calibration recipe and that menu fails, the
-        quote-space credit metrics are dropped with a note and credit-curve
-        P&L flows to the residual. Other selected metric failures raise
-        ``ValueError`` for invalid inputs, ``KeyError`` for missing data, or
-        ``RuntimeError`` for computation failures.
+    controls : HorizonControls
+        Supply all five elections. The method is "parallel", "metrics_based",
+        an ordered waterfall or a Taylor configuration. Select execution_policy
+        ("parallel" or "serial") independently. Set full_cross_attribution to
+        false unless requesting pairwise effects under Parallel. Supply
+        nonnegative residual_abs in native currency units and residual_fraction
+        of absolute P&L (0.01 = 1%). Exceeding both budgets raises ValueError.
+        Optionally set model to a registered pricing model such as
+        "discounting". Omission selects the instrument's own model.
+        Set calendar_id for a named calendar adjustment. Metrics-based
+        uses the applicable standard metrics at the opening valuation.
     config : FinstackConfig | None, default None
         Library configuration threaded into both the scenario engine and the
         attribution pricing; ``None`` uses the default.
-    calendar_id : str, optional
-        Holiday calendar used to business-day adjust ``time_roll_forward``
-        targets under ``TimeRollMode.BUSINESS_DAYS`` (e.g. ``"nyse"``,
-        ``"target"``). Defaults to a weekends-only calendar, so business-day
-        rolls always avoid weekends but not market holidays. Raises
-        ``KeyError`` if the identifier is not a built-in calendar.
 
     Returns
     -------
@@ -781,8 +973,11 @@ def compute_horizon_return(
 
     Raises
     ------
+    TypeError
+        If controls is omitted or is not a dictionary.
     ValueError
-        If an input fails to parse or validate, ``method`` is unknown,
+        If a required election is absent or None, an input fails to parse
+        or validate, ``method`` is unknown,
         or the scenario contains an instrument-scoped operation (horizon
         analysis prices one instrument instance at both dates).
     KeyError
@@ -796,7 +991,19 @@ def compute_horizon_return(
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.scenarios import compose_scenarios, compute_horizon_return
     >>> try:
-    ...     compute_horizon_return({}, MarketContext(), "2025-01-15", compose_scenarios([]))
+    ...     compute_horizon_return(
+    ...         {},
+    ...         MarketContext(),
+    ...         "2025-01-15",
+    ...         compose_scenarios("base", []),
+    ...         {
+    ...             "method": "parallel",
+    ...             "execution_policy": "parallel",
+    ...             "full_cross_attribution": False,
+    ...             "residual_abs": 1,
+    ...             "residual_fraction": 0.001,
+    ...         },
+    ...     )
     ... except ValueError as exc:
     ...     print(str(exc).split(":")[0])
     Validation error

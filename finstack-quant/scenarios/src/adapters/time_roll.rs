@@ -4,494 +4,486 @@
 //! valuation date, recomputing time-dependent instrument metrics, and returning
 //! a structured report of the resulting P&L decomposition.
 
+use super::carry::{RollMarkets, calculate_instrument_pnl};
 use crate::TimeRollMode;
 use crate::context::ExecutionContext;
 use crate::error::Result;
 use crate::report::application::RollForwardReport;
-use finstack_quant_core::FxHashMap;
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, HolidayCalendar, Tenor, WEEKENDS_ONLY,
 };
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::money::Money;
+use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations::pricer::{Family, PricingError};
 use indexmap::IndexMap;
-use indexmap::map::Entry;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-/// Resolve the canonical forward-roll target before projecting fixings.
-pub(crate) fn resolve_roll_dates(
+use crate::{CarryCoverage, Error, HazardRoll, HazardRollEvidence, RollFixings, TimeRollPolicy};
+use finstack_quant_valuations::recalibration::RecalibrationProvider;
+
+pub(crate) struct RollInputs<'a> {
+    pub(crate) period: &'a str,
+    pub(crate) mode: TimeRollMode,
+    pub(crate) policy: &'a TimeRollPolicy,
+    pub(crate) provider: &'a dyn RecalibrationProvider,
+    pub(crate) closing_options: &'a dyn Fn() -> PricingOptions,
+    pub(crate) pricing_options: &'a PricingOptions,
+    pub(crate) extra_fixing_instrument: Option<&'a dyn Instrument>,
+    pub(crate) positions: Option<&'a [crate::CarryPosition]>,
+}
+
+fn roll_calendar_id(
+    mode: TimeRollMode,
+    calendar: Option<&dyn HolidayCalendar>,
+) -> Result<Option<String>> {
+    match mode {
+        TimeRollMode::ExactDate
+        | TimeRollMode::CalendarDays
+        | TimeRollMode::WeekendsOnlyModifiedFollowing => Ok(None),
+        _ => {
+            let id = calendar
+                .and_then(HolidayCalendar::calendar_id)
+                .ok_or_else(|| {
+                    Error::Validation(
+                        "adjusted scenario roll requires a calendar with a registered identifier"
+                            .into(),
+                    )
+                })?;
+            Ok(Some(finstack_quant_core::dates::canonical_calendar_id(
+                &id,
+            )?))
+        }
+    }
+}
+
+/// Resolve a single endpoint. Always measure the actual span after any adjustment.
+fn resolve_roll_dates(
     old_date: Date,
-    period_str: &str,
+    period: &str,
     mode: TimeRollMode,
     calendar: Option<&dyn HolidayCalendar>,
 ) -> Result<(Date, i64)> {
-    use crate::error::Error;
-
-    let tenor = Tenor::parse(period_str).map_err(|e| Error::InvalidPeriod(e.to_string()))?;
-    let (new_date, day_shift) = match mode {
-        TimeRollMode::CalendarDays => {
-            let target = tenor.add_to_date(old_date, None, BusinessDayConvention::Unadjusted)?;
-            let days = (target - old_date).whole_days();
-            (target, days)
+    let tenor = |calendar: Option<&dyn HolidayCalendar>, convention| {
+        Tenor::parse(period)?.add_to_date(old_date, calendar, convention)
+    };
+    let new_date = match mode {
+        TimeRollMode::ExactDate => finstack_quant_core::dates::parse_iso_date(period)?,
+        TimeRollMode::CalendarDays => tenor(None, BusinessDayConvention::Unadjusted)?,
+        TimeRollMode::WeekendsOnlyModifiedFollowing => tenor(
+            Some(&WEEKENDS_ONLY),
+            BusinessDayConvention::ModifiedFollowing,
+        )?,
+        TimeRollMode::Following => tenor(calendar, BusinessDayConvention::Following)?,
+        TimeRollMode::ModifiedFollowing => {
+            tenor(calendar, BusinessDayConvention::ModifiedFollowing)?
         }
-        TimeRollMode::BusinessDays => {
-            // `Tenor::add_to_date` discards the business-day convention entirely
-            // when no calendar is supplied, which would silently degrade this
-            // mode into an exact copy of `CalendarDays` and land horizons on
-            // weekends. Fall back to core's `WEEKENDS_ONLY`, the documented
-            // calendar for APIs whose calendar identifier is optional, so the
-            // mode always performs a real adjustment. Callers wanting holiday
-            // awareness supply `calendar`.
-            let calendar: &dyn HolidayCalendar = calendar.unwrap_or(&WEEKENDS_ONLY);
-            let target = tenor.add_to_date(
-                old_date,
-                Some(calendar),
-                BusinessDayConvention::ModifiedFollowing,
-            )?;
-            let days = (target - old_date).whole_days();
-            (target, days)
+        TimeRollMode::Preceding => tenor(calendar, BusinessDayConvention::Preceding)?,
+        TimeRollMode::ModifiedPreceding => {
+            tenor(calendar, BusinessDayConvention::ModifiedPreceding)?
         }
     };
-
-    // Guard against backward rolls. Market data roll-forward, carry accrual,
-    // and horizon attribution are all defined for forward time; a negative
-    // period (e.g. "-1M") would silently corrupt the pipeline. Reject here
-    // so the error is produced at the source of the bad period string.
-    if day_shift < 0 {
+    if new_date < old_date {
         return Err(Error::InvalidPeriod(format!(
-            "TimeRollForward period '{period_str}' produced a backward shift ({day_shift} days); \
-             only forward rolls are supported"
+            "TimeRollForward period '{period}' produced a backward shift to {new_date} from {old_date}"
         )));
     }
-    Ok((new_date, day_shift))
+    Ok((new_date, (new_date - old_date).whole_days()))
 }
 
-/// Apply a time roll-forward operation.
-///
-/// The function advances the valuation date by the requested period and computes
-/// carry for each instrument (if a portfolio is supplied): one amount per
-/// instrument in its PV currency, `PV_rolled(t1) - PV(t0) + period cash`, the
-/// valuations theta over the same window (see `calculate_instrument_pnl` for
-/// the rolled value and the cap at the last payment). `t1` is valued on the market after
-/// [`MarketContext::condition`](finstack_quant_core::market_data::context::MarketContext::condition)
-/// (discount, forward, parametric, and hazard curves condition onto `new_date`). It is not a frozen-knot lookup of the
-/// unrolled market at a shifted `as_of`. Before rolling curves, raw coupon
-/// observations whose publication date is not yet published at `old_date` and
-/// becomes released by `new_date` (`publication < old_date || (publication ==
-/// old_date && published)` false on opening, true at `new_date`) are
-/// materialized from pre-roll instrument projections. An unpublished actual
-/// observation already loaded at a crossing key makes the selected dataset
-/// ineligible. That conflict or a missing projection fails before committing
-/// any fixing additions.
-/// A nonzero roll of a calibrated hazard curve replays its calibration recipe
-/// on the rolled market through `provider`.
-/// A business-day adjustment that returns the starting date is a no-op.
-///
-/// # Arguments
-/// - `ctx`: Execution context providing the mutable valuation date, market data,
-///   and optional instruments.
-/// - `period_str`: Period string such as `"1D"`, `"1W"`, `"1M"`, or `"1Y"`.
-/// - `mode`: Roll interpretation (business-day aware vs calendar days).
-/// - `hazard_rolls`: `(hazard, discount)` curve-id pairs whose hazard curve is
-///   replayed on the rolled market in addition to every calibrated hazard curve
-///   already in the market.
-/// - `provider`: Quote-recalibration service used for the hazard replay.
-///
-/// # Returns
-/// [`RollForwardReport`] summarising the new date and P&L breakdown.
-///
-/// # Errors
-/// - [`Error::InvalidPeriod`](crate::error::Error::InvalidPeriod) if the period
-///   string cannot be parsed.
-/// - Propagates any errors encountered while revaluing instruments.
-/// - Returns a core validation error if the target exceeds the supported date range.
-/// - Propagates recalibration failures for a nonzero calibrated-hazard roll.
-///
-/// # References
-///
-/// - Day-count and business-day conventions: `docs/REFERENCES.md#isda-2006-definitions`
-/// - Period notation: `docs/REFERENCES.md#iso-8601`
-///
+/// Use the same quote-backed opening information set for dependency discovery,
+/// horizon conditioning, any elected requotes and both carry marks.
 pub(crate) fn apply_time_roll_forward(
     ctx: &mut ExecutionContext,
-    period_str: &str,
-    mode: TimeRollMode,
-    hazard_rolls: &[(
-        finstack_quant_core::types::CurveId,
-        finstack_quant_core::types::CurveId,
-    )],
-    provider: &dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
-    pricing_options: &PricingOptions,
-    extra_fixing_instrument: Option<&dyn Instrument>,
+    inputs: RollInputs<'_>,
 ) -> Result<RollForwardReport> {
+    let RollInputs {
+        period,
+        mode,
+        policy,
+        provider,
+        pricing_options,
+        closing_options,
+        extra_fixing_instrument,
+        positions,
+    } = inputs;
     let old_date = ctx.as_of;
-    let (new_date, day_shift) = resolve_roll_dates(old_date, period_str, mode, ctx.calendar)?;
-    if day_shift == 0 {
+    let calendar_id = roll_calendar_id(mode, ctx.calendar)?;
+    let (new_date, days) = resolve_roll_dates(old_date, period, mode, ctx.calendar)?;
+    if days == 0 {
+        if !policy.hazard_rolls.is_empty() || policy.fixings != RollFixings::Preserve {
+            return Err(Error::Validation(
+                "identity roll requires preserved information and no hazard replay".into(),
+            ));
+        }
         return Ok(RollForwardReport {
             old_date,
             new_date,
-            days: 0,
+            days,
+            calendar_id,
+            hazard_replays: Vec::new(),
             instrument_carry: Vec::new(),
             total_carry: IndexMap::new(),
             failed_instruments: Vec::new(),
+            coverage: CarryCoverage::identity(),
         });
     }
-
-    let mut hazard_rolls = hazard_rolls.to_vec();
-    for (id, storage) in ctx.market.iter_curves() {
-        let finstack_quant_core::market_data::context::CurveStorage::Hazard(hazard) = storage
-        else {
-            continue;
-        };
-        if hazard.hazard_calibration().is_none() {
-            continue;
+    let opening = match ctx.market.fx() {
+        Some(fx) => {
+            ctx.market
+                .clone()
+                .insert_fx(finstack_quant_core::money::fx::FxMatrix::from_state(
+                    &fx.get_serializable_state()?,
+                )?)
         }
-        if hazard_rolls.iter().any(|(existing, _)| existing == id) {
-            continue;
-        }
-        let discount_id = provider.get_hazard_discount_curve_id(hazard)?;
-        crate::adapters::curves::resolve_discount_curve_id(ctx.market, Some(&discount_id), id)?;
-        hazard_rolls.push((id.clone(), discount_id));
-    }
-
-    // Condition curves onto `new_date` (`discount`, `forward`, `parametric`, and
-    // `hazard` condition onto `new_date`, while `inflation`, `price`, and `basis_spread`
-    // remain frozen per CORE-MARKET-20). Carry evaluates on the pre-reanchored market
-    // (holding opening vol coordinates); dated volatility clocks anchored on `old_date`
-    // re-anchor onto `new_date` when committing `ctx.market`. FX spot remains static. Newly released quotes are materialized below.
-    let mut pre_roll_observations = Vec::new();
-    let project_into = |instrument: &dyn Instrument, out: &mut Vec<_>| -> Result<()> {
-        let obs = instrument.projected_fixing_observations(ctx.market, old_date, new_date)?;
-        out.extend(obs);
-        Ok(())
+        None => ctx.market.clone(),
     };
-    if let Some(instrument) = extra_fixing_instrument {
-        project_into(instrument, &mut pre_roll_observations)?;
-    }
-    if let Some(instruments) = ctx.instruments.as_ref() {
-        for instrument in instruments.iter() {
-            project_into(instrument.as_ref(), &mut pre_roll_observations)?;
-        }
-    }
-    let projected_market = finstack_quant_cashflows::fixings::roll_fixings(
-        ctx.market,
-        &pre_roll_observations,
+    let mut rolled_market = condition_market(
+        &opening,
+        ctx.instruments
+            .as_ref()
+            .map_or(&[][..], |items| items.as_slice()),
+        extra_fixing_instrument,
         old_date,
         new_date,
+        policy,
     )?;
-    let mut rolled_market = projected_market.condition_from(old_date, new_date)?;
-    replay_hazard_rolls(provider, ctx.market, &mut rolled_market, &hazard_rolls)?;
-
-    // Carry uses PV(t0) and period cash on the pre-roll market, and the
-    // theta rolled value on the rolled market.
-    let (instrument_carry, total_carry, failed_instruments) =
-        if let Some(instruments) = ctx.instruments.as_ref() {
-            let markets = RollMarkets {
-                opening: ctx.market,
-                projected: &projected_market,
-                rolled: &rolled_market,
-                hazard_rolls: &hazard_rolls,
-                provider,
-                pricing_options,
-                capped_cache: Mutex::new(FxHashMap::default()),
-            };
-            calculate_instrument_pnl(instruments, &markets, old_date, new_date)
-        } else {
-            (Vec::new(), IndexMap::new(), Vec::new())
+    let hazard_replays = replay_hazard_rolls(
+        provider,
+        &opening,
+        &mut rolled_market,
+        new_date,
+        &policy.hazard_rolls,
+    )?;
+    let (instrument_carry, total_carry, failed_instruments, coverage) = if policy.carry {
+        let instruments = ctx.instruments.as_ref().ok_or_else(|| {
+            Error::Validation("elected time roll carry requires inventory".into())
+        })?;
+        let markets = RollMarkets {
+            opening: &opening,
+            policy,
+            rolled: &rolled_market,
+            pricing_options,
+            closing_options,
+            extra_fixing_instrument,
+            positions,
         };
-
-    rolled_market.roll_volatility_clocks(old_date, new_date)?;
+        calculate_instrument_pnl(instruments, &markets, old_date, new_date)
+    } else {
+        (
+            Vec::new(),
+            IndexMap::new(),
+            Vec::new(),
+            CarryCoverage::skipped(),
+        )
+    };
     *ctx.market = rolled_market;
     ctx.as_of = new_date;
-
     Ok(RollForwardReport {
         old_date,
         new_date,
-        days: day_shift,
+        days,
+        calendar_id,
+        hazard_replays,
         instrument_carry,
         total_carry,
         failed_instruments,
+        coverage,
     })
 }
 
-/// Return type of [`calculate_instrument_pnl`]: `(per-instrument carry,
-/// total carry by currency, failed instruments with reason)`.
-type InstrumentPnlResult = (
-    Vec<(String, Money)>,
-    IndexMap<Currency, Money>,
-    Vec<(String, String)>,
-);
-
-/// Carry outcome for one instrument.
-enum InstrumentPnlRow {
-    Carry(String, Money),
-    Failed(String, String),
+/// Apply information policy and conditioning to an already frozen market.
+/// Validation can reconstruct the same horizon without pricing either carry leg.
+pub(crate) fn condition_market(
+    opening: &MarketContext,
+    instruments: &[Box<dyn Instrument>],
+    extra_fixing_instrument: Option<&dyn Instrument>,
+    old_date: Date,
+    new_date: Date,
+    policy: &TimeRollPolicy,
+) -> Result<MarketContext> {
+    let mut rolled_market = match policy.fixings {
+        RollFixings::Preserve => opening
+            .condition_from(old_date, new_date)?
+            .with_fixing_cutoff(opening.get_information_date(old_date)),
+        RollFixings::Project => {
+            let mut observations = Vec::new();
+            for instrument in extra_fixing_instrument
+                .into_iter()
+                .chain(instruments.iter().map(Box::as_ref))
+            {
+                observations
+                    .extend(instrument.projected_fixing_observations(opening, old_date, new_date)?);
+            }
+            finstack_quant_cashflows::fixings::roll_fixings(
+                opening,
+                &observations,
+                old_date,
+                new_date,
+            )?
+            .condition_from(old_date, new_date)?
+            .with_fixing_cutoff(new_date)
+        }
+    };
+    if policy.volatility == crate::RollVolatility::ConstantTenor {
+        rolled_market.roll_volatility_clocks(old_date, new_date)?;
+    }
+    Ok(rolled_market)
 }
 
-/// Replay calibrated hazard curves onto `target_market` using quotes from `source_market`.
-fn replay_hazard_rolls(
-    provider: &dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
-    source_market: &MarketContext,
+/// Only explicit horizon elections may replace conditional intensities.
+pub(super) fn replay_hazard_rolls(
+    provider: &dyn RecalibrationProvider,
+    opening: &MarketContext,
     target_market: &mut MarketContext,
-    hazard_rolls: &[(
-        finstack_quant_core::types::CurveId,
-        finstack_quant_core::types::CurveId,
-    )],
-) -> Result<()> {
+    horizon: Date,
+    elections: &[HazardRoll],
+) -> Result<Vec<HazardRollEvidence>> {
     use finstack_quant_valuations::recalibration::{
         HazardRecalibrationAction, HazardRecalibrationRequest,
     };
-    let source_arc = Arc::new(source_market.clone());
-    for (hazard_id, discount_id) in hazard_rolls {
+    if elections.is_empty() {
+        return Ok(Vec::new());
+    }
+    let source_market = Arc::new(opening.clone());
+    let mut evidence = Vec::with_capacity(elections.len());
+    for election in elections {
+        let hazard = opening.get_hazard(&election.hazard_id)?;
+        let recipe = hazard.hazard_calibration().ok_or_else(|| {
+            Error::Validation(format!(
+                "horizon replay requires a calibration recipe for '{}'",
+                election.hazard_id
+            ))
+        })?;
+        let mut expired_indices = Vec::new();
+        for (index, input) in recipe.spread_risk_inputs().iter().enumerate() {
+            if input.pillar_date <= horizon {
+                expired_indices.push(u32::try_from(index).map_err(|_| {
+                    Error::Validation("horizon replay exceeds the supported recipe size".into())
+                })?);
+            } else if input.pillar_date > election.end_date {
+                return Err(Error::Validation(format!(
+                    "horizon replay end_date {} excludes pillar {}",
+                    election.end_date, input.pillar_date
+                )));
+            }
+        }
+        let live_count = recipe.spread_risk_inputs().len() - expired_indices.len();
+        if live_count == 0
+            || (election.end_date - horizon).whole_days() >= i64::from(election.max_days)
+        {
+            return Err(Error::Validation(format!(
+                "horizon replay for '{}' requires live contracts and full civil-date coverage",
+                election.hazard_id
+            )));
+        }
+        finstack_quant_calibration::recalibration::verify_hazard_source(
+            &hazard,
+            &election.discount_curve_id,
+            &source_market,
+        )?;
         let rebuilt = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
-            hazard: source_market.get_hazard(hazard_id)?,
-            source_market: Arc::clone(&source_arc),
+            hazard: Arc::clone(&hazard),
+            source_market: Arc::clone(&source_market),
             target_market: Arc::new(target_market.clone()),
-            discount_curve_id: discount_id.clone(),
+            discount_curve_id: election.discount_curve_id.clone(),
             doc_clause: None,
             cds_valuation_convention: None,
             deal_quote_override: None,
             action: HazardRecalibrationAction::TimeRollReplay,
         })?;
+        if rebuilt.id() != hazard.id() || rebuilt.base_date() != horizon {
+            return Err(Error::Validation(
+                "horizon replay returned a mismatched curve or date".into(),
+            ));
+        }
+        finstack_quant_calibration::recalibration::verify_hazard_refit(
+            &hazard,
+            &rebuilt,
+            &election.discount_curve_id,
+            target_market,
+            &HazardRecalibrationAction::TimeRollReplay,
+        )?;
+        let (max_abs_error, worst_date) =
+            finstack_quant_calibration::recalibration::qualify_horizon_replay(
+                &hazard,
+                &rebuilt,
+                horizon,
+                election.end_date,
+                election.max_abs_error,
+                election.max_days,
+            )?;
         target_market.insert_mut(rebuilt.as_ref().clone())?;
+        evidence.push(HazardRollEvidence {
+            election: election.clone(),
+            source: hazard.as_ref().clone(),
+            replayed: rebuilt.as_ref().clone(),
+            expired_indices,
+            live_count,
+            max_abs_error,
+            worst_date,
+        });
     }
-    Ok(())
+    Ok(evidence)
 }
 
-/// Markets one roll values instruments on.
-struct RollMarkets<'a> {
-    /// Unrolled market at `old_date`: PV(t0), observation state and period cash.
-    opening: &'a MarketContext,
-    /// Opening market with the crossed coupon fixings materialized, before
-    /// its curves are conditioned. Conditioned onto an instrument's last
-    /// payment date when that falls inside the roll.
-    projected: &'a MarketContext,
-    /// Fully rolled market at `new_date`.
-    rolled: &'a MarketContext,
-    /// Hazard/discount pairs replayed on capped-expiry markets.
-    hazard_rolls: &'a [(
-        finstack_quant_core::types::CurveId,
-        finstack_quant_core::types::CurveId,
-    )],
-    /// Quote-recalibration service used for capped-expiry hazard replay.
-    provider: &'a dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
-    /// Pricing options carrying the engine configuration and recalibration provider.
-    pricing_options: &'a PricingOptions,
-    /// Conditioned markets for capped expiry dates shared across instruments.
-    capped_cache: Mutex<FxHashMap<Date, Arc<MarketContext>>>,
-}
-
-impl RollMarkets<'_> {
-    fn capped_market(
+impl RollForwardReport {
+    pub(crate) fn validate_fixing_cutoff(
         &self,
-        old_date: Date,
-        end: Date,
-    ) -> std::result::Result<Arc<MarketContext>, String> {
+        spec: &crate::ScenarioSpec,
+        closing: &MarketContextState,
+        opening: Option<&MarketContextState>,
+    ) -> Result<()> {
+        let invalid = || Error::Validation("inconsistent scenario fixing cutoff".into());
+        let fixings = spec
+            .operations
+            .iter()
+            .find_map(|op| {
+                if let crate::OperationSpec::TimeRollForward { policy, .. } = op {
+                    Some(policy.fixings)
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(invalid)?;
+        if let Some(source) = opening
+            && (source.fixings_known_through != closing.fixings_known_through
+                || (fixings == RollFixings::Preserve
+                    && (source.published_fixings != closing.published_fixings
+                        || (self.days == 0 && source.fixing_cutoff != closing.fixing_cutoff))))
         {
-            let cache = self
-                .capped_cache
-                .lock()
-                .map_err(|_| "capped market cache poisoned".to_string())?;
-            if let Some(cached) = cache.get(&end) {
-                return Ok(Arc::clone(cached));
+            return Err(invalid());
+        }
+        if self.days == 0 {
+            return Ok(());
+        }
+        let date = closing.fixing_cutoff.ok_or_else(invalid)?.0;
+        match fixings {
+            RollFixings::Project if date != self.new_date => Err(invalid()),
+            RollFixings::Preserve => {
+                let bound = opening
+                    .and_then(|state| state.fixing_cutoff)
+                    .map_or(self.old_date, |cutoff| self.old_date.min(cutoff.0));
+                let selected = closing
+                    .fixings_known_through
+                    .map_or(bound, |complete| complete.0.max(bound));
+                if date > selected
+                    || (opening.is_some() && date != selected)
+                    || closing
+                        .fixings_known_through
+                        .is_some_and(|complete| date < complete.0)
+                {
+                    return Err(invalid());
+                }
+                Ok(())
+            }
+            RollFixings::Project => Ok(()),
+        }
+    }
+
+    pub(crate) fn validate_roll(
+        &self,
+        period: &str,
+        mode: TimeRollMode,
+        policy: &TimeRollPolicy,
+    ) -> Result<()> {
+        let invalid = || Error::Validation("inconsistent scenario roll evidence".into());
+        let calendar = self
+            .calendar_id
+            .as_deref()
+            .map(finstack_quant_core::dates::calendar_by_id_strict)
+            .transpose()?;
+        if roll_calendar_id(mode, calendar)? != self.calendar_id
+            || resolve_roll_dates(self.old_date, period, mode, calendar)?
+                != (self.new_date, self.days)
+            || (self.days == 0
+                && (policy.fixings != RollFixings::Preserve || !policy.hazard_rolls.is_empty()))
+            || self.hazard_replays.len() != policy.hazard_rolls.len()
+        {
+            return Err(invalid());
+        }
+        for (evidence, request) in self.hazard_replays.iter().zip(&policy.hazard_rolls) {
+            if evidence.election != *request {
+                return Err(invalid());
             }
         }
-        let mut capped = self
-            .projected
-            .condition_from(old_date, end)
-            .map_err(|err| format!("market roll to last payment failed: {err}"))?;
-        replay_hazard_rolls(self.provider, self.opening, &mut capped, self.hazard_rolls)
-            .map_err(|err| format!("hazard replay to last payment failed: {err}"))?;
-        let mut cache = self
-            .capped_cache
-            .lock()
-            .map_err(|_| "capped market cache poisoned".to_string())?;
-        Ok(Arc::clone(
-            cache.entry(end).or_insert_with(|| Arc::new(capped)),
-        ))
+        Ok(())
     }
-}
 
-fn price_for_carry(
-    instrument: &dyn Instrument,
-    market: &MarketContext,
-    as_of: Date,
-    pricing_options: &PricingOptions,
-) -> finstack_quant_core::Result<Money> {
-    match instrument.price_with_metrics(market, as_of, &[], pricing_options.clone()) {
-        Ok(result) => Ok(result.value),
-        Err(PricingError::UnknownPricer { .. })
-            if pricing_options.registry.is_none()
-                && std::ptr::eq(instrument.family(), Family::unregistered()) =>
+    pub(crate) fn validate_roll_rows(&self) -> Result<()> {
+        if let Some(id) = &self.calendar_id
+            && finstack_quant_core::dates::canonical_calendar_id(id)? != *id
         {
-            instrument.value(market, as_of)
+            return Err(Error::Validation("noncanonical time roll calendar".into()));
         }
-        Err(err) => Err(err.into()),
-    }
-}
-
-fn one_instrument_pnl(
-    instrument: &dyn Instrument,
-    markets: &RollMarkets<'_>,
-    old_date: Date,
-    new_date: Date,
-) -> InstrumentPnlRow {
-    let inst_id = instrument.id().to_string();
-    match instrument_carry(instrument, markets, old_date, new_date) {
-        Ok(carry) => InstrumentPnlRow::Carry(inst_id, carry),
-        Err(reason) => InstrumentPnlRow::Failed(inst_id, reason),
-    }
-}
-
-/// `PV(end) - PV(t0) + period cash`, in the PV currency, where `end` is
-/// `new_date` capped at the instrument's last payment date.
-fn instrument_carry(
-    instrument: &dyn Instrument,
-    markets: &RollMarkets<'_>,
-    old_date: Date,
-    new_date: Date,
-) -> std::result::Result<Money, String> {
-    let pv_old = price_for_carry(
-        instrument,
-        markets.opening,
-        old_date,
-        markets.pricing_options,
-    )
-    .map_err(|err| format!("t0 valuation failed: {err}"))?;
-    let end = match instrument
-        .last_payment_date(markets.opening, old_date)
-        .map_err(|err| format!("last payment date failed: {err}"))?
-    {
-        Some(last) if last < new_date => last,
-        _ => new_date,
-    };
-    if end <= old_date {
-        // Nothing is left to roll, as in theta.
-        return Money::new(0.0, pv_old.currency()).map_err(|err| err.to_string());
-    }
-    let capped_arc;
-    let rolled = if end < new_date {
-        capped_arc = markets.capped_market(old_date, end)?;
-        &*capped_arc
-    } else {
-        markets.rolled
-    };
-    let price = |priced: &dyn Instrument, market: &MarketContext, as_of: Date| {
-        price_for_carry(priced, market, as_of, markets.pricing_options)
-    };
-    let pv_new = finstack_quant_valuations::metrics::sensitivities::theta::rolled_value(
-        instrument,
-        markets.opening,
-        rolled,
-        old_date,
-        end,
-        instrument.default_model(),
-        &price,
-    )
-    .map_err(|err| format!("t1 valuation failed: {err}"))?;
-    let cash = finstack_quant_valuations::metrics::collect_period_cash(
-        instrument,
-        markets.opening,
-        old_date,
-        end,
-        pv_old.currency(),
-    )
-    .map_err(|err| format!("period cash failed: {err}"))?;
-    pv_new
-        .checked_sub(pv_old)
-        .and_then(|move_| move_.checked_add(cash.total))
-        .map_err(|err| format!("carry aggregation failed: {err}"))
-}
-
-/// Add `money` into the per-currency `totals`, inserting a new entry for an
-/// unseen currency.
-fn add_by_currency(totals: &mut IndexMap<Currency, Money>, money: Money) -> Result<()> {
-    match totals.entry(money.currency()) {
-        Entry::Occupied(mut entry) => {
-            let sum = entry.get().checked_add(money)?;
-            entry.insert(sum);
+        let mut seen = finstack_quant_core::FxHashSet::default();
+        for evidence in &self.hazard_replays {
+            if self.days == 0 || !seen.insert(&evidence.election.hazard_id) {
+                return Err(Error::Validation("invalid hazard replay selection".into()));
+            }
+            evidence.validate_lineage(self.new_date)?;
         }
-        Entry::Vacant(entry) => {
-            entry.insert(money);
-        }
+        Ok(())
     }
-    Ok(())
 }
 
-fn fold_instrument_pnl_rows(rows: Vec<InstrumentPnlRow>) -> InstrumentPnlResult {
-    let mut instrument_carry = Vec::new();
-    let mut total_carry: IndexMap<Currency, Money> = IndexMap::new();
-    let mut failed_instruments = Vec::new();
-    for row in rows {
-        match row {
-            InstrumentPnlRow::Failed(id, reason) => failed_instruments.push((id, reason)),
-            InstrumentPnlRow::Carry(id, carry) => match add_by_currency(&mut total_carry, carry) {
-                Ok(()) => instrument_carry.push((id, carry)),
-                Err(err) => {
-                    failed_instruments.push((id, format!("carry aggregation failed: {err}")))
+impl HazardRollEvidence {
+    fn validate_lineage(&self, horizon: Date) -> Result<()> {
+        let invalid = || Error::Validation("inconsistent hazard replay lineage".into());
+        let request = &self.election;
+        let opening = self.source.hazard_calibration().ok_or_else(invalid)?;
+        let derived = self.replayed.hazard_calibration().ok_or_else(invalid)?;
+        if self.source.id() != &request.hazard_id
+            || self.replayed.id() != &request.hazard_id
+            || self.replayed.base_date() != horizon
+            || self.source.recovery_rate().to_bits() != self.replayed.recovery_rate().to_bits()
+            || self.source.fx_policy() != self.replayed.fx_policy()
+            || [opening, derived].iter().any(|recipe| {
+                recipe.hazard_params()["discount_curve_id"].as_str()
+                    != Some(request.discount_curve_id.as_str())
+            })
+            || self.live_count == 0
+            || self.live_count != derived.spread_risk_inputs().len()
+        {
+            return Err(invalid());
+        }
+        let mut expired = self.expired_indices.iter();
+        let mut live = derived.spread_risk_inputs().iter();
+        for (index, original) in opening.spread_risk_inputs().iter().enumerate() {
+            if original.pillar_date <= horizon {
+                if expired.next().copied() != Some(u32::try_from(index).map_err(|_| invalid())?) {
+                    return Err(invalid());
                 }
-            },
+            } else {
+                let quote = live.next().ok_or_else(invalid)?;
+                if original.pillar_date != quote.pillar_date
+                    || original.quote["id"] != quote.quote["id"]
+                {
+                    return Err(invalid());
+                }
+            }
         }
-    }
-    (instrument_carry, total_carry, failed_instruments)
-}
-
-/// Carry of each instrument over the roll.
-///
-/// Carry is the valuations theta over the same window, in the instrument's
-/// PV currency:
-///
-/// ```text
-/// carry = PV_rolled(end) - PV(old_date) + period cash (old_date, end)
-/// ```
-///
-/// - `end` is `new_date`, or the instrument's last payment date when that
-///   falls inside the roll (an option expiring in the window is valued at
-///   expiry). An instrument with nothing left to pay at `old_date` carries 0.
-/// - `PV_rolled(end)` comes from
-///   [`rolled_value`](finstack_quant_valuations::metrics::sensitivities::theta::rolled_value): the
-///   instrument with the observation state theta holds over the roll (the
-///   opening spot, the opening volatility of an equity option or swaption),
-///   valued on the rolled market. A capped instrument is valued on the
-///   fixings-projected market conditioned onto `end` with calibrated hazard
-///   curves replayed.
-/// - Period cash is
-///   [`collect_period_cash`](finstack_quant_valuations::metrics::collect_period_cash)
-///   on the opening market: the instrument's same-day settlement rule sets
-///   both window ends, a bond coupon counts on its ex-date, and each flow is
-///   converted into the PV currency at its payment-date FX rate.
-///
-/// Theta and carry both use opening projections for observations released
-/// during the roll. The scenario owner must select a dataset without
-/// preloaded actual observations at those keys before starting this roll.
-///
-/// # Failure handling
-///
-/// If a valuation or the period cash fails, the instrument is recorded in
-/// the `failed_instruments` slot with the error message and excluded from
-/// `instrument_carry` and `total_carry`.
-fn calculate_instrument_pnl(
-    instruments: &[Box<dyn Instrument>],
-    markets: &RollMarkets<'_>,
-    old_date: Date,
-    new_date: Date,
-) -> InstrumentPnlResult {
-    // Rows come back in input order on every target, so the serial fold below
-    // produces identical totals whether or not the map ran in parallel.
-    let rows = finstack_quant_core::parallel::try_map_ordered(instruments, |instrument| {
-        Ok::<_, std::convert::Infallible>(one_instrument_pnl(
-            instrument.as_ref(),
-            markets,
-            old_date,
-            new_date,
-        ))
-    });
-    match rows {
-        Ok(rows) => fold_instrument_pnl_rows(rows),
-        Err(never) => match never {},
+        if expired.next().is_some() || live.next().is_some() {
+            return Err(invalid());
+        }
+        // The calibration owner verifies the complete policy under exact
+        // JSON number semantics, including JavaScript's 10 versus 10.0.
+        finstack_quant_calibration::recalibration::verify_hazard_transition(
+            &self.source,
+            &self.replayed,
+            &request.discount_curve_id,
+            &finstack_quant_valuations::recalibration::HazardRecalibrationAction::TimeRollReplay,
+        )?;
+        let (error, date) = finstack_quant_calibration::recalibration::qualify_horizon_replay(
+            &self.source,
+            &self.replayed,
+            horizon,
+            request.end_date,
+            request.max_abs_error,
+            request.max_days,
+        )?;
+        if error.to_bits() != self.max_abs_error.to_bits() || date != self.worst_date {
+            return Err(invalid());
+        }
+        Ok(())
     }
 }
 

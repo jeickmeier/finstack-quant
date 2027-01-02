@@ -1,6 +1,7 @@
 {
   "schema": "finstack_quant.scenario_template/1",
   "metadata": {
+    "classification": "stylized_event_inspired",
     "id": "ltcm_1998",
     "name": "LTCM / Russian Default 1998",
     "description": "August 1998 LTCM crisis and Russian default. Flight-to-quality in rates, EM spread blowouts, an equity selloff, higher volatility, and sharp USD strength versus EM FX. Market-data identifiers in this template (e.g. USD-SOFR, USD-IG, SPX_VOL) are modern placeholders, not historical instruments; to match your market data, build the template (or one of its components) and bind each placeholder to your market's identifier with ScenarioSpec.retarget before applying it. Credit spread shocks reprice on the USD-SOFR discount placeholder, so bind it as well.",
@@ -117,12 +118,14 @@
       "operations": [
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "BRL",
           "quote": "USD",
           "pct": -30.0
         },
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "RUB",
           "quote": "USD",
           "pct": -50.0
@@ -132,7 +135,6 @@
     }
   ],
   "composite": {
-    "description": "Flight to quality - rates rally, EM spread blowout, equity decline, vol spike",
-    "priority": 0
+    "description": "Flight to quality - rates rally, EM spread blowout, equity decline, vol spike"
   }
 }

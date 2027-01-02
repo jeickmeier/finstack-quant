@@ -88,6 +88,17 @@
 - In every tested completion order, the first scenario's pricing failure
   precedes later scenario planning and application failures.
 
+## Scenario batch evidence, 2027-01-01
+
+The [portfolio regression](../../../../finstack-quant/portfolio/src/tests/scenarios.rs)
+uses the two holdings above through the public scenario batch. The
+opening NAV previously failed with `ConversionOverflow`. The
+[shared Money correction](../core-conventions/012-money-decimal-precision.md#sub-cent-carry-into-portfolio-nav-2027-01-01)
+retains the full-cent guard. The [reconciliation](../../../../finstack-quant/portfolio/src/scenario_reconciliation.rs)
+checks the signed holding marks, headline, subtotal and difference on
+restoration. These checks concern item 5 and the corresponding batch
+evidence. Other portfolio execution requirements remain separately tracked.
+
 ## Observed choice and scope at the audit revision
 
 Every scenario is applied independently to the original market/portfolio state; a scenario batch is not a compounded path through previous stressed states. The scenario engine owns operation ordering and financial transformations. This bridge owns cloning, effective-date propagation, position replacement, evaluation profiles, selective reuse and P&L reduction.
@@ -119,7 +130,7 @@ The instrument replacement loop retains the position reference ID while replacin
 
 ## Evidence
 
-[scenarios.rs](../../../../finstack-quant/portfolio/src/scenarios.rs), [evaluation plan](../../../../finstack-quant/portfolio/src/evaluation/plan.rs) and [executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs). Inspected [integration scenario error-order test](../../../../finstack-quant/portfolio/tests/portfolio/integration_scenarios.rs); inline tests locate no-op exact zero, one base valuation, count mismatch, new/removed positions and FX disabling selective reuse. [Fallback tests](../../../../finstack-quant/portfolio/tests/portfolio/valuation_fallback.rs) locate rejection of noncanonical PV fallback for P&L. These are state/contract and same-pricer reconciliation evidence, not independent scenario-price validation.
+[scenario execution](../../../../finstack-quant/portfolio/src/scenarios.rs), [evaluation plan](../../../../finstack-quant/portfolio/src/evaluation/plan.rs) and [executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs). Inspected [integration scenario error-order test](../../../../finstack-quant/portfolio/tests/portfolio/integration_scenarios.rs); inline tests locate no-op exact zero, one base valuation, count mismatch, new/removed positions and FX disabling selective reuse. [Fallback tests](../../../../finstack-quant/portfolio/tests/portfolio/valuation_fallback.rs) locate rejection of noncanonical PV fallback for P&L. These are state/contract and same-pricer reconciliation evidence, not independent scenario-price validation.
 
 ## Follow-up tracking
 

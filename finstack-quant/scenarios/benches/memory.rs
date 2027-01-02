@@ -52,19 +52,25 @@ fn main() {
             (
                 ScenarioEngine::default(),
                 bond_spread_shock(),
-                bond_inputs(500),
+                bond_inputs(500, Some(0.0)),
             )
         },
         |(engine, scenario, inputs)| apply(engine, scenario, inputs),
     );
     memory::report(
         "scaling_time_roll_instruments/80",
-        || (ScenarioEngine::default(), month_roll(), bond_inputs(80)),
+        || {
+            (
+                ScenarioEngine::default(),
+                month_roll(),
+                bond_inputs(80, None),
+            )
+        },
         |(engine, scenario, inputs)| apply(engine, scenario, inputs),
     );
     memory::report(
         "scaling_compose/200",
         || compose_specs(200),
-        |specs| compose_scenarios(specs.clone()).expect("compose"),
+        |specs| compose_scenarios("composed", specs.clone()).expect("compose"),
     );
 }

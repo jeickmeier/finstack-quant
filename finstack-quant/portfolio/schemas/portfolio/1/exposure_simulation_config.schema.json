@@ -1100,6 +1100,11 @@
           "type": "string"
         },
         {
+          "const": "hazard_intensity",
+          "description": "Direct additive annual intensity in bp. No CDS conversion or refit.",
+          "type": "string"
+        },
+        {
           "const": "inflation",
           "description": "Inflation index curve.",
           "type": "string"

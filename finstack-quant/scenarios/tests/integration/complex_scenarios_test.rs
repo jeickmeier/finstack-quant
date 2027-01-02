@@ -55,6 +55,7 @@ fn test_fx_equity_curve_combo() {
         description: None,
         operations: vec![
             OperationSpec::MarketFxPct {
+                policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
                 base: Currency::EUR,
                 quote: Currency::USD,
                 pct: 5.0,
@@ -71,6 +72,7 @@ fn test_fx_equity_curve_combo() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -114,11 +116,7 @@ fn test_fx_equity_curve_combo() {
 fn test_statements_rate_bindings_curve() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    // The day count is set explicitly: the binding below resolves the "1Y"
-    // tenor to a year fraction and rejects tenors past the last knot (t = 1.0).
-    // Under Act365F the 1Y pillar lands exactly on t = 1.0; leaving the builder
-    // default (Act360) would place it at 365/360 = 1.0139 and take the binding
-    // out of range.
+    // The resolved interval is exactly one ACT/365F year on both clocks.
     let curve = DiscountCurve::builder("USD_SOFR")
         .base_date(base_date)
         .day_count(DayCount::Act365F)
@@ -178,18 +176,24 @@ fn test_statements_rate_bindings_curve() {
             OperationSpec::RateBinding {
                 binding: RateBindingSpec {
                     node_id: "InterestRate".into(),
-                    curve_id: "USD_SOFR".into(),
-                    tenor: "1Y".to_string(),
+                    source: finstack_quant_scenarios::RateSource::Discount {
+                        curve_id: "USD_SOFR".into(),
+                    },
+                    start: time::macros::date!(2025 - 01 - 01),
+                    end: time::macros::date!(2026 - 01 - 01),
                     compounding: Compounding::Continuous,
-                    day_count: None,
+                    day_count: finstack_quant_core::dates::DayCount::Act365F,
+                    context: Default::default(),
                 },
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
@@ -251,7 +255,13 @@ fn test_time_roll_with_market_shocks() {
             OperationSpec::TimeRollForward {
                 period: "1M".into(),
                 apply_shocks: true,
-                roll_mode: TimeRollMode::BusinessDays,
+                roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
             OperationSpec::EquityPricePct {
                 ids: vec!["SPY".into()],
@@ -259,6 +269,7 @@ fn test_time_roll_with_market_shocks() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -274,7 +285,7 @@ fn test_time_roll_with_market_shocks() {
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 2);
 
-    // Date rolled. 2025-01-01 + 1M is Saturday 2025-02-01, so the BusinessDays
+    // Date rolled. 2025-01-01 + 1M is Saturday 2025-02-01, so the WeekendsOnlyModifiedFollowing
     // mode carries the target to Monday 2025-02-03 (33 days).
     let expected_date = time::macros::date!(2025 - 02 - 03);
     assert_eq!(ctx.as_of, expected_date);
@@ -320,6 +331,7 @@ fn test_multiple_parallel_curve_shocks_accumulate() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -361,6 +373,7 @@ fn test_three_scenario_composition() {
             pct: -5.0,
         }],
         priority: -10,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -373,6 +386,7 @@ fn test_three_scenario_composition() {
             pct: -10.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -385,10 +399,11 @@ fn test_three_scenario_composition() {
             pct: -15.0,
         }],
         priority: 10,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let composed = compose_scenarios(vec![s3, s1, s2]).expect("compose should succeed"); // Intentionally out of order
+    let composed = compose_scenarios("composed", vec![s3, s1, s2]).expect("compose should succeed"); // Intentionally out of order
 
     assert_eq!(composed.operations.len(), 3);
 
@@ -465,10 +480,12 @@ fn test_multiple_statement_operations() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),

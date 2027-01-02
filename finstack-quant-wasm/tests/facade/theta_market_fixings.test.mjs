@@ -53,7 +53,13 @@ test('OIS theta, opening and closing marks and the crossed fixing match the refe
   const spec = {
     id: 'theta-1d',
     operations: [
-      { kind: 'time_roll_forward', period: '1D', apply_shocks: false, roll_mode: 'calendar_days' },
+      {
+        kind: 'time_roll_forward',
+        period: '1D',
+        apply_shocks: false,
+        roll_mode: 'calendar_days',
+        policy: { fixings: 'project', volatility: 'preserve', carry: true, hazard_rolls: [] },
+      },
     ],
   };
   const rolled = scenarios.applyScenario(
@@ -82,7 +88,13 @@ test('rolled OIS pricing still requires the SOFR fixing', () => {
   const spec = {
     id: 'curves-only',
     operations: [
-      { kind: 'time_roll_forward', period: '1D', apply_shocks: false, roll_mode: 'calendar_days' },
+      {
+        kind: 'time_roll_forward',
+        period: '1D',
+        apply_shocks: false,
+        roll_mode: 'calendar_days',
+        policy: { fixings: 'project', volatility: 'preserve', carry: false, hazard_rolls: [] },
+      },
     ],
   };
   const rolled = scenarios.applyScenario(JSON.stringify(spec), MARKET, AS_OF);

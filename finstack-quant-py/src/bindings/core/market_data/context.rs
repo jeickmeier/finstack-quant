@@ -195,6 +195,19 @@ impl PyMarketContext {
         slf
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_equity_quote")]
+    fn insert_equity_quote<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        id: &str,
+        #[pyo3(from_py_with = real)] value: f64,
+        currency: &Bound<'_, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.inner
+            .insert_equity_quote(id, value, extract_currency(currency)?)
+            .map_err(core_to_py)?;
+        Ok(slf)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_price")]
     #[pyo3(signature = (id, value, currency=None))]
     fn insert_price<'py>(

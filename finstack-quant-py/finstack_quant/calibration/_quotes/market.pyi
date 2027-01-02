@@ -953,27 +953,27 @@ class PriceDatum:
     @property
     def value(self) -> float | Decimal:
         """
-        Spot value: float when unitless, lossless Decimal for a monetary price.
+        Float for a numeric observation or equity quote, exact Decimal for Money.
 
         This property does not raise.
 
         Returns
         -------
         float | Decimal
-            Spot value: float when unitless, lossless Decimal for a monetary price.
+            Float for a numeric observation or equity quote, exact Decimal for Money.
         """
 
     @property
     def currency(self) -> str | None:
         """
-        Currency code of a monetary price; None when unitless.
+        Currency code for a monetary price or equity quote, None when unitless.
 
         This property does not raise.
 
         Returns
         -------
         str | None
-            Currency code of a monetary price; None when unitless.
+            Currency code for a monetary price or equity quote, None when unitless.
         """
 
     def to_json(self) -> str:

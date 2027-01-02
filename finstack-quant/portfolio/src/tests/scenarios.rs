@@ -6,6 +6,7 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_scenarios::OperationSpec;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+use std::sync::Arc;
 use time::macros::date;
 
 /// Single-position USD portfolio used by the scenario-P&L tests.
@@ -60,6 +61,7 @@ fn test_apply_scenario_basic() {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -67,7 +69,7 @@ fn test_apply_scenario_basic() {
     config = config
         .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
-    let result = apply_scenario(&portfolio, &scenario, &market, &config, None);
+    let result = apply_scenario(&portfolio, &scenario, &market, &config, false);
     assert!(result.is_ok());
 
     let applied = result.expect("test should succeed");
@@ -90,6 +92,50 @@ fn test_apply_scenario_basic() {
 }
 
 #[test]
+fn scenario_json_batch_admits_only_after_base_and_earlier_stresses() {
+    let portfolio = single_position_portfolio();
+    let config = FinstackConfig::default();
+    let empty = MarketContext::new();
+    let invalid = r#"[{"id":"","operations":[]}]"#;
+    let run = |json: &str, market: &MarketContext| {
+        scenario_pnl_from_json(&portfolio, json, market, &config)
+    };
+    assert!(run("[]", &empty).expect("no valuation").is_empty());
+    let base = run(invalid, &empty).expect_err("base needs USD discount");
+    assert!(base.to_string().contains("USD"), "{base}");
+    let market = market_with_usd();
+    let invalid_id = run(invalid, &market).expect_err("cannot apply a blank scenario");
+    assert!(
+        invalid_id
+            .to_string()
+            .contains("Scenario ID cannot be empty")
+    );
+    let ordered = r#"[{"id":"first","operations":[{"kind":"curve_parallel_bp","curve_kind":"discount","curve_id":"MISSING","bp":50}]},{"id":"","operations":[]}]"#;
+    let first = run(ordered, &market).expect_err("first application must fail first");
+    assert!(first.to_string().contains("MISSING"), "{first}");
+    run(r#"[{"id":"one","id":"two","operations":[]}]"#, &market).expect_err("duplicate ID field");
+}
+
+#[test]
+fn scenario_batch_rejects_another_runs_report() {
+    let scenario = ScenarioSpec::from_json(
+        r#"{"id":"rates_up","operations":[{"kind":"curve_parallel_bp","curve_kind":"discount","curve_id":"USD","bp":50.0}]}"#,
+    ).expect("rates stress");
+    let batch = scenario_pnl(
+        &single_position_portfolio(),
+        &[scenario],
+        &market_with_usd(),
+        &FinstackConfig::default(),
+    )
+    .expect("produce batch");
+    assert_eq!(batch[0].report.scenario_id, "rates_up");
+    let mut doc = serde_json::to_value(&batch[0]).expect("batch wire");
+    doc["scenario_id"] = serde_json::json!("rates_down");
+    let err = serde_json::from_value::<ScenarioPnlBatchItem>(doc).expect_err("mixed identities");
+    assert!(err.to_string().contains("scenario_id disagrees"));
+}
+
+#[test]
 fn missing_curve_scenario_error_keeps_not_found_kind() {
     let portfolio = Portfolio::builder("TEST")
         .base_currency(Currency::USD)
@@ -107,6 +153,7 @@ fn missing_curve_scenario_error_keeps_not_found_kind() {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -115,7 +162,7 @@ fn missing_curve_scenario_error_keeps_not_found_kind() {
         &scenario,
         &market_with_usd(),
         &FinstackConfig::default(),
-        None,
+        false,
     )
     .err()
     .expect("a shock on a missing curve must fail");
@@ -347,6 +394,7 @@ fn attribute_scenario_pnl_restates_dated_record_at_opening_and_rolled_dates() ->
         name: None,
         description: None,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
         operations: vec![OperationSpec::CurveParallelBp {
             curve_kind: CurveKind::Discount,
@@ -381,6 +429,31 @@ fn attribute_scenario_pnl_restates_dated_record_at_opening_and_rolled_dates() ->
             .is_reconciled
     );
 
+    // The same fixed USD payoff at 5% discounts to 227.141305405694.
+    // All portfolio scenario entry points must ignore the later discharge.
+    let pv_only = crate::valuation::PortfolioValuationOptions {
+        strict_risk: true,
+        metrics: crate::valuation::RequestedMetrics::Only(Vec::new()),
+    };
+    let direct = apply_scenario_and_revalue(
+        &portfolio_a,
+        &shock_rates,
+        &market_a,
+        &config,
+        Some(&pv_only),
+    )?;
+    assert!((direct.valuation.total_base_currency.amount() - 227.141305405694).abs() < 1e-6);
+    let scenarios = std::slice::from_ref(&shock_rates);
+    let encoded = serde_json::to_string(scenarios).expect("serialize rates scenario");
+    for batch in [
+        scenario_pnl(&portfolio_a, scenarios, &market_a, &config)?,
+        scenario_pnl_from_json(&portfolio_a, &encoded, &market_a, &config)?,
+    ] {
+        assert!((batch[0].pnl.base_value.amount() - 227.1537518455).abs() < 1e-6);
+        assert!((batch[0].pnl.total.amount() - expected_rate_move).abs() < 1e-6);
+        assert!((batch[0].pnl.by_position["POS-VAR-A"].amount() - expected_rate_move).abs() < 1e-6);
+    }
+
     // Subcase B: closing restatement on a 1D time roll (2025-01-07 -> 2025-01-08)
     // landing on the final observation date when stored publication is 2025-01-07.
     let swap_b = build_variance_swap(
@@ -407,11 +480,18 @@ fn attribute_scenario_pnl_restates_dated_record_at_opening_and_rolled_dates() ->
         name: None,
         description: None,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
         operations: vec![OperationSpec::TimeRollForward {
             period: "1D".into(),
             apply_shocks: true,
             roll_mode: TimeRollMode::CalendarDays,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::ConstantTenor,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
     };
     let view_b = attribute_scenario_pnl(
@@ -421,8 +501,10 @@ fn attribute_scenario_pnl_restates_dated_record_at_opening_and_rolled_dates() ->
         &config,
         &AttributionMethod::Parallel,
     )?;
-    // Closed-form PV on 2025-01-08: 227.2035444257 * exp(-0.04*2/365) = 227.1537518455 USD.
-    let expected_rolled_pv = 227.153_751_845_5;
+    // The simulated January 8 observation stays at the opening 111.
+    // The second return is zero. Discounting the USD −4840.330054933227
+    // payment for two ACT/365F days at 4% gives the projected mark.
+    let expected_rolled_pv = -4_839.269_276_928_502;
     assert!(
         (view_b.revaluation.valuation.total_base_currency.amount() - expected_rolled_pv).abs()
             < 1e-6,
@@ -435,5 +517,343 @@ fn attribute_scenario_pnl_restates_dated_record_at_opening_and_rolled_dates() ->
             .reconciliation_check(1e-9)
             .is_reconciled
     );
+    let simulated = view_b.market_attribution.by_position["POS-VAR-B"]
+        .pv_t1
+        .expect("projected January 8 mark");
+    assert!((simulated.amount() - expected_rolled_pv).abs() < 1e-6);
+
+    // On the actual January 8 market the published close is 112.
+    // Retain the original historical PV and reconciliation controls.
+    // 227.2035444257 * exp(-0.04*2/365) = 227.1537518455 USD.
+    let historical = crate::attribution::attribute_portfolio_pnl(
+        &portfolio_b,
+        &market_b,
+        &market_a,
+        date!(2025 - 01 - 07),
+        date!(2025 - 01 - 08),
+        &config,
+        AttributionMethod::Parallel,
+    )?;
+    let recorded = historical.by_position["POS-VAR-B"]
+        .pv_t1
+        .expect("recorded January 8 mark");
+    assert!((recorded.amount() - 227.153_751_845_5).abs() < 1e-6);
+    assert!(historical.reconciliation_check(1e-9).is_reconciled);
+    Ok(())
+}
+
+#[test]
+fn elected_carry_sizes_both_marks_and_the_draw_once_per_holding() -> Result<()> {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_scenarios::{
+        CarryStatus, RollFixings, RollVolatility, TimeRollMode, TimeRollPolicy,
+    };
+
+    let as_of = date!(2024 - 01 - 02);
+    let mut deposit = Deposit::example()?;
+    deposit.start_date = date!(2024 - 01 - 04);
+    deposit.maturity = date!(2024 - 04 - 04);
+    let instrument: Arc<dyn Instrument> = Arc::new(deposit);
+    let long = Position::new(
+        "LONG",
+        "ENTITY",
+        "DEP-USD-6M",
+        Arc::clone(&instrument),
+        2.,
+        PositionUnit::Units,
+    )?;
+    let short = Position::new(
+        "SHORT",
+        "ENTITY",
+        "DEP-USD-6M",
+        instrument,
+        -50.,
+        PositionUnit::Percentage,
+    )?;
+    let portfolio = Portfolio::builder("DEPOSITS")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENTITY"))
+        .position(long)
+        .position(short)
+        .build()?;
+    let market = MarketContext::new().insert(
+        DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0., 1.), (1., 0.96)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()?,
+    )?;
+    let scenario = ScenarioSpec {
+        id: "WEEK".into(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::TimeRollForward {
+            period: "1W".into(),
+            apply_shocks: false,
+            roll_mode: TimeRollMode::CalendarDays,
+            policy: TimeRollPolicy {
+                fixings: RollFixings::Project,
+                volatility: RollVolatility::ConstantTenor,
+                carry: true,
+                hazard_rolls: vec![],
+            },
+        }],
+        priority: 0,
+        template_lineage: vec![],
+        resolution_mode: Default::default(),
+    };
+    let result = apply_scenario_and_revalue(
+        &portfolio,
+        &scenario,
+        &market,
+        &FinstackConfig::default(),
+        None,
+    )?;
+    let report = result.report.time_roll.expect("roll");
+    let rows = report.coverage.rows;
+    assert_eq!(report.coverage.status, CarryStatus::Complete);
+    assert_eq!(report.coverage.successful, 2);
+    assert_eq!(rows[0].position.as_ref().unwrap().position_id, "LONG");
+    assert_eq!(rows[1].position.as_ref().unwrap().position_id, "SHORT");
+    // 4.5% ACT/360 on USD 100k for 91 days pays 101137.50. Independently
+    // computed with Decimal D(n)=0.96^(n/365). Embedded marks:
+    // 101137.50 D(93) - 100000 D(2), then 101137.50 D(86).
+    // 1e-8 USD covers float discounting and cancellation of six-figure marks.
+    assert!((rows[0].opening.unwrap().amount() - 226.72831116778593).abs() < 1e-8);
+    assert!((rows[1].closing.unwrap().amount() + 50084.6945603049).abs() < 1e-8);
+    assert_eq!(
+        rows[0].cash[&Currency::USD],
+        Money::from((-200000_i64, Currency::USD))
+    );
+    assert_eq!(
+        rows[1].cash[&Currency::USD],
+        Money::from((50000_i64, Currency::USD))
+    );
+    assert!((rows[0].carry[&Currency::USD].amount() - 112.04993005183884).abs() < 1e-8);
+    assert!((rows[1].carry[&Currency::USD].amount() + 28.01248251295971).abs() < 1e-8);
+    assert!((report.total_carry[&Currency::USD].amount() - 84.03744753887913).abs() < 1e-8);
+    // Same independent discount law with 86 days remaining, signed units 2 and -0.5.
+    assert_eq!(result.valuation.as_of, date!(2024 - 01 - 09));
+    let long = result.valuation.get_position_value("LONG").expect("long");
+    let short = result.valuation.get_position_value("SHORT").expect("short");
+    assert!((long.value_native.amount() - 200338.77824121964).abs() < 1e-8);
+    assert!((short.value_native.amount() + 50084.6945603049).abs() < 1e-8);
+    assert!((result.valuation.total_base_currency.amount() - 150254.08368091471).abs() < 1e-8);
+    Ok(())
+}
+
+#[test]
+fn shared_scenario_position_sizing_keeps_the_first_integer_past_binary64_precision() -> Result<()> {
+    // PORTFOLIO-EXECUTION-001. USD 2^53+1 times one unit is exactly
+    // 9007199254740993, losing USD 1 if converted to binary64.
+    let position = single_position_portfolio();
+    let pv = Money::from_decimal_str("9007199254740993", Currency::USD)?;
+    assert_eq!(position.positions()[0].scale_value(pv)?, pv);
+    Ok(())
+}
+
+#[test]
+fn scenario_batch_preserves_a_true_nav_rounding_difference() -> Result<()> {
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+    let cash = Equity::new("LARGE", "LARGE", Currency::USD, "USD").with_quoted_spot(1e28);
+    let share = Equity::new("SMALL", "SMALL", Currency::USD, "USD").with_spot_id("SMALL");
+    let mut market = MarketContext::new();
+    market.insert_equity_quote("SMALL", 0.001, Currency::USD)?;
+    let book = Portfolio::builder("ROUNDING")
+        .base_currency(Currency::USD)
+        .as_of(date!(2025 - 01 - 02))
+        .entity(Entity::new("FUND"))
+        .position(Position::new(
+            "2",
+            "FUND",
+            "LARGE",
+            Arc::new(cash),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .position(Position::new(
+            "10",
+            "FUND",
+            "SMALL",
+            Arc::new(share),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+    let scenario = ScenarioSpec::from_json(
+        r#"{"id":"double","operations":[{"kind":"equity_price_pct","ids":["SMALL"],"pct":100.0}]}"#,
+    )
+    .expect("double the small holding");
+    let batch = scenario_pnl(&book, &[scenario], &market, &FinstackConfig::default())?;
+    let item = &batch[0];
+    // PORTFOLIO-EXECUTION-014 §5: a change from USD .001 to .002
+    // beside 10^28 USD cannot affect either checked Money NAV. The
+    // smaller holding and the arithmetic difference remain reportable.
+    let large = Money::from_decimal_str("10000000000000000000000000000", Currency::USD)?;
+    let milli = Money::from_decimal_str("0.001", Currency::USD)?;
+    let difference = Money::from_decimal_str("-0.001", Currency::USD)?;
+    assert_eq!(item.pnl.base_value, large);
+    assert_eq!(item.reconciliation.stressed_value, large);
+    assert_eq!(item.pnl.total, Money::zero(Currency::USD));
+    assert_eq!(item.pnl.by_position["10"], milli);
+    assert_eq!(item.pnl.by_position["2"], Money::zero(Currency::USD));
+    assert_eq!(item.reconciliation.holding_subtotal, milli);
+    assert_eq!(item.reconciliation.difference, difference);
+
+    let doc = serde_json::to_value(item).expect("serialize checked batch");
+    let restored: ScenarioPnlBatchItem =
+        serde_json::from_value(doc.clone()).expect("valid difference");
+    assert_eq!(restored.reconciliation.difference, difference);
+    assert_eq!(
+        restored
+            .pnl
+            .by_position
+            .keys()
+            .map(PositionId::as_str)
+            .collect::<Vec<_>>(),
+        ["2", "10"]
+    );
+    let mut bad = doc;
+    bad["reconciliation"]["difference"]["amount"] = serde_json::json!("0");
+    serde_json::from_value::<ScenarioPnlBatchItem>(bad).expect_err("difference is required");
+    Ok(())
+}
+
+#[test]
+fn scenario_batch_validates_signed_endpoints_before_historical_projection() -> Result<()> {
+    use finstack_quant_factor::risk::PositionRiskSource;
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+    let stock = Arc::new(Equity::new("XYZ", "XYZ", Currency::USD, "USD").with_spot_id("XYZ"));
+    let mut market = MarketContext::new();
+    market.insert_equity_quote("XYZ", 100.0, Currency::USD)?;
+    let book = Portfolio::builder("PAIRED")
+        .base_currency(Currency::USD)
+        .as_of(date!(2025 - 01 - 02))
+        .entity(Entity::new("FUND"))
+        .position(Position::new(
+            "10",
+            "FUND",
+            "XYZ",
+            Arc::<Equity>::clone(&stock),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .position(Position::new(
+            "2",
+            "FUND",
+            "XYZ",
+            stock,
+            -100.0,
+            PositionUnit::Percentage,
+        )?)
+        .build()?;
+    let scenario = ScenarioSpec::from_json(
+        r#"{"id":"up","operations":[{"kind":"equity_price_pct","ids":["XYZ"],"pct":25.0}]}"#,
+    )
+    .expect("quarter gain");
+    let batch = scenario_pnl(&book, &[scenario], &market, &FinstackConfig::default())?;
+    let item = &batch[0];
+    // A share moves from USD 100 to 125. Equal long and short positions
+    // have zero net exposure. Dollar P&L exists, a NAV return does not.
+    assert_eq!(
+        item.pnl.by_position["10"],
+        Money::from((25_i64, Currency::USD))
+    );
+    assert_eq!(
+        item.pnl.by_position["2"],
+        Money::from((-25_i64, Currency::USD))
+    );
+    assert_eq!(item.pnl.base_value, Money::zero(Currency::USD));
+    assert_eq!(item.pnl.total, Money::zero(Currency::USD));
+    assert!(item.pnl.total_return().is_err());
+    let doc = serde_json::to_value(item).expect("serialize signed holdings");
+    let restored: ScenarioPnlBatchItem =
+        serde_json::from_value(doc.clone()).expect("balanced book");
+    assert_eq!(
+        restored
+            .pnl
+            .by_position
+            .keys()
+            .map(PositionId::as_str)
+            .collect::<Vec<_>>(),
+        ["10", "2"]
+    );
+    let ids = [PositionId::new("2"), PositionId::new("10")];
+    let PositionRiskSource::Historical { pnls, .. } = historical_risk_source(&[restored], &ids)?
+    else {
+        panic!("expected historical P&L");
+    };
+    assert_eq!(pnls, [vec![-25.0], vec![25.0]]);
+    assert!(historical_risk_source(&batch, &[PositionId::new("2"), PositionId::new("2")]).is_err());
+
+    for (path, replacement) in [
+        ("/pnl/total/currency", "EUR"),
+        ("/pnl/base_value/currency", "EUR"),
+        ("/pnl/by_position/10/currency", "EUR"),
+        ("/pnl/total/amount", "1"),
+        ("/pnl/base_value/amount", "1"),
+        ("/pnl/by_position/2/amount", "25"),
+        ("/reconciliation/stressed_value/amount", "1"),
+        ("/reconciliation/holding_subtotal/amount", "1"),
+        ("/reconciliation/holdings/1/scale", "1"),
+        ("/reconciliation/holdings/1/position_id", "10"),
+        (
+            "/reconciliation/holdings/0/opening/unit_value/amount",
+            "101",
+        ),
+        (
+            "/reconciliation/holdings/0/stressed/value_native/amount",
+            "126",
+        ),
+        (
+            "/reconciliation/holdings/0/stressed/value_base/amount",
+            "126",
+        ),
+        ("/reconciliation/stressed_date", "2025-01-03"),
+    ] {
+        let mut bad = doc.clone();
+        *bad.pointer_mut(path).expect("live field") = serde_json::json!(replacement);
+        assert!(
+            serde_json::from_value::<ScenarioPnlBatchItem>(bad).is_err(),
+            "{path}"
+        );
+    }
+    // The same net headline cannot establish a shared opening book.
+    // Revalue the actual two holdings at another opening spot.
+    let mut other_market = MarketContext::new();
+    other_market.insert_equity_quote("XYZ", 120.0, Currency::USD)?;
+    let other_scenario = ScenarioSpec::from_json(
+        r#"{"id":"down","operations":[{"kind":"equity_price_pct","ids":["XYZ"],"pct":-25.0}]}"#,
+    )
+    .expect("quarter loss");
+    let other = scenario_pnl(
+        &book,
+        &[other_scenario],
+        &other_market,
+        &FinstackConfig::default(),
+    )?;
+    assert_eq!(
+        other[0].pnl.by_position["10"],
+        Money::from((-30_i64, Currency::USD))
+    );
+    assert_eq!(
+        other[0].pnl.by_position["2"],
+        Money::from((30_i64, Currency::USD))
+    );
+    assert!(historical_risk_source(&[item.clone(), other[0].clone()], &ids).is_err());
+
+    // Opposite edits still sum to the headline. The endpoint marks rule
+    // them out even when the request uses only one of the two positions.
+    let mut tampered = item.clone();
+    tampered.pnl.by_position["10"] = Money::from((24_i64, Currency::USD));
+    tampered.pnl.by_position["2"] = Money::from((-24_i64, Currency::USD));
+    assert!(historical_risk_source(&[tampered], &ids[..1]).is_err());
     Ok(())
 }

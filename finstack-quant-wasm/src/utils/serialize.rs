@@ -2,15 +2,25 @@
 
 use super::error::to_js_err;
 use finstack_quant_core::wire::{NonFiniteFields, non_finite_f64};
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsValue, prelude::wasm_bindgen};
+
+#[wasm_bindgen(module = "/src/utils/maps.mjs")]
+extern "C" {
+    #[wasm_bindgen(catch, js_name = plainMaps)]
+    fn plain_maps(value: JsValue) -> Result<JsValue, JsValue>;
+}
 
 /// Serialize a value to a `JsValue` using JSON-compatible conventions.
 ///
-/// Unlike `serde_wasm_bindgen::to_value`, which serializes Rust maps (and
-/// `serde_json::Value::Object`) as ES2015 `Map`s, this helper uses
-/// [`serde_wasm_bindgen::Serializer::json_compatible`] so maps become plain
-/// JS objects — matching the declared TypeScript shapes and the dict
-/// shapes returned by the Python bindings.
+/// The JSON-compatible serializer enforces safe integers and preserves
+/// native floating-point values. Collect maps as entries before creating
+/// plain objects with `Object.fromEntries`. Direct property assignment
+/// invokes the inherited `__proto__` setter and can silently drop predicates.
+///
+/// # Arguments
+///
+/// * `value` - Rust data with string map keys. Nested arrays and structs
+///   retain their shape. Each map key becomes an own data property.
 ///
 /// Key order: JavaScript enumerates map keys that are canonical array indices
 /// (decimal integer strings `"0"`..`"4294967294"`, e.g. position or entity ids
@@ -24,9 +34,11 @@ use wasm_bindgen::JsValue;
 ///
 /// Returns a structured `JsValue` error if serialization fails.
 pub fn to_js_value<T: serde::Serialize>(value: &T) -> Result<JsValue, JsValue> {
-    value
-        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-        .map_err(to_js_err)
+    let serializer =
+        serde_wasm_bindgen::Serializer::json_compatible().serialize_maps_as_objects(false);
+    let entries = value.serialize(&serializer).map_err(to_js_err)?;
+    plain_maps(entries)
+        .map_err(|error| to_js_err(String::from(js_sys::Error::from(error).message())))
 }
 
 /// Serialize a validated table while keeping nonfinite float64 results numeric.
@@ -199,14 +211,15 @@ pub(crate) fn encode_non_finite<T: NonFiniteFields>(
             _ => Ok(None),
         }
     }
-    fn shallow_copy(value: &JsValue) -> JsValue {
-        js_sys::Object::assign(&js_sys::Object::new(), &js_sys::Object::from(value.clone())).into()
+    fn shallow_copy(value: &JsValue) -> Result<JsValue, JsValue> {
+        let entries = js_sys::Object::entries(&js_sys::Object::from(value.clone()));
+        js_sys::Object::from_entries(&entries).map(JsValue::from)
     }
 
     if !object.is_object() || js_sys::Array::is_array(object) {
         return Ok(object.clone());
     }
-    let copy = shallow_copy(object);
+    let copy = shallow_copy(object)?;
     for &field in T::NON_FINITE_FIELDS {
         let key = JsValue::from_str(field);
         if let Some(text) = sentinel(&js_sys::Reflect::get(&copy, &key)?)? {
@@ -219,7 +232,7 @@ pub(crate) fn encode_non_finite<T: NonFiniteFields>(
         if !map.is_object() {
             continue;
         }
-        let map = shallow_copy(&map);
+        let map = shallow_copy(&map)?;
         for entry in js_sys::Object::keys(&js_sys::Object::from(map.clone())).iter() {
             if let Some(text) = sentinel(&js_sys::Reflect::get(&map, &entry)?)? {
                 js_sys::Reflect::set(&map, &entry, &text)?;

@@ -45,10 +45,7 @@ pub(super) fn apply(
         // Exact quote coordinates and complete coverage were validated
         // before this stage; every supplied bucket contributes once.
         let mut credit_acc = NeumaierAccumulator::new();
-        let mut shift_acc = NeumaierAccumulator::new();
         let mut credit_valid = true;
-        let mut shift_valid = true;
-        let mut shift_terms = 0usize;
         let mut curves_with_data = 0usize;
         for curve_id in credit_curve_ids {
             let Some(buckets) = keyrate_cs01.get(curve_id) else {
@@ -64,10 +61,6 @@ pub(super) fn apply(
                 if curve_acc.add(term).is_err() {
                     curve_valid = false;
                 }
-                if shift_acc.add(bucket.move_bp).is_err() {
-                    shift_valid = false;
-                }
-                shift_terms += 1;
             }
             curves_with_data += 1;
             let curve_pnl = if curve_valid {
@@ -109,18 +102,18 @@ pub(super) fn apply(
                 non_finite_detected,
             );
             credit_has_data = true;
-            if shift_terms > 0 {
-                let shift_total = if shift_valid {
-                    shift_acc.get_total().unwrap_or_else(|_| {
-                        *non_finite_detected = true;
-                        f64::NAN
-                    })
-                } else {
-                    *non_finite_detected = true;
-                    f64::NAN
-                };
-                credit_convexity_avg_shift_bp = Some(shift_total / shift_terms as f64);
-            }
+            credit_convexity_avg_shift_bp = super::shifts::convexity_move_bp(
+                credit_curve_ids
+                    .iter()
+                    .filter_map(|id| keyrate_cs01.get(id))
+                    .flatten()
+                    .map(|bucket| (bucket.sensitivity, bucket.move_bp)),
+                false,
+            )
+            .unwrap_or_else(|_| {
+                *non_finite_detected = true;
+                Some(f64::NAN)
+            });
             attribution.meta.notes.push(format!(
                 "Credit attribution computed using key-rate (per-tenor) BucketedCs01 across \
                      {} curve(s); non-parallel credit-curve moves are attributed per tenor",

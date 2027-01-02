@@ -1,8 +1,8 @@
 # SCENARIOS-005: Direct discount, forward and inflation rate shocks
 
 - Decision status: **Accepted 2026-11-15 — complete direct discount, projection and CPI parameter shock package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent factor, contractual forward, off-pillar composition and anchored CPI calculations verified.** Production execution, restoration and host qualification remain pending.
+- Implementation status: **Direct factor and CPI delivery implemented on original source clocks.** See [implementation evidence](#implementation-evidence).
+- Validation status: **Scoped controls and independent review completed.** Conditioned discount factors, stacked projection moves, dated accrual and anchored CPI changes passed. Independent references use the original source clock.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -77,6 +77,44 @@
   a two-year pillar of `104.04`. A `+100 bp` annual parameter
   move gives `106.09` with the same source anchor.
 
+## Implementation evidence
+
+[Curve dispatch](../../../../finstack-quant/scenarios/src/adapters/curves.rs)
+selects discount, projection and CPI owners by kind and ID. An unrelated
+discount ID fails validation. Discount and projection nodes use the same
+triangular continuous-zero transform as core. The complete grid comes from
+[the original factor interpolator](../../../../finstack-quant/core/src/market_data/term_structures/common/factor.rs),
+including pre-reference coordinates. Previously applied shapes survive the
+next action. [CPI delivery](../../../../finstack-quant/core/src/market_data/term_structures/inflation.rs)
+validates distinct positive original pillars and applies its checked annual
+growth kernel to the selected levels before one metadata-preserving rebuild.
+
+[Action evidence](../../../../finstack-quant/scenarios/src/report/curves.rs)
+retains the original and resulting owners, including clocks, factor transforms,
+index metadata and available construction history. Snapshot admission checks
+the action against the preceding curve using the direct production adapter,
+the consecutive versions and the published market.
+
+[Independent controls](../../../../finstack-quant/scenarios/tests/shocks/curve_invariants_test.rs)
+use 50-digit decimal arithmetic outside test execution. Log-linear factors
+0.97 and 0.85 at years one and three receive +25 bp in parallel, then −10
+and +10 bp respectively. At year two the resulting projection factor is
+`sqrt(0.97 × 0.85) exp(−0.005) = 0.90349105580862784`.
+The 30/360 US source of January 29 conditioned on January 30 sees January 31
+one synthetic day ahead on its original clock. A direct 100 bp change gives
+`sqrt(0.99) exp(−0.01 / 360) = 0.99495979895056538`.
+The two-year CPI level 104.04 on an anchor of 100 moves to 106.09 under
++100 bp annual growth. The one-year level remains 102.
+
+The contract-accrual test uses 70-digit decimal arithmetic on
+`(1.01 exp(.01 x) − 1)/.25`. The accepted worksheet at `x=.30` yields
+0.052138198193643185. The dated 2025-01-01 to 2025-04-01 interval instead
+has an ACT/365F projection length of 90/365 and an ACT/360 contractual
+accrual of .25, giving 0.04997393541490956. Direct
+[CPI batch tests](../../../../finstack-quant/core/tests/market_data/bumps.rs)
+check both upward and downward annual parameter shocks and fail on a
+duplicate, pinned anchor, nonpositive growth or unrepresentable change.
+
 ## Observed choice and rationale at the audit revision
 
 Observed choice: rate scenarios operate on model curve quantities. Discount shifts change continuously compounded zero rates; forward shifts change projected rates; inflation shifts change the curve's implied inflation representation. These are distinct from shifting market calibration quotes and re-solving a full rates calibration.
@@ -109,5 +147,6 @@ own quoted-inflation recalibration.
 
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

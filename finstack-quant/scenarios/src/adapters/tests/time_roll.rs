@@ -1,10 +1,35 @@
 use super::*;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_valuations::pricer::{Family, PricingError};
 
-fn roll(ctx: &mut ExecutionContext, period: &str, mode: TimeRollMode) -> Result<RollForwardReport> {
+fn roll(
+    ctx: &mut ExecutionContext,
+    period: &str,
+    mode: TimeRollMode,
+    carry: bool,
+) -> Result<RollForwardReport> {
     let provider =
         finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
     let options = finstack_quant_valuations::instruments::PricingOptions::default();
-    apply_time_roll_forward(ctx, period, mode, &[], &provider, &options, None)
+    let policy = crate::TimeRollPolicy {
+        fixings: crate::RollFixings::Project,
+        volatility: crate::RollVolatility::Preserve,
+        carry,
+        hazard_rolls: vec![],
+    };
+    apply_time_roll_forward(
+        ctx,
+        RollInputs {
+            period,
+            mode,
+            policy: &policy,
+            provider: &provider,
+            pricing_options: &options,
+            closing_options: &PricingOptions::default,
+            positions: None,
+            extra_fixing_instrument: None,
+        },
+    )
 }
 use crate::TimeRollMode;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor};
@@ -61,7 +86,7 @@ fn fixing_projection_failure_leaves_market_and_date_unchanged() {
         calendar: None,
         as_of: origin,
     };
-    let error = roll(&mut ctx, "1M", TimeRollMode::CalendarDays)
+    let error = roll(&mut ctx, "1M", TimeRollMode::CalendarDays, true)
         .expect_err("fixing projection must fail before committing the roll");
     assert!(
         matches!(
@@ -82,11 +107,11 @@ fn fixing_projection_failure_leaves_market_and_date_unchanged() {
 }
 
 #[test]
-fn cashflow_failure_excludes_instrument_from_carry() {
+fn native_carry_keeps_the_two_fx_legs_while_converted_cash_requires_a_dated_quote() {
     use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
     use finstack_quant_valuations::instruments::fx::fx_swap::FxSwap;
-    // The two marks have dated EUR/USD quotes. Period cash also needs a
-    // fixing on January 5, the near settlement, deliberately absent here.
+    // Both marks have dated EUR/USD quotes. Only conversion needs a
+    // January 5 settlement quote. SCENARIOS-014, native FX control.
     let start = date!(2024 - 01 - 02);
     let end = date!(2024 - 01 - 09);
     let fx = FxMatrix::new(std::sync::Arc::new(SimpleFxProvider::new()), None);
@@ -114,26 +139,49 @@ fn cashflow_failure_excludes_instrument_from_carry() {
     }
     let instruments: Vec<Box<dyn Instrument>> = vec![Box::new(FxSwap::example().expect("FX swap"))];
     let rolled = market.condition(end).expect("condition");
-    let provider =
-        finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
     let pricing_options = PricingOptions::default();
     let markets = RollMarkets {
+        policy: &crate::TimeRollPolicy {
+            fixings: crate::RollFixings::Preserve,
+            volatility: crate::RollVolatility::Preserve,
+            carry: true,
+            hazard_rolls: vec![],
+        },
+        extra_fixing_instrument: None,
         opening: &market,
-        projected: &market,
+        positions: None,
         rolled: &rolled,
-        hazard_rolls: &[],
-        provider: &provider,
+        closing_options: &PricingOptions::default,
         pricing_options: &pricing_options,
-        capped_cache: Mutex::new(FxHashMap::default()),
     };
-    let (instrument_carry, total_carry, failed_instruments) =
+    let (instrument_carry, total_carry, failed_instruments, coverage) =
         calculate_instrument_pnl(&instruments, &markets, start, end);
-    assert!(instrument_carry.is_empty());
-    assert!(total_carry.is_empty());
-    assert_eq!(failed_instruments.len(), 1);
-    assert_eq!(failed_instruments[0].0, "FXSWAP-EURUSD-6M");
-    let reason = &failed_instruments[0].1;
-    assert!(reason.starts_with("period cash failed:"), "{reason}");
+    assert!(failed_instruments.is_empty(), "{failed_instruments:?}");
+    assert_eq!(coverage.status, crate::CarryStatus::Complete);
+    assert_eq!(instrument_carry.len(), 2);
+    assert_eq!(coverage.rows[0].instrument_id, "FXSWAP-EURUSD-6M");
+    assert_eq!(
+        coverage.rows[0].cash[&Currency::USD],
+        Money::from((-1_100_000_i64, Currency::USD))
+    );
+    assert_eq!(
+        total_carry[&Currency::EUR],
+        Money::from((1_000_000_i64, Currency::EUR))
+    );
+    // Decimal D(n)=0.96^(n/365). Opening USD 40000 D(3) - 20000 D(185),
+    // closing -20000 D(178). 1e-8 USD covers cancellation of million-dollar legs.
+    assert!((coverage.rows[0].opening.unwrap().amount() - 20396.14168499281).abs() < 1e-8);
+    assert!((coverage.rows[0].closing.unwrap().amount() + 19605.78275335777).abs() < 1e-8);
+    assert!((total_carry[&Currency::USD].amount() + 1_140_001.924_438_350_6).abs() < 1e-8);
+    let reason = finstack_quant_valuations::metrics::collect_period_cash(
+        instruments[0].as_ref(),
+        &market,
+        start,
+        end,
+        Currency::USD,
+    )
+    .expect_err("missing Jan 5 conversion")
+    .to_string();
     assert!(reason.contains("EUR") && reason.contains("USD"), "{reason}");
 }
 
@@ -147,7 +195,7 @@ fn roll_forward_report_keeps_only_live_fields() {
         model: None,
         calendar: None,
     };
-    let report = roll(&mut ctx, "1M", TimeRollMode::CalendarDays).expect("calendar month");
+    let report = roll(&mut ctx, "1M", TimeRollMode::CalendarDays, false).expect("calendar month");
     assert_eq!(report.old_date, date!(2025 - 01 - 01));
     assert_eq!(report.new_date, date!(2025 - 02 - 01));
     assert!(report.instrument_carry.is_empty());
@@ -159,8 +207,9 @@ fn roll_forward_report_keeps_only_live_fields() {
             .as_object()
             .unwrap()
             .len(),
-        6
+        8
     );
+    assert!(report.hazard_replays.is_empty());
     assert_eq!(report.days, 31);
 }
 
@@ -223,7 +272,8 @@ fn apply_time_roll_forward_carry_uses_rolled_market_theta() {
         as_of: base_date,
     };
 
-    let report = roll(&mut ctx, "1M", TimeRollMode::CalendarDays).expect("time roll succeeds");
+    let report =
+        roll(&mut ctx, "1M", TimeRollMode::CalendarDays, true).expect("time roll succeeds");
     assert_eq!(ctx.as_of, new_date);
     assert_eq!(report.days, 31);
 
@@ -253,7 +303,7 @@ fn roll_dates(base_date: Date, period: &str, mode: TimeRollMode) -> (Date, i64) 
         calendar: None,
         as_of: base_date,
     };
-    let report = roll(&mut ctx, period, mode).expect("time roll succeeds");
+    let report = roll(&mut ctx, period, mode, false).expect("time roll succeeds");
     (report.new_date, report.days)
 }
 
@@ -261,7 +311,10 @@ fn roll_dates(base_date: Date, period: &str, mode: TimeRollMode) -> (Date, i64) 
 fn time_roll_rejects_out_of_range_dates_without_mutating_context() {
     use finstack_quant_core::market_data::context::MarketContextState;
 
-    for mode in [TimeRollMode::CalendarDays, TimeRollMode::BusinessDays] {
+    for mode in [
+        TimeRollMode::CalendarDays,
+        TimeRollMode::WeekendsOnlyModifiedFollowing,
+    ] {
         let mut market = MarketContext::new();
         let before = serde_json::to_value(
             MarketContextState::try_from(&market).expect("coherent market snapshot"),
@@ -275,7 +328,8 @@ fn time_roll_rejects_out_of_range_dates_without_mutating_context() {
             as_of: Date::MAX,
         };
 
-        let error = roll(&mut ctx, "1D", mode).expect_err("out-of-range roll returns an error");
+        let error =
+            roll(&mut ctx, "1D", mode, false).expect_err("out-of-range roll returns an error");
         assert!(matches!(error, crate::error::Error::Core(_)), "{error}");
         assert_eq!(ctx.as_of, Date::MAX);
         assert_eq!(
@@ -288,12 +342,10 @@ fn time_roll_rejects_out_of_range_dates_without_mutating_context() {
     }
 }
 
-/// `BusinessDays` must not silently degrade into `CalendarDays`.
+/// `WeekendsOnlyModifiedFollowing` must not silently degrade into `CalendarDays`.
 ///
-/// `Tenor::add_to_date` discards the business-day convention when no
-/// calendar is supplied, which previously made the two modes bit-identical
-/// and landed horizons on weekends. The weekends-only fallback keeps them
-/// distinct whenever the unadjusted target is not a business day.
+/// The explicit weekends-only election adjusts a weekend endpoint even when
+/// no separate execution calendar was supplied.
 #[test]
 fn business_days_mode_differs_from_calendar_days_on_weekend_targets() {
     // Wed 2025-01-01 + 1M = Sat 2025-02-01.
@@ -308,7 +360,8 @@ fn business_days_mode_differs_from_calendar_days_on_weekend_targets() {
     assert_eq!(cal_days, 31);
     assert!(cal_date.is_weekend(), "test premise: target is a weekend");
 
-    let (bus_date, bus_days) = roll_dates(base_date, "1M", TimeRollMode::BusinessDays);
+    let (bus_date, bus_days) =
+        roll_dates(base_date, "1M", TimeRollMode::WeekendsOnlyModifiedFollowing);
     assert_eq!(
         bus_date,
         date!(2025 - 02 - 03),
@@ -318,7 +371,7 @@ fn business_days_mode_differs_from_calendar_days_on_weekend_targets() {
 
     assert_ne!(
         cal_date, bus_date,
-        "BusinessDays must not be an alias for CalendarDays"
+        "WeekendsOnlyModifiedFollowing must not be an alias for CalendarDays"
     );
 }
 
@@ -326,13 +379,21 @@ fn business_days_mode_differs_from_calendar_days_on_weekend_targets() {
 #[test]
 fn business_days_mode_honours_modified_following_month_end() {
     // Fri 2025-04-25 + 1W = Fri 2025-05-02 (a business day, unchanged).
-    let (plain, _) = roll_dates(date!(2025 - 04 - 25), "1W", TimeRollMode::BusinessDays);
+    let (plain, _) = roll_dates(
+        date!(2025 - 04 - 25),
+        "1W",
+        TimeRollMode::WeekendsOnlyModifiedFollowing,
+    );
     assert_eq!(plain, date!(2025 - 05 - 02));
 
     // Mon 2025-03-31 + 2M = Sat 2025-05-31, the last day of May. Plain
     // Following would cross into June, so ModifiedFollowing must step back
     // to Friday 2025-05-30.
-    let (month_end, days) = roll_dates(date!(2025 - 03 - 31), "2M", TimeRollMode::BusinessDays);
+    let (month_end, days) = roll_dates(
+        date!(2025 - 03 - 31),
+        "2M",
+        TimeRollMode::WeekendsOnlyModifiedFollowing,
+    );
     assert_eq!(
         month_end,
         date!(2025 - 05 - 30),
@@ -348,7 +409,7 @@ fn business_and_calendar_modes_agree_on_business_day_targets() {
     // Wed 2025-01-15 + 3M = Tue 2025-04-15, already a business day.
     let base_date = date!(2025 - 01 - 15);
     let calendar = roll_dates(base_date, "3M", TimeRollMode::CalendarDays);
-    let business = roll_dates(base_date, "3M", TimeRollMode::BusinessDays);
+    let business = roll_dates(base_date, "3M", TimeRollMode::WeekendsOnlyModifiedFollowing);
     assert_eq!(calendar, business);
     assert_eq!(calendar.0, date!(2025 - 04 - 15));
 }
@@ -388,7 +449,8 @@ fn apply_time_roll_forward_realizes_discount_forwards() {
         as_of: base_date,
     };
 
-    let report = roll(&mut ctx, "1M", TimeRollMode::CalendarDays).expect("time roll succeeds");
+    let report =
+        roll(&mut ctx, "1M", TimeRollMode::CalendarDays, false).expect("time roll succeeds");
 
     let rolled_curve = market.get_discount("USD-OIS").expect("rolled curve");
     assert_eq!(report.new_date, date!(2025 - 02 - 01));
@@ -463,7 +525,7 @@ impl Instrument for UnregisteredBondWrapper {
 }
 
 #[test]
-fn custom_unregistered_instrument_computes_carry() {
+fn unregistered_instrument_fails_at_opening_without_base_value_fallback() {
     let base_date = date!(2025 - 01 - 01);
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
@@ -501,7 +563,6 @@ fn custom_unregistered_instrument_computes_carry() {
         Err(PricingError::UnknownPricer { .. })
     ));
 
-    let expected_carry = 0.18053327502791205;
     let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(wrapper)];
     let mut ctx = ExecutionContext {
         market: &mut market,
@@ -510,21 +571,28 @@ fn custom_unregistered_instrument_computes_carry() {
         calendar: None,
         as_of: base_date,
     };
-    let report = roll(&mut ctx, "1M", TimeRollMode::CalendarDays).expect("time roll succeeds");
-    assert!(
-        report.failed_instruments.is_empty(),
-        "unexpected failures: {:?}",
-        report.failed_instruments
+    let report =
+        roll(&mut ctx, "1M", TimeRollMode::CalendarDays, true).expect("time roll succeeds");
+    // SCENARIOS-014 requires strict canonical pricing. The same registered
+    // BOND1 mark remains protected above by its 1e-10 USD row and total controls.
+    assert_eq!(report.coverage.status, crate::CarryStatus::Incomplete);
+    assert_eq!(report.coverage.requested, 1);
+    assert_eq!(report.coverage.successful, 0);
+    assert_eq!(report.coverage.failed, 1);
+    assert_eq!(
+        report.coverage.rows[0].failure,
+        Some(crate::CarryStage::OpeningPrice)
     );
-    assert_eq!(report.instrument_carry.len(), 1);
-    assert_eq!(report.instrument_carry[0].0, "BOND1");
-    assert!((report.instrument_carry[0].1.amount() - expected_carry).abs() < 1e-10);
-    let total_usd = report
-        .total_carry
-        .get(&Currency::USD)
-        .expect("USD carry")
-        .amount();
-    assert!((total_usd - expected_carry).abs() < 1e-10);
+    assert_eq!(report.coverage.rows[0].slot, 0);
+    assert_eq!(report.failed_instruments[0].0, "BOND1");
+    assert!(
+        report.failed_instruments[0]
+            .1
+            .starts_with("t0 valuation failed:")
+    );
+    assert!(report.instrument_carry.is_empty());
+    assert!(report.total_carry.is_empty());
+    assert_eq!(ctx.as_of, date!(2025 - 02 - 01));
 }
 
 fn forward_starting_bond() -> (Date, MarketContext, Bond) {
@@ -571,7 +639,7 @@ fn missing_projection_curve_preserves_not_found_error() {
         calendar: None,
         as_of: origin,
     };
-    let error = roll(&mut ctx, "6M", TimeRollMode::CalendarDays)
+    let error = roll(&mut ctx, "6M", TimeRollMode::CalendarDays, true)
         .expect_err("missing projection curve must fail");
     assert!(
         matches!(
@@ -616,7 +684,7 @@ fn scenario_rejects_an_unpublished_actual_at_a_crossing_key_without_mutation() {
         calendar: None,
         as_of: origin,
     };
-    let error = roll(&mut ctx, "1M", TimeRollMode::CalendarDays)
+    let error = roll(&mut ctx, "1M", TimeRollMode::CalendarDays, true)
         .expect_err("a selected actual dataset cannot be revised");
     assert!(
         error.to_string().contains("unpublished exact observation"),
@@ -624,4 +692,197 @@ fn scenario_rejects_an_unpublished_actual_at_a_crossing_key_without_mutation() {
     );
     assert_eq!(ctx.as_of, origin);
     assert_eq!(serde_json::to_value(&*ctx.market).unwrap(), before);
+}
+
+#[test]
+fn structural_carry_fixture_is_not_a_valid_application_snapshot() {
+    // The historical RollForwardReport roundtrip fixture in
+    // tests/scenarios/report_serialization.rs deliberately tests wire transport
+    // alone. Its USD 500 row, USD 1250 total and failed loan cannot be admitted.
+    let scenario = crate::ScenarioSpec {
+        id: "ROLL".into(),
+        operations: vec![crate::OperationSpec::TimeRollForward {
+            period: "1M".into(),
+            apply_shocks: false,
+            roll_mode: TimeRollMode::CalendarDays,
+            policy: crate::TimeRollPolicy {
+                fixings: crate::RollFixings::Preserve,
+                volatility: crate::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: Vec::new(),
+            },
+        }],
+        ..Default::default()
+    };
+    let origin = date!(2025 - 01 - 01);
+    let mut result = crate::apply_scenario(
+        &scenario,
+        MarketContext::new(),
+        origin,
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("valid skipped measurement");
+    let roll = result.report.time_roll.as_mut().expect("roll");
+    roll.instrument_carry
+        .push(("BOND_A".into(), Money::from((500_i64, Currency::USD))));
+    roll.total_carry
+        .insert(Currency::USD, Money::from((1250_i64, Currency::USD)));
+    roll.failed_instruments
+        .push(("LOAN_B".into(), "missing carry inputs".into()));
+    // Retain a matching warning so the carry-specific reconciliation is reached.
+    result
+        .report
+        .warnings
+        .push(crate::Warning::TimeRollInstrumentFailed {
+            instrument_id: "LOAN_B".into(),
+            reason: "missing carry inputs".into(),
+        });
+    let error = crate::ApplicationResult::admit(
+        &scenario,
+        origin,
+        result.market,
+        None,
+        None,
+        result.report,
+        None,
+    )
+    .err()
+    .expect("invalid coverage must not be published");
+    assert!(
+        error
+            .to_string()
+            .contains("inconsistent scenario carry evidence"),
+        "{error}"
+    );
+}
+
+#[test]
+fn time_roll_rejects_recomputed_snapshot_with_altered_adjustment_or_credit_evidence() {
+    use finstack_quant_calibration::api::{engine, schema::CalibrationEnvelope};
+    let envelope: CalibrationEnvelope = serde_json::from_str(include_str!(
+        "../../../../calibration/examples/market_bootstrap/03_single_name_hazard.json"
+    ))
+    .unwrap();
+    let calibrated = engine::calibrate(&envelope).unwrap();
+    let source = MarketContext::try_from(calibrated.result.final_market).unwrap();
+    let origin = date!(2026 - 05 - 08);
+    let scenario = crate::ScenarioSpec {
+        id: "REQUOTE".into(),
+        operations: vec![crate::OperationSpec::time_roll_forward(
+            "2Y",
+            false,
+            TimeRollMode::CalendarDays,
+            TimeRollPolicy {
+                fixings: RollFixings::Preserve,
+                volatility: crate::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![HazardRoll {
+                    hazard_id: "ISSUER-A-CDS".into(),
+                    discount_curve_id: "USD-OIS".into(),
+                    end_date: date!(2036 - 06 - 30),
+                    max_abs_error: 1e-8,
+                    max_days: 4500,
+                }],
+            },
+        )],
+        ..Default::default()
+    };
+    let result = crate::apply_scenario(&scenario, source, origin, None, None, None, None).unwrap();
+    let invalid_market = result
+        .market
+        .clone()
+        .with_fixing_cutoff(date!(2028 - 05 - 08));
+    let error = crate::ApplicationResult::admit(
+        &scenario,
+        origin,
+        invalid_market,
+        None,
+        None,
+        result.report.clone(),
+        None,
+    )
+    .err()
+    .expect("preserve cannot advance publication knowledge");
+    assert!(
+        error
+            .to_string()
+            .contains("inconsistent scenario fixing cutoff"),
+        "{error}"
+    );
+    let mutations: [fn(&mut RollForwardReport); 5] = [
+        |roll| {
+            roll.new_date = date!(2028 - 05 - 09);
+            roll.days = 732;
+        },
+        |roll| roll.calendar_id = Some("nyse".into()),
+        |roll| roll.hazard_replays[0].live_count = 5,
+        |roll| roll.hazard_replays[0].expired_indices = vec![1],
+        |roll| roll.hazard_replays[0].worst_date = date!(2036 - 07 - 01),
+    ];
+    for alter in mutations {
+        let mut report = result.report.clone();
+        alter(report.time_roll.as_mut().unwrap());
+        let error = crate::ApplicationResult::admit(
+            &scenario,
+            origin,
+            result.market.clone(),
+            None,
+            None,
+            report,
+            None,
+        )
+        .err()
+        .expect("a fresh digest cannot authorize inconsistent roll evidence");
+        let message = error.to_string();
+        assert!(
+            message.contains("inconsistent scenario roll evidence")
+                || message.contains("inconsistent hazard replay lineage"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn identity_and_skipped_rolls_do_not_price_an_uncovered_deposit() {
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+    let origin = date!(2024 - 01 - 02);
+    for (date, carry, status) in [
+        ("2024-01-02", true, crate::CarryStatus::Identity),
+        ("2024-01-09", false, crate::CarryStatus::Skipped),
+    ] {
+        let scenario = crate::ScenarioSpec {
+            id: "NO-MEASUREMENT".into(),
+            operations: vec![crate::OperationSpec::TimeRollForward {
+                period: date.into(),
+                apply_shocks: false,
+                roll_mode: TimeRollMode::ExactDate,
+                policy: crate::TimeRollPolicy {
+                    fixings: crate::RollFixings::Preserve,
+                    volatility: crate::RollVolatility::Preserve,
+                    carry,
+                    hazard_rolls: Vec::new(),
+                },
+            }],
+            ..Default::default()
+        };
+        let result = crate::apply_scenario(
+            &scenario,
+            MarketContext::new(),
+            origin,
+            None,
+            Some(vec![Box::new(Deposit::example().expect("deposit"))]),
+            None,
+            None,
+        )
+        .expect("no discount curve needed without measurement");
+        let roll = result.report.time_roll.expect("roll");
+        assert_eq!(roll.coverage.status, status);
+        assert_eq!(roll.coverage.requested, 0);
+        assert!(roll.coverage.rows.is_empty());
+        assert!(roll.total_carry.is_empty());
+        assert!(roll.failed_instruments.is_empty());
+    }
 }

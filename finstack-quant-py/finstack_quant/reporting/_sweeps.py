@@ -445,7 +445,19 @@ class HorizonSweep(_Sweep[float, "HorizonResult"]):
     >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     >>> def shocked(bp):
     ...     op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, bp)
-    ...     return compute_horizon_return(bond, market, day, ScenarioSpec(f"up-{bp}", [op]))
+    ...     return compute_horizon_return(
+    ...         bond,
+    ...         market,
+    ...         day,
+    ...         ScenarioSpec(f"up-{bp}", [op]),
+    ...         {
+    ...             "method": "parallel",
+    ...             "execution_policy": "parallel",
+    ...             "full_cross_attribution": False,
+    ...             "residual_abs": 1,
+    ...             "residual_fraction": 0.001,
+    ...         },
+    ...     )
     >>> ax = reporting.HorizonSweep({bp: shocked(bp) for bp in (0, 25, 50)}).plot(
     ...     xlabel="Rates (bp)", ax=Figure().subplots()
     ... )

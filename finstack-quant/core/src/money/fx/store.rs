@@ -50,6 +50,7 @@ impl QuoteStore {
         map: &RwLock<FxHashMap<K, f64>>,
         present: &AtomicBool,
         batch: impl IntoIterator<Item = (K, f64)>,
+        retired: impl IntoIterator<Item = K>,
     ) -> crate::Result<()> {
         self.check_health()?;
         let _writer = self.writer.lock().map_err(|_| poisoned())?;
@@ -59,13 +60,23 @@ impl QuoteStore {
             ));
         }
         let mut quotes = map.write().map_err(|_| poisoned())?;
+        // Retire materialized inverse quotes and install explicit quotes
+        // under the same write lock and revision. Batch entries win when
+        // the caller supplies both orientations together.
+        for key in retired {
+            quotes.remove(&key);
+        }
         quotes.extend(batch);
         present.store(!quotes.is_empty(), Ordering::Release);
         self.revision.fetch_add(1, Ordering::AcqRel);
         Ok(())
     }
 
-    pub(super) fn set_quotes(&self, quotes: &[(Currency, Currency, f64)]) -> crate::Result<()> {
+    pub(super) fn set_quotes(
+        &self,
+        quotes: &[(Currency, Currency, f64)],
+        retired: impl IntoIterator<Item = CurrencyPair>,
+    ) -> crate::Result<()> {
         let mut batch = FxHashMap::default();
         for &(from, to, rate) in quotes {
             validate_stored_quote(from, to, rate)?;
@@ -84,12 +95,22 @@ impl QuoteStore {
                 )));
             }
         }
-        self.publish(&self.quotes, &self.has_quotes, batch)
+        self.publish(&self.quotes, &self.has_quotes, batch, retired)
     }
 
-    pub(super) fn pin(&self, key: FxQuery, rate: f64) -> crate::Result<()> {
+    pub(super) fn pin(
+        &self,
+        key: FxQuery,
+        rate: f64,
+        retired: Option<FxQuery>,
+    ) -> crate::Result<()> {
         validate_stored_quote(key.from, key.to, rate)?;
-        self.publish(&self.pinned_quotes, &self.has_pinned, [(key, rate)])
+        self.publish(
+            &self.pinned_quotes,
+            &self.has_pinned,
+            [(key, rate)],
+            retired,
+        )
     }
 
     pub(super) fn set_pinned(
@@ -98,7 +119,7 @@ impl QuoteStore {
         duplicate_prefix: &str,
     ) -> crate::Result<()> {
         let batch = validate_pinned_batch(quotes, duplicate_prefix)?;
-        self.publish(&self.pinned_quotes, &self.has_pinned, batch)
+        self.publish(&self.pinned_quotes, &self.has_pinned, batch, [])
     }
 
     pub(super) fn global_only(
@@ -206,7 +227,7 @@ mod tests {
         assert!(store.global_only().is_err());
         assert!(
             store
-                .set_quotes(&[(Currency::USD, Currency::EUR, 1.0)])
+                .set_quotes(&[(Currency::USD, Currency::EUR, 1.0)], [])
                 .is_err()
         );
     }

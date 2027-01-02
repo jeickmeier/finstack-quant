@@ -44,6 +44,7 @@ fn test_curve_parallel_shock() {
                 bp,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         };
 
@@ -96,6 +97,7 @@ fn test_equity_price_shock() {
             pct: -10.0, // -10%
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -134,6 +136,7 @@ fn test_scenario_composition() {
             bp: 25.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -148,12 +151,13 @@ fn test_scenario_composition() {
             bp: 30.0,
         }],
         priority: 1,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
     // Compose scenarios
 
-    let composed = compose_scenarios(vec![s1, s2]).expect("compose should succeed");
+    let composed = compose_scenarios("base+overlay", vec![s1, s2]).expect("compose should succeed");
 
     assert_eq!(composed.operations.len(), 2);
     assert_eq!(composed.id, "base+overlay");
@@ -187,6 +191,7 @@ fn test_vol_surface_parallel_shock() {
             pct: 15.0, // +15% vol increase
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -223,6 +228,7 @@ fn test_base_correlation_parallel_shock() {
     let mut market = MarketContext::new()
         .insert(basecorr)
         .expect("insert market curve");
+    crate::common::bind_cdx(&mut market);
 
     let scenario = ScenarioSpec {
         id: "basecorr_parallel".into(),
@@ -233,6 +239,7 @@ fn test_base_correlation_parallel_shock() {
             points: 0.10, // +10 correlation points
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 

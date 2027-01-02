@@ -156,7 +156,7 @@ RUNTIME_RESULT_EXCEPTIONS = (
     ),
     *_classification(
         "scenarios",
-        "src/report/envelope.rs",
+        "src/report/envelope/snapshot.rs",
         ("ApplicationResult",),
         "runtime-result",
         "Owns live market state and trait-object instruments, including custom instruments "

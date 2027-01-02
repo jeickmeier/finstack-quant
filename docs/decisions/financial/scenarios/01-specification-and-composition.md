@@ -1,8 +1,8 @@
 # SCENARIOS-001: Specification validation and ordered composition
 
 - Decision status: **Accepted 2026-11-15 — complete specification validation, ordered composition and roll-admission package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent ordering, percentage compounding and ID collision checks completed.** Production execution, restoration and host qualification remain pending.
+- Implementation status: **Implemented.** Explicit identity, coordinate mode, ingress validation and ordered composition are implemented.
+- Validation status: **Scoped controls and independent review completed.** Explicit composition IDs, stable order, nested duplicate rejection and mandatory coordinate modes passed Rust and host admission checks. The historical c1 control remains intact.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -68,6 +68,36 @@
    an optional inventory. [Roll record 013](13-market-time-roll.md)
    owns resolved date rules and roll mechanics.
 
+## Implementation evidence, 2027-01-01
+
+The caller supplies the composed ID, including for an empty reference case.
+Joining source labels remains a display operation. The pairs `[a+b, c]` and
+`[a, b+c]` used to collide under the Python addition operator. The approved
+contract retires that operator and the implicit interpolation election.
+A single interpolated node can move every pillar. Absence therefore cannot
+stand for an authored interpolation request.
+
+[Composition](../../../../finstack-quant/scenarios/src/spec/scenario.rs)
+checks every input, orders whole blocks stably and rechecks the assembled
+specification including adjusted template offsets.
+[Admission](../../../../finstack-quant/scenarios/src/spec/validation.rs)
+separates structural inspection from checked publication. Strict JSON ingestion
+checks nested duplicate keys before constructing maps. Generic restoration
+also checks scenario semantics. [Specification controls](../../../../finstack-quant/scenarios/src/spec/tests.rs)
+exercise ambiguous component labels, named empty composition, node-mode
+omission and multiple invalid operations. The selected-target ruling also
+applies to templates and zero changes. Every active target must bind.
+
+Standalone `OperationSpec::from_json` admits a single operation through the
+strict core JSON reader and the same Rust validation. `OperationSpec::to_json`
+validates before encoding a numeric shock. This prevents a nonfinite shift
+from being published as JSON null. Python JSON and pickle publication and
+the WASM operation reader use those checks. A typed constructor can still
+build a pending operation for inspection. [Host admission tests](../../../../finstack-quant-py/tests/test_scenario_admission.py)
+cover nonfinite scalar and node shifts and distinguish an integer 1 bp
+detachment from Boolean selectors. [Shared error fixtures](../../../../finstack-quant-py/tests/test_scenarios_wasm_parity.py)
+retain explicit validation and check both JSON directions.
+
 ## Independent calculation checks
 
 - Starting at `100`, the ordered `+10%` and `−10%` operations give
@@ -106,5 +136,6 @@ Owning source: [spec/mod.rs](../../../../finstack-quant/scenarios/src/spec/mod.r
 
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

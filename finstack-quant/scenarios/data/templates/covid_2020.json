@@ -1,6 +1,7 @@
 {
   "schema": "finstack_quant.scenario_template/1",
   "metadata": {
+    "classification": "stylized_event_inspired",
     "id": "covid_2020",
     "name": "COVID 2020 Market Shock",
     "description": "Pandemic-driven market dislocation in March 2020. Emergency rate cuts, sharp credit widening, an equity crash, volatility spike, and broad USD strength. Market-data identifiers in this template (e.g. USD-SOFR, USD-IG, SPX_VOL) are modern placeholders, not historical instruments; to match your market data, build the template (or one of its components) and bind each placeholder to your market's identifier with ScenarioSpec.retarget before applying it. Credit spread shocks reprice on the USD-SOFR discount placeholder, so bind it as well.",
@@ -114,12 +115,14 @@
       "operations": [
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "EUR",
           "quote": "USD",
           "pct": -5.0
         },
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "BRL",
           "quote": "USD",
           "pct": -15.0
@@ -129,7 +132,6 @@
     }
   ],
   "composite": {
-    "description": "Pandemic panic - emergency easing, spread widening, equity crash, vol spike",
-    "priority": 0
+    "description": "Pandemic panic - emergency easing, spread widening, equity crash, vol spike"
   }
 }

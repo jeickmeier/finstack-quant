@@ -190,6 +190,7 @@ fn hierarchy_curve_parallel_bp_resolves_to_individual_bumps() {
             discount_curve_id: None,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::default(),
     };
 
@@ -286,6 +287,7 @@ fn cumulative_mode_stacks_shocks_down_tree() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::Cumulative,
     };
 
@@ -419,6 +421,7 @@ fn most_specific_wins_keeps_only_deepest_shock() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
@@ -504,6 +507,7 @@ fn engine_works_with_resolution_mode_field() {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::default(),
     };
 
@@ -633,6 +637,7 @@ fn scenario_with_resolution_mode_json_round_trip() {
             discount_curve_id: None,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::Cumulative,
     };
 
@@ -665,6 +670,7 @@ fn compose_preserves_resolution_mode_when_inputs_agree() {
         description: None,
         operations: vec![],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::Cumulative,
     };
     let s2 = ScenarioSpec {
@@ -673,10 +679,11 @@ fn compose_preserves_resolution_mode_when_inputs_agree() {
         description: None,
         operations: vec![],
         priority: 1,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let composed = compose_scenarios(vec![s1, s2]).expect("compose should succeed");
+    let composed = compose_scenarios("composed", vec![s1, s2]).expect("compose should succeed");
     assert_eq!(composed.resolution_mode, ResolutionMode::Cumulative);
 }
 
@@ -690,6 +697,7 @@ fn compose_rejects_mixed_resolution_modes() {
         description: None,
         operations: vec![],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
     let cumulative = ScenarioSpec {
@@ -698,10 +706,11 @@ fn compose_rejects_mixed_resolution_modes() {
         description: None,
         operations: vec![],
         priority: 1,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let err = compose_scenarios(vec![most_specific, cumulative])
+    let err = compose_scenarios("composed", vec![most_specific, cumulative])
         .expect_err("compose with mixed resolution modes must fail");
     assert!(err.to_string().contains("resolution_mode"), "{err}");
 }
@@ -763,6 +772,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
@@ -777,6 +787,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
             bp: 100.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
@@ -885,6 +896,7 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
@@ -903,6 +915,7 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
@@ -1090,7 +1103,13 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
             OperationSpec::TimeRollForward {
                 period: "1M".into(),
                 apply_shocks: true,
-                roll_mode: TimeRollMode::BusinessDays,
+                roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
             OperationSpec::HierarchyCurveParallelBp {
                 curve_kind: CurveKind::Discount,
@@ -1128,6 +1147,8 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
         (ctx.market.get_discount("USD-OIS").unwrap().df(5.0).unwrap() - orig_df).abs() < 1e-12,
         "failed scenario must restore base market"
     );
+    // The opening 5Y knot is the explicit contractual factor 0.85.
+    assert!((ctx.market.get_discount("USD-OIS").unwrap().df(5.0).unwrap() - 0.85).abs() < 1e-12);
 
     // UnitlessScalar declaration against a MarketScalar::Price entry must also fail cleanly.
     let wrong_scalar_subkind = ScenarioSpec {
@@ -1203,10 +1224,12 @@ fn most_specific_wins_ties_at_equal_depth_stack() {
             bp: 25.0,
             discount_curve_id: None,
         }],
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::MostSpecificWins,
         ..Default::default()
     };
-    let composed = compose_scenarios(vec![rates_usd("a"), rates_usd("b")]).expect("compose");
+    let composed =
+        compose_scenarios("composed", vec![rates_usd("a"), rates_usd("b")]).expect("compose");
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: None,
@@ -1224,4 +1247,524 @@ fn most_specific_wins_ties_at_equal_depth_stack() {
         .zero_rate(1.0, Compounding::Continuous)
         .unwrap();
     assert!((zero - 0.04582199452025517).abs() < 1e-12, "{zero}");
+}
+
+#[test]
+fn hierarchy_evidence_preserves_suppression_direct_slots_and_equal_depth_ties() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::hierarchy::{
+        HierarchyTarget, ResolutionMode, TagFilter, TagPredicate,
+    };
+    use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
+    use time::macros::date;
+
+    let base = date!(2025 - 01 - 15);
+    let hierarchy = HierarchyJson::default()
+        .add_node("Rates")
+        .tag("desk", "USD")
+        .add_node("Rates/2")
+        .tag("desk", "USD")
+        .targets([
+            MarketDataTarget::DiscountCurve("A".into()),
+            MarketDataTarget::VolSurface("A".into()),
+        ])
+        .add_node("Rates/1")
+        .targets([MarketDataTarget::DiscountCurve("B".into())])
+        .build()
+        .unwrap();
+    let broad = HierarchyTarget::new(vec!["Rates".into()], None).unwrap();
+    let tagged = HierarchyTarget::new(
+        vec!["Rates".into()],
+        Some(TagFilter {
+            predicates: vec![TagPredicate::Equals {
+                key: "desk".into(),
+                value: "USD".into(),
+            }],
+        }),
+    )
+    .unwrap();
+    let narrow = HierarchyTarget::new(vec!["Rates".into(), "2".into()], None).unwrap();
+    let shift = |target, bp| OperationSpec::HierarchyCurveParallelBp {
+        curve_kind: CurveKind::Discount,
+        target,
+        bp,
+        discount_curve_id: None,
+    };
+    // A starts at 4%. The direct +25 and two tied +25 shifts survive
+    // alongside the filtered -25. Only Cumulative retains the broad +50.
+    // B receives +50 and -25. Offline exp(-r) at 4.5%, 5%, 4.25%.
+    // Absolute 1e-14 covers several binary64 factor products at unit scale.
+    for (resolution_mode, broad_a, expanded, factor_a) in [
+        (
+            ResolutionMode::MostSpecificWins,
+            false,
+            6,
+            "0.9559974818330999".parse::<f64>().unwrap(),
+        ),
+        (ResolutionMode::Cumulative, true, 7, 0.951229424500714),
+    ] {
+        let mut market = MarketContext::new()
+            .insert(DiscountCurve::flat("A", base, 0.04, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert(DiscountCurve::flat("B", base, 0.04, DayCount::Act365F).unwrap())
+            .unwrap();
+        market.set_hierarchy(hierarchy.clone());
+        let spec = ScenarioSpec {
+            id: "overlap".into(),
+            operations: vec![
+                shift(broad.clone(), 50.0),
+                OperationSpec::CurveParallelBp {
+                    curve_kind: CurveKind::Discount,
+                    curve_id: "A".into(),
+                    bp: 25.0,
+                    discount_curve_id: None,
+                },
+                shift(tagged.clone(), -25.0),
+                shift(narrow.clone(), 25.0),
+                shift(narrow.clone(), 25.0),
+            ],
+            resolution_mode,
+            ..Default::default()
+        };
+        let mut ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of: base,
+        };
+        let report = ScenarioEngine::default().apply(&spec, &mut ctx).unwrap();
+        assert_eq!(report.user_operations, 5);
+        assert_eq!(report.expanded_operations, expanded);
+        assert_eq!(report.hierarchy_selections.len(), 6);
+        let slots: Vec<_> = report
+            .actions
+            .iter()
+            .map(|row| row.operation_index)
+            .collect();
+        match resolution_mode {
+            ResolutionMode::MostSpecificWins => assert_eq!(slots, [0, 1, 2, 2, 3, 4]),
+            ResolutionMode::Cumulative => assert_eq!(slots, [0, 0, 1, 2, 2, 3, 4]),
+        }
+        for (row, (index, selector, id, path, depth, retained)) in
+            report.hierarchy_selections.iter().zip([
+                (0, &broad, "A", vec!["Rates"], 1, broad_a),
+                (0, &broad, "B", vec!["Rates"], 1, true),
+                (2, &tagged, "A", vec!["Rates", "2"], 2, true),
+                (2, &tagged, "B", vec!["Rates"], 1, true),
+                (3, &narrow, "A", vec!["Rates", "2"], 2, true),
+                (4, &narrow, "A", vec!["Rates", "2"], 2, true),
+            ])
+        {
+            assert_eq!(row.operation_index, index);
+            assert_eq!(&row.selector, selector);
+            assert_eq!(row.target, MarketDataTarget::DiscountCurve(id.into()));
+            assert_eq!(row.matched_path, path);
+            assert_eq!(row.matched_depth, depth);
+            assert_eq!(row.retained, retained);
+        }
+        assert!((market.get_discount("A").unwrap().df(1.0).unwrap() - factor_a).abs() < 1e-14);
+        assert!(
+            (market.get_discount("B").unwrap().df(1.0).unwrap() - 0.958390465520947).abs() < 1e-14
+        );
+        let mut encoded = serde_json::to_value(&report).unwrap();
+        // Preserve index, depth, retention and raw ID B. A forward-curve
+        // substitution is invisible to checks of row counts or ID text.
+        let mut wrong_kind = encoded.clone();
+        wrong_kind["hierarchy_selections"][1]["target"]["kind"] =
+            serde_json::json!("forward_curve");
+        let error =
+            serde_json::from_value::<finstack_quant_scenarios::ApplicationReport>(wrong_kind)
+                .expect_err("standalone reports must retain the exact typed source");
+        assert!(error.to_string().contains("delivered source"));
+        encoded["hierarchy_selections"][0]["matched_depth"] = serde_json::json!(2);
+        let error = serde_json::from_value::<finstack_quant_scenarios::ApplicationReport>(encoded)
+            .expect_err("restored evidence must not assign artificial specificity");
+        assert!(error.to_string().contains("matched path and depth"));
+    }
+}
+
+#[test]
+fn hierarchy_native_hazard_suppresses_unavailable_cds_replay_before_live_binding() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
+    use time::macros::date;
+
+    let base = date!(2025 - 01 - 15);
+    let hazard = HazardCurve::builder("A-HZD")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.4)
+        .knots([(1.0, 0.02), (5.0, 0.03)])
+        .build()
+        .unwrap();
+    let mut market = MarketContext::new().insert(hazard).unwrap();
+    market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Credit/A")
+            .targets([MarketDataTarget::HazardCurve("A-HZD".into())])
+            .build()
+            .unwrap(),
+    );
+    let spec = ScenarioSpec {
+        id: "native-only".into(),
+        operations: vec![
+            OperationSpec::HierarchyCurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                target: HierarchyTarget::new(vec!["Credit".into()], None).unwrap(),
+                discount_curve_id: Some("ABSENT".into()),
+                bp: 100.0,
+            },
+            OperationSpec::HierarchyCurveParallelBp {
+                curve_kind: CurveKind::HazardIntensity,
+                target: HierarchyTarget::new(vec!["Credit".into(), "A".into()], None).unwrap(),
+                discount_curve_id: None,
+                bp: 10.0,
+            },
+        ],
+        ..Default::default()
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: base,
+    };
+    let report = ScenarioEngine::default().apply(&spec, &mut ctx).unwrap();
+    assert_eq!(report.expanded_operations, 1);
+    assert_eq!(report.hierarchy_selections.len(), 2);
+    assert!(!report.hierarchy_selections[0].retained);
+    assert!(report.hierarchy_selections[1].retained);
+    // +10 bp adds 0.001 to both annual intensities regardless of recovery.
+    // Absolute tolerance allows binary64 conversion and addition at 3% scale.
+    let delivered = market.get_hazard("A-HZD").unwrap();
+    assert!((delivered.hazard_rate(1.0).unwrap() - 0.021).abs() < 1e-16);
+    assert!((delivered.hazard_rate(5.0).unwrap() - 0.031).abs() < 1e-16);
+
+    // Suppression defers live lookup only. The CDS selector must still
+    // name its discount dependency before precedence is evaluated.
+    let mut malformed = spec;
+    malformed.operations[0] = OperationSpec::HierarchyCurveParallelBp {
+        curve_kind: CurveKind::ParCDS,
+        target: HierarchyTarget::new(vec!["Credit".into()], None).unwrap(),
+        discount_curve_id: None,
+        bp: 100.0,
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: base,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&malformed, &mut ctx)
+        .expect_err("suppressed operations must pass structural validation");
+    assert!(error.to_string().contains("discount_curve_id"), "{error}");
+    let unchanged = ctx.market.get_hazard("A-HZD").unwrap();
+    assert!((unchanged.hazard_rate(1.0).unwrap() - 0.021).abs() < 1e-16);
+    assert!((unchanged.hazard_rate(5.0).unwrap() - 0.031).abs() < 1e-16);
+}
+
+#[test]
+fn hierarchy_zero_shock_checks_placement_and_mixed_composition() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, ResolutionMode};
+    use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
+    use time::macros::date;
+
+    let spec = ScenarioSpec {
+        id: "zero".into(),
+        operations: vec![OperationSpec::HierarchyCurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            target: HierarchyTarget::new(vec!["Missing".into()], None).unwrap(),
+            discount_curve_id: None,
+            bp: 0.0,
+        }],
+        ..Default::default()
+    };
+    let mut market = MarketContext::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: date!(2025 - 01 - 15),
+    };
+    let engine = ScenarioEngine::default();
+    let absent = engine
+        .apply(&spec, &mut ctx)
+        .expect_err("no opening hierarchy");
+    assert!(
+        absent.to_string().contains("no hierarchy attached"),
+        "{absent}"
+    );
+    ctx.market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Rates")
+            .targets([MarketDataTarget::DiscountCurve("A".into())])
+            .build()
+            .unwrap(),
+    );
+    let missing = engine.apply(&spec, &mut ctx).expect_err("no matching path");
+    assert!(
+        missing
+            .to_string()
+            .contains("path 'Missing' does not exist"),
+        "{missing}"
+    );
+    let cumulative = ScenarioSpec {
+        id: "zero-cumulative".into(),
+        resolution_mode: ResolutionMode::Cumulative,
+        ..spec.clone()
+    };
+    let conflict = compose_scenarios("mixed", vec![spec, cumulative])
+        .expect_err("a zero request still has an authored mode");
+    assert!(
+        conflict.to_string().contains("resolution_mode"),
+        "{conflict}"
+    );
+}
+
+#[test]
+fn hierarchy_equity_preserves_qualified_numeric_basis_and_rejects_unpriced_zero_after_a_change() {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_scenarios::{ExecutionContext, ScenarioEngine};
+    use time::macros::date;
+
+    let mut market = MarketContext::new()
+        .insert_price(
+            "A",
+            MarketScalar::equity_quote(100.0, Currency::USD).unwrap(),
+        )
+        .insert_price("BETA", MarketScalar::unitless(1.0).unwrap());
+    market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Stocks")
+            .targets([MarketDataTarget::PriceScalar("A".into())])
+            .add_node("Statistics")
+            .targets([MarketDataTarget::UnitlessScalar("BETA".into())])
+            .build()
+            .unwrap(),
+    );
+    let spec = ScenarioSpec {
+        id: "qualified".into(),
+        operations: vec![OperationSpec::HierarchyEquityPricePct {
+            target: HierarchyTarget::new(vec!["Stocks".into()], None).unwrap(),
+            pct: -25.0,
+        }],
+        ..Default::default()
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: date!(2025 - 01 - 15),
+    };
+    let engine = ScenarioEngine::default();
+    let report = engine.apply(&spec, &mut ctx).unwrap();
+    assert_eq!(report.hierarchy_selections.len(), 1);
+    assert_eq!(
+        report.hierarchy_selections[0].target,
+        MarketDataTarget::PriceScalar("A".into())
+    );
+    let spot = ctx.market.get_price("A").unwrap();
+    // 100 USD/share times the exact binary fraction 3/4.
+    assert_eq!(spot.get_equity_quote(), Some(75.0));
+    assert_eq!(spot.get_unitless(), None);
+    assert_eq!(spot.get_price_currency(), Some(Currency::USD));
+    let mut invalid = spec;
+    invalid
+        .operations
+        .push(OperationSpec::HierarchyEquityPricePct {
+            target: HierarchyTarget::new(vec!["Statistics".into()], None).unwrap(),
+            pct: 0.0,
+        });
+    let error = engine
+        .apply(&invalid, &mut ctx)
+        .expect_err("generic statistics cannot be equity prices");
+    assert!(error.to_string().contains("BETA"), "{error}");
+    assert_eq!(
+        ctx.market.get_price("A").unwrap().get_equity_quote(),
+        Some(75.0)
+    );
+    assert_eq!(
+        ctx.market.get_price("BETA").unwrap().get_unitless(),
+        Some(1.0)
+    );
+}
+
+#[test]
+fn hierarchy_uses_the_opening_tree_and_the_conditioned_curve_at_execution() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::{CurveState, MarketContext};
+    use finstack_quant_scenarios::{
+        ExecutionContext, RollFixings, RollVolatility, ScenarioEngine, TimeRollMode, TimeRollPolicy,
+    };
+    use time::macros::date;
+
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../data/hierarchy_overlap.json")).unwrap();
+    let base = date!(2025 - 01 - 15);
+    let mut market = MarketContext::new()
+        .insert(DiscountCurve::flat("A", base, 0.04, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(DiscountCurve::flat("B", base, 0.04, DayCount::Act365F).unwrap())
+        .unwrap();
+    market.set_hierarchy(serde_json::from_value(fixture["hierarchy"].clone()).unwrap());
+    let mut spec = ScenarioSpec::from_json(&fixture["scenario"].to_string()).unwrap();
+    spec.operations.push(OperationSpec::TimeRollForward {
+        period: "2025-02-15".into(),
+        apply_shocks: true,
+        roll_mode: TimeRollMode::ExactDate,
+        policy: TimeRollPolicy {
+            fixings: RollFixings::Preserve,
+            volatility: RollVolatility::Preserve,
+            carry: false,
+            hazard_rolls: vec![],
+        },
+    });
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: base,
+    };
+    let report = ScenarioEngine::default().apply(&spec, &mut ctx).unwrap();
+    assert_eq!(ctx.as_of, date!(2025 - 02 - 15));
+    assert_eq!(
+        serde_json::to_value(ctx.market.hierarchy()).unwrap(),
+        fixture["hierarchy"]
+    );
+    assert_eq!(
+        serde_json::to_value(&report.hierarchy_selections).unwrap(),
+        fixture["selections"]
+    );
+    let slots: Vec<_> = report
+        .actions
+        .iter()
+        .map(|row| row.operation_index)
+        .collect();
+    assert_eq!(slots, [5, 0, 1, 2, 2, 3, 4]);
+    let CurveState::Discount(rolled) = &report.actions[1].curve.as_ref().unwrap().before else {
+        panic!("expected the first retained hierarchy action on a discount source");
+    };
+    assert_eq!(rolled.id().as_str(), "B");
+    assert_eq!(rolled.base_date(), date!(2025 - 02 - 15));
+    assert_eq!(rolled.source_base_date(), base);
+    // The original sources are flat with log-linear interpolation and extension.
+    // Conditioning cancels the elapsed 31 days. The one-year references and
+    // absolute tolerance from hierarchy_overlap.json still apply.
+    let factor_a = "0.9559974818330999".parse::<f64>().unwrap();
+    assert!((ctx.market.get_discount("A").unwrap().df(1.0).unwrap() - factor_a).abs() < 1e-14);
+    assert!(
+        (ctx.market.get_discount("B").unwrap().df(1.0).unwrap() - 0.958390465520947).abs() < 1e-14
+    );
+}
+
+#[test]
+fn hierarchy_selector_schema_and_rust_admission_agree_on_segments_and_predicates() {
+    use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
+    use serde_json::json;
+
+    let schema = serde_json::to_value(schemars::schema_for!(HierarchyTarget)).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for invalid in [
+        json!({"path":[]}),
+        json!({"path":["   "]}),
+        json!({"path":["Rates/USD"]}),
+        json!({"path":["Rates"],"tag_filter":{"predicates":[{"exists":{"key":" "}}]}}),
+        json!({"path":["Rates"],"tag_filter":{"predicates":[{"equals":{"key":"a","value":"","extra":true}}]}}),
+    ] {
+        assert!(!validator.is_valid(&invalid), "{invalid}");
+        assert!(HierarchyTarget::from_json(&invalid.to_string()).is_err());
+    }
+    let valid = json!({"path":[" Rates ", "2"],"tag_filter":{"predicates":[{"equals":{"key":"a","value":""}}]}});
+    assert!(validator.is_valid(&valid));
+    let target = HierarchyTarget::from_json(&valid.to_string()).unwrap();
+    assert_eq!(target.path, vec![" Rates ", "2"]);
+    assert!(HierarchyTarget::from_json(r#"{"path":["Rates"],"path":["Credit"]}"#).is_err());
+    let invalid = HierarchyTarget {
+        path: vec!["Rates/USD".into()],
+        tag_filter: None,
+    };
+    assert!(invalid.to_json().is_err());
+}
+
+#[test]
+fn first_direct_failure_precedes_later_hierarchy_binding() {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::{
+        context::MarketContext, hierarchy::HierarchyTarget, scalars::MarketScalar,
+    };
+    use finstack_quant_scenarios::{CurveKind, Error, ExecutionContext, ScenarioEngine};
+    use time::macros::date;
+
+    let mut market = MarketContext::new().insert_price(
+        "SPX",
+        MarketScalar::price(Money::new(100.0, Currency::USD).expect("USD")),
+    );
+    market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Credit")
+            .targets([MarketDataTarget::HazardCurve("LATER".into())])
+            .build()
+            .expect("membership"),
+    );
+    let spec = ScenarioSpec {
+        id: "error-order".into(),
+        operations: vec![
+            OperationSpec::EquityPricePct {
+                ids: vec!["SPX".into()],
+                pct: -10.0,
+            },
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "FIRST".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                bp: 10.0,
+            },
+            OperationSpec::HierarchyCurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                target: HierarchyTarget::new(vec!["Credit".into()], None).expect("selector"),
+                discount_curve_id: Some("USD-OIS".into()),
+                bp: 10.0,
+            },
+        ],
+        ..Default::default()
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: date!(2025 - 01 - 15),
+    };
+    // Binding LATER ahead of calculating FIRST masks the authored failure.
+    let error = ScenarioEngine::default()
+        .apply(&spec, &mut ctx)
+        .expect_err("missing hazard");
+    assert!(
+        matches!(error, Error::MarketDataNotFound { ref id } if id == "FIRST"),
+        "{error}"
+    );
+    assert_eq!(
+        market
+            .get_price("SPX")
+            .expect("SPX")
+            .get_price()
+            .expect("USD")
+            .amount(),
+        100.0
+    );
 }

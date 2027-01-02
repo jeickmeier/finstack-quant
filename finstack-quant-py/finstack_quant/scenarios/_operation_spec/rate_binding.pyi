@@ -1,74 +1,89 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/scenarios/operation_spec/rate_binding.rs``."""
+"""Bind a resolved curve interval to a scalar forecast assumption.
+
+>>> from finstack_quant.scenarios import RateBindingSpec
+>>> from finstack_quant.core.dates import DayCount
+>>> source = {"kind": "discount", "curve_id": "USD-OIS"}
+>>> RateBindingSpec("r", source, "2025-01-01", "2026-01-01", "simple", DayCount.ACT_360).validate()
+"""
 
 from __future__ import annotations
 
-from finstack_quant.core.dates import DayCount
+from datetime import date
+from finstack_quant._wire.scenarios import RateSource
+from finstack_quant.core.dates import DayCount, DayCountContext
 from finstack_quant.core.math import Compounding
 
 class RateBindingSpec:
-    """
-    Configuration linking a statement rate node to a market curve.
+    """Assign one annual decimal curve rate to every stored forecast input.
 
     Examples
     --------
+    >>> from finstack_quant.core.dates import DayCount
     >>> from finstack_quant.core.math import Compounding
     >>> from finstack_quant.scenarios import RateBindingSpec
-    >>> spec = RateBindingSpec("node_1", "USD-OIS", "5Y", Compounding.continuous())
-    >>> (spec.curve_id, spec.tenor, str(spec.compounding))
-    ('USD-OIS', '5Y', 'continuous')
-    >>> spec == RateBindingSpec("node_1", "USD-OIS", "5Y", "continuous")
+    >>> source = {"kind": "discount", "curve_id": "USD-OIS"}
+    >>> spec = RateBindingSpec("r", source, "2025-01-01", "2030-01-01", Compounding.continuous(), DayCount.ACT_365F)
+    >>> (spec.source["curve_id"], spec.end.year, str(spec.compounding))
+    ('USD-OIS', 2030, 'continuous')
+    >>> spec == RateBindingSpec("r", source, "2025-01-01", "2030-01-01", "continuous", DayCount.ACT_365F)
     True
     """
 
     def __init__(
         self,
         node_id: str,
-        curve_id: str,
-        tenor: str,
-        compounding: Compounding | str | None = None,
-        day_count: DayCount | None = None,
+        source: RateSource,
+        start: date | str,
+        end: date | str,
+        compounding: Compounding | str,
+        day_count: DayCount,
+        context: DayCountContext | None = None,
     ) -> None:
-        """
-        Create a rate binding specification.
+        """Specify the dated interval and basis for a scalar forecast quote.
 
         Parameters
         ----------
         node_id : str
-            Dimensionless scalar rate node identifier. Applying a binding to a
-            monetary node records a rate-binding failure without changing values.
-        curve_id : str
-            Market curve identifier (e.g. ``"USD-OIS"``).
-        tenor : str
-            Tenor string (e.g. ``"5Y"``); parsed eagerly by :meth:`validate`.
-        compounding : Compounding | str, optional
-            Output compounding convention, typed or as its wire label
-            (``"continuous"``, ``"periodic(1)"``, ...). Defaults to continuous.
-            The extracted rate stays a decimal annualized rate.
-        day_count : DayCount, optional
-            Output quote day-count convention; ``None`` uses the curve default.
-            Maturity dates and curve-implied accumulation factors are preserved.
+            Exact scalar node identifier with at least one stored nonactual value.
+        source : RateSource
+            Discount or projection mapping with a curve_id and, for projection,
+            the contractual index_id. The curve clock governs endpoint factors.
+        start : date or str
+            Resolved start date or ISO date string with no adjustment.
+        end : date or str
+            Resolved end date or ISO date string strictly after start.
+        compounding : Compounding or str
+            Annual quote basis, such as "simple", "continuous" or "periodic(2)".
+        day_count : DayCount
+            Output accrual convention preserving the source accumulation.
+        context : DayCountContext, optional
+            Calendar, coupon or termination context when required. Defaults to empty.
 
         Raises
         ------
         ValueError
-            If ``compounding`` is not an accepted label.
+            If the typed source, date or compounding label cannot be parsed.
+        TypeError
+            If the date or convention has an unsupported Python type.
         """
         ...
 
     def validate(self) -> None:
-        """
-        Validate identifiers and eagerly parse the tenor.
+        """Check identifiers, dates and quote accrual without a market.
 
         Raises
         ------
         ValueError
-            If ``node_id`` or ``curve_id`` is blank, or ``tenor`` is not a
-            valid tenor string.
+            If a field is invalid or accrual is nonpositive.
+        KeyError
+            If a named output calendar is unknown.
 
         Examples
         --------
+        >>> from finstack_quant.core.dates import DayCount
         >>> from finstack_quant.scenarios import RateBindingSpec
-        >>> RateBindingSpec("node_1", "USD-OIS", "5Y").validate() is None
+        >>> source = {"kind": "discount", "curve_id": "USD-OIS"}
+        >>> RateBindingSpec("r", source, "2025-01-01", "2026-01-01", "simple", DayCount.ACT_360).validate() is None
         True
         """
         ...
@@ -111,67 +126,92 @@ class RateBindingSpec:
         ...
 
     @property
-    def curve_id(self) -> str:
-        """
-        Market curve identifier.
+    def source(self) -> RateSource:
+        """Read the elected evaluator role.
 
         Returns
         -------
-        str
-            Curve ID string (e.g. ``"USD-OIS"``).
+        RateSource
+            Curve and any index identity in canonical wire form.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
 
     @property
-    def tenor(self) -> str:
-        """
-        Tenor label used when binding the rate (for example ``"5Y"``).
+    def start(self) -> date:
+        """Read the interval start.
 
         Returns
         -------
-        str
-            Tenor label (e.g. ``"5Y"``).
+        date
+            Resolved initial factor date.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def end(self) -> date:
+        """Read the interval end.
+
+        Returns
+        -------
+        date
+            Resolved final factor date.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 
     @property
     def compounding(self) -> Compounding:
-        """
-        Compounding convention used when converting the bound rate.
+        """Read the annualized quote convention.
 
         Returns
         -------
         Compounding
-            Compounding enum value; defaults to ``Compounding.CONTINUOUS`` when
-            omitted on JSON decode or passed as ``None``.
+            Simple, continuous or periodic compounding.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
 
     @property
-    def day_count(self) -> DayCount | None:
-        """
-        Day-count convention used when converting the bound rate.
+    def day_count(self) -> DayCount:
+        """Read the output accrual basis.
 
         Returns
         -------
-        DayCount or None
-            Typed day-count convention, or ``None`` when not specified.
+        DayCount
+            Day count for the quoted interval.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def context(self) -> DayCountContext:
+        """Read the output convention context.
+
+        Returns
+        -------
+        DayCountContext
+            Calendar and coupon settings for accrual.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 
@@ -205,7 +245,7 @@ class RateBindingSpec:
         -------
         RateBindingSpec
             Parsed rate binding specification. Call ``validate()`` to check
-            blank identifiers and tenor syntax; ``from_json`` performs serde
+            identifiers, interval and quote convention; ``from_json`` performs serde
             decoding only.
 
         Raises
@@ -217,10 +257,11 @@ class RateBindingSpec:
         --------
         >>> from finstack_quant.scenarios import RateBindingSpec
         >>> spec = RateBindingSpec.from_json(
-        ...     '{"node_id":"node_1","curve_id":"USD-OIS","tenor":"5Y","compounding":"continuous","day_count":null}'
+        ...     '{"node_id":"node_1","source":{"kind":"discount","curve_id":"USD-OIS"},'
+        ...     '"start":"2025-01-01","end":"2030-01-01","compounding":"continuous","day_count":"act_365f"}'
         ... )
-        >>> spec.tenor
-        '5Y'
+        >>> spec.end.year
+        2030
         """
         ...
 

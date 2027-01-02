@@ -211,8 +211,9 @@ marked `skip_typescript` so it is not declared.
   `serde_wasm_bindgen::to_value` serializes Rust maps as ES2015 `Map`s, which
   `JSON.stringify` silently drops, and the shape then disagrees with `index.d.ts`
   and with the dicts the Python bindings return. `to_js_value` uses
-  `serde_wasm_bindgen::Serializer::json_compatible()` so maps become plain
-  objects. `mise run wasm-lint` greps for offenders and fails the build; the
+  `serde_wasm_bindgen::Serializer::json_compatible()` with maps collected as entries.
+  The private maps adapter uses `Object.fromEntries` so every string key,
+  including `__proto__`, survives as an own property of a plain object. `mise run wasm-lint` greps for offenders and fails the build; the
   serializer helper lives in `../utils/serialize.rs`.
 
 - **Errors go through `to_js_err`**, which throws a real `Error` named

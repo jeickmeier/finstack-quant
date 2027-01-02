@@ -294,6 +294,20 @@ impl FactorCore {
             .collect()
     }
 
+    /// Translate the complete interpolation grid without inserting a
+    /// reporting origin or a synthetic extension pillar.
+    pub(crate) fn bucket_times(&self) -> crate::Result<Vec<f64>> {
+        let anchor = self.transform.as_ref().map_or(0.0, FactorTransform::offset);
+        let times: Vec<_> = self
+            .interp
+            .knots()
+            .iter()
+            .map(|time| time - anchor)
+            .collect();
+        crate::math::interp::validate_knots(&times)?;
+        Ok(times)
+    }
+
     pub(crate) fn source_knot_points(&self) -> Vec<(f64, f64)> {
         self.interp
             .knots()

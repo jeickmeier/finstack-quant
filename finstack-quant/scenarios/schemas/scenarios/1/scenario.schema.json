@@ -1,5 +1,19 @@
 {
   "$defs": {
+    "AmountOrScalar": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Currency-aware amount"
+        },
+        {
+          "description": "Unitless scalar (ratio, percentage, count, etc.)",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Value that can be currency-aware or unitless.\n\nUsed for node values that can represent:\n- **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)\n- **Scalar**: Unitless values (e.g., ratios, percentages, counts)"
+    },
     "Compounding": {
       "description": "Compounding convention for interest rates.\n\nUsed to specify how interest rates should be quoted or converted.\nAll variants produce mathematically equivalent discount factors when\napplied consistently.\n\n# Relationship Between Conventions\n\nFor a given discount factor DF at time t, the rates under different\nconventions are related by:\n\n```text\nDF = e^(-r_cc × t)                    [Continuous]\n   = (1 + r_ann)^(-t)                 [Periodic(1)]\n   = (1 + r_per/n)^(-n×t)             [Periodic(n)]\n   = 1 / (1 + r_simple × t)           [Simple]\n```\n\n# Ordering of Rates\n\nFor a common discount factor below one, annual and simple rates both exceed\nthe continuous rate. Their ordering depends on the maturity `t` in years:\n`r_annual > r_simple` for `0 < t < 1`, they agree at `t = 1`, and\n`r_simple > r_annual` for `t > 1`.",
       "oneOf": [
@@ -859,6 +873,11 @@
           "type": "string"
         },
         {
+          "const": "hazard_intensity",
+          "description": "Direct additive annual intensity in bp. No CDS conversion or refit.",
+          "type": "string"
+        },
+        {
           "const": "inflation",
           "description": "Inflation index curve.",
           "type": "string"
@@ -869,6 +888,11 @@
           "type": "string"
         }
       ]
+    },
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
     },
     "DayCount": {
       "description": "Supported day-count conventions with industry-standard definitions.\n\nEach variant implements a specific day count convention as defined by\nISDA, ICMA, or local market conventions. The conventions determine how\ninterest accrues between payment dates.\n\nThe variant docs are deliberately short: they are published verbatim as the\n`description` of each wire value in the `common/1/day_count` JSON Schema,\nwhich every instrument contract inlines. Each one carries the convention\nname, its defining rule and its standards citation. Formulas, market usage\nand worked examples live in the sections below.\n\n# Standards References\n\nImplementations follow:\n- **ISDA**: 2006 ISDA Definitions, Section 4.16.\n  `docs/REFERENCES.md#isda-2006-definitions`\n- **ICMA**: ICMA Rule Book, Rule 251. `docs/REFERENCES.md#icma-rule-book`\n- **ISMA** (1999). \"Recommendations for Accrued Interest Calculations.\"\n- **SIA/PSA**: Standard Securities Calculation Methods (SIA Standard Formulas)\n- **ISO**: ISO 20022 Day Count Fraction Codes\n\n# Formulas\n\nThe 30/360 family shares one day-count formula and differs only in how the\nday-of-month values are adjusted:\n\n```text\nDays = 360(Y₂ - Y₁) + 30(M₂ - M₁) + (D₂' - D₁')\nyear_fraction = Days / 360\n\nThirty360 (fixed US 30U/360 EOM):\n  D₁' = 30   if D₁ is 31 or last day of February\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n  D₂' = 30   if D₂ is last day of Feb and D₁ is last day of Feb\n\nThirty360Isda (ISDA bond basis, §4.16(f)):\n  D₁' = min(D₁, 30)\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n\nThirtyE360 (ISDA §4.16(g)):\n  D₁' = min(D₁, 30)\n  D₂' = min(D₂, 30)\n\nThirtyE360Isda (ISDA §4.16(h)):\n  D₁' = 30   if D₁ is the last day of its month (incl. end of February)\n  D₂' = 30   if D₂ is 31, or if D₂ is the last day of February and the\n             period does not end on the termination (maturity) date\n\nThirty360It (QuantLib `Thirty360::Italian`):\n  D₁' = 30   if D₁ is 31 or (month is February and D₁ > 27)\n  D₂' = 30   if D₂ is 31 or (month is February and D₂ > 27)\n```\n\n- **`Thirty360` versus `Thirty360Isda`**: `Thirty360` is the fixed US\n  30U/360 EOM algorithm with its paired February month-end rule (QuantLib\n  `Thirty360::USA`); it is not `30/360 PSA`, which lacks the paired end\n  adjustment. `Thirty360Isda` is ISDA 2006 §4.16(f) bond basis without any\n  February rule (QuantLib `Thirty360::BondBasis`). They differ for periods\n  that start or end on the last day of February.\n- **`ThirtyE360Isda` termination-date exception**: ISDA §4.16(h) keeps D₂\n  unadjusted when the period ends on the termination date and that date is\n  the last day of February. [`DayCountContext::end_is_termination_date`]\n  must be explicit for this convention: `Some(true)` when the\n  chronologically later endpoint is the contractual termination date,\n  `Some(false)` otherwise. QuantLib's `Thirty360::ISDA` is this convention.\n- **`Thirty360It`** is distinct from US 30U/360 EOM (February EOM only when both\n  ends are February EOM) and from 30E/360 (no February-after-27 rule).\n\nThe actual-day conventions:\n\n- **`Act365L`** (ISDA, A009): requires the enclosing calculation period\n  `coupon_period` in [`DayCountContext`]; no frequency is needed. The\n  denominator is 366 if that period's end date is in a leap year, else\n  365, for every coupon frequency. Partial accrual keeps the enclosing\n  coupon's denominator.\n  Accrual dates outside that coupon are rejected; sum separate coupon\n  slices for calculations spanning multiple coupon periods. This is **not**\n  ACT/ACT AFB, which uses a sub-period splitting algorithm; use\n  [`DayCount::ActActAfb`] for AFB / Actual/Actual Euro.\n- **`Nl365`**: counts the actual calendar days in `(start, end]` and removes\n  every February 29 that falls in the period, so a full leap year still\n  yields exactly 1.0.\n- **`ActAct`** (ISDA): split the period at calendar-year boundaries, take\n  (days in segment) / (days in that year) for each segment, and sum.\n- **`ActActIsma`** (ICMA): single-period contained ICMA fraction\n  `actual_days(start, end) / (coupons_per_year * actual_days(coupon_period))`.\n  Requires both `frequency` (`1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`)\n  and the enclosing unadjusted nominal `coupon_period` in\n  [`DayCountContext`]; spans crossing nominal coupon boundaries must be\n  sliced by the schedule builder before calling `year_fraction`.\n- **`ActActAfb`** (QuantLib `ActualActual::AFB`): walk whole years\n  **backwards from `end`** until the candidate is before `start`; each\n  accepted year-step adds `1.0`. A year-step that lands on 28 February of a\n  leap year is bumped to 29 February. The residual fraction is\n  `days(start, residual_end) / den`, where `den` is 366 if 29 February lies\n  in `[start, residual_end)`, else 365. No [`DayCountContext`] is required.\n- **`Bus252`**: requires `calendar` in [`DayCountContext`] and counts its\n  business days in `[start, end)` through\n  [`HolidayCalendar::count_business_days`](crate::dates::HolidayCalendar::count_business_days).\n  Built-in calendars answer from a cached per-year prefix count; custom\n  calendars scan each calendar day unless they override the count. A count\n  outside `0..=elapsed days` is an error.\n- **`OneOne`**: inflation fixed legs compound across annual periods using\n  this convention. Empty intervals return zero and reversed intervals are\n  rejected, as for all day counts in this API.\n\n# Usage\n\n| Convention | Standard for |\n| --- | --- |\n| `Act360` | USD and EUR money markets, short-term rate derivatives (SOFR, €STR), FX swaps and forwards |\n| `Act365F` | GBP money markets (SONIA), cable (GBP/USD) FX, some Commonwealth bond markets |\n| `Act365L` | GBP floating-rate notes, some European bond markets |\n| `Thirty360` | US corporate bonds, US municipal bonds, US agency debt |\n| `ThirtyE360` | Eurobonds, international bonds, some interest rate swaps |\n| `Nl365` | Some Canadian money-market and mortgage instruments, legacy systems that ignore leap days |\n| `ActAct` | US Treasury bonds, USD and EUR swap fixed legs, government bonds in many markets |\n| `ActActIsma` | International bonds with regular coupons, Eurobonds, ICMA-governed securities |\n| `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{calendar_by_id_strict, Date, DayCount, DayCountContext, Tenor};\nuse time::Month;\n\nlet date = |y, m, d| Date::from_calendar_date(y, m, d).expect(\"Valid date\");\nlet yf = |convention: DayCount, start, end, ctx| {\n    convention.year_fraction(start, end, ctx).expect(\"Year fraction calculation should succeed\")\n};\nlet none = DayCountContext::default;\n\n// Actual/360: 90 days / 360\nlet (start, end) = (date(2025, Month::January, 1), date(2025, Month::April, 1));\nassert_eq!(yf(DayCount::Act360, start, end, none()), 0.25);\n\n// Actual/365 Fixed: 365 days / 365\nlet (start, end) = (date(2025, Month::January, 1), date(2026, Month::January, 1));\nassert!((yf(DayCount::Act365F, start, end, none()) - 1.0).abs() < 1e-9);\n\n// Actual/365L: 29 days over a period containing Feb 29 → 366 denominator\nlet (start, end) = (date(2024, Month::February, 1), date(2024, Month::March, 1));\nlet ctx = DayCountContext {\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert_eq!(yf(DayCount::Act365L, start, end, ctx), 0.079_234_972_677_595_63);\n// Actual/Actual AFB: 29 February lies in the residual period\nassert_eq!(yf(DayCount::ActActAfb, start, end, none()), 0.079_234_972_677_595_63);\n\n// The 30/360 family differs on month ends: Jan 31 → Feb 28\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::February, 28));\n// US: Jan 31 is day 30, Feb 28 stays 28\nassert_eq!(yf(DayCount::Thirty360, start, end, none()), 0.077_777_777_777_777_78);\n// Italian: Feb 28 > 27 also becomes day 30\nassert_eq!(yf(DayCount::Thirty360It, start, end, none()), 0.083_333_333_333_333_33);\n\n// 30E/360: both 31sts count as day 30\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::March, 31));\nassert_eq!(yf(DayCount::ThirtyE360, start, end, none()), 0.166_666_666_666_666_66);\n\n// 30E/360 (ISDA): both end-of-Feb and Aug 31 count as day 30 for an\n// ordinary (non-termination) end; the termination status is required\nlet (start, end) = (date(2011, Month::August, 31), date(2012, Month::February, 29));\nlet ordinary = DayCountContext { end_is_termination_date: Some(false), ..Default::default() };\nassert_eq!(yf(DayCount::ThirtyE360Isda, start, end, ordinary), 0.5);\n\n// NL/365: full leap year, Feb 29 excluded → 365/365\nlet (start, end) = (date(2024, Month::January, 1), date(2025, Month::January, 1));\nassert_eq!(yf(DayCount::Nl365, start, end, none()), 1.0);\n\n// Actual/Actual (ISDA): 184/366 (Jul-Dec 2024) + 181/365 (Jan-Jun 2025)\nlet (start, end) = (date(2024, Month::July, 1), date(2025, Month::July, 1));\nassert!((yf(DayCount::ActAct, start, end, none()) - 0.998_622_651_396_062_5).abs() < 1e-14);\n\n// Actual/Actual (ICMA): one full semi-annual period is 0.5\nlet (start, end) = (date(2025, Month::January, 15), date(2025, Month::July, 15));\nlet ctx = DayCountContext {\n    frequency: Some(Tenor::semi_annual()),\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert!((yf(DayCount::ActActIsma, start, end, ctx) - 0.5).abs() < 1e-6);\n\n// Business/252: Monday to next Monday is 4 business days, because the\n// NYSE was closed on January 9, 2025.\nlet (start, end) = (date(2025, Month::January, 6), date(2025, Month::January, 13));\nlet nyse = calendar_by_id_strict(\"nyse\").expect(\"built-in calendar\");\nlet ctx = DayCountContext { calendar: Some(nyse), ..Default::default() };\nassert!((yf(DayCount::Bus252, start, end, ctx) - 0.015_873_015_873_015_872).abs() < 1e-12);\n```",
@@ -944,6 +968,72 @@
           "type": "string"
         }
       ]
+    },
+    "DayCountContextState": {
+      "additionalProperties": false,
+      "description": "Serializable snapshot of [`DayCountContext`] state for persistence and interchange.\n\nThis struct captures the optional context parameters (calendar, frequency, business-day basis)\nneeded to reconstruct a [`DayCountContext`] at runtime using the built-in calendar lookup.\n`Default` is the empty context (no calendar, frequency, basis, coupon\nperiod or termination status), the snapshot of\n[`DayCountContext::default`].",
+      "properties": {
+        "bus_basis": {
+          "description": "Optional custom business-day divisor (defaults to 252 when `None`).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "calendar_id": {
+          "description": "Optional calendar code (e.g. \"target2\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coupon_period": {
+          "default": null,
+          "description": "Optional unadjusted regular ICMA reference period or ACT/365L enclosing\ncoupon `(start, end)`, serialized as two ISO dates.\n\nRequired for exact ICMA accrual on round-trip. `None` selects the\nfrequency-only ICMA calculation path; ACT/365L requires these dates.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "$ref": "#/$defs/DateWire"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "end_is_termination_date": {
+          "default": null,
+          "description": "Whether the later accrual endpoint is the contractual termination\ndate; `None` (omitted or `null` on the wire) means unspecified, which\n30E/360 ISDA rejects.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tenor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional coupon frequency, required for ACT/ACT ISMA."
+        }
+      },
+      "type": "object"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
     },
     "DefaultCurve": {
       "description": "Default curve shape.",
@@ -1093,6 +1183,127 @@
       "$ref": "#/$defs/DefaultCurve",
       "description": "Immutable default assumptions, checked across the entire model horizon."
     },
+    "FxConversionPolicy": {
+      "description": "Provider-selection purpose of a point-date FX query (record\nCORE-CONVENTIONS-013 #1/#2).\n\nThe policy tells a provider which source purpose the rate serves; it does\nnot calculate dates or choose spot versus forward. There is no default:\nevery query names its policy. Period averages are not point queries; an\nowner that needs one computes the oriented aggregate itself.",
+      "oneOf": [
+        {
+          "const": "cashflow_date",
+          "description": "The rate applicable on a cashflow's own date.",
+          "type": "string"
+        },
+        {
+          "const": "period_end",
+          "description": "The rate applicable on a reporting period's closing date.",
+          "type": "string"
+        }
+      ]
+    },
+    "HazardAction": {
+      "description": "Hazard-curve changes that do not shock a CDS spread.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Refit unchanged original observations against the current discount curve.",
+          "properties": {
+            "discount_curve_id": {
+              "$ref": "#/$defs/Id",
+              "description": "Exact discount dependency in the recorded calibration."
+            },
+            "kind": {
+              "const": "refit_original",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "discount_curve_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Replace recovery and refit original observations with discounting held fixed.",
+          "properties": {
+            "discount_curve_id": {
+              "$ref": "#/$defs/Id",
+              "description": "Exact discount dependency in the recorded calibration."
+            },
+            "kind": {
+              "const": "recovery_replay",
+              "type": "string"
+            },
+            "recovery_rate": {
+              "description": "Replacement fractional recovery in [0, 1).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "discount_curve_id",
+            "recovery_rate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Replace recovery while holding the entire intensity evaluator fixed.",
+          "properties": {
+            "kind": {
+              "const": "frozen_recovery",
+              "type": "string"
+            },
+            "recovery_rate": {
+              "description": "Replacement fractional recovery in [0, 1].",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "recovery_rate"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HazardRoll": {
+      "additionalProperties": false,
+      "description": "Elected horizon CDS refit and its dated survival-equivalence budget.",
+      "properties": {
+        "discount_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Exact discount dependency in the original and conditioned markets."
+        },
+        "end_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Last inclusive date to qualify, covering all surviving pillars and intended uses."
+        },
+        "hazard_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Exact original hazard curve with its immutable calibration recipe."
+        },
+        "max_abs_error": {
+          "description": "Maximum absolute difference of dimensionless cumulative hazards.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_days": {
+          "description": "Maximum number of civil dates to check, including both endpoints.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hazard_id",
+        "discount_curve_id",
+        "end_date",
+        "max_abs_error",
+        "max_days"
+      ],
+      "type": "object"
+    },
     "HierarchyTarget": {
       "additionalProperties": false,
       "description": "A target specifying a hierarchy path with an optional tag filter.",
@@ -1100,8 +1311,10 @@
         "path": {
           "description": "Non-empty path through the hierarchy (e.g., `[\"Credit\", \"US\", \"IG\"]`).",
           "items": {
+            "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*[^/\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000][^/]*$",
             "type": "string"
           },
+          "minItems": 1,
           "type": "array"
         },
         "tag_filter": {
@@ -1525,12 +1738,55 @@
         }
       ]
     },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
     "OperationSpec": {
       "description": "Individual operation within a scenario.\n\nEach variant represents a specific type of shock or adjustment that can be\napplied to market data, instruments, statements, or the valuation horizon.\nUnits are encoded in the variant name and field docs:\n- `Pct` fields use percentage points (`5.0 = +5%`)\n- `Bp` fields use additive rate basis points (1 bp = 1e-4)\n- Vol-index `Pts` are **index points** (`1.0` on 18.5 → 19.5)\n- Correlation / base-corr `Pts` are **decimal correlation** (`0.02` = +0.02)\n\nHierarchy-targeted variants are resolved into direct identifiers during\n[`crate::ScenarioEngine::apply`] using the market hierarchy attached\nto the execution context.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "FX rate percent shift.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_core::currency::Currency;\n\nlet op = OperationSpec::MarketFxPct {\n    base: Currency::USD,\n    quote: Currency::EUR,\n    pct: 5.0, // +5% means USD strengthens\n};\n```",
+          "description": "Refit original CDS observations or change recovery on the selected basis.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/HazardAction",
+              "description": "Elected original-quote or frozen-intensity action."
+            },
+            "curve_id": {
+              "$ref": "#/$defs/Id",
+              "description": "Exact identifier of the hazard curve to replace."
+            },
+            "kind": {
+              "const": "hazard_replay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "curve_id",
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "FX rate percent shift.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_core::currency::Currency;\n\nlet op = OperationSpec::MarketFxPct {\n    policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,\n    base: Currency::USD,\n    quote: Currency::EUR,\n    pct: 5.0, // +5% means USD strengthens\n};\n```",
           "properties": {
             "base": {
               "$ref": "#/$defs/Currency",
@@ -1545,6 +1801,10 @@
               "format": "double",
               "type": "number"
             },
+            "policy": {
+              "$ref": "#/$defs/FxConversionPolicy",
+              "description": "Required reference lookup purpose at the scenario's effective date.\nThe frozen shock still covers every retained date and policy."
+            },
             "quote": {
               "$ref": "#/$defs/Currency",
               "description": "Quote currency in the FX pair."
@@ -1554,6 +1814,7 @@
             "kind",
             "base",
             "quote",
+            "policy",
             "pct"
           ],
           "type": "object"
@@ -1563,7 +1824,7 @@
           "description": "Equity price percent shock.\n\n`pct >= -100`: exactly -100% wipes the price to zero (a default-style\nstress); below -100% is rejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::EquityPricePct {\n    ids: vec![\"SPY\".into(), \"QQQ\".into()],\n    pct: -10.0, // -10% price drop\n};\n```",
           "properties": {
             "ids": {
-              "description": "Equity identifiers to shock, each listed once. Historical fixings\n(`FIXING:` identifiers) cannot be shocked.",
+              "description": "Exact listing and share-class identifiers, each listed once. Every\nkey must bind a nonnegative monetary price or numeric equity quote\nwith a currency. Historical fixings (`FIXING:` keys) are protected.",
               "items": {
                 "type": "string"
               },
@@ -1588,13 +1849,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Instrument price shock by exact attribute match.\n\n`pct >= -100`: exactly -100% is a full write-down; below -100% is\nrejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"sector\".into(), \"Energy\".into());\nattrs.insert(\"rating\".into(), \"BBB\".into());\n\nlet op = OperationSpec::InstrumentPricePctByAttr {\n    attrs,\n    pct: -3.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys/values compared case-insensitively\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentPricePctByType`] with an explicit list of\n  instrument types to apply a broad shock.",
+          "description": "Instrument price shock by exact attribute match.\n\n`pct >= -100`: exactly -100% is a full write-down; below -100% is\nrejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"sector\".into(), \"Energy\".into());\nattrs.insert(\"rating\".into(), \"BBB\".into());\n\nlet op = OperationSpec::InstrumentPricePctByAttr {\n    attrs,\n    pct: -3.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys and values match case-sensitively. Keys must be nonblank.\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentPricePctByType`] with an explicit list of\n  instrument types to apply a broad shock.",
           "properties": {
             "attrs": {
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "Attributes to match. Matching uses AND semantics with\ncase-insensitive key/value comparison.",
+              "description": "Attributes to match. Matching uses AND semantics with\ncase-sensitive key/value comparison. Empty strings differ from absent values.",
               "type": "object"
             },
             "kind": {
@@ -1616,7 +1877,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Parallel additive shift in rate basis points for a discount, forward,\npar CDS or inflation curve. One basis point is 0.0001 in decimal rate space.\n\nThe rate shifted depends on the curve kind: the continuous zero rate\nfor discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp\nshock moves a 12M simple forward at 10% by about 110.6bp), the\nannual-compounded CPI growth rate for inflation curves, and the par\nCDS spread quotes (re-solved to par) for par CDS curves.\nCommodity curves use [`OperationSpec::CommodityCurveParallelPct`].\nVolatility index curves use [`OperationSpec::VolIndexParallelPts`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind};\n\nlet op = OperationSpec::CurveParallelBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    bp: 50.0, // +50bp parallel shift\n};\n```",
+          "description": "Parallel additive shift in rate basis points for a discount, forward,\nhazard intensity, par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.\n\nThe rate shifted depends on the curve kind: the continuous zero rate\nfor discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp\nshock moves a 12M simple forward at 10% by about 110.6bp), the\nannual-compounded CPI growth rate for inflation curves, native ending\nintensity parameters for hazard intensity curves, and the par\nCDS spread quotes (re-solved to par) for par CDS curves.\nCommodity curves use [`OperationSpec::CommodityCurveParallelPct`].\nVolatility index curves use [`OperationSpec::VolIndexParallelPts`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind};\n\nlet op = OperationSpec::CurveParallelBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    bp: 50.0, // +50bp parallel shift\n};\n```",
           "properties": {
             "bp": {
               "description": "Additive rate shift in basis points.",
@@ -1629,7 +1890,7 @@
             },
             "curve_kind": {
               "$ref": "#/$defs/CurveKind",
-              "description": "Rate curve family (Discount, Forward, ParCDS or Inflation)."
+              "description": "Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation)."
             },
             "discount_curve_id": {
               "anyOf": [
@@ -1665,7 +1926,7 @@
             },
             "curve_kind": {
               "$ref": "#/$defs/CurveKind",
-              "description": "Rate curve family (Discount, Forward, ParCDS or Inflation)."
+              "description": "Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation)."
             },
             "discount_curve_id": {
               "anyOf": [
@@ -1684,11 +1945,10 @@
             },
             "match_mode": {
               "$ref": "#/$defs/TenorMatchMode",
-              "default": "interpolate",
-              "description": "How requested tenors map to curve pillars: one pillar per node\n(`Exact`), or a shock curve evaluated at every pillar\n(`Interpolate`, the default)."
+              "description": "How requested tenors map to curve pillars: one pillar per node\n(`Exact`), or a shock curve evaluated at every pillar\n(`Interpolate`)."
             },
             "nodes": {
-              "description": "Vector of `(tenor, shift)` pairs where shift is in rate basis points.\nTwo tenors resolving to the same curve time must carry the same\nshift (it is then applied once); different shifts are an error.",
+              "description": "Pairs of node label (see [`TenorMatchMode`]) and shift in basis points.\nExact par-CDS nodes bind a contractual maturity, `quote:<ID>` or\n`index:<zero-based recipe index>`. Each named quote must be unique.\nNumeric times may shape an interpolated shock but cannot name an\nexact CDS observation.\nTwo tenors resolving to the same curve time must carry the same\nshift (it is then applied once); different shifts are an error.",
               "items": {
                 "maxItems": 2,
                 "minItems": 2,
@@ -1710,7 +1970,8 @@
             "kind",
             "curve_kind",
             "curve_id",
-            "nodes"
+            "nodes",
+            "match_mode"
           ],
           "type": "object"
         },
@@ -1753,11 +2014,10 @@
             },
             "match_mode": {
               "$ref": "#/$defs/TenorMatchMode",
-              "default": "interpolate",
               "description": "Policy for requested tenors between curve pillars."
             },
             "nodes": {
-              "description": "Pairs of tenor and percentage price change; `5.0` raises price by five percent.",
+              "description": "Pairs of node label (see [`TenorMatchMode`]) and percentage price change, e.g. `5.0` for +5%.",
               "items": {
                 "maxItems": 2,
                 "minItems": 2,
@@ -1778,7 +2038,8 @@
           "required": [
             "kind",
             "curve_id",
-            "nodes"
+            "nodes",
+            "match_mode"
           ],
           "type": "object"
         },
@@ -1821,11 +2082,10 @@
             },
             "match_mode": {
               "$ref": "#/$defs/TenorMatchMode",
-              "default": "interpolate",
               "description": "How to handle tenors not in the curve."
             },
             "nodes": {
-              "description": "Vector of (tenor, points) pairs in absolute vol-index points.",
+              "description": "Pairs of node label (see [`TenorMatchMode`]) and absolute index points.",
               "items": {
                 "maxItems": 2,
                 "minItems": 2,
@@ -1846,7 +2106,8 @@
           "required": [
             "kind",
             "curve_id",
-            "nodes"
+            "nodes",
+            "match_mode"
           ],
           "type": "object"
         },
@@ -1865,7 +2126,7 @@
             },
             "surface_id": {
               "$ref": "#/$defs/Id",
-              "description": "Surface identifier."
+              "description": "Exact source ID with credit-index, maturity and model bindings.\nThe same qualification applies to a zero shift or empty selection."
             }
           },
           "required": [
@@ -1901,7 +2162,7 @@
             },
             "surface_id": {
               "$ref": "#/$defs/Id",
-              "description": "Surface identifier."
+              "description": "Exact source ID with credit-index, maturity and model bindings.\nThe same qualification applies to a zero shift or empty selection."
             }
           },
           "required": [
@@ -1913,7 +2174,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Parallel percent shift to a volatility surface.\n\nShocks are **sticky-strike** multiplicative grid moves: each stored\n`(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.\nEach calendar-arbitrage violation on the shocked grid (total variance\nfalling with expiry in a column) is reported as a\n`VolSurfaceCalendarArbitrage` warning; the shock still applies.\n\n`pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses\nvols to `0.0`; `pct < -100` fails validation).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::VolSurfaceParallelPct {\n    vol_surface_id: \"SPX\".into(),\n    pct: 10.0, // +10% volatility increase\n};\n```",
+          "description": "Parallel percent shift to a volatility surface.\n\nScale each stored annual sigma on its native grid by `(100 + pct) / 100`.\nElect arbitrage diagnostics separately on the delivered surface.\n\n`pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses\nvols to `0.0`; `pct < -100` fails validation).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::VolSurfaceParallelPct {\n    vol_surface_id: \"SPX\".into(),\n    pct: 10.0, // +10% volatility increase\n};\n```",
           "properties": {
             "kind": {
               "const": "vol_surface_parallel_pct",
@@ -1938,30 +2199,10 @@
         },
         {
           "additionalProperties": false,
-          "description": "Bucketed volatility surface shock.\n\nSame sticky-strike multiplicative convention as\n[`OperationSpec::VolSurfaceParallelPct`], restricted to the selected\nexpiry/strike buckets (`pct >= -100`). Tenor selection requires an\nexplicit `expiry_clock` on the target surface anchored at the execution\ndate; strike filtering requires a `Strike` secondary axis.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::VolSurfaceBucketPct {\n    vol_surface_id: \"SPX\".into(),\n    tenors: Some(vec![\"1M\".into(), \"3M\".into()]),\n    strikes: Some(vec![90.0, 95.0, 100.0]),\n    pct: 15.0,\n};\n```",
+          "description": "Scale the Cartesian product of exact expiry and secondary coordinates.\n\nThe native sigma multiplier is the same as for\n[`OperationSpec::VolSurfaceParallelPct`]. Omitting a filter selects\nits whole axis. An empty list selects no cells. Every supplied\ncoordinate must resolve uniquely and exactly, even for zero shocks.\n\n# Example\n```rust\nuse finstack_quant_core::market_data::surfaces::VolSurfaceAxis;\nuse finstack_quant_scenarios::{OperationSpec, VolSurfaceFilter};\n\nlet op = OperationSpec::VolSurfaceBucketPct {\n    vol_surface_id: \"SPX\".into(),\n    expiries: Some(vec![\"1M\".into(), \"3M\".into()]),\n    secondary: Some(VolSurfaceFilter {\n        axis: VolSurfaceAxis::Strike,\n        values: vec![90.0, 95.0, 100.0],\n    }),\n    pct: 15.0,\n};\n```",
           "properties": {
-            "kind": {
-              "const": "vol_surface_bucket_pct",
-              "type": "string"
-            },
-            "pct": {
-              "description": "Percentage change in volatility.",
-              "format": "double",
-              "type": "number"
-            },
-            "strikes": {
-              "description": "Optional strike levels.",
-              "items": {
-                "format": "double",
-                "type": "number"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "tenors": {
-              "description": "Optional tenor strings (e.g., \"1M\", \"3M\"). Each must fall exactly on\na stored expiry on the surface's clock; there is no snapping.",
+            "expiries": {
+              "description": "Native source years (`time:0.25`), ISO date, or unadjusted calendar tenor\nfrom the execution date (`3M`) or explicit origin (`2025-01-31+3M`).\nDated selectors require the surface expiry clock. A bare tenor also\nrequires the execution date to equal the clock's calibration date.",
               "items": {
                 "type": "string"
               },
@@ -1970,9 +2211,29 @@
                 "null"
               ]
             },
+            "kind": {
+              "const": "vol_surface_bucket_pct",
+              "type": "string"
+            },
+            "pct": {
+              "description": "Relative percentage of each selected annual sigma, at least -100.",
+              "format": "double",
+              "type": "number"
+            },
+            "secondary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VolSurfaceFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact strike or underlying tenor filter in native grid units."
+            },
             "vol_surface_id": {
               "$ref": "#/$defs/Id",
-              "description": "Volatility-surface identifier."
+              "description": "Exact volatility-surface identifier."
             }
           },
           "required": [
@@ -1984,7 +2245,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Statement forecast percent change.\n\nScales every forecast period of the node: explicit forecast values in\nplace and, for a node with a forecast spec, each spec-driven period's\nevaluated value, written back as an explicit value. A node with neither\nis a validation error; actual periods are never changed.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastPercent {\n    node_id: \"Revenue\".into(),\n    pct: -5.0, // -5% revenue decrease\n};\n```",
+          "description": "Statement forecast percent change.\n\nScale existing nonactual observations. The node must have at least\none such input. Actuals, missing cells and forecast methods are preserved.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastPercent {\n    node_id: \"Revenue\".into(),\n    pct: -5.0, // -5% revenue decrease\n};\n```",
           "properties": {
             "kind": {
               "const": "stmt_forecast_percent",
@@ -2009,7 +2270,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Statement forecast value assignment.\n\nAssigns the value to every forecast period of the node, including the\nspec-driven periods of a node with a forecast spec. A node with neither\nexplicit forecast values nor a forecast spec is a validation error.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastAssign {\n    node_id: \"Revenue\".into(),\n    value: 1_000_000.0,\n};\n```",
+          "description": "Statement forecast value assignment.\n\nAssign existing nonactual observations using the exact node unit.\nMissing and generated cells stay absent from the input series.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StmtForecastAssign {\n    node_id: \"Revenue\".into(),\n    value: 1_000_000.0.into(),\n};\n```",
           "properties": {
             "kind": {
               "const": "stmt_forecast_assign",
@@ -2020,9 +2281,8 @@
               "description": "Statement node identifier."
             },
             "value": {
-              "description": "Finite absolute value in the node's units; monetary nodes retain\ntheir currency and interpret this as major currency units.",
-              "format": "double",
-              "type": "number"
+              "$ref": "#/$defs/AmountOrScalar",
+              "description": "Finite scalar or exact Money in the node's currency."
             }
           },
           "required": [
@@ -2034,7 +2294,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Bind a statement rate node to a market curve for this scenario.\n\nThe rate at the specified tenor is extracted from the curve after the\nscenario's market operations and applied to the node, overriding any\nstatic value. The update is one-shot: the binding is not persisted, so a\nlater scenario that should resynchronize the node carries its own\n`RateBinding` operation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, RateBindingSpec};\nuse finstack_quant_core::math::Compounding;\n\nlet op = OperationSpec::RateBinding {\n    binding: RateBindingSpec {\n        node_id: \"InterestExpense\".into(),\n        curve_id: \"USD-OIS\".into(),\n        tenor: \"1Y\".into(),\n        compounding: Compounding::Periodic(std::num::NonZeroU32::MIN),\n        day_count: None,\n    },\n};\n```",
+          "description": "Bind a statement rate node to a market curve for this scenario.\n\nThe rate over the resolved interval is extracted from the curve after the\nscenario's market operations and applied to the node, overriding any\nstatic value. The update is one-shot: the binding is not persisted, so a\nlater scenario that should resynchronize the node carries its own\n`RateBinding` operation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, RateBindingSpec};\nuse finstack_quant_core::math::Compounding;\n\nlet op = OperationSpec::RateBinding {\n    binding: RateBindingSpec {\n        node_id: \"InterestExpense\".into(),\n        source: finstack_quant_scenarios::RateSource::Discount { curve_id: \"USD-OIS\".into() },\n        start: time::macros::date!(2025 - 01 - 01),\n        end: time::macros::date!(2026 - 01 - 01),\n        compounding: Compounding::Periodic(std::num::NonZeroU32::MIN),\n        day_count: finstack_quant_core::dates::DayCount::Act365F,\n        context: Default::default(),\n    },\n};\n```",
           "properties": {
             "binding": {
               "$ref": "#/$defs/RateBindingSpec",
@@ -2053,13 +2313,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Instrument spread shock by exact attribute match (FI only).\n\nMatches whose pricer cannot read the scenario spread are left unchanged\nand reported, as for [`OperationSpec::InstrumentSpreadBpByType`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"rating\".into(), \"CCC\".into());\n\nlet op = OperationSpec::InstrumentSpreadBpByAttr {\n    attrs,\n    bp: 50.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys/values compared case-insensitively\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentSpreadBpByType`] with an explicit list of\n  instrument types to apply a broad shock.",
+          "description": "Instrument spread shock by exact attribute match (FI only).\n\nRequires a qualified settlement Z-spread as for [`OperationSpec::InstrumentSpreadBpByType`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse indexmap::IndexMap;\n\nlet mut attrs = IndexMap::new();\nattrs.insert(\"rating\".into(), \"CCC\".into());\n\nlet op = OperationSpec::InstrumentSpreadBpByAttr {\n    attrs,\n    bp: 50.0,\n};\n```\n\nMatching semantics:\n- Only instrument metadata key/value pairs are considered (the `meta` map on\n  `Attributes`); tag sets are ignored.\n- Attribute keys and values match case-sensitively. Keys must be nonblank.\n- AND semantics (all provided pairs must match metadata)\n- An empty attribute map is rejected at validation time. Use\n  [`OperationSpec::InstrumentSpreadBpByType`] with an explicit list of\n  instrument types to apply a broad shock.",
           "properties": {
             "attrs": {
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "Attributes to match. Matching uses AND semantics with\ncase-insensitive key/value comparison.",
+              "description": "Attributes to match. Matching uses AND semantics with\ncase-sensitive key/value comparison. Empty strings differ from absent values.",
               "type": "object"
             },
             "bp": {
@@ -2109,7 +2369,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Instrument spread shock by type.\n\nOnly instruments whose pricer reads the scenario spread take the shock\n(today bonds with no options, no credit curve and no price-pinning\nquote). Any other match is left unchanged, is not counted as applied and\nraises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_valuations::pricer::InstrumentType;\n\nlet op = OperationSpec::InstrumentSpreadBpByType {\n    instrument_types: vec![InstrumentType::Bond],\n    bp: 100.0,\n};\n```",
+          "description": "Instrument spread shock by type.\n\nEach selected occurrence must be a Discounting bond carrying an explicit\nsettlement Z-spread and no conflicting price driver. A missing target or\nunsupported selected route fails the application, even at zero bp.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_valuations::pricer::InstrumentType;\n\nlet op = OperationSpec::InstrumentSpreadBpByType {\n    instrument_types: vec![InstrumentType::Bond],\n    bp: 100.0,\n};\n```",
           "properties": {
             "bp": {
               "description": "Basis point shift to apply.",
@@ -2137,12 +2397,21 @@
         },
         {
           "additionalProperties": false,
-          "description": "Shock asset correlation for structured credit instruments.\n\nApplies a parallel shift to asset correlation parameters without\nclamping. For flat correlation structures, shifts `asset_correlation`\nwithin `[0, 0.99]`. For sectored structures, shifts both `intra_sector`\nand `inter_sector` by the full `delta_pts` (preserving their spread and\nenforcing `0 <= inter_sector <= intra_sector <= 0.99`). For matrix\nstructures, shifts all off-diagonal entries by `delta_pts` within\n`[-0.99, 0.99]` and validates positive semidefiniteness. A `delta_pts`\nof `0.0` validates the existing structure and leaves it unchanged.\n\n# Arguments\n- `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02).\n\n# Errors\nOut-of-range, non-finite, inverted sectored (`inter_sector > intra_sector`),\nor non-PSD results are rejected with a validation error rather than clamped.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::AssetCorrelationPts {\n    delta_pts: 0.02, // +0.02 decimal correlation\n};\n```",
+          "description": "Shift stochastic default copula correlation on exact top-level deals.\n\nThis operation elects the structured-credit stochastic model. A\ndeterministic revaluation cannot consume it. Each selected deal must\nuse the selected scalar default copula, even for zero. Sector and matrix\nstructures cannot feed a scalar model. The complete candidate must\nremain in the closed unit interval.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::AssetCorrelationPts {\n    instrument_ids: vec![\"CLO-A\".into()],\n    delta_pts: 0.02,\n};\n```",
           "properties": {
             "delta_pts": {
-              "description": "Additive shock in decimal correlation (`0.02` = +0.02).",
+              "description": "Additive decimal correlation change. A value of 0.01 adds one point.",
               "format": "double",
               "type": "number"
+            },
+            "instrument_ids": {
+              "description": "Ordered, nonempty list of distinct top-level deal IDs.",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
             },
             "kind": {
               "const": "asset_correlation_pts",
@@ -2151,13 +2420,14 @@
           },
           "required": [
             "kind",
+            "instrument_ids",
             "delta_pts"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Replace the collateral prepayment, default and recovery assumptions of\nevery structured-credit deal and structured-credit note in the\ninstrument inventory.\n\nEach supplied spec replaces the deal's own; an omitted one is left as\nit is. At least one spec is required. A note is repriced on its deal\nwith the new assumptions; its identifier and tranche are kept.\n\n# Example\n```rust\nuse finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StructuredCreditAssumptions {\n    prepayment_spec: None,\n    default_spec: Some(DefaultModelSpec::constant_cdr(0.05).unwrap()),\n    recovery_spec: Some(RecoveryModelSpec::constant(0.25, 6).unwrap()),\n};\nassert_eq!(op.kind(), \"structured_credit_assumptions\");\n```",
+          "description": "Replace the collateral prepayment, default and recovery assumptions of\nevery structured-credit deal and structured-credit note in the\ninstrument inventory.\n\nEach supplied spec replaces the deal's own; an omitted one is left as\nit is. At least one spec and one deal or note are required.\nA note is repriced on its deal\nwith the new assumptions; its identifier and tranche are kept.\n\n# Example\n```rust\nuse finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StructuredCreditAssumptions {\n    prepayment_spec: None,\n    default_spec: Some(DefaultModelSpec::constant_cdr(0.05).unwrap()),\n    recovery_spec: Some(RecoveryModelSpec::constant(0.25, 6).unwrap()),\n};\nassert_eq!(op.kind(), \"structured_credit_assumptions\");\n```",
           "properties": {
             "default_spec": {
               "anyOf": [
@@ -2213,7 +2483,7 @@
             },
             "curve_kind": {
               "$ref": "#/$defs/CurveKind",
-              "description": "Rate curve family (Discount, Forward, ParCDS or Inflation)."
+              "description": "Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation)."
             },
             "discount_curve_id": {
               "anyOf": [
@@ -2345,11 +2615,10 @@
         },
         {
           "additionalProperties": false,
-          "description": "Roll the valuation horizon forward before any later scenario operations run.\n\n`period` uses tenor-style strings such as `\"1D\"`, `\"1W\"`, `\"1M\"`, and\n`\"1Y\"`. [`TimeRollMode`] controls whether the roll uses business-day-aware\ndate arithmetic or pure calendar arithmetic.\n\nThis operation is handled in phase 0 of\n[`crate::ScenarioEngine::apply`], before market or statement\nshocks. If `apply_shocks` is `false`, this must be the sole operation in\nthe scenario; the engine returns an [`crate::ApplicationReport`]\nimmediately after the time roll.\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, TimeRollMode};\n\nlet op = OperationSpec::TimeRollForward {\n    period: \"1M\".into(),\n    apply_shocks: true,\n    roll_mode: TimeRollMode::BusinessDays,\n};\n```",
+          "description": "Resolve the horizon before market, instrument and statement actions.",
           "properties": {
             "apply_shocks": {
-              "default": true,
-              "description": "Whether to continue applying scenario shocks after the roll.\n\nWhen `false`, this operation must be the sole operation in the\nscenario and [`crate::ScenarioEngine::apply`] returns immediately\nafter the roll-forward step.",
+              "description": "Continue with shocks after the roll. False requires a sole operation.",
               "type": "boolean"
             },
             "kind": {
@@ -2357,18 +2626,24 @@
               "type": "string"
             },
             "period": {
-              "description": "Period to roll forward (e.g., \"1D\", \"1W\", \"1M\", \"1Y\")",
+              "description": "YYYY-MM-DD for exact dates or a positive tenor such as 1M for all other modes.",
               "type": "string"
+            },
+            "policy": {
+              "$ref": "#/$defs/TimeRollPolicy",
+              "description": "Observation, volatility, carry and hazard elections for this roll."
             },
             "roll_mode": {
               "$ref": "#/$defs/TimeRollMode",
-              "default": "business_days",
-              "description": "Roll mode controlling calendar vs business-day behaviour.\n\nDefaults to `BusinessDays`, which respects calendars when provided."
+              "description": "Explicit date interpretation and business-day convention."
             }
           },
           "required": [
             "kind",
-            "period"
+            "period",
+            "apply_shocks",
+            "roll_mode",
+            "policy"
           ],
           "type": "object"
         }
@@ -2506,44 +2781,101 @@
     },
     "RateBindingSpec": {
       "additionalProperties": false,
-      "description": "Configuration for rate binding between curves and statement nodes.\n\nSpecifies how to extract a rate from a market curve and link it to a\nstatement forecast node. This enables automatic propagation of market\nrate shocks to financial statement projections.\n\nThe extracted rate is written into the statement model as a decimal scalar\n(for example `0.0525` for 5.25%). `compounding` controls the output quote\nconvention, while `day_count` optionally overrides the curve's native day\ncount when converting `tenor` into a year fraction. Monetary target nodes\nare rejected during application because a rate is dimensionless.\n\nPersisted `day_count` override values are the canonical snake_case\n[`DayCount`] labels: `act_360`, `act_365f`, `act_365l`, `nl_365`, `30_360`,\n`30e_360`, `30e_360_isda`, `act_act`, `act_act_isma`, and `bus_252`.\n\n# Examples\n```rust\nuse finstack_quant_scenarios::RateBindingSpec;\nuse finstack_quant_core::math::Compounding;\n\nlet binding = RateBindingSpec {\n    node_id: \"InterestRate\".into(),\n    curve_id: \"USD_SOFR\".into(),\n    tenor: \"1Y\".into(),\n    compounding: Compounding::Continuous,\n    day_count: None, // Use curve's day count\n};\n```",
+      "description": "Bind an annual decimal rate for one resolved interval to an existing\nscalar forecast series. Endpoint factors use the source curve clock.\nOnly the output quote uses the requested day count and compounding.",
       "properties": {
         "compounding": {
           "$ref": "#/$defs/Compounding",
-          "default": "continuous",
-          "description": "Compounding convention for rate conversion."
+          "description": "Annual decimal quote convention."
         },
-        "curve_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Curve ID to extract rate from."
+        "context": {
+          "$ref": "#/$defs/DayCountContextState",
+          "default": {
+            "bus_basis": null,
+            "calendar_id": null,
+            "coupon_period": null,
+            "end_is_termination_date": null,
+            "frequency": null
+          },
+          "description": "Calendar or coupon context required by the elected output convention."
         },
         "day_count": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DayCount"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Output quote day-count convention. If `None`, uses the curve's convention.\nChanges the annualized rate while preserving maturity dates and the\ncurve-implied accumulation factor; native curve query times are unchanged."
+          "$ref": "#/$defs/DayCount",
+          "description": "Convention for the positive output accrual fraction."
+        },
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Resolved end of the accrual interval, strictly after start."
         },
         "node_id": {
           "$ref": "#/$defs/Id",
-          "description": "Statement node ID to receive the rate."
+          "description": "Exact scalar statement node to receive the rate."
         },
-        "tenor": {
-          "description": "Tenor for rate extraction (e.g., \"3M\", \"1Y\").",
-          "type": "string"
+        "source": {
+          "$ref": "#/$defs/RateSource",
+          "description": "Typed factor source and any contractual index association."
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Resolved start of the accrual interval. No business-day adjustments are applied."
         }
       },
       "required": [
         "node_id",
-        "curve_id",
-        "tenor"
+        "source",
+        "start",
+        "end",
+        "compounding",
+        "day_count"
       ],
       "type": "object"
+    },
+    "RateSource": {
+      "description": "Financial source for a statement assumption. A projection identifies both\nthe contractual index and its elected projection evaluator.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Discount factors of the named pillar-based or analytic discount source.",
+          "properties": {
+            "curve_id": {
+              "$ref": "#/$defs/Id",
+              "description": "Exact discounting source identifier."
+            },
+            "kind": {
+              "const": "discount",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "curve_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The requested index's projection factors.",
+          "properties": {
+            "curve_id": {
+              "$ref": "#/$defs/Id",
+              "description": "Exact projection identifier, including a registered overnight role."
+            },
+            "index_id": {
+              "$ref": "#/$defs/Id",
+              "description": "Exact contractual index, without a fixing-series prefix."
+            },
+            "kind": {
+              "const": "projection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "curve_id",
+            "index_id"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "RecoveryCurve": {
       "description": "Primary recovery input and its associated receipt lag.",
@@ -2632,6 +2964,46 @@
         }
       ]
     },
+    "RollFixings": {
+      "description": "Publication policy for observations crossed during a roll.",
+      "oneOf": [
+        {
+          "const": "preserve",
+          "description": "Keep the opening snapshot and earlier hypothetical observations.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "Realize newly required raw opening projections as labelled model observations.",
+          "type": "string"
+        }
+      ]
+    },
+    "RollVolatility": {
+      "description": "Treatment of the calibrated numeric expiry axes during a roll.",
+      "oneOf": [
+        {
+          "const": "preserve",
+          "description": "Keep original calibration clocks. Dated pricing requires an eligible source.",
+          "type": "string"
+        },
+        {
+          "const": "constant_tenor",
+          "description": "Hold quoted volatility at each remaining tenor. Re-anchor clocks that\nmatch the opening date, retaining numeric axes, basis and context.",
+          "type": "string"
+        }
+      ]
+    },
+    "ScenarioTemplateSchema": {
+      "description": "Exact persistence marker for scenario-template documents.",
+      "oneOf": [
+        {
+          "const": "finstack_quant.scenario_template/1",
+          "description": "The sole supported scenario-template contract.",
+          "type": "string"
+        }
+      ]
+    },
     "TagFilter": {
       "additionalProperties": false,
       "description": "A filter combining multiple tag predicates (AND semantics).",
@@ -2661,6 +3033,7 @@
               "properties": {
                 "key": {
                   "description": "Non-blank tag key to match.",
+                  "pattern": "[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
                   "type": "string"
                 },
                 "value": {
@@ -2689,6 +3062,7 @@
               "properties": {
                 "key": {
                   "description": "Non-blank tag key to match.",
+                  "pattern": "[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
                   "type": "string"
                 },
                 "values": {
@@ -2720,6 +3094,7 @@
               "properties": {
                 "key": {
                   "description": "Non-blank tag key that must be present.",
+                  "pattern": "[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
                   "type": "string"
                 }
               },
@@ -2736,8 +3111,97 @@
         }
       ]
     },
+    "TemplateClassification": {
+      "description": "Evidence basis of the catalogue's fixed shocks.",
+      "oneOf": [
+        {
+          "const": "stylized_event_inspired",
+          "description": "Descriptive stress inspired by an event, without empirical calibration.",
+          "type": "string"
+        }
+      ]
+    },
+    "TemplateLineage": {
+      "additionalProperties": false,
+      "description": "Provenance of a contiguous built-in template block in an authored scenario.",
+      "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Effective identifier of each selected market role, including unchanged identifiers.",
+          "type": "object"
+        },
+        "canonical_version": {
+          "const": "c2",
+          "description": "Canonical serialization version used for the document digest.",
+          "type": "string"
+        },
+        "classification": {
+          "$ref": "#/$defs/TemplateClassification",
+          "description": "Evidence basis of the selected shocks."
+        },
+        "components": {
+          "description": "Exact selected component IDs in execution order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "content_hash": {
+          "description": "Canonical digest of the complete admitted document before selection or binding.",
+          "type": "string"
+        },
+        "operation_start": {
+          "description": "Zero-based start in the scenario's authored operations.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "$ref": "#/$defs/ScenarioTemplateSchema",
+          "description": "Version of the admitted template document."
+        },
+        "template_id": {
+          "description": "Exact identifier of the catalogue document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "classification",
+        "template_id",
+        "canonical_version",
+        "content_hash",
+        "components",
+        "operation_start",
+        "bindings"
+      ],
+      "type": "object"
+    },
+    "Tenor": {
+      "additionalProperties": false,
+      "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
+      "properties": {
+        "count": {
+          "description": "Number of `unit` periods in the tenor. Must be at least 1; `0` is\nrejected because a zero-length period makes schedule generation loop.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unit": {
+          "$ref": "#/$defs/TenorUnit",
+          "description": "Calendar unit the count is expressed in, such as days, weeks, months,\nor years."
+        }
+      },
+      "required": [
+        "count",
+        "unit"
+      ],
+      "type": "object"
+    },
     "TenorMatchMode": {
-      "description": "Strategy for aligning requested tenor bumps with curve pillars.\n\n[`TenorMatchMode::Exact`] requires each requested tenor to coincide with an\nexisting pillar and moves only that pillar by the node's size.\n\n[`TenorMatchMode::Interpolate`] reads the nodes as a **shock curve in\ntime**: linear in time between adjacent requested tenors, flat before the\nfirst and after the last. Every native pillar of the target curve moves by\nthe shock curve's value at that pillar's time, in the coordinate each kind\nshocks (continuous zero rate for discount and forward curves, annual CPI\ngrowth for inflation, par spread quotes for par-CDS, relative price for\ncommodity, absolute points for volatility index). A pillar exactly at a\nrequested tenor moves by that node's size; a pillar between two requested\ntenors `t₁ < t < t₂` moves by `s₁ + (s₂ − s₁)(t − t₁)/(t₂ − t₁)`. A single\nnode is therefore a parallel shift, and any steepener, flattener or twist\napplies as written. Between pillars the curve follows its own\ninterpolation of the moved pillars, so a requested tenor that is not a\npillar is not guaranteed to move by exactly its size where the shock\ncurve has a kink between two pillars. A requested tenor outside the\npillar range emits [`Warning::TenorExtrapolated`](crate::warning::Warning::TenorExtrapolated).\nAn inflation curve's base CPI and a par-CDS curve's origin have no pillar\nto move.\n\n# Examples\n```rust\nuse finstack_quant_scenarios::TenorMatchMode;\n\nlet mode = TenorMatchMode::Interpolate;\nassert_eq!(format!(\"{:?}\", mode), \"Interpolate\");\n```",
+      "description": "Strategy for aligning node shocks with the original source grid.\n\nA node label selects an exact ISO date (`2026-01-15`), a native coordinate\n(`time:0.25`, signed for rate factors relative to the conditioning\nreference), or an unadjusted tenor from a named origin\n(`2025-01-15+1Y`). A tenor alone uses the selected curve's base date and\nno business-day adjustment, except for a par-CDS quote tenor which uses\nits calibration rule. A zero tenor is invalid. Use `time:0` to select an\nactual commodity or volatility-index origin pillar. Discount and forward\ncoordinates are differences on the original source clock from the current\nconditioning reference. CPI and price coordinates use original source time.\nNo approximate-year alias or nearest-knot matching is performed.\n\n[`TenorMatchMode::Exact`] requires each requested tenor to coincide with an\neligible original pillar and moves only that pillar by the node's size.\nRepeated targets are invalid, including aliases for the same pillar.\n\n[`TenorMatchMode::Interpolate`] reads the nodes as a **shock curve in\ntime**: linear in time between adjacent requested tenors, flat before the\nfirst and after the last. Every native pillar of the target curve moves by\nthe shock curve's value at that pillar's time, in the coordinate each kind\nshocks (continuous zero rate for discount and forward curves, annual CPI\ngrowth for inflation, par spread quotes for par-CDS, ending intensity\nparameters for hazard intensity, relative price for\ncommodity, absolute points for volatility index). A pillar exactly at a\nrequested tenor moves by that node's size; a pillar between two requested\ntenors `t₁ < t < t₂` moves by `s₁ + (s₂ − s₁)(t − t₁)/(t₂ − t₁)`. A single\nnode is therefore a parallel shift, and any steepener, flattener or twist\napplies as written. Equal-size requests resolving to the same coordinate\ncoalesce. Conflicting sizes are invalid. Between pillars the curve follows its own\ninterpolation of the moved pillars, so a requested tenor that is not a\npillar is not guaranteed to move by exactly its size where the shock\ncurve has a kink between two pillars. A requested tenor outside the\npillar range emits [`Warning::TenorExtrapolated`](crate::warning::Warning::TenorExtrapolated).\nAn inflation curve's base CPI and a par-CDS curve's origin have no pillar\nto move.\n\n# Examples\n```rust\nuse finstack_quant_scenarios::TenorMatchMode;\n\nlet mode = TenorMatchMode::Interpolate;\nassert_eq!(format!(\"{:?}\", mode), \"Interpolate\");\n```",
       "oneOf": [
         {
           "const": "exact",
@@ -2751,20 +3215,140 @@
         }
       ]
     },
-    "TimeRollMode": {
-      "description": "Controls how time roll-forward periods are interpreted.\n\nUse [`TimeRollMode::BusinessDays`] when the scenario should respect holiday\ncalendars and business-day adjustment rules. Use\n[`TimeRollMode::CalendarDays`] when the tenor should be added without a\nbusiness-day adjustment.\n\n# Reported day counts are always calendar days\n\nEvery mode reports `RollForwardReport::days` (and `HorizonResult::horizon_days`)\nas the *calendar-day* span between the old and new as-of dates. `BusinessDays`\nadjusts the **target date**, not the unit of the count: a `1M` business-day\nroll whose target is carried from a Saturday to the following Monday reports\n33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F\nannualization depends on this.",
+    "TenorUnit": {
+      "description": "Unit of a tenor period.",
       "oneOf": [
         {
-          "const": "business_days",
-          "description": "Business-day-adjusted roll (ModifiedFollowing).\n\nThe tenor is added to the as-of date and the result is adjusted with\n[`BusinessDayConvention::ModifiedFollowing`]. When the execution context\ncarries no calendar, [`finstack_quant_core::dates::WEEKENDS_ONLY`] is\nused, so this mode always avoids weekends; supply a calendar for holiday\nawareness.\n\n[`BusinessDayConvention::ModifiedFollowing`]: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing",
+          "const": "days",
+          "description": "Days (D)",
+          "type": "string"
+        },
+        {
+          "const": "weeks",
+          "description": "Weeks (W)",
+          "type": "string"
+        },
+        {
+          "const": "months",
+          "description": "Months (M)",
+          "type": "string"
+        },
+        {
+          "const": "years",
+          "description": "Years (Y)",
+          "type": "string"
+        }
+      ]
+    },
+    "TimeRollMode": {
+      "description": "Explicit civil date or positive tenor plus one final adjustment.",
+      "oneOf": [
+        {
+          "const": "exact_date",
+          "description": "Exact YYYY-MM-DD civil date, unadjusted.",
           "type": "string"
         },
         {
           "const": "calendar_days",
-          "description": "Pure calendar-day addition (no business-day adjustment even if a calendar exists).",
+          "description": "Calendar tenor, unadjusted.",
+          "type": "string"
+        },
+        {
+          "const": "weekends_only_modified_following",
+          "description": "Modified Following on weekends only.",
+          "type": "string"
+        },
+        {
+          "const": "following",
+          "description": "Following on the required execution calendar.",
+          "type": "string"
+        },
+        {
+          "const": "modified_following",
+          "description": "Modified Following on the required execution calendar.",
+          "type": "string"
+        },
+        {
+          "const": "preceding",
+          "description": "Preceding on the required execution calendar.",
+          "type": "string"
+        },
+        {
+          "const": "modified_preceding",
+          "description": "Modified Preceding on the required execution calendar.",
           "type": "string"
         }
       ]
+    },
+    "TimeRollPolicy": {
+      "additionalProperties": false,
+      "description": "Complete policy for an advancing scenario roll.",
+      "properties": {
+        "carry": {
+          "description": "Measure optional inventory carry before any later shocks.",
+          "type": "boolean"
+        },
+        "fixings": {
+          "$ref": "#/$defs/RollFixings",
+          "description": "Treatment of newly released observations."
+        },
+        "hazard_rolls": {
+          "description": "Ordered horizon requotes. An empty list leaves conditioned intensities in place.",
+          "items": {
+            "$ref": "#/$defs/HazardRoll"
+          },
+          "type": "array"
+        },
+        "volatility": {
+          "$ref": "#/$defs/RollVolatility",
+          "description": "Treatment of volatility expiry clocks."
+        }
+      },
+      "required": [
+        "fixings",
+        "volatility",
+        "carry",
+        "hazard_rolls"
+      ],
+      "type": "object"
+    },
+    "VolSurfaceAxis": {
+      "description": "Semantic meaning of the secondary axis on a [`VolSurface`].\n\nMost option surfaces are defined on `expiry × strike`, but some calibration\nworkflows materialize ATM matrices on `expiry × tenor`. Keeping the axis type\nexplicit prevents consumers from accidentally interpreting tenor buckets as\nstrikes.",
+      "oneOf": [
+        {
+          "const": "strike",
+          "description": "The secondary axis is literal absolute strike in underlying units.",
+          "type": "string"
+        },
+        {
+          "const": "tenor",
+          "description": "The secondary axis is strictly positive swap or reference tenor in years.",
+          "type": "string"
+        }
+      ]
+    },
+    "VolSurfaceFilter": {
+      "additionalProperties": false,
+      "description": "Exact secondary-axis coordinates for a stored annual volatility grid.",
+      "properties": {
+        "axis": {
+          "$ref": "#/$defs/VolSurfaceAxis",
+          "description": "Must match the surface, including for an empty selection."
+        },
+        "values": {
+          "description": "Absolute strikes in quoted underlying units or reference tenors in years.\nEvery value must be a distinct stored coordinate. An empty list selects none.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "axis",
+        "values"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
@@ -2826,6 +3410,13 @@
       "$ref": "#/$defs/ResolutionMode",
       "default": "most_specific_wins",
       "description": "Resolution mode for hierarchy-targeted operations.\n\nOnly relevant when operations use hierarchy targeting.\nDefault: [`ResolutionMode::MostSpecificWins`]. Under it, every\nexpansion at the deepest matched depth of a target survives, so two\noperations that reach a curve at the same depth (e.g. two composed\nscenarios each shocking `Rates/USD` by +25bp) both apply and stack."
+    },
+    "template_lineage": {
+      "description": "Validated event-inspired template blocks in authored operation order.\nEmpty when the scenario makes no template provenance claim.",
+      "items": {
+        "$ref": "#/$defs/TemplateLineage"
+      },
+      "type": "array"
     }
   },
   "required": [

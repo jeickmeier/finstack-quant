@@ -94,6 +94,14 @@ wasm_getters!(JsDiscountCurve, DiscountCurve |s| {
     base_date as baseDate -> String = date_to_iso(s.inner.base_date());
     /// Pillar times in years from the base date, strictly increasing.
     knots -> Box<[f64]> = s.inner.knots().into();
+    /// Locate zero-rate shock buckets on the complete original grid,
+    /// including historical pillars omitted from a conditioned view.
+    /// A zero coordinate shapes interpolation but cannot receive an exact
+    /// zero-rate shock.
+    ///
+    /// @returns Signed source year fractions relative to the conditioning reference in strictly increasing order.
+    /// @throws FinstackError - If the translated source coordinates lose strict ordering.
+    bucket_times as bucketTimes -> Result<Box<[f64]>, JsValue> = s.inner.bucket_times().map(Vec::into_boxed_slice).map_err(to_js_err);
     /// Discount factor at each pillar, aligned with `knots`.
     dfs -> Box<[f64]> = s.inner.dfs().into();
     /// Day count that converts dates to curve time, such as `"act_365f"`.

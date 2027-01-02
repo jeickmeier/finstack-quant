@@ -46,6 +46,8 @@ pub struct ConvertedMoney {
 pub struct RateFixingSnapshot {
     series: FxHashMap<CurveId, ScalarTimeSeries>,
     publications: Arc<std::collections::BTreeMap<String, Date>>,
+    cutoff: Option<Date>,
+    known_through: Option<Date>,
 }
 
 impl RateFixingSnapshot {
@@ -70,6 +72,8 @@ impl RateFixingSnapshot {
             series.extend(self.series.clone());
         }
         market.published_fixings = Arc::clone(&self.publications);
+        market.fixing_cutoff = self.cutoff;
+        market.fixings_known_through = self.known_through;
     }
 }
 
@@ -149,9 +153,10 @@ pub(in super::super) enum ScratchBumpState {
 pub struct MarketContext {
     /// Benchmark releases explicitly available at a given same-day valuation cutoff.
     pub(super) published_fixings: Arc<std::collections::BTreeMap<String, Date>>,
+    /// Selected closing information date on a frozen or hypothetical market.
+    pub(super) fixing_cutoff: Option<Date>,
     /// Date through which the fixing series are declared complete; cash
     /// schedules built for an earlier date realize observations up to it.
-    /// Runtime selection, not part of the serialized market state.
     pub(super) fixings_known_through: Option<Date>,
     // Each map is lazily allocated in `Option<Arc<...>>` so empty contexts do
     // zero heap allocations, cloning skips atomic refcount traffic on empty
@@ -225,6 +230,7 @@ impl Default for MarketContext {
     fn default() -> Self {
         Self {
             published_fixings: Arc::default(),
+            fixing_cutoff: None,
             fixings_known_through: None,
             curves: None,
             curve_overlay: None,
@@ -309,7 +315,7 @@ impl MarketContext {
     /// valuation date. This values the cash a period actually paid: build the
     /// opening schedule on a market holding the closing fixing vintage, known
     /// through the closing date. A date on or before the valuation date
-    /// changes nothing. The selection is runtime state and is not serialized.
+    /// changes nothing unless a scenario has frozen an earlier cutoff.
     ///
     /// # Arguments
     ///
@@ -327,8 +333,22 @@ impl MarketContext {
         self.fixings_known_through
     }
 
-    /// Latest date whose observations this market reveals to a valuation at
-    /// `as_of`: the later of `as_of` and [`Self::get_fixings_known_through`].
+    /// Select the information date through which a scenario admits fixings.
+    /// Publication markers and the actual or model origin of each exact quote
+    /// are unchanged. A declared complete fixing vintage still takes precedence.
+    ///
+    /// # Arguments
+    ///
+    /// * `cutoff` - Last date considered for release eligibility. Same-day releases
+    ///   also require their benchmark publication marker.
+    pub fn with_fixing_cutoff(mut self, cutoff: Date) -> Self {
+        self.fixing_cutoff = Some(cutoff);
+        self
+    }
+
+    /// Observation date used by a valuation at `as_of`. A selected scenario
+    /// cutoff caps the valuation date. An explicitly declared later fixing vintage
+    /// can supply actual realized cash to a schedule built at an earlier date.
     ///
     /// Cash built for an opening date on a market holding the closing vintage
     /// reads recorded fixings, resets and exercises through this date.
@@ -337,8 +357,9 @@ impl MarketContext {
     ///
     /// * `as_of` - Valuation date of the schedule or price being built.
     pub fn get_information_date(&self, as_of: Date) -> Date {
+        let selected = self.fixing_cutoff.map_or(as_of, |date| date.min(as_of));
         self.fixings_known_through
-            .map_or(as_of, |known| known.max(as_of))
+            .map_or(selected, |known| known.max(selected))
     }
 
     /// Capture the exact benchmark observations and their same-day release cutoffs.
@@ -353,6 +374,8 @@ impl MarketContext {
                 .map(|(id, value)| (id.clone(), value.clone()))
                 .collect(),
             publications: Arc::clone(&self.published_fixings),
+            cutoff: self.fixing_cutoff,
+            known_through: self.fixings_known_through,
         }
     }
 
@@ -363,7 +386,8 @@ impl MarketContext {
     /// * `index_id` - Exact contractual benchmark identifier, without a FIXING prefix.
     /// * `as_of` - Date of the selected information cutoff.
     pub fn get_fixing_published(&self, index_id: &str, as_of: Date) -> bool {
-        self.published_fixings.get(index_id) == Some(&as_of)
+        self.get_information_date(as_of) >= as_of
+            && self.published_fixings.get(index_id) == Some(&as_of)
     }
 
     /// Carry an explicitly selected publication phase to a realized-forward scenario date.
@@ -374,6 +398,9 @@ impl MarketContext {
     /// * `to` - Closing valuation date evaluated at the corresponding benchmark phase.
     pub fn roll_fixing_publications(&self, from: Date, to: Date) -> Self {
         let mut rolled = self.clone();
+        if self.fixing_cutoff.is_some() {
+            rolled.fixing_cutoff = Some(to);
+        }
         for date in Arc::make_mut(&mut rolled.published_fixings).values_mut() {
             if *date == from {
                 *date = to;
@@ -455,6 +482,7 @@ impl MarketContext {
     pub(super) fn clone_without_curves(&self) -> Self {
         Self {
             published_fixings: Arc::clone(&self.published_fixings),
+            fixing_cutoff: self.fixing_cutoff,
             fixings_known_through: self.fixings_known_through,
             curves: None,
             curve_overlay: None,

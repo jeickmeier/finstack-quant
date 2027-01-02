@@ -55,14 +55,31 @@ pub(crate) fn convert_to_base(
     market: &MarketContext,
     base_currency: Currency,
 ) -> Result<Money> {
+    Ok(convert_to_base_with_rate(amount, as_of, market, base_currency)?.0)
+}
+
+/// Translate native Money once and retain the actual FX query result.
+///
+/// # Arguments
+///
+/// * `amount` - Signed, sized position mark in its native currency.
+/// * `as_of` - Portfolio valuation cut for the dated cash quote.
+/// * `market` - Selected market containing the ordered FX matrix.
+/// * `base_currency` - Reporting currency, unchanged without a query for a native mark.
+pub(crate) fn convert_to_base_with_rate(
+    amount: Money,
+    as_of: Date,
+    market: &MarketContext,
+    base_currency: Currency,
+) -> Result<(Money, Option<FxRateResult>)> {
     if amount.currency() == base_currency {
-        return Ok(amount);
+        return Ok((amount, None));
     }
-    let rate = spot_rate_to_base(amount.currency(), as_of, market, base_currency)?;
-    Ok(Money::from_model_value(
-        amount.amount() * rate,
-        base_currency,
-    )?)
+    let fx = spot_fx_to_base(amount.currency(), as_of, market, base_currency)?;
+    Ok((
+        amount.convert_at_rate_f64(base_currency, fx.rate)?,
+        Some(fx),
+    ))
 }
 
 /// Resolve the spot FX factor from `from_currency` into `base_currency`.

@@ -452,22 +452,12 @@ fn collapse_to_base(
     input: &EvaluationInput<'_>,
     value_native: Money,
 ) -> Result<(Money, Option<FxRateResult>)> {
-    let base_currency = input.portfolio.base_currency;
-    if value_native.currency() == base_currency {
-        let value_base =
-            crate::fx::convert_to_base(value_native, input.as_of, input.market, base_currency)?;
-        return Ok((value_base, None));
-    }
-    let fx = crate::fx::spot_fx_to_base(
-        value_native.currency(),
+    crate::fx::convert_to_base_with_rate(
+        value_native,
         input.as_of,
         input.market,
-        base_currency,
-    )?;
-    Ok((
-        Money::from_model_value(value_native.amount() * fx.rate, base_currency)?,
-        Some(fx),
-    ))
+        input.portfolio.base_currency,
+    )
 }
 
 fn assemble_valuation(

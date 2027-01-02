@@ -1,14 +1,36 @@
 {
  "constructors": [
   {
+   "py": "hazard_replay",
+   "args": [
+    "ACME-HZD",
+    {
+     "kind": "frozen_recovery",
+     "recovery_rate": 0.3
+    }
+   ],
+   "expected": {
+    "kind": "hazard_replay",
+    "curve_id": "ACME-HZD",
+    "action": {
+     "kind": "frozen_recovery",
+     "recovery_rate": 0.3
+    }
+   },
+   "requires_instruments": false,
+   "mutates_instruments": false
+  },
+  {
    "py": "market_fx_pct",
    "args": [
     "EUR",
     "USD",
-    5.0
+    5.0,
+    "cashflow_date"
    ],
    "expected": {
     "kind": "market_fx_pct",
+    "policy": "cashflow_date",
     "base": "EUR",
     "quote": "USD",
     "pct": 5.0
@@ -157,7 +179,8 @@
       "10Y",
       -5.0
      ]
-    ]
+    ],
+    "interpolate"
    ],
    "expected": {
     "kind": "curve_node_bp",
@@ -231,7 +254,8 @@
       "1M",
       3.0
      ]
-    ]
+    ],
+    "interpolate"
    ],
    "expected": {
     "kind": "vol_index_node_pts",
@@ -347,22 +371,28 @@
      "1M",
      "3M"
     ],
-    [
-     90.0,
-     100.0
-    ]
+    {
+     "axis": "strike",
+     "values": [
+      90.0,
+      100.0
+     ]
+    }
    ],
    "expected": {
     "kind": "vol_surface_bucket_pct",
     "vol_surface_id": "SPX-VOL",
-    "tenors": [
+    "expiries": [
      "1M",
      "3M"
     ],
-    "strikes": [
-     90.0,
-     100.0
-    ],
+    "secondary": {
+     "axis": "strike",
+     "values": [
+      90.0,
+      100.0
+     ]
+    },
     "pct": 15.0
    },
    "requires_instruments": false,
@@ -374,17 +404,23 @@
     "SPX-VOL",
     15.0,
     null,
-    [
-     90.0
-    ]
+    {
+     "axis": "strike",
+     "values": [
+      90.0
+     ]
+    }
    ],
    "expected": {
     "kind": "vol_surface_bucket_pct",
     "vol_surface_id": "SPX-VOL",
-    "tenors": null,
-    "strikes": [
-     90.0
-    ],
+    "expiries": null,
+    "secondary": {
+     "axis": "strike",
+     "values": [
+      90.0
+     ]
+    },
     "pct": 15.0
    },
    "requires_instruments": false,
@@ -423,23 +459,39 @@
    "args": [
     {
      "node_id": "interest_rate",
-     "curve_id": "USD-OIS",
-     "tenor": "1Y",
      "compounding": {
       "periodic": 2
-     }
+     },
+     "source": {
+      "kind": "discount",
+      "curve_id": "USD-OIS"
+     },
+     "start": "2025-01-01",
+     "end": "2026-01-01",
+     "day_count": "act_365f"
     }
    ],
    "expected": {
     "kind": "rate_binding",
     "binding": {
      "node_id": "interest_rate",
-     "curve_id": "USD-OIS",
-     "tenor": "1Y",
      "compounding": {
       "periodic": 2
      },
-     "day_count": null
+     "day_count": "act_365f",
+     "source": {
+      "kind": "discount",
+      "curve_id": "USD-OIS"
+     },
+     "start": "2025-01-01",
+     "end": "2026-01-01",
+     "context": {
+      "calendar_id": null,
+      "frequency": null,
+      "bus_basis": null,
+      "coupon_period": null,
+      "end_is_termination_date": null
+     }
     }
    },
    "requires_instruments": false,
@@ -504,10 +556,16 @@
   {
    "py": "asset_correlation_pts",
    "args": [
+    [
+     "CLO-EXAMPLE"
+    ],
     0.05
    ],
    "expected": {
     "kind": "asset_correlation_pts",
+    "instrument_ids": [
+     "CLO-EXAMPLE"
+    ],
     "delta_pts": 0.05
    },
    "requires_instruments": true,
@@ -771,13 +829,27 @@
   {
    "py": "time_roll_forward",
    "args": [
-    "3M"
+    "3M",
+    true,
+    "weekends_only_modified_following",
+    {
+     "fixings": "project",
+     "volatility": "preserve",
+     "carry": false,
+     "hazard_rolls": []
+    }
    ],
    "expected": {
     "kind": "time_roll_forward",
     "period": "3M",
     "apply_shocks": true,
-    "roll_mode": "business_days"
+    "roll_mode": "weekends_only_modified_following",
+    "policy": {
+     "fixings": "project",
+     "volatility": "preserve",
+     "carry": false,
+     "hazard_rolls": []
+    }
    },
    "requires_instruments": true,
    "mutates_instruments": false
@@ -787,13 +859,25 @@
    "args": [
     "1M",
     false,
-    "calendar_days"
+    "calendar_days",
+    {
+     "fixings": "project",
+     "volatility": "preserve",
+     "carry": false,
+     "hazard_rolls": []
+    }
    ],
    "expected": {
     "kind": "time_roll_forward",
     "period": "1M",
     "apply_shocks": false,
-    "roll_mode": "calendar_days"
+    "roll_mode": "calendar_days",
+    "policy": {
+     "fixings": "project",
+     "volatility": "preserve",
+     "carry": false,
+     "hazard_rolls": []
+    }
    },
    "requires_instruments": true,
    "mutates_instruments": false
@@ -873,6 +957,7 @@
   {
    "operation": {
     "kind": "market_fx_pct",
+    "policy": "cashflow_date",
     "base": "USD",
     "quote": "USD",
     "pct": 1.0
@@ -885,7 +970,15 @@
   {
    "operation": {
     "kind": "time_roll_forward",
-    "period": "bogus"
+    "period": "bogus",
+    "apply_shocks": true,
+    "roll_mode": "weekends_only_modified_following",
+    "policy": {
+     "fixings": "project",
+     "volatility": "preserve",
+     "carry": false,
+     "hazard_rolls": []
+    }
    },
    "error": {
     "exception": "ValueError",
@@ -895,6 +988,7 @@
   {
    "operation": {
     "kind": "market_fx_pct",
+    "policy": "cashflow_date",
     "base": "EUR",
     "quote": "USD",
     "pct": -100.0
@@ -920,8 +1014,14 @@
   {
    "binding": {
     "node_id": "",
-    "curve_id": "USD-OIS",
-    "tenor": "1Y"
+    "source": {
+     "kind": "discount",
+     "curve_id": "USD-OIS"
+    },
+    "start": "2025-01-01",
+    "end": "2026-01-01",
+    "day_count": "act_365f",
+    "compounding": "continuous"
    },
    "error": {
     "exception": "ValueError",
@@ -931,12 +1031,18 @@
   {
    "binding": {
     "node_id": "n",
-    "curve_id": "USD-OIS",
-    "tenor": "zz"
+    "source": {
+     "kind": "discount",
+     "curve_id": "USD-OIS"
+    },
+    "start": "2025-01-01",
+    "end": "2025-01-01",
+    "day_count": "act_365f",
+    "compounding": "continuous"
    },
    "error": {
     "exception": "ValueError",
-    "message": "Invalid tenor string: Invalid tenor 'zz': no count found; expected format like '3M' or '1Y'"
+    "message": "Validation error: RateBinding start must precede end"
    }
   }
  ],
@@ -945,6 +1051,7 @@
    "discount": "discount",
    "forward": "forward",
    "par_cds": "par_cds",
+   "hazard_intensity": "hazard_intensity",
    "inflation": "inflation",
    "commodity": "commodity"
   },
@@ -953,8 +1060,13 @@
    "interpolate": "interpolate"
   },
   "TimeRollMode": {
-   "business_days": "business_days",
-   "calendar_days": "calendar_days"
+   "weekends_only_modified_following": "weekends_only_modified_following",
+   "calendar_days": "calendar_days",
+   "exact_date": "exact_date",
+   "following": "following",
+   "modified_following": "modified_following",
+   "preceding": "preceding",
+   "modified_preceding": "modified_preceding"
   },
   "Compounding": {
    "simple": "simple",
@@ -1044,7 +1156,13 @@
      "kind": "time_roll_forward",
      "period": "1M",
      "apply_shocks": true,
-     "roll_mode": "calendar_days"
+     "roll_mode": "calendar_days",
+     "policy": {
+      "fixings": "project",
+      "volatility": "preserve",
+      "carry": false,
+      "hazard_rolls": []
+     }
     },
     {
      "kind": "curve_parallel_bp",
@@ -1054,7 +1172,7 @@
     }
    ]
   },
-  "explain": "Horizon Total Return: 0.2390%\nAnnualized: 2.8505%\nHorizon: 31 days\nInitial Value: USD 999876.59\nTerminal Value: USD 1002266.27\nTotal P&L: USD 2389.67\n  \u251c\u2500 Carry: USD 3419.93 (143.1%)\n  \u2502   \u251c\u2500 Coupon Income: USD 0.00\n  \u2502   \u251c\u2500 Roll-Down: USD 3419.93\n  \u251c\u2500 Rates Curves: USD -1030.25 (-43.1%)\n  \u2514\u2500 Residual: USD 0.00 (0.0%)\n",
+  "explain": "Horizon Total Return: 0.2390%\nAnnualized: 2.8505%\nHorizon: 31 days\nInitial Value: USD 999876.59\nTerminal Value: USD 1002266.27\nTotal P&L: USD 2389.67\n  ├─ Carry: USD 3419.93 (143.1%)\n  ├─ Rates Curves: USD -1030.25 (-43.1%)\n  └─ Residual: USD 0.00 (0.0%)\n",
   "factor_contribution": {
    "carry": 0.0034203488888837974,
    "rates_curves": -0.0010303819209355747,
@@ -1083,7 +1201,13 @@
        "kind": "time_roll_forward",
        "period": "1M",
        "apply_shocks": true,
-       "roll_mode": "calendar_days"
+       "roll_mode": "calendar_days",
+       "policy": {
+        "fixings": "project",
+        "volatility": "preserve",
+        "carry": false,
+        "hazard_rolls": []
+       }
       },
       {
        "kind": "curve_parallel_bp",

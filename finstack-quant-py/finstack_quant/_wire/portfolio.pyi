@@ -85,6 +85,12 @@ from finstack_quant._wire._common import (
     AblBalanceUpdate as AblBalanceUpdate,
     AblCollateralCategory as AblCollateralCategory,
     AblReserve as AblReserve,
+    ActionPhase as ActionPhase,
+    ActionReport as ActionReport,
+    Adjustment as Adjustment,
+    AdjustmentBasketCap as AdjustmentBasketCap,
+    AdjustmentCap as AdjustmentCap,
+    AdjustmentValue as AdjustmentValue,
     AdvanceRate as AdvanceRate,
     AdvancingPolicy as AdvancingPolicy,
     AfcSpec as AfcSpec,
@@ -92,9 +98,11 @@ from finstack_quant._wire._common import (
     AgencyMbsPassthrough as AgencyMbsPassthrough,
     AgencyProgram as AgencyProgram,
     AgencyTba as AgencyTba,
+    AllNodes as AllNodes,
     AllocationMode as AllocationMode,
     AmortizationEvent as AmortizationEvent,
     AmortizationSpec as AmortizationSpec,
+    AmountOrScalar as AmountOrScalar,
     AntiDilutionPolicy as AntiDilutionPolicy,
     ApplicationReport as ApplicationReport,
     AppliedShock as AppliedShock,
@@ -112,6 +120,7 @@ from finstack_quant._wire._common import (
     AutocallRow as AutocallRow,
     Autocallable as Autocallable,
     AveragingMethod as AveragingMethod,
+    BalanceSheetArticulation as BalanceSheetArticulation,
     BalloonSpec as BalloonSpec,
     BarrierCrossing as BarrierCrossing,
     BarrierDirection as BarrierDirection,
@@ -124,6 +133,7 @@ from finstack_quant._wire._common import (
     BasketConstituent as BasketConstituent,
     BasketExpense as BasketExpense,
     BasketPricingConfig as BasketPricingConfig,
+    BasketSelector as BasketSelector,
     BermudanCallProvision as BermudanCallProvision,
     BermudanSchedule as BermudanSchedule,
     BermudanSwaption as BermudanSwaption,
@@ -133,14 +143,17 @@ from finstack_quant._wire._common import (
     BondQuoteInput as BondQuoteInput,
     BondRiskBasis as BondRiskBasis,
     BorrowingBaseRules as BorrowingBaseRules,
+    BoundKind as BoundKind,
     BoundsType as BoundsType,
     BreakevenConfig as BreakevenConfig,
     BreakevenMode as BreakevenMode,
     BreakevenTarget as BreakevenTarget,
+    BuiltinCheckSpec as BuiltinCheckSpec,
     BumpConfig as BumpConfig,
     BumpUnits as BumpUnits,
     BusinessDayConvention as BusinessDayConvention,
     CFKind as CFKind,
+    CalibrationOutcome as CalibrationOutcome,
     CalibrationParameter as CalibrationParameter,
     CalibrationSnapshot as CalibrationSnapshot,
     CallAssumption as CallAssumption,
@@ -150,18 +163,28 @@ from finstack_quant._wire._common import (
     CallRateModel as CallRateModel,
     CallScope as CallScope,
     CallableRangeAccrual as CallableRangeAccrual,
+    CapBaseMode as CapBaseMode,
     CapFloor as CapFloor,
     CapFloorVolType as CapFloorVolType,
+    CapitalStructureCashflows as CapitalStructureCashflows,
+    CapitalStructureWarning as CapitalStructureWarning,
     CapturedCashflow as CapturedCashflow,
     CapturedPath as CapturedPath,
     CardPortfolioSpec as CardPortfolioSpec,
+    CarryCoverage as CarryCoverage,
     CarryDetail as CarryDetail,
+    CarryPosition as CarryPosition,
+    CarryRow as CarryRow,
+    CarryStage as CarryStage,
+    CarryStatus as CarryStatus,
     CashFlow as CashFlow,
     CashFlowAccrual as CashFlowAccrual,
     CashFlowMeta as CashFlowMeta,
     CashFlowSchedule as CashFlowSchedule,
+    CashReconciliation as CashReconciliation,
     CashSettlementMethod as CashSettlementMethod,
     CashSweepEvent as CashSweepEvent,
+    CashflowBreakdown as CashflowBreakdown,
     CashflowRepresentation as CashflowRepresentation,
     CashflowSpec as CashflowSpec,
     CatchUpMode as CatchUpMode,
@@ -178,6 +201,18 @@ from finstack_quant._wire._common import (
     CdsOptionStrike as CdsOptionStrike,
     CdsTranche as CdsTranche,
     CdsValuationConvention as CdsValuationConvention,
+    CellSource as CellSource,
+    CellStatus as CellStatus,
+    CheckCategory as CheckCategory,
+    CheckComparison as CheckComparison,
+    CheckConfig as CheckConfig,
+    CheckFinding as CheckFinding,
+    CheckOutcome as CheckOutcome,
+    CheckReport as CheckReport,
+    CheckResult as CheckResult,
+    CheckSeverity as CheckSeverity,
+    CheckSuiteSpec as CheckSuiteSpec,
+    CheckSummary as CheckSummary,
     CirParams as CirParams,
     ClawbackSpec as ClawbackSpec,
     ClearingStatus as ClearingStatus,
@@ -191,7 +226,9 @@ from finstack_quant._wire._common import (
     CmsSpreadOption as CmsSpreadOption,
     CmsSwap as CmsSwap,
     CollateralAssetClass as CollateralAssetClass,
+    CollateralChange as CollateralChange,
     CollateralEligibility as CollateralEligibility,
+    CollateralModels as CollateralModels,
     CollateralSpec as CollateralSpec,
     CollateralType as CollateralType,
     CommitmentFeeBase as CommitmentFeeBase,
@@ -207,6 +244,7 @@ from finstack_quant._wire._common import (
     CommoditySpreadOption as CommoditySpreadOption,
     CommoditySwap as CommoditySwap,
     CommoditySwaption as CommoditySwaption,
+    ComparisonRounding as ComparisonRounding,
     CompositeExposureReport as CompositeExposureReport,
     CompositeInstrument as CompositeInstrument,
     CompositeLegSpec as CompositeLegSpec,
@@ -217,6 +255,8 @@ from finstack_quant._wire._common import (
     Compounding as Compounding,
     ConcentrationLimit as ConcentrationLimit,
     ConcentrationScope as ConcentrationScope,
+    ConsequenceApplication as ConsequenceApplication,
+    ConsequenceApplicationOutcome as ConsequenceApplicationOutcome,
     ConstituentReference as ConstituentReference,
     ControlledAccumulationSpec as ControlledAccumulationSpec,
     ConversionEvent as ConversionEvent,
@@ -232,6 +272,10 @@ from finstack_quant._wire._common import (
     CouponContribution as CouponContribution,
     CouponDeferral as CouponDeferral,
     CouponType as CouponType,
+    CovenantBreach as CovenantBreach,
+    CovenantConsequence as CovenantConsequence,
+    CovenantScope as CovenantScope,
+    CovenantValue as CovenantValue,
     CoveragePlacement as CoveragePlacement,
     CoverageRules as CoverageRules,
     CoverageTestAction as CoverageTestAction,
@@ -249,11 +293,18 @@ from finstack_quant._wire._common import (
     CreditStateVariable as CreditStateVariable,
     CrossFactorDetail as CrossFactorDetail,
     CsaSpec as CsaSpec,
+    CureBasis as CureBasis,
+    CureRecord as CureRecord,
+    CureRule as CureRule,
     Currency as Currency,
     CurrencyPair as CurrencyPair,
+    CurveAdjustmentSegment as CurveAdjustmentSegment,
+    CurveDelivery as CurveDelivery,
     CurveKind as CurveKind,
+    CurveState as CurveState,
     CurveType as CurveType,
     DateWire as DateWire,
+    DatedOpening as DatedOpening,
     DayCount as DayCount,
     DayCountContextState as DayCountContextState,
     DdtlSpec as DdtlSpec,
@@ -267,12 +318,15 @@ from finstack_quant._wire._common import (
     DelinquencyModel as DelinquencyModel,
     DeliverableBond as DeliverableBond,
     Deposit as Deposit,
+    DetachmentChange as DetachmentChange,
     Diagnostic as Diagnostic,
     DigitalPayoutType as DigitalPayoutType,
     DilutionEvent as DilutionEvent,
     DilutionSecurity as DilutionSecurity,
+    DiscountCurveTransform as DiscountCurveTransform,
     DiscountObligationRule as DiscountObligationRule,
     DiscountedCashFlow as DiscountedCashFlow,
+    DistressCashflow as DistressCashflow,
     DistributionSummary as DistributionSummary,
     Dividend as Dividend,
     DividendAdjustment as DividendAdjustment,
@@ -301,12 +355,14 @@ from finstack_quant._wire._common import (
     EquityTotalReturnSwap as EquityTotalReturnSwap,
     EquityUnderlyingParams as EquityUnderlyingParams,
     ErrorKind as ErrorKind,
+    EvalWarning as EvalWarning,
     ExcessSpreadSpec as ExcessSpreadSpec,
     ExecutionPolicy as ExecutionPolicy,
     ExerciseStyle as ExerciseStyle,
     ExplanationTrace as ExplanationTrace,
     Expr as Expr,
     ExprNode as ExprNode,
+    ExtrapolationPolicy as ExtrapolationPolicy,
     FactorContribution as FactorContribution,
     FactorDescriptor as FactorDescriptor,
     FeeStep as FeeStep,
@@ -314,13 +370,18 @@ from finstack_quant._wire._common import (
     FiIndexTotalReturnSwap as FiIndexTotalReturnSwap,
     FinalPayoffType as FinalPayoffType,
     FinancingLegSpec as FinancingLegSpec,
+    FiscalConfig as FiscalConfig,
     FixedCouponSpec as FixedCouponSpec,
     FixedLegSpec as FixedLegSpec,
     FloatLegSpec as FloatLegSpec,
     FloatingCouponSpec as FloatingCouponSpec,
     FloatingLegCompounding as FloatingLegCompounding,
     FloatingRateSpec as FloatingRateSpec,
+    ForecastStream as ForecastStream,
     ForecastTiming as ForecastTiming,
+    FormulaCheckMode as FormulaCheckMode,
+    FormulaCheckSpec as FormulaCheckSpec,
+    ForwardCurveTransform as ForwardCurveTransform,
     ForwardRateAgreement as ForwardRateAgreement,
     ForwardVarianceCurve as ForwardVarianceCurve,
     FrtbSensitivities as FrtbSensitivities,
@@ -337,13 +398,18 @@ from finstack_quant._wire._common import (
     FutureOptionSettlement as FutureOptionSettlement,
     FutureOptionTerms as FutureOptionTerms,
     FxBarrierOption as FxBarrierOption,
+    FxConfig as FxConfig,
     FxConversionPolicy as FxConversionPolicy,
+    FxConversionRecord as FxConversionRecord,
+    FxCrossComparison as FxCrossComparison,
+    FxCrossOutcome as FxCrossOutcome,
     FxDeltaConvention as FxDeltaConvention,
     FxDeltaVolSurface as FxDeltaVolSurface,
     FxDigitalOption as FxDigitalOption,
     FxForward as FxForward,
     FxFuture as FxFuture,
     FxFutureOption as FxFutureOption,
+    FxMatrixState as FxMatrixState,
     FxOption as FxOption,
     FxOptionDelivery as FxOptionDelivery,
     FxOptionPosition as FxOptionPosition,
@@ -356,8 +422,19 @@ from finstack_quant._wire._common import (
     FxValuationDetails as FxValuationDetails,
     FxVarianceSwap as FxVarianceSwap,
     GbmParams as GbmParams,
+    GeneratedFxQuote as GeneratedFxQuote,
     GridMode as GridMode,
+    HazardAction as HazardAction,
+    HazardCalibrationInput as HazardCalibrationInput,
+    HazardCalibrationOrigin as HazardCalibrationOrigin,
+    HazardCalibrationRecipe as HazardCalibrationRecipe,
+    HazardConditionSource as HazardConditionSource,
+    HazardCurve as HazardCurve,
+    HazardRoll as HazardRoll,
+    HazardRollEvidence as HazardRollEvidence,
     HedgeSwap as HedgeSwap,
+    HierarchySelection as HierarchySelection,
+    HierarchyTarget as HierarchyTarget,
     HullWhite1FParams as HullWhite1FParams,
     HurstExponent as HurstExponent,
     Id as Id,
@@ -366,6 +443,7 @@ from finstack_quant._wire._common import (
     ImParameters as ImParameters,
     ImpliedWingPolicy as ImpliedWingPolicy,
     IncentiveFeeSpec as IncentiveFeeSpec,
+    IndeterminateReason as IndeterminateReason,
     IndexEvent as IndexEvent,
     IndexEventCash as IndexEventCash,
     IndexPricing as IndexPricing,
@@ -382,6 +460,8 @@ from finstack_quant._wire._common import (
     InstrumentEnvelope as InstrumentEnvelope,
     InstrumentExerciseOverride as InstrumentExerciseOverride,
     InstrumentJson as InstrumentJson,
+    InstrumentOverrideEffect as InstrumentOverrideEffect,
+    InstrumentParameter as InstrumentParameter,
     InstrumentPricingOverrides as InstrumentPricingOverrides,
     InstrumentSchema as InstrumentSchema,
     InstrumentType as InstrumentType,
@@ -389,6 +469,7 @@ from finstack_quant._wire._common import (
     InterestRateFutureOption as InterestRateFutureOption,
     InterestRateProcessSpec as InterestRateProcessSpec,
     InterestRateSwap as InterestRateSwap,
+    InterpStyle as InterpStyle,
     Interpolation as Interpolation,
     IssuePrice as IssuePrice,
     LcEvent as LcEvent,
@@ -406,6 +487,8 @@ from finstack_quant._wire._common import (
     LoanCall as LoanCall,
     LoanCallSchedule as LoanCallSchedule,
     LoanCallType as LoanCallType,
+    LoanPricingChange as LoanPricingChange,
+    LoanPricingSource as LoanPricingSource,
     LocalVolGridKind as LocalVolGridKind,
     LocalVolSurface as LocalVolSurface,
     LookbackOption as LookbackOption,
@@ -417,9 +500,12 @@ from finstack_quant._wire._common import (
     MarginStep as MarginStep,
     MarginTenor as MarginTenor,
     MarketConditions as MarketConditions,
+    MarketDataTarget as MarketDataTarget,
     MarketDependencies as MarketDependencies,
     MarketDependency as MarketDependency,
     MarketQuoteOverrides as MarketQuoteOverrides,
+    MarketScalar as MarketScalar,
+    Materiality as Materiality,
     MaturityConstraints as MaturityConstraints,
     McConfig as McConfig,
     MertonBarrierType as MertonBarrierType,
@@ -436,6 +522,7 @@ from finstack_quant._wire._common import (
     MetricNormalization as MetricNormalization,
     MetricPricingOverrides as MetricPricingOverrides,
     MetricUnit as MetricUnit,
+    MissingValueCheck as MissingValueCheck,
     ModelConfig as ModelConfig,
     ModelKey as ModelKey,
     ModificationSpec as ModificationSpec,
@@ -448,14 +535,21 @@ from finstack_quant._wire._common import (
     Ndf as Ndf,
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
+    NelsonSiegelModel as NelsonSiegelModel,
     NettingSetId as NettingSetId,
+    NodeSelection as NodeSelection,
+    NodeValueType as NodeValueType,
+    NonFiniteCheck as NonFiniteCheck,
     NonFiniteF64Wire as NonFiniteF64Wire,
     NonFiniteSentinel as NonFiniteSentinel,
+    NormalizationConfig as NormalizationConfig,
     NotionalExchange as NotionalExchange,
+    ObservationCutoff as ObservationCutoff,
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
     Opening as Opening,
+    OperationSpec as OperationSpec,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -467,18 +561,27 @@ from finstack_quant._wire._common import (
     PacCollar as PacCollar,
     PacPayment as PacPayment,
     PacSchedule as PacSchedule,
+    ParSpreadChange as ParSpreadChange,
     PathDataset as PathDataset,
     PathMode as PathMode,
     PathRequest as PathRequest,
     PayReceive as PayReceive,
     PaymentCalculation as PaymentCalculation,
     PaymentDisposition as PaymentDisposition,
+    PaymentPriority as PaymentPriority,
     PaymentType as PaymentType,
     PayoutTiming as PayoutTiming,
     PeFundWaterfallSpec as PeFundWaterfallSpec,
     PeFundWaterfallTranche as PeFundWaterfallTranche,
     PenaltyStep as PenaltyStep,
+    Period as Period,
+    PeriodCalendar as PeriodCalendar,
+    PeriodId as PeriodId,
+    PeriodKind as PeriodKind,
+    PeriodPlan as PeriodPlan,
+    PeriodScope as PeriodScope,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
+    PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
     PikMode as PikMode,
     PikSchedule as PikSchedule,
     PikToggle as PikToggle,
@@ -494,7 +597,9 @@ from finstack_quant._wire._common import (
     PrepaymentApplicationOrder as PrepaymentApplicationOrder,
     PrepaymentCurve as PrepaymentCurve,
     PrepaymentModelSpec as PrepaymentModelSpec,
+    PrepaymentOutcome as PrepaymentOutcome,
     PrepaymentPenalty as PrepaymentPenalty,
+    PriceCurveKind as PriceCurveKind,
     PriceTrigger as PriceTrigger,
     PricingCapture as PricingCapture,
     PricingEvent as PricingEvent,
@@ -515,7 +620,18 @@ from finstack_quant._wire._common import (
     QuantoSpec as QuantoSpec,
     RangeAccrual as RangeAccrual,
     RangeAccrualTerms as RangeAccrualTerms,
+    RateBindingSpec as RateBindingSpec,
+    RateCalibrationCurveRole as RateCalibrationCurveRole,
+    RateCalibrationExecution as RateCalibrationExecution,
+    RateCalibrationMethod as RateCalibrationMethod,
+    RateCalibrationOisCompounding as RateCalibrationOisCompounding,
+    RateCalibrationOrigin as RateCalibrationOrigin,
+    RateCalibrationPillar as RateCalibrationPillar,
+    RateCalibrationQuote as RateCalibrationQuote,
+    RateCalibrationRecipe as RateCalibrationRecipe,
     RateOptionType as RateOptionType,
+    RateQuoteBinding as RateQuoteBinding,
+    RateSource as RateSource,
     RateSpec as RateSpec,
     RatingFactorRow as RatingFactorRow,
     RatingFactorTable as RatingFactorTable,
@@ -530,6 +646,8 @@ from finstack_quant._wire._common import (
     RecoveryCurve as RecoveryCurve,
     RecoveryModelSpec as RecoveryModelSpec,
     RecoverySpec as RecoverySpec,
+    RefinancingOutcome as RefinancingOutcome,
+    RefinancingStatus as RefinancingStatus,
     RegimeInitialization as RegimeInitialization,
     ReinvestmentAssumptions as ReinvestmentAssumptions,
     ReinvestmentCriteria as ReinvestmentCriteria,
@@ -537,13 +655,16 @@ from finstack_quant._wire._common import (
     RepLine as RepLine,
     Repo as Repo,
     RepoDayCountWire as RepoDayCountWire,
+    RepriceReason as RepriceReason,
     ReserveAccountSpec as ReserveAccountSpec,
     ReserveInterestDestination as ReserveInterestDestination,
     ReserveTarget as ReserveTarget,
     ResettingSide as ResettingSide,
     ResidualContributionSource as ResidualContributionSource,
     ResolvedCompositeLeg as ResolvedCompositeLeg,
+    ResultCell as ResultCell,
     ResultsMeta as ResultsMeta,
+    RetainedEarningsReconciliation as RetainedEarningsReconciliation,
     ReturnFloorKind as ReturnFloorKind,
     ReturnFloorSpec as ReturnFloorSpec,
     RevolverTermOutSpec as RevolverTermOutSpec,
@@ -552,13 +673,18 @@ from finstack_quant._wire._common import (
     RevolvingCreditValuationDetails as RevolvingCreditValuationDetails,
     RiskDecomposition as RiskDecomposition,
     RiskMeasure as RiskMeasure,
+    RollFixings as RollFixings,
     RollForwardReport as RollForwardReport,
+    RollVolatility as RollVolatility,
+    RollupMethod as RollupMethod,
+    RollupProvenance as RollupProvenance,
     RoughHestonControls as RoughHestonControls,
     RoundingContext as RoundingContext,
     RoundingConvention as RoundingConvention,
     RoundingMode as RoundingMode,
     RraoPosition as RraoPosition,
     RunMetadata as RunMetadata,
+    RunProvenance as RunProvenance,
     SabrParameterData as SabrParameterData,
     SabrParameters as SabrParameters,
     Sampling as Sampling,
@@ -566,6 +692,7 @@ from finstack_quant._wire._common import (
     ScenarioChangeManifest as ScenarioChangeManifest,
     ScenarioMarketTarget as ScenarioMarketTarget,
     ScenarioPricingOverrides as ScenarioPricingOverrides,
+    ScenarioTemplateSchema as ScenarioTemplateSchema,
     ScheduleParams as ScheduleParams,
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
@@ -588,8 +715,12 @@ from finstack_quant._wire._common import (
     ShockMagnitude as ShockMagnitude,
     ShockNode as ShockNode,
     ShockUnit as ShockUnit,
+    ShortRatePeriod as ShortRatePeriod,
+    ShortRateQuotes as ShortRateQuotes,
     ShortRateTreeModel as ShortRateTreeModel,
     SifmaSettlementClass as SifmaSettlementClass,
+    SignConventionCheck as SignConventionCheck,
+    SignConventionPolicy as SignConventionPolicy,
     SimmCreditClassification as SimmCreditClassification,
     SimmCreditSector as SimmCreditSector,
     SimmCurvatureSensitivity as SimmCurvatureSensitivity,
@@ -601,6 +732,13 @@ from finstack_quant._wire._common import (
     SobolProfile as SobolProfile,
     SourceLine as SourceLine,
     SpecialServicingSpec as SpecialServicingSpec,
+    StatementAction as StatementAction,
+    StatementConfig as StatementConfig,
+    StatementEffect as StatementEffect,
+    StatementEvalStats as StatementEvalStats,
+    StatementReport as StatementReport,
+    StatementRequest as StatementRequest,
+    StatementResult as StatementResult,
     StepDownSpec as StepDownSpec,
     StepDownTrigger as StepDownTrigger,
     StepUpCouponSpec as StepUpCouponSpec,
@@ -616,13 +754,19 @@ from finstack_quant._wire._common import (
     SwapNotional as SwapNotional,
     SwapPriority as SwapPriority,
     Swaption as Swaption,
+    TagFilter as TagFilter,
+    TagPredicate as TagPredicate,
     TailConfidenceF64Wire as TailConfidenceF64Wire,
     TargetOcSpec as TargetOcSpec,
     Tarn as Tarn,
     TaylorAttributionConfig as TaylorAttributionConfig,
     TbaTerm as TbaTerm,
+    TemplateClassification as TemplateClassification,
+    TemplateLineage as TemplateLineage,
     Tenor as Tenor,
+    TenorMatchMode as TenorMatchMode,
     TenorUnit as TenorUnit,
+    TermBasisQuotes as TermBasisQuotes,
     TermLoan as TermLoan,
     TermLoanCovenantEvents as TermLoanCovenantEvents,
     TermObservation as TermObservation,
@@ -630,7 +774,10 @@ from finstack_quant._wire._common import (
     TerminalValueSpec as TerminalValueSpec,
     ThetaDayBasis as ThetaDayBasis,
     ThresholdDirection as ThresholdDirection,
+    ThresholdSource as ThresholdSource,
     ThresholdToggle as ThresholdToggle,
+    TimeRollMode as TimeRollMode,
+    TimeRollPolicy as TimeRollPolicy,
     ToggleExerciseModel as ToggleExerciseModel,
     TouchType as TouchType,
     TraceEntry as TraceEntry,
@@ -639,6 +786,7 @@ from finstack_quant._wire._common import (
     TrancheClaimKind as TrancheClaimKind,
     TrancheClaims as TrancheClaims,
     TrancheCopula as TrancheCopula,
+    TrancheCorrelationBinding as TrancheCorrelationBinding,
     TrancheCreditEvent as TrancheCreditEvent,
     TrancheDraw as TrancheDraw,
     TrancheLimits as TrancheLimits,
@@ -658,9 +806,9 @@ from finstack_quant._wire._common import (
     TrsDividendSettlement as TrsDividendSettlement,
     TrsScheduleSpec as TrsScheduleSpec,
     UnaryOp as UnaryOp,
+    UnavailableReason as UnavailableReason,
     UnmodelledReason as UnmodelledReason,
     UnmodelledRisk as UnmodelledRisk,
-    UnresolvedTargetKind as UnresolvedTargetKind,
     UpfrontFee as UpfrontFee,
     UtilizationProcess as UtilizationProcess,
     ValidationReport as ValidationReport,
@@ -676,6 +824,7 @@ from finstack_quant._wire._common import (
     VarianceSwap as VarianceSwap,
     VmParameters as VmParameters,
     VolBoundary as VolBoundary,
+    VolCellChange as VolCellChange,
     VolConstruction as VolConstruction,
     VolCube as VolCube,
     VolInterpolationMode as VolInterpolationMode,
@@ -683,6 +832,7 @@ from finstack_quant._wire._common import (
     VolSurface as VolSurface,
     VolSurfaceAxis as VolSurfaceAxis,
     VolSurfaceExtrapolation as VolSurfaceExtrapolation,
+    VolSurfaceFilter as VolSurfaceFilter,
     VolatilityClock as VolatilityClock,
     VolatilityDependency as VolatilityDependency,
     VolatilityIndexFuture as VolatilityIndexFuture,
@@ -3405,6 +3555,28 @@ class RiskBudgetDiagnostics(TypedDict):
     Requested relative risk-share convergence tolerance.
     """
 
+class ScenarioHoldingValue(TypedDict):
+    """
+    Monetary evidence for one position at a single valuation cut.
+    """
+
+    fx_rate: NotRequired[float | None]
+    """
+    Base units per native unit at this endpoint. Absent for a domestic holding.
+    """
+    unit_value: Money
+    """
+    Published instrument mark in the native currency before position sizing.
+    """
+    value_base: Money
+    """
+    Signed translated mark contributing to the portfolio NAV.
+    """
+    value_native: Money
+    """
+    Signed native mark after applying the position scale.
+    """
+
 class ScenarioPnlDict(TypedDict):
     """
     Scenario-attributable profit and loss, in the portfolio base currency.
@@ -3417,15 +3589,11 @@ class ScenarioPnlDict(TypedDict):
 
     # Reconciliation
 
-    `by_position` sums to `total` in the base currency: both sides are derived
-    from the same per-position `value_base` amounts, so a desk-style
-    "does the drill-down foot to the headline" check passes.
-
-    # Ordering
-
-    `by_position` is deterministically ordered: positions present in the
-    stressed valuation come first, in stressed-valuation order, followed by any
-    position that only exists in the base valuation, in base-valuation order.
+    The headline is the change in checked NAV. A batch carries the ordered
+    holding subtotal, its arithmetic difference from the headline, and the
+    endpoint marks in [`ScenarioPnlBatchItem::reconciliation`]. Small
+    differences can arise when Money rounds a sub-minor amount at NAV scale.
+    A standalone ladder carries only a common currency, without endpoint proof.
     """
 
     base_value: Money
@@ -3442,28 +3610,6 @@ class ScenarioPnlDict(TypedDict):
     """
     Total scenario P&L in the portfolio base currency
     (`stressed.total_base_currency - base.total_base_currency`).
-    """
-
-class ScenarioPnlBatchItemDict(TypedDict):
-    """
-    One scenario's P&L with its provenance: one entry of `scenario_pnl`.
-    """
-
-    pnl: ScenarioPnl
-    """
-    Scenario-attributable portfolio P&L.
-    """
-    report: ApplicationReport
-    """
-    Application provenance and warnings for this scenario.
-    """
-    scenario_id: str
-    """
-    Identifier copied from the input scenario.
-    """
-    scenario_name: NotRequired[str | None]
-    """
-    Display name copied from the input scenario, when it has one.
     """
 
 class SectorEffect(TypedDict):
@@ -4654,6 +4800,62 @@ class ReplayStepDict(TypedDict):
     Full portfolio valuation at this date.
     """
 
+class ScenarioHoldingMarks(TypedDict):
+    """
+    The same holding occurrence and normalized signed quantity at both endpoints.
+    """
+
+    instrument_id: str
+    """
+    Embedded instrument identifier. Multiple holdings can use the same instrument.
+    """
+    opening: ScenarioHoldingValue
+    """
+    Opening mark, before applying this scenario.
+    """
+    position_id: Id
+    """
+    Unique portfolio position identifier.
+    """
+    scale: DecimalWire
+    """
+    Exact signed number of deals after percentage normalization.
+    """
+    stressed: ScenarioHoldingValue
+    """
+    Repriced mark after all actions, excluding any separately reported cash.
+    """
+
+class ScenarioPnlReconciliation(TypedDict):
+    """
+    Checked change in NAV and holding-level reconciliation for a scenario.
+    """
+
+    difference: Money
+    """
+    Headline NAV change less the holding subtotal, including Money rounding.
+    """
+    holding_subtotal: Money
+    """
+    Checked sum of the signed position changes in portfolio base currency.
+    """
+    holdings: list[ScenarioHoldingMarks]
+    """
+    Complete position axis in opening portfolio order.
+    """
+    opening_date: DateWire
+    """
+    Shared portfolio opening cut.
+    """
+    stressed_date: DateWire
+    """
+    Final valuation cut after applying the scenario roll, if any.
+    """
+    stressed_value: Money
+    """
+    Final NAV in portfolio base currency.
+    """
+
 class ScenarioRevalueViewDict(TypedDict):
     """
     Stressed portfolio valuation paired with its scenario application report.
@@ -5266,6 +5468,32 @@ class ScenarioAttributionViewDict(TypedDict):
     Economic attribution including the selected market method's carry and the contract change.
     """
 
+class ScenarioPnlBatchItemDict(TypedDict):
+    """
+    One scenario's P&L with its provenance: one entry of `scenario_pnl`.
+    """
+
+    pnl: ScenarioPnl
+    """
+    Scenario-attributable portfolio P&L.
+    """
+    reconciliation: ScenarioPnlReconciliation
+    """
+    Signed position marks supporting the reported headline and ladder.
+    """
+    report: ApplicationReport
+    """
+    Application provenance and warnings for this scenario.
+    """
+    scenario_id: str
+    """
+    Identifier copied from the input scenario.
+    """
+    scenario_name: NotRequired[str | None]
+    """
+    Display name copied from the input scenario, when it has one.
+    """
+
 class FiAttributionResultDict(TypedDict):
     """
     Single-period Campisi benchmark-relative attribution result.
@@ -5749,6 +5977,12 @@ __all__ = [
     "AblBalanceUpdate",
     "AblCollateralCategory",
     "AblReserve",
+    "ActionPhase",
+    "ActionReport",
+    "Adjustment",
+    "AdjustmentBasketCap",
+    "AdjustmentCap",
+    "AdjustmentValue",
     "AdvanceRate",
     "AdvancingPolicy",
     "AfcSpec",
@@ -5757,6 +5991,7 @@ __all__ = [
     "AgencyProgram",
     "AgencyTba",
     "AggregatedMetric",
+    "AllNodes",
     "AllocationCovarianceProvenance",
     "AllocationDiagnostics",
     "AllocationMode",
@@ -5766,6 +6001,7 @@ __all__ = [
     "AllocationScheme",
     "AmortizationEvent",
     "AmortizationSpec",
+    "AmountOrScalar",
     "AntiDilutionPolicy",
     "ApplicationReport",
     "AppliedShock",
@@ -5787,6 +6023,7 @@ __all__ = [
     "AutocallRow",
     "Autocallable",
     "AveragingMethod",
+    "BalanceSheetArticulation",
     "BalloonSpec",
     "BarrierCrossing",
     "BarrierDirection",
@@ -5799,6 +6036,7 @@ __all__ = [
     "BasketConstituent",
     "BasketExpense",
     "BasketPricingConfig",
+    "BasketSelector",
     "BermudanCallProvision",
     "BermudanSchedule",
     "BermudanSwaption",
@@ -5809,16 +6047,19 @@ __all__ = [
     "BondRiskBasis",
     "Book",
     "BorrowingBaseRules",
+    "BoundKind",
     "BoundsType",
     "BreakevenConfig",
     "BreakevenMode",
     "BreakevenTarget",
     "BrinsonAttributionSource",
     "BrinsonPeriodResult",
+    "BuiltinCheckSpec",
     "BumpConfig",
     "BumpUnits",
     "BusinessDayConvention",
     "CFKind",
+    "CalibrationOutcome",
     "CalibrationParameter",
     "CalibrationQuoteCoordinate",
     "CalibrationSnapshot",
@@ -5830,20 +6071,30 @@ __all__ = [
     "CallScope",
     "CallableRangeAccrual",
     "CandidatePosition",
+    "CapBaseMode",
     "CapFloor",
     "CapFloorVolType",
+    "CapitalStructureCashflows",
+    "CapitalStructureWarning",
     "CapturedCashflow",
     "CapturedPath",
     "CardPortfolioSpec",
     "CarinoLinkedAttribution",
+    "CarryCoverage",
     "CarryDetail",
+    "CarryPosition",
+    "CarryRow",
+    "CarryStage",
+    "CarryStatus",
     "CashFlow",
     "CashFlowAccrual",
     "CashFlowMeta",
     "CashFlowSchedule",
+    "CashReconciliation",
     "CashSettlementMethod",
     "CashSweepEvent",
     "CashflowAggregationOptions",
+    "CashflowBreakdown",
     "CashflowExtractionIssue",
     "CashflowFxPolicy",
     "CashflowRepresentation",
@@ -5864,6 +6115,18 @@ __all__ = [
     "CdsValuationConvention",
     "CellConfig",
     "CellReturn",
+    "CellSource",
+    "CellStatus",
+    "CheckCategory",
+    "CheckComparison",
+    "CheckConfig",
+    "CheckFinding",
+    "CheckOutcome",
+    "CheckReport",
+    "CheckResult",
+    "CheckSeverity",
+    "CheckSuiteSpec",
+    "CheckSummary",
     "CirParams",
     "ClawbackSpec",
     "ClearingStatus",
@@ -5877,7 +6140,9 @@ __all__ = [
     "CmsSpreadOption",
     "CmsSwap",
     "CollateralAssetClass",
+    "CollateralChange",
     "CollateralEligibility",
+    "CollateralModels",
     "CollateralSpec",
     "CollateralType",
     "CommitmentFeeBase",
@@ -5894,6 +6159,7 @@ __all__ = [
     "CommoditySwap",
     "CommoditySwaption",
     "ComparisonOp",
+    "ComparisonRounding",
     "CompositeExposureReport",
     "CompositeInstrument",
     "CompositeLegSpec",
@@ -5904,6 +6170,8 @@ __all__ = [
     "Compounding",
     "ConcentrationLimit",
     "ConcentrationScope",
+    "ConsequenceApplication",
+    "ConsequenceApplicationOutcome",
     "ConstituentReference",
     "Constraint",
     "ControlledAccumulationSpec",
@@ -5920,6 +6188,10 @@ __all__ = [
     "CouponContribution",
     "CouponDeferral",
     "CouponType",
+    "CovenantBreach",
+    "CovenantConsequence",
+    "CovenantScope",
+    "CovenantValue",
     "CoveragePlacement",
     "CoverageRules",
     "CoverageTestAction",
@@ -5954,12 +6226,19 @@ __all__ = [
     "CsrQuoteDelta",
     "CsrQuoteRisk",
     "CsrQuoteSource",
+    "CureBasis",
+    "CureRecord",
+    "CureRule",
     "Currency",
     "CurrencyPair",
+    "CurveAdjustmentSegment",
+    "CurveDelivery",
     "CurveKind",
+    "CurveState",
     "CurveType",
     "DateWire",
     "DatedCashflow",
+    "DatedOpening",
     "DayCount",
     "DayCountContextState",
     "DdtlSpec",
@@ -5974,13 +6253,16 @@ __all__ = [
     "DelinquencyModel",
     "DeliverableBond",
     "Deposit",
+    "DetachmentChange",
     "Diagnostic",
     "DietzFlow",
     "DigitalPayoutType",
     "DilutionEvent",
     "DilutionSecurity",
+    "DiscountCurveTransform",
     "DiscountObligationRule",
     "DiscountedCashFlow",
+    "DistressCashflow",
     "DistributionSummary",
     "Dividend",
     "DividendAdjustment",
@@ -6011,6 +6293,7 @@ __all__ = [
     "EquityTotalReturnSwap",
     "EquityUnderlyingParams",
     "ErrorKind",
+    "EvalWarning",
     "ExcessReturnPosition",
     "ExcessReturnResult",
     "ExcessSpreadSpec",
@@ -6023,6 +6306,7 @@ __all__ = [
     "ExposureSimulationConfig",
     "Expr",
     "ExprNode",
+    "ExtrapolationPolicy",
     "FactorAssignmentReport",
     "FactorBrinsonContribution",
     "FactorBrinsonInput",
@@ -6046,13 +6330,18 @@ __all__ = [
     "FiSectorEffect",
     "FinalPayoffType",
     "FinancingLegSpec",
+    "FiscalConfig",
     "FixedCouponSpec",
     "FixedLegSpec",
     "FloatLegSpec",
     "FloatingCouponSpec",
     "FloatingLegCompounding",
     "FloatingRateSpec",
+    "ForecastStream",
     "ForecastTiming",
+    "FormulaCheckMode",
+    "FormulaCheckSpec",
+    "ForwardCurveTransform",
     "ForwardRateAgreement",
     "ForwardVarianceCurve",
     "FrtbSensitivities",
@@ -6070,13 +6359,18 @@ __all__ = [
     "FutureOptionSettlement",
     "FutureOptionTerms",
     "FxBarrierOption",
+    "FxConfig",
     "FxConversionPolicy",
+    "FxConversionRecord",
+    "FxCrossComparison",
+    "FxCrossOutcome",
     "FxDeltaConvention",
     "FxDeltaVolSurface",
     "FxDigitalOption",
     "FxForward",
     "FxFuture",
     "FxFutureOption",
+    "FxMatrixState",
     "FxOption",
     "FxOptionDelivery",
     "FxOptionPosition",
@@ -6089,6 +6383,7 @@ __all__ = [
     "FxValuationDetails",
     "FxVarianceSwap",
     "GbmParams",
+    "GeneratedFxQuote",
     "GirrQuoteDelta",
     "GirrQuoteRisk",
     "GirrQuoteSource",
@@ -6100,7 +6395,17 @@ __all__ = [
     "GridMode",
     "GridPosition",
     "GridSectorEffect",
+    "HazardAction",
+    "HazardCalibrationInput",
+    "HazardCalibrationOrigin",
+    "HazardCalibrationRecipe",
+    "HazardConditionSource",
+    "HazardCurve",
+    "HazardRoll",
+    "HazardRollEvidence",
     "HedgeSwap",
+    "HierarchySelection",
+    "HierarchyTarget",
     "HullWhite1FParams",
     "HurstExponent",
     "Id",
@@ -6109,6 +6414,7 @@ __all__ = [
     "ImParameters",
     "ImpliedWingPolicy",
     "IncentiveFeeSpec",
+    "IndeterminateReason",
     "IndexEvent",
     "IndexEventCash",
     "IndexPricing",
@@ -6127,6 +6433,8 @@ __all__ = [
     "InstrumentEnvelope",
     "InstrumentExerciseOverride",
     "InstrumentJson",
+    "InstrumentOverrideEffect",
+    "InstrumentParameter",
     "InstrumentPricingOverrides",
     "InstrumentSchema",
     "InstrumentType",
@@ -6134,6 +6442,7 @@ __all__ = [
     "InterestRateFutureOption",
     "InterestRateProcessSpec",
     "InterestRateSwap",
+    "InterpStyle",
     "Interpolation",
     "IssuePrice",
     "LcEvent",
@@ -6153,6 +6462,8 @@ __all__ = [
     "LoanCall",
     "LoanCallSchedule",
     "LoanCallType",
+    "LoanPricingChange",
+    "LoanPricingSource",
     "LocalVolGridKind",
     "LocalVolSurface",
     "LookbackOption",
@@ -6164,10 +6475,13 @@ __all__ = [
     "MarginStep",
     "MarginTenor",
     "MarketConditions",
+    "MarketDataTarget",
     "MarketDependencies",
     "MarketDependency",
     "MarketFactorKey",
     "MarketQuoteOverrides",
+    "MarketScalar",
+    "Materiality",
     "MaterializationPhases",
     "MaterializationReport",
     "MaterializedPosition",
@@ -6190,6 +6504,7 @@ __all__ = [
     "MetricSeriesEntry",
     "MetricUnit",
     "MissingMetricPolicy",
+    "MissingValueCheck",
     "ModelConfig",
     "ModelKey",
     "ModificationSpec",
@@ -6202,19 +6517,26 @@ __all__ = [
     "Ndf",
     "NdfFixingSource",
     "NdfQuoteConvention",
+    "NelsonSiegelModel",
     "NettingSetId",
     "NettingSetMargin",
+    "NodeSelection",
+    "NodeValueType",
+    "NonFiniteCheck",
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
     "NonPercentageMaterializedPositionWire",
     "NonPercentagePositionUnitName",
     "NonPercentagePositionUnitWire",
+    "NormalizationConfig",
     "NotionalExchange",
     "Objective",
+    "ObservationCutoff",
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
     "Opening",
+    "OperationSpec",
     "OptimizationStatus",
     "OptionType",
     "OrdinaryDeltaStatus",
@@ -6228,12 +6550,14 @@ __all__ = [
     "PacCollar",
     "PacPayment",
     "PacSchedule",
+    "ParSpreadChange",
     "PathDataset",
     "PathMode",
     "PathRequest",
     "PayReceive",
     "PaymentCalculation",
     "PaymentDisposition",
+    "PaymentPriority",
     "PaymentType",
     "PayoutTiming",
     "PeFundWaterfallSpec",
@@ -6243,7 +6567,14 @@ __all__ = [
     "PercentageMaterializedPositionWire",
     "PercentagePositionUnitWire",
     "PercentageQuantityWire",
+    "Period",
+    "PeriodCalendar",
+    "PeriodId",
+    "PeriodKind",
+    "PeriodPlan",
+    "PeriodScope",
     "PiecewiseConstantCurve",
+    "PiecewiseLinearAdjustment",
     "PikMode",
     "PikSchedule",
     "PikToggle",
@@ -6287,7 +6618,9 @@ __all__ = [
     "PrepaymentApplicationOrder",
     "PrepaymentCurve",
     "PrepaymentModelSpec",
+    "PrepaymentOutcome",
     "PrepaymentPenalty",
+    "PriceCurveKind",
     "PriceTrigger",
     "PricingCapture",
     "PricingEvent",
@@ -6308,7 +6641,18 @@ __all__ = [
     "QuantoSpec",
     "RangeAccrual",
     "RangeAccrualTerms",
+    "RateBindingSpec",
+    "RateCalibrationCurveRole",
+    "RateCalibrationExecution",
+    "RateCalibrationMethod",
+    "RateCalibrationOisCompounding",
+    "RateCalibrationOrigin",
+    "RateCalibrationPillar",
+    "RateCalibrationQuote",
+    "RateCalibrationRecipe",
     "RateOptionType",
+    "RateQuoteBinding",
+    "RateSource",
     "RateSpec",
     "RatesCurveKind",
     "RatingFactorRow",
@@ -6326,6 +6670,8 @@ __all__ = [
     "RecoveryModelSpec",
     "RecoverySpec",
     "ReferenceReturn",
+    "RefinancingOutcome",
+    "RefinancingStatus",
     "RegimeInitialization",
     "RegulatoryQuoteReprice",
     "ReinvestmentAssumptions",
@@ -6341,6 +6687,7 @@ __all__ = [
     "Repo",
     "RepoDayCountWire",
     "ReportingBasis",
+    "RepriceReason",
     "RequestedMetrics",
     "ReserveAccountSpec",
     "ReserveInterestDestination",
@@ -6348,7 +6695,9 @@ __all__ = [
     "ResettingSide",
     "ResidualContributionSource",
     "ResolvedCompositeLeg",
+    "ResultCell",
     "ResultsMeta",
+    "RetainedEarningsReconciliation",
     "ReturnFloorKind",
     "ReturnFloorSpec",
     "RevolverTermOutSpec",
@@ -6359,24 +6708,33 @@ __all__ = [
     "RiskBudgetDiagnostics",
     "RiskDecomposition",
     "RiskMeasure",
+    "RollFixings",
     "RollForwardReport",
+    "RollVolatility",
+    "RollupMethod",
+    "RollupProvenance",
     "RoughHestonControls",
     "RoundingContext",
     "RoundingConvention",
     "RoundingMode",
     "RraoPosition",
     "RunMetadata",
+    "RunProvenance",
     "SabrParameterData",
     "SabrParameters",
     "Sampling",
     "ScalarTimeSeries",
     "ScenarioAttributionView",
     "ScenarioChangeManifest",
+    "ScenarioHoldingMarks",
+    "ScenarioHoldingValue",
     "ScenarioMarketTarget",
     "ScenarioPnl",
     "ScenarioPnlBatchItem",
+    "ScenarioPnlReconciliation",
     "ScenarioPricingOverrides",
     "ScenarioRevalueView",
+    "ScenarioTemplateSchema",
     "ScheduleParams",
     "ScheduledFee",
     "SchemaVersion",
@@ -6401,8 +6759,12 @@ __all__ = [
     "ShockMagnitude",
     "ShockNode",
     "ShockUnit",
+    "ShortRatePeriod",
+    "ShortRateQuotes",
     "ShortRateTreeModel",
     "SifmaSettlementClass",
+    "SignConventionCheck",
+    "SignConventionPolicy",
     "SimmCreditClassification",
     "SimmCreditSector",
     "SimmCurvatureSensitivity",
@@ -6414,6 +6776,13 @@ __all__ = [
     "SobolProfile",
     "SourceLine",
     "SpecialServicingSpec",
+    "StatementAction",
+    "StatementConfig",
+    "StatementEffect",
+    "StatementEvalStats",
+    "StatementReport",
+    "StatementRequest",
+    "StatementResult",
     "StepDownSpec",
     "StepDownTrigger",
     "StepUpCouponSpec",
@@ -6433,13 +6802,19 @@ __all__ = [
     "SwapNotional",
     "SwapPriority",
     "Swaption",
+    "TagFilter",
+    "TagPredicate",
     "TailConfidenceF64Wire",
     "TargetOcSpec",
     "Tarn",
     "TaylorAttributionConfig",
     "TbaTerm",
+    "TemplateClassification",
+    "TemplateLineage",
     "Tenor",
+    "TenorMatchMode",
     "TenorUnit",
+    "TermBasisQuotes",
     "TermLoan",
     "TermLoanCovenantEvents",
     "TermObservation",
@@ -6447,7 +6822,10 @@ __all__ = [
     "TerminalValueSpec",
     "ThetaDayBasis",
     "ThresholdDirection",
+    "ThresholdSource",
     "ThresholdToggle",
+    "TimeRollMode",
+    "TimeRollPolicy",
     "ToggleExerciseModel",
     "TouchType",
     "TraceEntry",
@@ -6460,6 +6838,7 @@ __all__ = [
     "TrancheClaimKind",
     "TrancheClaims",
     "TrancheCopula",
+    "TrancheCorrelationBinding",
     "TrancheCreditEvent",
     "TrancheDraw",
     "TrancheLimits",
@@ -6480,10 +6859,10 @@ __all__ = [
     "TrsScheduleSpec",
     "TwrrPeriod",
     "UnaryOp",
+    "UnavailableReason",
     "UnmatchedEntry",
     "UnmodelledReason",
     "UnmodelledRisk",
-    "UnresolvedTargetKind",
     "UpfrontFee",
     "UtilizationProcess",
     "ValidationReport",
@@ -6499,6 +6878,7 @@ __all__ = [
     "VarianceSwap",
     "VmParameters",
     "VolBoundary",
+    "VolCellChange",
     "VolConstruction",
     "VolCube",
     "VolInterpolationMode",
@@ -6506,6 +6886,7 @@ __all__ = [
     "VolSurface",
     "VolSurfaceAxis",
     "VolSurfaceExtrapolation",
+    "VolSurfaceFilter",
     "VolatilityClock",
     "VolatilityDependency",
     "VolatilityIndexFuture",

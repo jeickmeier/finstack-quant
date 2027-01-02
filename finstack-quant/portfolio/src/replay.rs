@@ -631,7 +631,7 @@ pub fn replay_portfolio(
                                 finstack_config,
                                 &config.attribution_method,
                                 (prev_endpoint, endpoint),
-                                false,
+                                None,
                             )
                         });
                 match (attempt, config.on_error) {

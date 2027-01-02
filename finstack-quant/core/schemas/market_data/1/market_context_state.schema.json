@@ -2172,6 +2172,14 @@
           "$ref": "#/$defs/FxConfig",
           "description": "Matrix configuration, including pivot and cache capacity."
         },
+        "generated": {
+          "default": [],
+          "description": "Generated reverse directions in key order. Empty for ordinary quote feeds.",
+          "items": {
+            "$ref": "#/$defs/GeneratedFxQuote"
+          },
+          "type": "array"
+        },
         "pinned_quotes": {
           "description": "Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.\n\nRequired: a snapshot that omits it would silently re-derive those\ndates from the provider instead of restoring the pinned fixings.",
           "items": {
@@ -2275,6 +2283,48 @@
         "provider_quotes",
         "provider_pinned_quotes",
         "pinned_quotes"
+      ],
+      "type": "object"
+    },
+    "GeneratedFxQuote": {
+      "additionalProperties": false,
+      "description": "Generated reverse direction materialized to preserve ordered shocked-rate bits.\nSuch a quote answers a lookup but is not an independently supplied cross.",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Currency",
+          "description": "Currency of one unit being converted."
+        },
+        "provider": {
+          "description": "Whether this key belongs to the frozen provider or the matrix itself.",
+          "type": "boolean"
+        },
+        "scope": {
+          "default": null,
+          "description": "Exact pinned date and purpose, absent for a global quote.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "$ref": "#/$defs/FxConversionPolicy"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "to": {
+          "$ref": "#/$defs/Currency",
+          "description": "Currency in which that unit is priced."
+        }
+      },
+      "required": [
+        "provider",
+        "from",
+        "to"
       ],
       "type": "object"
     },
@@ -2413,6 +2463,10 @@
             "type": "string"
           },
           "description": "Metadata tags for tag-filter selection.",
+          "propertyNames": {
+            "pattern": "[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
+            "type": "string"
+          },
           "type": "object"
         },
         "targets": {
@@ -2420,7 +2474,8 @@
           "items": {
             "$ref": "#/$defs/MarketDataTarget"
           },
-          "type": "array"
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "type": "object"
@@ -2431,6 +2486,7 @@
       "properties": {
         "name": {
           "description": "Exact node segment name at this hierarchy level.",
+          "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*[^/\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000][^/]*$",
           "type": "string"
         },
         "node": {
@@ -2620,6 +2676,7 @@
       "description": "Canonical family-typed identifier for an addressable entry in\n[`MarketContext`](crate::market_data::context::MarketContext).\n\nIdentifiers in `MarketContext` are namespace-local: the same `CurveId` may\ncoexist across distinct stores (for example a `VolSurface` and a\n`ScalarTimeSeries`). `MarketDataTarget` pairs an exact [`CurveId`] with the\nexact store and subkind to select without multi-store probing.",
       "oneOf": [
         {
+          "additionalProperties": false,
           "description": "Discount curve stored in `curves`.",
           "properties": {
             "id": {
@@ -2637,6 +2694,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Forward curve stored in `curves`.",
           "properties": {
             "id": {
@@ -2654,6 +2712,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Parametric yield curve stored in `curves`.",
           "properties": {
             "id": {
@@ -2671,6 +2730,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Hazard / survival curve stored in `curves`.",
           "properties": {
             "id": {
@@ -2688,6 +2748,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Inflation curve stored in `curves`.",
           "properties": {
             "id": {
@@ -2705,6 +2766,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Forward price curve (`PriceCurveKind::Price`) stored in `curves`.",
           "properties": {
             "id": {
@@ -2722,6 +2784,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Volatility index curve (`PriceCurveKind::VolIndex`) stored in `curves`.",
           "properties": {
             "id": {
@@ -2739,6 +2802,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Base correlation curve stored in `curves`.",
           "properties": {
             "id": {
@@ -2756,6 +2820,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Implied volatility surface stored in `surfaces`.",
           "properties": {
             "id": {
@@ -2773,7 +2838,8 @@
           "type": "object"
         },
         {
-          "description": "Monetary scalar price (`MarketScalar::Price`) stored in `prices`.",
+          "additionalProperties": false,
+          "description": "Currency-bearing monetary price or qualified numeric equity quote stored in `prices`.",
           "properties": {
             "id": {
               "$ref": "#/$defs/Id"
@@ -2790,7 +2856,8 @@
           "type": "object"
         },
         {
-          "description": "Unitless scalar quote (`MarketScalar::Unitless`) stored in `prices`.",
+          "additionalProperties": false,
+          "description": "Dimensionless numeric observation stored in `prices`.",
           "properties": {
             "id": {
               "$ref": "#/$defs/Id"
@@ -2807,6 +2874,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Time series stored in `series`.",
           "properties": {
             "id": {
@@ -2828,6 +2896,32 @@
     "MarketScalar": {
       "description": "Single market observable that doesn't require a full curve.\n\nRepresents point-in-time market data like spot prices, spreads, or unitless\nparameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)\nalongside curves for simple lookups.\n\n# Use Cases\n\n- **Spot prices**: Equity spots, commodity prices, FX spots\n- **Recovery rates**: Credit recovery assumptions (unitless)\n- **Correlation parameters**: Equity-FX correlation, basis correlations\n- **Spreads**: Credit spreads, basis spreads (unitless or monetary)\n- **Multipliers**: Beta, vega notionals, adjustment factors\n\n# Examples\n\n```rust\nuse finstack_quant_core::market_data::scalars::MarketScalar;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n# fn main() -> finstack_quant_core::Result<()> {\n\n// Equity beta (unitless)\nlet beta = MarketScalar::unitless(1.2)?;\n\n// Spot price (with currency)\nlet spot = MarketScalar::price(Money::new(152.75, Currency::USD).expect(\"valid money fixture\"));\n\nassert!(beta.is_unitless());\nlet m = spot.get_price().expect(\"currency price\");\nassert_eq!(m.currency(), Currency::USD);\nassert_eq!(m.amount(), 152.75);\n# Ok(())\n# }\n```",
       "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "equity_quote": {
+              "additionalProperties": false,
+              "properties": {
+                "currency": {
+                  "$ref": "#/$defs/Currency"
+                },
+                "value": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "currency"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "equity_quote"
+          ],
+          "type": "object"
+        },
         {
           "additionalProperties": false,
           "properties": {
@@ -4474,6 +4568,28 @@
         "$ref": "#/$defs/DividendSchedule"
       },
       "type": "array"
+    },
+    "fixing_cutoff": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DateWire"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Selected fixing information cutoff retained across scenario rolls."
+    },
+    "fixings_known_through": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DateWire"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Explicitly supplied complete fixing vintage for realized-cash schedules."
     },
     "fx": {
       "anyOf": [

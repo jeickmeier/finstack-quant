@@ -719,7 +719,8 @@ fn conventional_spreads_fit_flat_model_upfronts_and_replay_as_term_par() {
     let fit = |quotes: &[MarketQuote], index_settlement: bool| {
         let mut config = CalibrationConfig::default();
         config.hazard_curve.index_settlement = index_settlement;
-        let (curve, report) = HazardCurveTarget::solve(&params, quotes, &source, &config).unwrap();
+        let (curve, report) =
+            HazardCurveTarget::solve(&params, quotes, &source, &config, None).unwrap();
         assert!(report.success);
         curve
     };

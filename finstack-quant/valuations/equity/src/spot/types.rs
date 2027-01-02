@@ -7,7 +7,7 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_core::market_data::scalars::{MarketScalar, MarketScalarKind};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -206,7 +206,11 @@ impl Equity {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<Money> {
-        let price = if let Some(m) = scalar.get_price() {
+        let monetary = match scalar.get_kind() {
+            MarketScalarKind::EquityQuote { value, currency } => Some(Money::new(value, currency)?),
+            _ => scalar.get_price(),
+        };
+        let price = if let Some(m) = monetary {
             market
                 .convert_money(
                     m,
@@ -394,7 +398,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for Equity {
                 ))
             })?;
             let scalar = market.get_price(spot_id)?;
-            if let Some(m) = scalar.get_price() {
+            if let MarketScalarKind::EquityQuote { value, currency } = scalar.get_kind() {
+                if currency == self.currency {
+                    value
+                } else {
+                    self.money_from_scalar(scalar, market, as_of)?.amount()
+                }
+            } else if let Some(m) = scalar.get_price() {
                 if m.currency() == self.currency {
                     let amt = m.amount();
                     if !amt.is_finite() || amt < 0.0 {

@@ -31,6 +31,7 @@ fn test_zero_percent_shock() {
             pct: 0.0, // No change
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -68,6 +69,7 @@ fn test_negative_shock() {
             pct: -50.0, // Large negative shock
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -105,6 +107,7 @@ fn test_very_large_shock() {
             pct: 500.0, // 5x increase
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -144,6 +147,7 @@ fn test_negative_100_percent_shock_on_equity_is_accepted() {
             pct: -100.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -189,6 +193,7 @@ fn test_shock_beyond_negative_100_percent_on_equity_is_rejected() {
             pct: -150.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -227,11 +232,13 @@ fn test_negative_100_percent_fx_shock_is_rejected() {
         name: None,
         description: None,
         operations: vec![OperationSpec::MarketFxPct {
+            policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
             base: Currency::EUR,
             quote: Currency::USD,
             pct: -100.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -277,6 +284,7 @@ fn test_curve_parallel_shock_zero_bp() {
             bp: 0.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -331,10 +339,12 @@ fn test_statement_shock_negative_percent() {
             pct: -30.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
@@ -373,6 +383,7 @@ fn test_curve_shock_nonexistent_curve() {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -429,13 +440,15 @@ fn test_statement_assign_extreme_value() {
         description: None,
         operations: vec![OperationSpec::StmtForecastAssign {
             node_id: "TestNode".into(),
-            value: 1_000_000_000.0, // Very large
+            value: 1_000_000_000.0.into(), // Very large
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),

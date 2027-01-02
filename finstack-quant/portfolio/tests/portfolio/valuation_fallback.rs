@@ -474,6 +474,7 @@ fn scenario_pnl_rejects_noncanonical_pv_fallback() {
         description: None,
         operations: Vec::new(),
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 

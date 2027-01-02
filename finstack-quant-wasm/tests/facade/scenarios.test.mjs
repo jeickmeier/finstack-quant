@@ -7,13 +7,21 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
+const PARALLEL_HORIZON = {
+  method: 'parallel',
+  execution_policy: 'parallel',
+  full_cross_attribution: false,
+  residual_abs: 1,
+  residual_fraction: 0.001,
+};
+
 // Every attribution method in its AttributionMethod wire form.
 function horizonMethods() {
   return [
-    ['parallel', 'parallel'],
-    ['waterfall', { waterfall: attribution.defaultWaterfallOrder() }],
-    ['metrics_based', 'metrics_based'],
-    ['taylor', { taylor: {} }],
+    ['parallel', 'parallel', 1, 0.001],
+    ['waterfall', { waterfall: attribution.defaultWaterfallOrder() }, 0.01, 0.00001],
+    ['metrics_based', 'metrics_based', 10, 0.01],
+    ['taylor', { taylor: {} }, 10, 0.05],
   ];
 }
 
@@ -89,7 +97,7 @@ test('scenario and attribution entry points share strict market admission', () =
   for (const load of [
     () => core.MarketContext.fromJson(duplicate).free(),
     () => scenarios.applyScenario(spec, duplicate, asOf),
-    () => scenarios.computeHorizonReturn(instrument, duplicate, asOf, spec),
+    () => scenarios.computeHorizonReturn(instrument, duplicate, asOf, spec, PARALLEL_HORIZON),
     () => attribution.pnlBridge(instrument, market, duplicate, asOf, asOf, 'USD').free(),
   ]) {
     assert.throws(
@@ -112,18 +120,25 @@ test('date-range overflow is a validation error in engine and horizon APIs', () 
     error.name === 'FinstackError' &&
     error.kind === 'validation' &&
     /supported date range/.test(error.message);
-  for (const mode of ['calendar_days', 'business_days']) {
+  for (const mode of ['calendar_days', 'weekends_only_modified_following']) {
     const spec = JSON.stringify(
       scenarios.parseScenarioSpec({
         id: `date-range-${mode}`,
         operations: [
-          { kind: 'time_roll_forward', period: '1D', apply_shocks: false, roll_mode: mode },
+          {
+            kind: 'time_roll_forward',
+            period: '1D',
+            apply_shocks: false,
+            roll_mode: mode,
+            policy: { fixings: 'project', volatility: 'preserve', carry: false, hazard_rolls: [] },
+          },
         ],
       })
     );
     assert.throws(() => scenarios.applyScenario(spec, market, '9999-12-31'), isDateRangeError);
     assert.throws(
-      () => scenarios.computeHorizonReturn(instrument, market, '9999-12-31', spec),
+      () =>
+        scenarios.computeHorizonReturn(instrument, market, '9999-12-31', spec, PARALLEL_HORIZON),
       isDateRangeError
     );
   }
@@ -140,11 +155,18 @@ test('horizon facade includes Rust-computed returns and factor contributions', (
           period: '1M',
           apply_shocks: true,
           roll_mode: 'calendar_days',
+          policy: { fixings: 'project', volatility: 'preserve', carry: false, hazard_rolls: [] },
         },
       ],
     })
   );
-  const result = scenarios.computeHorizonReturn(instrument, market, '2025-01-15', spec);
+  const result = scenarios.computeHorizonReturn(
+    instrument,
+    market,
+    '2025-01-15',
+    spec,
+    PARALLEL_HORIZON
+  );
   // Offline decimal DCF. The deposit pays 4% for 181 ACT/360 days. The
   // log-linear 0.98 six-month factor rolls forward 31 ACT/365F days.
   assert.equal(result.initial_value.currency, 'USD');
@@ -174,18 +196,30 @@ test('horizon facade includes Rust-computed returns and factor contributions', (
 test('horizon facade uses null for undefined returns', () => {
   const { instrument, market } = depositFixture();
   const spec = JSON.stringify(scenarios.parseScenarioSpec({ id: 'no-roll', operations: [] }));
-  const live = scenarios.computeHorizonReturn(instrument, market, '2025-01-15', spec);
+  const live = scenarios.computeHorizonReturn(
+    instrument,
+    market,
+    '2025-01-15',
+    spec,
+    PARALLEL_HORIZON
+  );
   assert.equal(live.horizon_days, null);
   assert.equal(live.summary.total_return, 0);
   assert.equal(live.summary.annualized_return, null);
-  const matured = scenarios.computeHorizonReturn(instrument, market, '2025-08-15', spec);
+  const matured = scenarios.computeHorizonReturn(
+    instrument,
+    market,
+    '2025-08-15',
+    spec,
+    PARALLEL_HORIZON
+  );
   assert.equal(Number(matured.initial_value.amount), 0);
   assert.equal(matured.summary.total_return, null);
   assert.equal(matured.summary.annualized_return, null);
   assert.ok(Object.values(matured.summary.factor_contributions).every((value) => value === null));
 });
 
-for (const [name, method] of horizonMethods()) {
+for (const [name, method, residual_abs, residual_fraction] of horizonMethods()) {
   test(`horizon ${name} supports standard fixed-income instruments`, () => {
     const { instrument, market } = depositFixture();
     const bond = valuations.instruments.Bond.fixed(
@@ -236,7 +270,13 @@ for (const [name, method] of horizonMethods()) {
         },
       ],
     ]) {
-      const result = scenarios.computeHorizonReturn(input, market, '2025-01-15', spec, method);
+      const result = scenarios.computeHorizonReturn(input, market, '2025-01-15', spec, {
+        method,
+        execution_policy: 'parallel',
+        full_cross_attribution: false,
+        residual_abs,
+        residual_fraction,
+      });
       assert.ok(Math.abs(Number(result.initial_value.amount) - initial) < 1e-8);
       assert.ok(Math.abs(Number(result.terminal_value.amount) - terminal) < 1e-8);
       assert.equal(result.initial_value.currency, 'USD');
@@ -302,6 +342,7 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
           period: '4D',
           apply_shocks: false,
           roll_mode: 'calendar_days',
+          policy: { fixings: 'project', volatility: 'preserve', carry: false, hazard_rolls: [] },
         },
       ],
     })
@@ -399,8 +440,14 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
     ).value;
     assert.ok(Math.abs(Number(opening.amount) - initial) < 1e-8);
     assert.ok(Math.abs(Number(closing.amount) - terminal) < 1e-8);
-    for (const [name, method] of horizonMethods()) {
-      const result = scenarios.computeHorizonReturn(instrument, market, origin, spec, method);
+    for (const [name, method, residual_abs, residual_fraction] of horizonMethods()) {
+      const result = scenarios.computeHorizonReturn(instrument, market, origin, spec, {
+        method,
+        execution_policy: 'parallel',
+        full_cross_attribution: false,
+        residual_abs,
+        residual_fraction,
+      });
       assert.ok(Math.abs(Number(result.initial_value.amount) - initial) < 1e-8);
       assert.ok(Math.abs(Number(result.terminal_value.amount) - terminal) < 1e-8);
       assert.deepEqual(result.initial_value, opening, `${issueDate} ${name} opening`);
@@ -457,6 +504,25 @@ test('scenario facade returns reusable shocked instrument copies', () => {
     result.instruments[0].instrument.spec.scenario_pricing_overrides.scenario_price_shock_decimal;
   // Two 60% losses leave 16% of the opening mark. A further 50% loss leaves 8%.
   assert.ok(Math.abs(shock - -0.84) < 1e-14);
+  const [first, second] = result.report.applied_shocks;
+  assert.deepEqual(first.applies_to.overrides, [
+    {
+      root_index: 0,
+      root_id: 'BOND',
+      leg_path: [],
+      parameter: 'price_decimal',
+      before: null,
+      after: -0.6,
+    },
+  ]);
+  assert.equal(second.applies_to.overrides.length, 1);
+  assert.equal(second.applies_to.overrides[0].before, -0.6);
+  assert.ok(Math.abs(second.applies_to.overrides[0].after - -0.84) < 1e-14);
+  const merged = structuredClone(result.report);
+  merged.actions.pop();
+  Object.assign(merged.actions[0], { shock_count: 2, changed_effects: 2 });
+  Object.assign(merged, { user_operations: 1, expanded_operations: 1, changed_actions: 1 });
+  assert.throws(() => scenarios.applicationReportWarningCount(merged), /action or effect evidence/);
   const priced = scenarios.applyMarketScenario(spec, market, '2025-01-15', original);
   assert.deepEqual(priced.report, result.report);
   assert.equal(priced.asOf, '2025-01-15');
@@ -531,7 +597,13 @@ const UP_25 = { kind: 'curve_parallel_bp', curve_kind: 'discount', curve_id: 'US
 const HOLD_1M_UP_25 = scenarios.parseScenarioSpec({
   id: 'hold_1m_up25',
   operations: [
-    { kind: 'time_roll_forward', period: '1M', apply_shocks: true, roll_mode: 'calendar_days' },
+    {
+      kind: 'time_roll_forward',
+      period: '1M',
+      apply_shocks: true,
+      roll_mode: 'calendar_days',
+      policy: { fixings: 'project', volatility: 'preserve', carry: false, hazard_rolls: [] },
+    },
     UP_25,
   ],
 });
@@ -764,7 +836,8 @@ test('instrument inventories use the shared Rust envelope loader', () => {
     /invalid instrument envelope JSON/
   );
   assert.throws(
-    () => scenarios.computeHorizonReturn(DEPOSIT.instrument, OIS_MARKET, AS_OF, spec),
+    () =>
+      scenarios.computeHorizonReturn(DEPOSIT.instrument, OIS_MARKET, AS_OF, spec, PARALLEL_HORIZON),
     /invalid instrument envelope JSON/
   );
 });
@@ -772,38 +845,61 @@ test('instrument inventories use the shared Rust envelope loader', () => {
 test('composeScenarios validates every input spec in Rust', () => {
   const valid = scenarios.parseScenarioSpec({ id: 'a', operations: [UP_25] });
   assert.throws(
-    () => scenarios.composeScenarios([valid, { id: '', operations: [] }]),
+    () => scenarios.composeScenarios('composite', [valid, { id: '', operations: [] }]),
     (error) =>
       error.kind === 'validation' && /specs\[1\].*Scenario ID cannot be empty/.test(error.message)
   );
   assert.throws(
     () =>
-      scenarios.composeScenarios([
+      scenarios.composeScenarios('composite', [
         valid,
-        { id: 'roll', operations: [{ kind: 'time_roll_forward', period: 'bogus' }] },
+        {
+          id: 'roll',
+          operations: [
+            {
+              kind: 'time_roll_forward',
+              period: 'bogus',
+              apply_shocks: true,
+              roll_mode: 'calendar_days',
+              policy: {
+                fixings: 'project',
+                volatility: 'preserve',
+                carry: false,
+                hazard_rolls: [],
+              },
+            },
+          ],
+        },
       ]),
     /specs\[1\].*(?:Invalid period|bogus)/i
   );
-  assert.equal(scenarios.composeScenarios([valid, { ...valid, id: 'b' }]).id, 'a+b');
+  assert.equal(scenarios.composeScenarios('a+b', [valid, { ...valid, id: 'b' }]).id, 'a+b');
 });
 
 test('composeScenarios reads scenario JSON directly and preserves composition order', () => {
   const late = '{"id":"late","priority":1,"operations":[]}';
   const first = { id: 'first', operations: [] };
   const second = '{"id":"second","operations":[]}';
-  assert.equal(scenarios.composeScenarios([late, first, second]).id, 'first+second+late');
+  assert.equal(
+    scenarios.composeScenarios('first+second+late', [late, first, second]).id,
+    'first+second+late'
+  );
   assert.throws(
-    () => scenarios.composeScenarios([first, '{"id":"first","id":"second","operations":[]}']),
+    () =>
+      scenarios.composeScenarios('composite', [
+        first,
+        '{"id":"first","id":"second","operations":[]}',
+      ]),
     (error) =>
       error.kind === 'validation' &&
       /specs\[1\].*duplicate JSON object key "id"/.test(error.message)
   );
   assert.throws(
-    () => scenarios.composeScenarios([first, '{"id":"bad","operations":[}']),
+    () => scenarios.composeScenarios('composite', [first, '{"id":"bad","operations":[}']),
     (error) => error.kind === 'validation' && /specs\[1\]/.test(error.message)
   );
   assert.throws(
-    () => scenarios.composeScenarios([first, '{"id":"","operations":[]}']),
+    () => scenarios.composeScenarios('composite', [first, '{"id":"","operations":[]}']),
     /specs\[1\].*Scenario ID cannot be empty/
   );
 });
@@ -814,9 +910,12 @@ test('built-in templates round-trip through build, component and validate', () =
     templates.map(({ id }) => id),
     ['gfc_2008', 'covid_2020', 'rate_shock_2022', 'svb_2023', 'ltcm_1998']
   );
-  for (const { id, components } of templates) {
+  for (const { id, components, classification } of templates) {
+    assert.equal(classification, 'stylized_event_inspired');
     assert.equal(components.length, 5);
     const spec = scenarios.buildFromTemplate(id);
+    assert.equal(spec.template_lineage[0].classification, 'stylized_event_inspired');
+    assert.deepEqual(spec.template_lineage[0].components, components);
     assert.equal(spec.id, id);
     assert.equal(scenarios.validateScenarioSpecJson(JSON.stringify(spec)).valid, true);
     for (const component of components) {
@@ -847,18 +946,79 @@ test('scenarioSpecRetarget binds template placeholders and keeps unbound ones', 
     ]
   );
   assert.equal(bound.id, template.id);
+  assert.deepEqual(bound.template_lineage[0].bindings, {
+    'USD-SOFR': 'USD-OIS',
+    'USD-IG': 'USD-IG',
+    'USD-HY': 'ACME-HZD',
+  });
+  const stripped = structuredClone(bound);
+  delete stripped.template_lineage;
+  assert.throws(() => scenarios.parseScenarioSpec(stripped), /distinct scenario ID/);
+  const tampered = structuredClone(bound);
+  tampered.operations[0].bp = 150;
+  assert.throws(() => scenarios.parseScenarioSpec(tampered), /template lineage/);
   assert.throws(() => scenarios.scenarioSpecRetarget(template, { 'USD-SOFR': ' ' }));
 });
 
+test('horizon pricing requires explicit attribution elections', () => {
+  const spec = scenarios.parseScenarioSpec({ id: 'up25', operations: [UP_25] });
+  const args = [DEPOSIT, OIS_MARKET, AS_OF, spec];
+  for (const controls of [PARALLEL_HORIZON, JSON.stringify(PARALLEL_HORIZON)]) {
+    const result = scenarios.computeHorizonReturn(...args, controls);
+    // Independent 70-digit Decimal exp(-0.0025 × 181/365) - 1.
+    // 1e-12 covers binary64 discount interpolation and the Money ratio.
+    assert.ok(Math.abs(result.summary.total_return + 0.001238957884547443) < 1e-12);
+    assert.equal(result.controls.method, 'parallel');
+    assert.equal(result.controls.execution_policy, 'parallel');
+    assert.equal(result.controls.full_cross_attribution, false);
+    assert.equal(result.controls.residual_abs, 1);
+    assert.equal(result.controls.residual_fraction, 0.001);
+  }
+  assert.throws(
+    () => scenarios.computeHorizonReturn(...args),
+    (error) => error.kind === 'invalid_type' && /controls/.test(error.message)
+  );
+  assert.throws(
+    () => scenarios.computeHorizonReturn(...args, null),
+    (error) => error.kind === 'invalid_type' && /controls/.test(error.message)
+  );
+  for (const field of [
+    'method',
+    'execution_policy',
+    'full_cross_attribution',
+    'residual_abs',
+    'residual_fraction',
+  ]) {
+    const absent = { ...PARALLEL_HORIZON };
+    delete absent[field];
+    assert.throws(
+      () => scenarios.computeHorizonReturn(...args, absent),
+      (error) => error.kind === 'validation' && error.message.includes(field)
+    );
+    assert.throws(
+      () => scenarios.computeHorizonReturn(...args, { ...absent, [field]: null }),
+      (error) => error.kind === 'validation' && /controls/.test(error.message)
+    );
+  }
+});
+
 test('computeHorizonReturn includes the Rust summary, explanation, and bucket shares', () => {
-  const result = scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, HOLD_1M_UP_25);
+  const result = scenarios.computeHorizonReturn(
+    DEPOSIT,
+    OIS_MARKET,
+    AS_OF,
+    HOLD_1M_UP_25,
+    PARALLEL_HORIZON
+  );
   assert.deepEqual(Object.keys(result).sort(), [
     'attribution',
     'attributionBuckets',
+    'controls',
     'explain',
     'horizon_days',
     'initial_value',
     'scenario_report',
+    'settlement_cash',
     'summary',
     'terminal_value',
   ]);
@@ -884,24 +1044,31 @@ test('computeHorizonReturn includes the Rust summary, explanation, and bucket sh
     OIS_MARKET,
     AS_OF,
     HOLD_1M_UP_25,
-    'parallel'
+    JSON.stringify(PARALLEL_HORIZON)
   );
+  assert.ok(Math.abs(explicit.summary.total_return - 0.002389966967948527) < 1e-12);
   assert.deepEqual(explicit.summary, result.summary);
   assert.throws(
-    () => scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, HOLD_1M_UP_25, 'bogus'),
+    () =>
+      scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, HOLD_1M_UP_25, {
+        method: 'bogus',
+        execution_policy: 'parallel',
+        full_cross_attribution: false,
+        residual_abs: 1,
+        residual_fraction: 0.001,
+      }),
     (error) => error.kind === 'validation' && /unknown variant `bogus`/.test(error.message)
   );
   assert.throws(
     () =>
-      scenarios.computeHorizonReturn(
-        DEPOSIT,
-        OIS_MARKET,
-        AS_OF,
-        HOLD_1M_UP_25,
-        undefined,
-        undefined,
-        'not-a-calendar'
-      ),
+      scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, HOLD_1M_UP_25, {
+        method: 'parallel',
+        execution_policy: 'parallel',
+        full_cross_attribution: false,
+        residual_abs: 1,
+        residual_fraction: 0.001,
+        calendar_id: 'not-a-calendar',
+      }),
     (error) => error.kind === 'not_found'
   );
   const shock = scenarios.parseScenarioSpec({
@@ -909,9 +1076,23 @@ test('computeHorizonReturn includes the Rust summary, explanation, and bucket sh
     operations: [{ kind: 'instrument_price_pct_by_type', instrument_types: ['bond'], pct: -5 }],
   });
   assert.throws(
-    () => scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, shock),
+    () => scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, shock, PARALLEL_HORIZON),
     /HorizonAnalysis/
   );
+});
+
+test('detachment selectors distinguish booleans from whole basis points', () => {
+  const validate = (detachment_bp) =>
+    scenarios.validateScenarioSpecJson(
+      JSON.stringify({
+        id: 'selectors',
+        operations: [{ kind: 'base_corr_bucket_pts', surface_id: 'CDX', points: 0, detachment_bp }],
+      })
+    );
+  assert.throws(() => validate([true]));
+  assert.throws(() => validate([false]));
+  assert.throws(() => validate([700, true]));
+  assert.equal(validate([1]).valid, true);
 });
 
 test('700 bp selects the 7 percent detachment and invalid shocks preserve the market', () => {
@@ -931,8 +1112,50 @@ test('700 bp selects the 7 percent detachment and invalid shocks preserve the ma
       market,
       AS_OF
     );
-  assert.deepEqual(apply([700], 0.05).market.curves[0].correlations, [0.2, 0.25, 0.5, 0.98]);
-  assert.deepEqual(apply([], 0.05).market.curves[0].correlations, [0.2, 0.25, 0.45, 0.98]);
+  assert.throws(() => apply([700], 0.05), /no qualified tranche binding/);
+  const binding = {
+    series: 42,
+    index_version: 1,
+    maturity: '2029-12-20',
+    market_origin: AS_OF,
+    curve_id: 'CDX',
+    quote_ids: [],
+    copula_fingerprint: 'sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f',
+  };
+  market.curves.push({
+    type: 'hazard',
+    id: 'CDX-HZ',
+    base: AS_OF,
+    day_count: 'act_365f',
+    recovery_rate: 0.4,
+    knot_points: [[1, 0.01]],
+    hazard_calibration: null,
+    currency: null,
+    issuer: null,
+    seniority: null,
+    fx_policy: null,
+  });
+  market.credit_indices = [
+    {
+      id: 'CDX-42',
+      composition: { mode: 'homogeneous', num_constituents: 125, recovery_rate: 0.4 },
+      index_credit_curve_id: 'CDX-HZ',
+      base_correlation_curve_id: 'CDX',
+      correlation_bindings: [binding],
+    },
+  ];
+  const delivered = apply([700], 0.05).report.applied_shocks[0].shock;
+  assert.deepEqual(delivered.levels, [{ detachment_pct: 7, before: 0.45, after: 0.5 }]);
+  assert.deepEqual(delivered.bindings, [binding]);
+  assert.equal(apply([], 0.05).report.operations_applied, 0);
+  assert.deepEqual(
+    apply([700], 0.05).market.curves.find((entry) => entry.id === 'CDX').correlations,
+    [0.2, 0.25, 0.5, 0.98]
+  );
+  assert.deepEqual(
+    apply([], 0.05).market.curves.find((entry) => entry.id === 'CDX').correlations,
+    [0.2, 0.25, 0.45, 0.98]
+  );
   assert.throws(() => apply([700, 700], 0));
   assert.throws(() => apply([10001], 0));
   assert.throws(() => apply([700, 800], 0.01));
@@ -940,11 +1163,466 @@ test('700 bp selects the 7 percent detachment and invalid shocks preserve the ma
   assert.deepEqual(curve.correlations, [0.2, 0.25, 0.45, 0.98]);
 });
 
+test('scenario adapters retain every metadata predicate and its c2 identity', () => {
+  const raw =
+    '{"id":"A","operations":[{"kind":"instrument_price_pct_by_attr","attrs":{"__proto__":"credit","desk":"rates"},"pct":-5}]}';
+  const attrs = { ['__proto__']: 'credit', desk: 'rates' };
+  // Offline shasum -a 256 of "finstack-canon/c2", NUL, then this compact UTF-8 preimage:
+  // ["finstack_quant.scenario/1",{"description":null,"id":"A","name":null,"operations":[{"attrs":{"__proto__":"credit","desk":"rates"},"kind":"instrument_price_pct_by_attr","pct":-5.0}],"priority":0,"resolution_mode":"most_specific_wins"}]
+  // Composition alone fills the missing name with "A".
+  const originalId = 'sha256:cb69e80b8343b6f901d586df63e2db9595c83d14aad1b0220c8c09a8568fb94e';
+  const composedId = 'sha256:8da33f9fbda7502474f43116976c58fa9369e2097acf5433cd654ed8af77c5e6';
+  assert.equal(scenarios.scenarioSpecSpecificationIdText(raw), originalId);
+  const { market, instrument } = depositFixture();
+  const selected = JSON.parse(instrument);
+  selected.instrument.spec.attributes = { meta: attrs };
+  const other = JSON.parse(instrument);
+  other.instrument.spec.id = 'DEP-1';
+  other.instrument.spec.attributes = { meta: { desk: 'rates' } };
+  const inventory = [selected, other];
+  for (const [spec, expectedId] of [
+    [scenarios.parseScenarioSpec(raw), originalId],
+    [scenarios.composeScenarios('A', [raw]), composedId],
+    [scenarios.scenarioSpecRetarget(raw, {}), originalId],
+  ]) {
+    const predicates = spec.operations[0].attrs;
+    assert.equal(Object.hasOwn(predicates, '__proto__'), true);
+    assert.equal(Object.getPrototypeOf(predicates), Object.prototype);
+    assert.deepEqual(predicates, attrs);
+    assert.equal(scenarios.scenarioSpecSpecificationIdText(spec), expectedId);
+    const result = scenarios.applyScenario(spec, market, '2025-01-15', undefined, inventory);
+    assert.equal(result.specification_id, expectedId);
+    assert.deepEqual(result.scenario.operations[0].attrs, attrs);
+    assert.deepEqual(result.instruments[0].instrument.spec.attributes.meta, attrs);
+    // Both deposits match the desk. Only DEP-0 matches the second predicate,
+    // so the -5 percent shock (-0.05 decimal) must leave DEP-1 unmodified.
+    assert.deepEqual(result.report.applied_shocks[0].applies_to.indices, [0]);
+    assert.equal(
+      result.instruments[0].instrument.spec.scenario_pricing_overrides.scenario_price_shock_decimal,
+      -0.05
+    );
+    assert.equal(result.instruments[1].instrument.spec.scenario_pricing_overrides, undefined);
+  }
+});
+
+test('scenario market and snapshot maps preserve literal __proto__ quote IDs', () => {
+  const market = JSON.parse(depositFixture().market);
+  market.prices = { ['__proto__']: { price: { amount: '100', currency: 'USD' } } };
+  const spec = {
+    id: 'SPX',
+    operations: [{ kind: 'equity_price_pct', ids: ['__proto__'], pct: 10 }],
+  };
+  const text = scenarios.applyScenarioJson(spec, market, '2025-01-15');
+  for (const result of [
+    scenarios.applyScenario(spec, market, '2025-01-15'),
+    JSON.parse(text),
+    scenarios.parseApplicationResult(text),
+  ]) {
+    const prices = result.market.prices;
+    assert.equal(Object.getPrototypeOf(prices), Object.prototype);
+    assert.equal(Object.hasOwn(prices, '__proto__'), true);
+    // A 10 percent increase on USD 100 adds USD 10.
+    assert.deepEqual(prices, { ['__proto__']: { price: { amount: '110', currency: 'USD' } } });
+    assert.equal(result.report.applied_shocks[0].applies_to.target.spot_id, '__proto__');
+  }
+  assert.deepEqual(market.prices, { ['__proto__']: { price: { amount: '100', currency: 'USD' } } });
+});
+
 test('composeScenarios rejects duplicate keys in raw JSON attrs maps', () => {
   const duplicateAttrs =
     '{"id":"dup","operations":[{"kind":"instrument_price_pct_by_attr","attrs":{"desk":"rates","desk":"credit"},"pct":-5}]}';
   assert.throws(
-    () => scenarios.composeScenarios([duplicateAttrs]),
+    () => scenarios.composeScenarios('composite', [duplicateAttrs]),
     (error) => error.kind === 'validation' && /duplicate/i.test(error.message)
+  );
+});
+
+test('annual sigma shocks select native tenors and preserve unselected zeros', () => {
+  const market = JSON.parse(depositFixture().market);
+  market.surfaces = [
+    {
+      id: 'SWPN',
+      expiries: [0.25, 0.5],
+      secondary_values: [2, 5],
+      secondary_axis: 'tenor',
+      quote_type: 'normal',
+      interpolation_mode: 'total_variance',
+      vols_row_major: [0.2, 0.3, 0, 0.4],
+    },
+  ];
+  const op = {
+    kind: 'vol_surface_bucket_pct',
+    vol_surface_id: 'SWPN',
+    expiries: ['time:0.25'],
+    secondary: { axis: 'tenor', values: [5] },
+    pct: -100,
+  };
+  const result = scenarios.applyScenario({ id: 'wipe', operations: [op] }, market, '2025-01-15');
+  // SCENARIOS-009 selects only row 1, column 2. The other three quotes stay unchanged.
+  assert.deepEqual(result.report.warnings, []);
+  assert.deepEqual(result.market.surfaces[0].vols_row_major, [0.2, 0, 0, 0.4]);
+  assert.deepEqual(result.report.applied_shocks[0].shock.cells, [
+    { expiry_years: 0.25, secondary_value: 5, before: 0.3, after: 0 },
+  ]);
+  const wrong = { ...op, pct: 0, expiries: [], secondary: { axis: 'strike', values: [] } };
+  assert.throws(
+    () => scenarios.applyScenario({ id: 'reject', operations: [op, wrong] }, market, '2025-01-15'),
+    (error) => error.kind === 'validation' && /secondary axis/.test(error.message)
+  );
+  assert.deepEqual(market.surfaces[0].vols_row_major, [0.2, 0.3, 0, 0.4]);
+});
+
+test('roll calendars are explicit and exact dates remain unadjusted', () => {
+  const { market } = depositFixture();
+  const policy = { fixings: 'preserve', volatility: 'preserve', carry: false, hazard_rolls: [] };
+  const exact = {
+    id: 'absolute',
+    operations: [scenarios.operationSpecTimeRollForward('2025-07-05', false, 'exact_date', policy)],
+  };
+  const following = {
+    id: 'holiday',
+    operations: [scenarios.operationSpecTimeRollForward('1D', false, 'following', policy)],
+  };
+  // July 4, 2025 was a Friday NYSE holiday. An exact Saturday is never adjusted.
+  assert.throws(() => scenarios.applyScenario(following, market, '2025-07-03'), /calendar/);
+  const options = { calendar_id: 'nyse' };
+  const adjusted = scenarios.applyScenario(
+    following,
+    market,
+    '2025-07-03',
+    undefined,
+    undefined,
+    undefined,
+    options
+  );
+  assert.equal(adjusted.report.time_roll.new_date, '2025-07-07');
+  assert.equal(adjusted.report.time_roll.days, 4);
+  assert.equal(adjusted.report.time_roll.calendar_id, 'nyse');
+  assert.equal(adjusted.report.time_roll.coverage.status, 'skipped');
+  assert.deepEqual(adjusted.report.time_roll.hazard_replays, []);
+  const absolute = scenarios.applyScenario(
+    exact,
+    market,
+    '2025-07-03',
+    undefined,
+    undefined,
+    undefined,
+    options
+  );
+  assert.equal(absolute.report.time_roll.new_date, '2025-07-05');
+  assert.equal(absolute.report.time_roll.days, 2);
+  assert.equal(absolute.report.time_roll.calendar_id, undefined);
+  assert.throws(() => scenarios.applyScenario(exact, market, '2025-07-07'), /backward/);
+});
+
+test('an equity quote shock reaches the share position', () => {
+  const equity = valuations.instruments.Equity.example();
+  const market = new core.MarketContext();
+  try {
+    market.insertEquityQuote('AAPL-SPOT', 100, 'USD');
+    const scenario = {
+      id: 'selloff',
+      operations: [{ kind: 'equity_price_pct', ids: ['AAPL-SPOT'], pct: -20 }],
+    };
+    const asOf = '2025-01-15';
+    const result = scenarios.applyScenario(scenario, market.toJson(), asOf);
+    assert.deepEqual(result.market.prices['AAPL-SPOT'], {
+      equity_quote: { value: 80, currency: 'USD' },
+    });
+
+    // The example holds 100 AAPL shares at USD 100 before the selloff and USD 80 after.
+    const { priceInstrument } = valuations.instruments;
+    assert.deepEqual(priceInstrument(equity.toJson(), market.toJson(), asOf).value, {
+      amount: '10000',
+      currency: 'USD',
+    });
+    assert.deepEqual(priceInstrument(equity.toJson(), JSON.stringify(result.market), asOf).value, {
+      amount: '8000',
+      currency: 'USD',
+    });
+  } finally {
+    equity.free();
+    market.free();
+  }
+});
+
+test('selected GFC equity requires both quotes and records their bindings', () => {
+  // SCENARIOS-016 GFC: USD 100 less 50%, USD 80 less 55%.
+  // All four integral levels are exactly representable.
+  const spec = scenarios.scenarioSpecRetarget(
+    scenarios.buildTemplateComponent('gfc_2008', 'gfc_2008_equity'),
+    { SPX: 'SPX-SPOT', RTY: 'RTY-SPOT' }
+  );
+  const market = new core.MarketContext();
+  try {
+    market.insertEquityQuote('SPX-SPOT', 100, 'USD');
+    assert.throws(
+      () => scenarios.applyScenario(spec, market.toJson(), '2025-01-15'),
+      (error) => error.kind === 'not_found' && error.message.includes('RTY-SPOT')
+    );
+    assert.deepEqual(market.getPrice('SPX-SPOT'), {
+      equity_quote: { value: 100, currency: 'USD' },
+    });
+    market.insertEquityQuote('RTY-SPOT', 80, 'USD');
+    const result = scenarios.applyScenario(
+      spec,
+      market.toJson(),
+      '2025-01-15',
+      undefined,
+      undefined,
+      undefined,
+      { replay_build_id: 'stress-2027-01' }
+    );
+    const replay = scenarios.applicationResultReplay(result, 'stress-2027-01');
+    assert.deepEqual(replay.report.template_lineage[0].components, ['gfc_2008_equity']);
+    assert.deepEqual(replay.market.prices['SPX-SPOT'], {
+      equity_quote: { value: 50, currency: 'USD' },
+    });
+    assert.deepEqual(replay.market.prices['RTY-SPOT'], {
+      equity_quote: { value: 36, currency: 'USD' },
+    });
+    assert.deepEqual(result.market.prices['SPX-SPOT'], {
+      equity_quote: { value: 50, currency: 'USD' },
+    });
+    assert.deepEqual(result.market.prices['RTY-SPOT'], {
+      equity_quote: { value: 36, currency: 'USD' },
+    });
+    assert.equal(result.report.scenario_id, 'gfc_2008_equity');
+    const source = result.report.template_lineage[0];
+    assert.deepEqual(source.components, ['gfc_2008_equity']);
+    assert.deepEqual(source.bindings, { SPX: 'SPX-SPOT', RTY: 'RTY-SPOT' });
+  } finally {
+    market.free();
+  }
+});
+
+test('Exact selectors resolve on the original factor clock without year aliases', () => {
+  const operation = {
+    kind: 'curve_node_bp',
+    curve_kind: 'discount',
+    curve_id: 'USD-OIS',
+    nodes: [
+      ['time:0.5', 50],
+      ['2025-01-15+2Y', 25],
+    ],
+    match_mode: 'exact',
+  };
+  // 181 days on ACT/365F. Even an identity must target a real pillar.
+  const missing = { id: 'missing', operations: [{ ...operation, nodes: [['6M', 0]] }] };
+  assert.throws(() => scenarios.applyScenario(missing, OIS_MARKET, AS_OF), /6M/);
+  const result = scenarios.applyScenario(
+    { id: 'mixed', operations: [operation] },
+    OIS_MARKET,
+    AS_OF
+  );
+  const market = core.MarketContext.fromJson(result.market);
+  const curve = market.getDiscount('USD-OIS');
+  assert.deepEqual(Array.from(curve.bucketTimes), [0, 0.5, 1, 2]);
+  // Fifty-digit Decimal D exp(-t s) for decimal rates. The tolerance covers
+  // binary64 interpolation and exponential rounding.
+  assert.ok(Math.abs(curve.df(0.5) - 0.9775530599495109) < 1e-14);
+  assert.ok(Math.abs(curve.df(1) - 0.96) < 1e-14);
+  assert.ok(Math.abs(curve.df(2) - Number('0.9154114808572677')) < 1e-14);
+  curve.free();
+  market.free();
+});
+
+test('CPI exact nodes change annual growth and preserve the source anchor', () => {
+  const market = {
+    ...OIS_MARKET,
+    curves: [
+      {
+        type: 'inflation',
+        id: 'US-CPI',
+        base_date: AS_OF,
+        series: {
+          series_id: 'US-CPI-U',
+          reference_base: 'fixture=100',
+          seasonally_adjusted: false,
+          currency: 'USD',
+          selection: 'first',
+        },
+        day_count: 'act_365f',
+        interp_style: 'log_linear',
+        extrapolation: 'flat',
+        knot_points: [
+          [0, 100],
+          [1, 102],
+          [2, 104.04],
+        ],
+      },
+    ],
+  };
+  const op = {
+    kind: 'curve_node_bp',
+    curve_kind: 'inflation',
+    curve_id: 'US-CPI',
+    match_mode: 'exact',
+  };
+  const anchor = { id: 'anchor', operations: [{ ...op, nodes: [['time:0', 0]] }] };
+  assert.throws(() => scenarios.applyScenario(anchor, market, AS_OF), /time:0/);
+  const result = scenarios.applyScenario(
+    { id: 'growth', operations: [{ ...op, nodes: [['2027-01-15', 100]] }] },
+    market,
+    AS_OF
+  );
+  // Two years at 3% on a base of 100, with a few ulps for annualization.
+  const cpi = result.market.curves[0];
+  assert.equal(cpi.series.series_id, 'US-CPI-U');
+  assert.deepEqual(cpi.knot_points.slice(0, 2), [
+    [0, 100],
+    [1, 102],
+  ]);
+  assert.ok(Math.abs(cpi.knot_points[2][1] - 106.09) < 1e-13);
+});
+
+test('Level actions retain signed commodity and zero volatility-index parameters', () => {
+  const source = {
+    type: 'price',
+    base: AS_OF,
+    day_count: 'act_365f',
+    interp_style: 'linear',
+    extrapolation: 'flat',
+  };
+  const market = {
+    ...OIS_MARKET,
+    curves: [
+      {
+        ...source,
+        level_kind: 'price',
+        id: 'WTI',
+        knot_points: [
+          [0, -10],
+          [1, 17],
+        ],
+      },
+      {
+        ...source,
+        level_kind: 'vol_index',
+        id: 'VIX',
+        knot_points: [
+          [0, 15],
+          [1, 20],
+        ],
+      },
+    ],
+  };
+  const result = scenarios.applyScenario(
+    {
+      id: 'levels',
+      operations: [
+        {
+          kind: 'commodity_curve_node_pct',
+          curve_id: 'WTI',
+          nodes: [
+            ['time:0', -150],
+            ['2026-01-15', -100],
+          ],
+          match_mode: 'exact',
+        },
+        {
+          kind: 'vol_index_node_pts',
+          curve_id: 'VIX',
+          nodes: [['2025-01-15', -15]],
+          match_mode: 'interpolate',
+        },
+      ],
+    },
+    market,
+    AS_OF
+  );
+  // SCENARIOS-008 controls, including flat delivery of a single shape point.
+  const wti = result.market.curves.find((c) => c.id === 'WTI');
+  const vix = result.market.curves.find((c) => c.id === 'VIX');
+  assert.deepEqual(wti.knot_points, [
+    [0, 5],
+    [1, 0],
+  ]);
+  assert.deepEqual(vix.knot_points, [
+    [0, 0],
+    [1, 5],
+  ]);
+  assert.deepEqual(result.report.actions[0].curve.before.knot_points, [
+    [0, -10],
+    [1, 17],
+  ]);
+  assert.deepEqual(result.report.actions[1].curve.after.knot_points, [
+    [0, 0],
+    [1, 5],
+  ]);
+});
+
+test('asset correlation reaches the selected stochastic default copula only', () => {
+  const example = valuations.instruments.StructuredCredit.example();
+  const spec = example.toDict();
+  example.free();
+  const envelope = (deal) => ({
+    schema: 'finstack_quant.instrument/1',
+    instrument: { type: 'structured_credit', spec: deal },
+  });
+  const scenario = {
+    id: 'copula',
+    operations: [
+      { kind: 'asset_correlation_pts', instrument_ids: ['CLO-EXAMPLE'], delta_pts: 0.05 },
+    ],
+  };
+  const active = envelope({
+    ...spec,
+    stochastic_default_spec: {
+      model: 'copula',
+      copula_spec: { type: 'gaussian' },
+      base_cdr: 0.02,
+      correlation: 0.2,
+    },
+    instrument_pricing_overrides: {
+      model_config: { structured_credit_pool_granularity: 'per_name' },
+    },
+  });
+  const result = scenarios.applyScenario(scenario, OIS_MARKET, AS_OF, undefined, [active]);
+  assert.equal(result.instruments[0].instrument.spec.stochastic_default_spec.correlation, 0.25);
+  assert.deepEqual(result.report.applied_shocks[0].applies_to.overrides, [
+    {
+      root_index: 0,
+      root_id: 'CLO-EXAMPLE',
+      leg_path: [],
+      parameter: 'default_copula',
+      before: 0.2,
+      after: 0.25,
+    },
+  ]);
+  assert.throws(
+    () => scenarios.applyScenario(scenario, OIS_MARKET, AS_OF, undefined, [envelope(spec)]),
+    /asset correlation shock/
+  );
+});
+
+test('collateral assumptions distinguish changed and repeated models', () => {
+  const example = valuations.instruments.StructuredCredit.example();
+  const spec = example.toDict();
+  example.free();
+  const instrument = {
+    schema: 'finstack_quant.instrument/1',
+    instrument: {
+      type: 'structured_credit',
+      spec: { ...spec, default_spec: { curve: 'constant', cdr: 0.025 } },
+    },
+  };
+  const operation = {
+    kind: 'structured_credit_assumptions',
+    default_spec: { curve: 'constant', cdr: 0.05 },
+  };
+  const scenario = { id: 'credit', operations: [operation, operation] };
+  const applied = scenarios.applyScenario(scenario, OIS_MARKET, AS_OF, undefined, [instrument]);
+  assert.equal(applied.report.operations_applied, 1);
+  const [first, repeated] = applied.report.applied_shocks;
+  const [change] = first.shock.changes;
+  assert.equal(change.root_id, 'CLO-EXAMPLE');
+  assert.deepEqual(change.before.default, { curve: 'constant', cdr: 0.025 });
+  assert.deepEqual(change.after.default, { curve: 'constant', cdr: 0.05 });
+  assert.deepEqual(repeated.applies_to.indices, []);
+  assert.deepEqual(repeated.shock.changes[0].before.default, { curve: 'constant', cdr: 0.05 });
+  assert.throws(
+    () => scenarios.applyScenario(scenario, OIS_MARKET, AS_OF, undefined, []),
+    /structured-credit deal or note/
   );
 });

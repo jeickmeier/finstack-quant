@@ -26,7 +26,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 /// Maximum number of Monte Carlo paths evaluated per parallel batch, bounding
-/// both per-batch mark buffers and per-batch scenario recalibration caches.
+/// both per-batch mark buffers and request-local recalibration caches.
 const PATH_BATCH_SIZE: usize = 256;
 
 /// Minimum simulated path count at which outer path-level parallelism replaces
@@ -185,6 +185,7 @@ impl ExposureFactor {
                 }
             }
             Self::Fx { base, quote, .. } => OperationSpec::MarketFxPct {
+                policy: FxConversionPolicy::CashflowDate,
                 base: *base,
                 quote: *quote,
                 // The date-selected source can differ from the previous path
@@ -480,9 +481,8 @@ fn observe_crossed_levels(
 
 /// Roll one path market from `old_date` to `date` and apply the step's factor moves.
 ///
-/// Every reset the book's positions cross in `[old_date, date]` first fixes
-/// at the forward projected on the path market as it stands at `old_date`
-/// (the realized-forward roll the scenario time roll applies). Observations
+/// The scenario engine stages every newly released benchmark reset at the
+/// raw forward projected from the opening path market. Observations
 /// already in the market, published or fixed on an earlier step, keep their
 /// recorded values. The factor moves for the step then apply on the rolled
 /// curves, so a crossed reset does not see the move simulated to `date`.
@@ -494,23 +494,23 @@ fn roll_market(
     mut shocks: Vec<OperationSpec>,
     engine: &ScenarioEngine,
 ) -> Result<()> {
-    let mut observations = Vec::new();
-    for position in portfolio.positions() {
-        observations.extend(
-            position
-                .instrument
-                .projected_fixing_observations(market, old_date, date)?,
-        );
-    }
-    *market =
-        finstack_quant_cashflows::fixings::roll_fixings(market, &observations, old_date, date)?;
-    let period = format!("{}D", (date - old_date).whole_days());
+    let mut inventory = portfolio
+        .positions()
+        .iter()
+        .map(|position| position.instrument.clone_box())
+        .collect();
     shocks.insert(
         0,
         OperationSpec::TimeRollForward {
-            period,
+            period: date.to_string(),
             apply_shocks: true,
-            roll_mode: TimeRollMode::CalendarDays,
+            roll_mode: TimeRollMode::ExactDate,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::ConstantTenor,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         },
     );
     let shock = ScenarioSpec {
@@ -519,12 +519,13 @@ fn roll_market(
         description: None,
         operations: shocks,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let mut ctx = ExecutionContext {
         market,
         model: None,
-        instruments: None,
+        instruments: Some(&mut inventory),
         calendar: None,
         as_of: old_date,
     };
@@ -1153,22 +1154,48 @@ mod tests {
         let profile = instrument_exposure_profile(&swap, Currency::USD, &market, &pricing, &spec)
             .expect("crossed resets fix on the path market");
 
-        // Reference: the scenario engine's own time roll, handed the swap so it
-        // materializes the crossed resets itself, then the swap's pricer.
+        // SCENARIOS-013. Independent QuantLib 1.44.1 controls on the original
+        // USD 10m swap. Allow 1e-6 USD for accumulated binary64 discount and
+        // forward rounding across 30 payments. The two elapsed dates are
+        // after final settlement, with no remaining exposure.
+        for (index, mark, positive, negative) in [
+            (0, 19908.136742235394, 19908.136742235394, 0.0),
+            (1, -80301.44376485585, 0.0, 80301.44376485585),
+            (2, 0.0, 0.0, 0.0),
+            (3, 0.0, 0.0, 0.0),
+        ] {
+            assert!(
+                (profile.mtm_values[index] - mark).abs() < 1e-6,
+                "mark at {}: {} vs {mark}",
+                dates[index],
+                profile.mtm_values[index]
+            );
+            assert!((profile.epe[index] - positive).abs() < 1e-6);
+            assert!((profile.ene[index] - negative).abs() < 1e-6);
+        }
+        // Keep the original exact transport check across the standalone
+        // tenor interface and the path engine's absolute-date interface.
         let engine = ScenarioEngine::with_config(pricing);
         let mut reference = market.clone();
         let mut book: Vec<Box<dyn Instrument>> = vec![Box::new(swap.clone())];
         let mut expected = vec![swap.value(&market, as_of).expect("opening").amount()];
-        for pair in dates.windows(2) {
+        // Elapsed civil days, independently counted on the stated dates.
+        for (pair, period) in dates.windows(2).zip(["152D", "1715D", "142D"]) {
             let step = ScenarioSpec {
                 id: "reference-roll".into(),
                 name: None,
                 description: None,
                 operations: vec![
                     OperationSpec::TimeRollForward {
-                        period: format!("{}D", (pair[1] - pair[0]).whole_days()),
+                        period: period.into(),
                         apply_shocks: true,
                         roll_mode: TimeRollMode::CalendarDays,
+                        policy: finstack_quant_scenarios::TimeRollPolicy {
+                            fixings: finstack_quant_scenarios::RollFixings::Project,
+                            volatility: finstack_quant_scenarios::RollVolatility::ConstantTenor,
+                            carry: false,
+                            hazard_rolls: vec![],
+                        },
                     },
                     OperationSpec::CurveParallelBp {
                         curve_kind: CurveKind::Forward,
@@ -1178,6 +1205,7 @@ mod tests {
                     },
                 ],
                 priority: 0,
+                template_lineage: Vec::new(),
                 resolution_mode: Default::default(),
             };
             let mut ctx = ExecutionContext {
@@ -1188,16 +1216,18 @@ mod tests {
                 as_of: pair[0],
             };
             engine.apply(&step, &mut ctx).expect("reference roll");
+            assert_eq!(ctx.as_of, pair[1]);
             expected.push(swap.value(&reference, pair[1]).expect("rolled").amount());
         }
         // Before maturity the mark is live; past it the swap has no cash left.
         assert!(expected[1] != 0.0);
         assert_eq!(&expected[2..], &[0.0, 0.0]);
         assert_eq!(profile.mtm_values, expected);
-        let positive: Vec<f64> = expected.iter().map(|mark| mark.max(0.0)).collect();
-        let negative: Vec<f64> = expected.iter().map(|mark| (-mark).max(0.0)).collect();
-        assert_eq!(profile.epe, positive);
-        assert_eq!(profile.ene, negative);
+        assert_eq!(profile.epe, [expected[0], 0.0, 0.0, 0.0]);
+        assert_eq!(profile.ene.len(), 4);
+        assert_eq!(profile.ene[0], 0.0);
+        assert_eq!(profile.ene[1] + expected[1], 0.0);
+        assert_eq!(&profile.ene[2..], &[0.0, 0.0]);
     }
 
     #[test]

@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.math import Compounding
 from finstack_quant.scenarios import (
@@ -93,9 +94,17 @@ def test_every_operation_constructor_has_a_shared_case() -> None:
 
 @pytest.mark.parametrize("case", PARITY["invalid_operations"], ids=lambda case: case["operation"]["kind"])
 def test_operation_validate_errors_match_the_shared_fixture(case: dict[str, Any]) -> None:
-    operation = OperationSpec.from_json(json.dumps(case["operation"]))
+    # Checked restoration now rejects an invalid operation before it can be
+    # inspected. Exercise the same fields through the corresponding builder
+    # to preserve independent coverage of explicit validation and encoding.
+    fields = case["operation"].copy()
+    operation = getattr(OperationSpec, fields.pop("kind"))(**fields)
     with pytest.raises(ValueError, match=exact(case["error"]["message"])):
         operation.validate()
+    with pytest.raises(ValueError, match=exact(case["error"]["message"])):
+        operation.to_json()
+    with pytest.raises(ValueError, match=exact(case["error"]["message"])):
+        OperationSpec.from_json(json.dumps(case["operation"]))
 
 
 def test_enum_classmethods_match_the_shared_wire_values() -> None:
@@ -104,8 +113,10 @@ def test_enum_classmethods_match_the_shared_wire_values() -> None:
             if type_name == "Compounding":
                 binding = RateBindingSpec(
                     "n",
-                    "c",
-                    "1Y",
+                    {"kind": "discount", "curve_id": "c"},
+                    "2025-01-01",
+                    "2026-01-01",
+                    day_count=DayCount.ACT_365F,
                     compounding=Compounding(variant) if variant == "periodic(1)" else getattr(Compounding, variant)(),
                 )
                 assert json.loads(binding.to_json())["compounding"] == expected
@@ -113,11 +124,16 @@ def test_enum_classmethods_match_the_shared_wire_values() -> None:
                 assert str(getattr(ENUMS[type_name], variant.upper())) == expected
 
 
-@pytest.mark.parametrize("case", PARITY["invalid_bindings"], ids=lambda case: case["binding"]["tenor"])
+@pytest.mark.parametrize("case", PARITY["invalid_bindings"], ids=lambda case: case["binding"]["node_id"])
 def test_rate_binding_validate_errors_match_the_shared_fixture(case: dict[str, Any]) -> None:
     binding = RateBindingSpec.from_json(json.dumps(case["binding"]))
     with pytest.raises(ValueError, match=exact(case["error"]["message"])):
         binding.validate()
+
+
+def test_binding_rejects_retired_tenor() -> None:
+    with pytest.raises(ValueError, match="unknown field"):
+        RateBindingSpec.from_json('{"node_id":"n","tenor":"zz"}')
 
 
 def test_scenario_spec_predicates_match_the_shared_fixture() -> None:
@@ -135,6 +151,13 @@ def test_horizon_explain_and_factor_contribution_match_the_shared_fixture() -> N
         MarketContext.from_json(json.dumps(parity["market"])),
         parity["as_of"],
         ScenarioSpec.from_json(json.dumps(parity["scenario"])),
+        controls={
+            "method": "parallel",
+            "execution_policy": "parallel",
+            "full_cross_attribution": False,
+            "residual_abs": 1,
+            "residual_fraction": 0.001,
+        },
     )
     assert result.explain() == parity["explain"]
     for factor, expected in parity["factor_contribution"].items():

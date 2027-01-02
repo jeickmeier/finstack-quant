@@ -4,6 +4,7 @@
 //! variant to a free function in the submodules below.
 
 pub(crate) mod basecorr;
+mod carry;
 pub(crate) mod curves;
 pub(crate) mod effect;
 pub(crate) mod equity;

@@ -1,6 +1,7 @@
 {
   "schema": "finstack_quant.scenario_template/1",
   "metadata": {
+    "classification": "stylized_event_inspired",
     "id": "gfc_2008",
     "name": "Global Financial Crisis 2008",
     "description": "Lehman Brothers collapse and ensuing global credit crisis. Severe flight-to-quality in rates, massive credit spread widening, equity crash, and volatility spike. Market-data identifiers in this template (e.g. USD-SOFR, USD-IG, SPX_VOL) are modern placeholders, not historical instruments; to match your market data, build the template (or one of its components) and bind each placeholder to your market's identifier with ScenarioSpec.retarget before applying it. Credit spread shocks reprice on the USD-SOFR discount placeholder, so bind it as well.",
@@ -125,12 +126,14 @@
       "operations": [
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "EUR",
           "quote": "USD",
           "pct": -10.0
         },
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "GBP",
           "quote": "USD",
           "pct": -25.0
@@ -140,7 +143,6 @@
     }
   ],
   "composite": {
-    "description": "Lehman collapse - rates rally, credit blowout, equity crash, vol spike",
-    "priority": 0
+    "description": "Lehman collapse - rates rally, credit blowout, equity crash, vol spike"
   }
 }

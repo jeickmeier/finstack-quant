@@ -1,8 +1,8 @@
 # SCENARIOS-003: Hierarchy expansion, namespace selection and overlap precedence
 
 - Decision status: **Accepted 2026-11-15 — complete scenario hierarchy selection, overlap, active binding and evidence package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent overlap arithmetic and JavaScript order checks completed.** Production selection, rollback and host qualification remain pending.
+- Implementation status: **Implemented.** The original audit findings below describe the historical revision.
+- Validation status: **Scoped controls and independent review completed.** Mixed-family targets, repeated selectors, precedence, conditioning and restored selection evidence passed. Independent path and ordering checks cover the host bridges.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -73,11 +73,12 @@ For each result, verify membership in the operation's typed collection: discount
 
 For scenario `MostSpecificWins`, compute the largest matched depth per typed target across all expanded operations, then retain every expansion at that depth. Equal-depth operations both survive and compose in original order. `Cumulative` retains every expansion. Direct-target operations are always copied and are not suppressed by hierarchy specificity. There is no automatic economic netting between a direct operation and a hierarchy expansion.
 
-Live expansion projects the declared family before binding and rejects
+At the subsequent pre-implementation review, expansion projected the
+declared family before binding and rejected
 absent hierarchy, no applicable structural matches and missing or
-wrong-kind retained targets. It preserves typed targets for active checks,
-while some downstream actions lose their scalar subkind and the expansion
-output omits matched paths, authored slots and suppression evidence.
+wrong-kind retained targets. It preserved typed targets for active checks,
+while some downstream actions lost their scalar subkind and the expansion
+output omitted matched paths, authored slots and suppression evidence.
 
 ## Audit-revision limits and alternatives
 
@@ -89,6 +90,41 @@ Alternatives include rejecting equal-depth conflicts, explicit precedence betwee
 
 Owning source: [engine/hierarchy.rs](../../../../finstack-quant/scenarios/src/engine/hierarchy.rs), [spec/mod.rs](../../../../finstack-quant/scenarios/src/spec/mod.rs). The shared path/tag resolver is recorded in [market hierarchy selection](../core-market/hierarchy-selection.md). [Hierarchy tests](../../../../finstack-quant/scenarios/tests/hierarchy_targeting/mod.rs) locate assertions for parent/child tag deduplication, cumulative stacking, deepest matched-node precedence and namespace-qualified overlap. These establish targeted selection behavior rather than market stress severity.
 
+## Implementation and qualification evidence
+
+The [core resolver](../../../../finstack-quant/core/src/market_data/hierarchy/resolution.rs)
+emits unique candidates in placement order. [Scenario expansion](../../../../finstack-quant/scenarios/src/engine/hierarchy.rs)
+projects the declared family, including distinct native intensity and CDS spread
+actions on the same hazard source. It retains the original operation positions,
+selectors, typed targets and matched paths of suppressed and active candidates.
+The [runner](../../../../finstack-quant/scenarios/src/engine/runner.rs) binds each
+retained target at its execution point. [Standalone report checks](../../../../finstack-quant/scenarios/src/report/standalone.rs)
+reject inconsistent paths, impossible suppression and changes to a retained
+source's identifier or kind. [Action validation](../../../../finstack-quant/scenarios/src/report/actions.rs)
+also checks the units and request against the spec.
+[Snapshot restoration](../../../../finstack-quant/scenarios/src/report/envelope/verification.rs)
+checks ordered selection against the preserved hierarchy. If replay inputs
+are present, the whole opening tree must equal the restored tree.
+The [replay control](../../../../finstack-quant/scenarios/src/report/envelope/snapshot.rs)
+alters only an unselected volatility association and recomputes the input
+identity to isolate the tree preservation check.
+
+The [overlap case](../../../../finstack-quant/scenarios/tests/data/hierarchy_overlap.json)
+uses child names `2`, `1`, a missing same-ID volatility source outside the
+discount family, a filtered parent and child, a direct shift and two repeated
+selectors. The one-year continuous rates are 4.5% for A and 4.25% for B
+under the default policy. Cumulative adds the broad 50 bp shift on A,
+giving 5%. The reference factors are independent evaluations of
+`exp(−r)` using 42-digit Decimal arithmetic.
+
+[Core tests](../../../../finstack-quant/core/tests/market_data/hierarchy.rs)
+cover strict typed associations. [Rust scenario tests](../../../../finstack-quant/scenarios/tests/hierarchy_targeting/mod.rs)
+exercise both overlap modes, execution after conditioning, missing and
+wrong-kind rollback, qualified numeric equity and suppressed CDS replay.
+[Python](../../../../finstack-quant-py/tests/test_scenario_hierarchy.py) and
+[WASM](../../../../finstack-quant-wasm/tests/facade/scenario_hierarchy.test.mjs)
+exercise the shared case, malformed evidence and strict hierarchy ingress.
+
 ## Relationship to the accepted typed hierarchy package
 
 [CORE-MARKET-21](../core-market/hierarchy-selection.md#accepted-decision-typed-selection-and-explicit-ordered-overlap)
@@ -98,5 +134,6 @@ adapter uses them inside the phase order and owned-state transaction of
 
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

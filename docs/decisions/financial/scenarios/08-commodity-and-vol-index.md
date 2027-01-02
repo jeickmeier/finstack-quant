@@ -1,8 +1,8 @@
 # SCENARIOS-008: Commodity percentage curves and volatility-index point shocks
 
 - Decision status: **Accepted 2026-11-15 — complete commodity relative-percent and volatility-index point shock package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent signed commodity, zero index level and interpolated delivery calculations verified.** Production execution, restoration and host qualification remain pending.
+- Implementation status: **Partial.** Typed relative-price and absolute-point delivery implemented. Positive live futures marks are deferred to the valuation PR. See [implementation evidence](#implementation-evidence).
+- Validation status: **Independent signed commodity, zero index level and interpolated delivery calculations verified.** The zero strip and the live futures mark require distinct checks. The baseline product accepts zero.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -77,6 +77,45 @@ source-parameter shocks with original-coordinate weights, scalar domain checks
 and frozen dated reuse. This scenario record carries the selected commodity
 and volatility-index units through that source boundary. Evaluated node
 delivery follows [record 006](06-node-delivery-solve.md#accepted-decision-for-exact-scenario-coordinates-and-checked-node-delivery).
+
+## Implementation evidence
+
+[Curve dispatch](../../../../finstack-quant/scenarios/src/adapters/curves.rs)
+uses the same typed operations after hierarchy selection. It preserves the
+source grid, clock, calendar, interpolation and tails. A supplied origin is
+an ordinary pillar. There is no synthesized spot. Commodity percentage
+delivery uses [checked scaling](../../../../finstack-quant/core/src/math/units.rs).
+Index changes use native points. The original
+[level owner](../../../../finstack-quant/core/src/market_data/term_structures/price_curve.rs)
+admits signed prices and nonnegative index levels subject to interpolation.
+[Action evidence](../../../../finstack-quant/scenarios/src/report/curves.rs)
+includes the full before and after states, including unchanged parameters.
+
+Per [CORE-MARKET-08](../core-market/price-curves.md#scope-and-accepted-authority),
+asset, quotation basis, currency or physical units and the delivery rule
+belong to the contract and convention resolution. A standalone curve action
+selects only the exact typed source ID. It never infers product terms from
+the name. The [commodity forward](../../../../finstack-quant/valuations/exotics/src/commodity/commodity_forward/types.rs)
+consumes its named projected delivery curve at maturity unless a contract
+quote or delivery observation takes precedence. The
+[index future](../../../../finstack-quant/valuations/equity/src/vol_index_future/types.rs)
+consumes the designated strip and requires official final settlement at
+cutoff. A 15-point reduction from 15 gives a valid zero strip level.
+The current product also returns zero as a live mark. Enforcement of the
+strictly positive live mark and the related valuation-only regression
+are deferred to the valuation PR by owner direction on 2027-01-01.
+Source-level checks retain the exact zero control.
+A curve scenario cannot certify that externally supplied terms correspond
+to an exchange's actual quotation or delivery conventions.
+
+[Rust controls](../../../../finstack-quant/scenarios/tests/shocks/curve_invariants_test.rs)
+exercise the WTI and VIX contract boundaries, a future-only BUS/252 strip
+with 20 NYSE business days from 2025-01-02 to 2025-02-03, sign reversal
+and the zero boundary under linear and log-linear interpolation.
+[Python](../../../../finstack-quant-py/tests/test_scenario_curve_coordinates.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/scenarios.test.mjs)
+exercise the signed, literal zero and flat single-request examples above.
+Evaluated requests follow the amended [record 006](06-node-delivery-solve.md#amendment-2026-12-20-linear-shock-curve).
 
 ## Observed choice and rationale at the audit revision
 

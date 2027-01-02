@@ -251,6 +251,7 @@ impl CdsQuote {
     ///
     /// # Errors
     ///
+    /// Rejects invalid resulting quotes and nonzero moves lost to rounding.
     /// Returns a validation error for [`CdsQuote::CdsUpfront`]: its running
     /// coupon is contractual (25/100/500/1000bp), so it carries no quoted spread
     /// to bump. Convert upfront quotes to par-spread quotes before bumping.
@@ -258,7 +259,14 @@ impl CdsQuote {
         let mut quote = self.clone();
         match &mut quote {
             Self::CdsParSpread { spread_bp, .. } | Self::CdsQuotedSpread { spread_bp, .. } => {
-                *spread_bp += bump_bp
+                let bumped = *spread_bp + bump_bp;
+                if bump_bp != 0.0 && bumped == *spread_bp {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CDS quote '{}' cannot represent a {bump_bp} bp shift at {spread_bp} bp",
+                        self.id()
+                    )));
+                }
+                *spread_bp = bumped;
             }
             Self::CdsUpfront { id, .. } => {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -267,6 +275,7 @@ impl CdsQuote {
                 )));
             }
         }
+        quote.validate()?;
         Ok(quote)
     }
 

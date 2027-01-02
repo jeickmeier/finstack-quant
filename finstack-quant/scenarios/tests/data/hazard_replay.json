@@ -1,0 +1,54 @@
+{
+  "as_of": "2026-05-08",
+  "scenario": {
+    "id": "credit-window",
+    "operations": [
+      {
+        "kind": "time_roll_forward",
+        "period": "1M",
+        "apply_shocks": true,
+        "roll_mode": "calendar_days",
+        "policy": {
+          "fixings": "project",
+          "volatility": "preserve",
+          "carry": false,
+          "hazard_rolls": [
+            {
+              "hazard_id": "ISSUER-A-CDS",
+              "discount_curve_id": "USD-OIS",
+              "end_date": "2036-06-30",
+              "max_abs_error": 1e-8,
+              "max_days": 4500
+            }
+          ]
+        }
+      },
+      {
+        "kind": "curve_parallel_bp",
+        "curve_kind": "discount",
+        "curve_id": "USD-OIS",
+        "bp": 25.0
+      },
+      {
+        "kind": "hazard_replay",
+        "curve_id": "ISSUER-A-CDS",
+        "action": {"kind": "refit_original", "discount_curve_id": "USD-OIS"}
+      },
+      {
+        "kind": "curve_parallel_bp",
+        "curve_kind": "par_cds",
+        "curve_id": "ISSUER-A-CDS",
+        "discount_curve_id": "USD-OIS",
+        "bp": 25.0
+      }
+    ]
+  },
+  "reference": "Independent USD-SOFR-OIS and ISDA controls in scenarios/par_cds_bump.rs, 1M horizon with +25bp discount and +25bp credit. The intervening original-form refit retains the horizon par quotes exactly.",
+  "controls": [
+    ["ISSUER-A-CDS-1Y", "2027-06-20", 104.98072429, 0.981965084],
+    ["ISSUER-A-CDS-3Y", "2029-06-20", 135.91684486, 0.932481060],
+    ["ISSUER-A-CDS-5Y", "2031-06-20", 155.98444950, 0.874020341],
+    ["ISSUER-A-CDS-7Y", "2033-06-20", 170.97628373, 0.811551524],
+    ["ISSUER-A-CDS-10Y", "2036-06-20", 180.86615855, 0.728093800]
+  ]
+}

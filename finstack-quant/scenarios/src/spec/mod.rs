@@ -24,6 +24,7 @@
 //!   overlapping hierarchy matches accumulate or collapse to the most specific
 //!   match.
 
+pub(crate) mod coordinates;
 pub(crate) mod operations;
 pub(crate) mod scenario;
 #[cfg(test)]

@@ -48,8 +48,11 @@ fn built_scenario_json(resolution_mode: Option<String>) -> String {
         .to_string(),
     ))
     .unwrap();
-    let spec: finstack_quant_scenarios::ScenarioSpec =
-        serde_wasm_bindgen::from_value(value).unwrap();
+    // Use the public object reader and bounded Rust loader. Direct
+    // serde_wasm_bindgen decoding has no raw JSON token stream.
+    let text = finstack_quant_wasm::utils::input::json_text(&value, "scenarioJson")
+        .expect("lossless scenario object");
+    let spec = finstack_quant_scenarios::ScenarioSpec::from_json(&text).expect("typed scenario");
     serde_json::to_string(&spec).unwrap()
 }
 
@@ -72,6 +75,7 @@ fn apply_scenario_with_model_empty_spec() {
         JsValue::from(&market),
         JsValue::from("2024-01-15"),
         Some(JsValue::from(&model)),
+        None,
         None,
         None,
     )
@@ -102,6 +106,7 @@ fn apply_scenario_rejects_a_model_without_periods() {
         Some(JsValue::from(&serde_json::to_string(&model).unwrap())),
         None,
         None,
+        None,
     )
     .expect_err("applyScenario validates the model like Python apply_scenario");
     let message = js_sys::Reflect::get(&err, &JsValue::from("message"))
@@ -119,6 +124,7 @@ fn apply_scenario_without_model_empty_spec() {
         JsValue::from(&scenario),
         JsValue::from(&market),
         JsValue::from("2024-06-01"),
+        None,
         None,
         None,
         None,
@@ -209,6 +215,7 @@ fn instrument_copies_are_returned_and_missing_inventory_is_rejected() {
             JsValue::from("2025-01-15"),
             None,
             None,
+            None,
             None
         )
         .is_err()
@@ -222,6 +229,7 @@ fn instrument_copies_are_returned_and_missing_inventory_is_rejected() {
                 Some(JsValue::from(&empty_model_json())),
                 Some(JsValue::from(inventory.clone())),
                 None,
+                None,
             )
         } else {
             apply_scenario(
@@ -230,6 +238,7 @@ fn instrument_copies_are_returned_and_missing_inventory_is_rejected() {
                 JsValue::from("2025-01-15"),
                 None,
                 Some(JsValue::from(inventory.clone())),
+                None,
                 None,
             )
         }

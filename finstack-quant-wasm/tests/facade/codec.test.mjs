@@ -294,3 +294,142 @@ test('schema unions report structural errors on both codec paths', () => {
   const result = tagged.validator.safeParse({ 'a/b~1': { kind: 'a', x: false } });
   assert.deepEqual(result.error.issues[0].path, ['a/b~1', 'x']);
 });
+
+test('hierarchy tags constrain both keys and values through the bundled map schema', () => {
+  const source = new URL(
+    '../../../finstack-quant/calibration/schemas/calibration/1/calibration.schema.json',
+    import.meta.url
+  );
+  const tags = JSON.parse(readFileSync(source, 'utf8')).$defs.HierarchyNode.properties.tags;
+  assert.deepEqual(tags.propertyNames, {
+    type: 'string',
+    pattern:
+      '[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]',
+  });
+  const map = createWireCodec(tags);
+  checkCodecCases(
+    map,
+    [{}, { sector: 'credit', ' desk ': '' }, { ['__proto__']: 'public' }],
+    [
+      { '': 'credit' },
+      { ' \t\n': 'credit' },
+      { sector: 123 },
+      { sector: null },
+      { ['__proto__']: 2 },
+    ]
+  );
+  assert.throws(
+    () => createWireCodec({ ...tags, propertyNames: { pattern: '\\S' } }),
+    /Unsupported assertion without an explicit type/
+  );
+  const root = JSON.parse(readFileSync(source, 'utf8'));
+  const hierarchy = createWireCodec({ $defs: root.$defs, $ref: '#/$defs/MarketDataHierarchy' });
+  checkCodecCases(
+    hierarchy,
+    [{ roots: [{ name: '\ufeff', node: { tags: { '\ufeff': 'USD' } } }] }],
+    [
+      { roots: [{ name: '\u0085', node: {} }] },
+      { roots: [{ name: 'Rates', node: { tags: { '\u0085': 'USD' } } }] },
+    ]
+  );
+  const malformed = { roots: [{ name: 'Rates', node: { tags: { ['__proto__']: [] } } }] };
+  checkCodecCases(hierarchy, [], [malformed]);
+  const result = hierarchy.validator.safeParse(malformed);
+  assert.equal(result.success, false);
+  assert.deepEqual(result.error.issues[0].path, ['roots', 0, 'node', 'tags', '__proto__']);
+  for (const propertyNames of [
+    false,
+    { type: 'integer' },
+    { type: 'string', pattern: '.', minLength: 2 },
+  ]) {
+    assert.throws(
+      () => createWireCodec({ ...tags, propertyNames }),
+      /Unsupported codec constraint: propertyNames/
+    );
+  }
+});
+
+const strings = {
+  type: 'object',
+  additionalProperties: { type: 'string' },
+  propertyNames: { type: 'string', pattern: '\\S' },
+};
+const integers = { type: 'object', additionalProperties: { type: 'integer' } };
+
+test('constrained map values respect tagged alternatives', () => {
+  const branch = (tag, attributes) => ({
+    type: 'object',
+    properties: { tag: { const: tag }, attributes },
+    required: ['tag', 'attributes'],
+    additionalProperties: false,
+  });
+  const a = branch('a', strings);
+  const b = branch('b', integers);
+  for (const shape of [
+    { anyOf: [a, b] },
+    { $defs: { a, b }, oneOf: [{ $ref: '#/$defs/b' }, { $ref: '#/$defs/a' }] },
+  ]) {
+    const union = createWireCodec(shape);
+    const valid = { tag: 'b', attributes: { ['__proto__']: 2 } };
+    assert.equal(union.validator.safeParse(valid).success, true);
+    checkCodecCases(
+      union,
+      [valid, { tag: 'a', attributes: { ['__proto__']: 'ok' } }],
+      [
+        { tag: 'a', attributes: { ['__proto__']: 2 } },
+        { tag: 'b', attributes: { ['__proto__']: 'bad' } },
+      ]
+    );
+  }
+});
+
+test('constrained map values respect recursive references and overlapping anyOf', () => {
+  const recursive = createWireCodec({
+    type: 'object',
+    properties: {
+      attributes: { anyOf: [strings, integers] },
+      child: { anyOf: [{ $ref: '#' }, { type: 'null' }] },
+    },
+    required: ['attributes'],
+  });
+  const attributes = { ['__proto__']: 2 };
+  checkCodecCases(
+    recursive,
+    [{ attributes, child: { attributes: { ['__proto__']: 'ok' } } }],
+    [{ attributes, child: { attributes: { ['__proto__']: 'bad', year: 2025 } } }]
+  );
+});
+
+test('exclusive map unions count matches after checking every value', () => {
+  const exclusive = createWireCodec({ oneOf: [strings, integers] });
+  checkCodecCases(
+    exclusive,
+    [{ ['__proto__']: 2 }, { ['__proto__']: 'ok' }],
+    [{}, { ['__proto__']: false }, { ['__proto__']: 2, other: 'bad' }]
+  );
+});
+
+test('declared properties keep precedence over map catchalls', () => {
+  const record = createWireCodec({
+    type: 'object',
+    properties: {
+      tags: strings,
+      years: {
+        type: 'object',
+        properties: { ['__proto__']: { type: 'string' } },
+        required: ['__proto__'],
+        additionalProperties: { type: 'integer' },
+      },
+    },
+  });
+  checkCodecCases(
+    record,
+    [{ years: { ['__proto__']: 'ok', start: 2025 } }],
+    [
+      { years: { ['__proto__']: 2 } },
+      { years: { start: 'bad' } },
+      { years: { start: 2025 } },
+      { years: { ['__proto__']: 'ok', start: 'bad' } },
+    ]
+  );
+});

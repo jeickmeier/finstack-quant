@@ -348,8 +348,25 @@ fn repriced_loan_sets_the_ticket() -> Result<(), Box<dyn std::error::Error>> {
     let decision = parse_iso_date("2026-02-15")?;
     let horizon = |name: &str| -> Result<f64, Box<dyn std::error::Error>> {
         let scenario: ScenarioSpec = serde_json::from_value(input[name].clone())?;
-        let result = compute_horizon_return(&loan, &market, decision, &scenario, None, None, None)?;
-        Ok(result.total_return())
+        let result = compute_horizon_return(
+            &loan,
+            &market,
+            decision,
+            &scenario,
+            finstack_quant::scenarios::HorizonControls {
+                model: None,
+                method: finstack_quant::attribution::AttributionMethod::Parallel,
+                execution_policy: finstack_quant::attribution::ExecutionPolicy::Parallel,
+                full_cross_attribution: false,
+                residual_abs: 1.0,
+                residual_fraction: 0.001,
+                calendar_id: None,
+            },
+            None,
+        )?;
+        Ok(result
+            .total_return()
+            .ok_or("missing positive opening mark")?)
     };
     let (held, stressed) = (horizon("hold")?, horizon("stress")?);
     // References from a separate flat-hazard discounting of the loan and its

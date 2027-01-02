@@ -261,6 +261,16 @@ impl ForwardCurve {
         self.core.knots()
     }
 
+    /// Original interpolation knots in years relative to the selected
+    /// reference on the source clock. Includes signed pre-reference buckets.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if subtracting the anchor collapses distinct knots.
+    pub fn bucket_times(&self) -> crate::Result<Vec<f64>> {
+        self.core.bucket_times()
+    }
+
     /// Normalized positive projection factors at each knot.
     #[inline]
     pub fn factors(&self) -> &[f64] {

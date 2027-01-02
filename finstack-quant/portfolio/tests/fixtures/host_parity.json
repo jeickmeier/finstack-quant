@@ -577,21 +577,105 @@
         "scenario_id": "up_10bp",
         "pnl": {
           "total": {
-            "amount": "-1487.41537904",
+            "amount": "-1487.4153790399388962748034",
             "currency": "USD"
           },
           "by_position": {
             "POS-0": {
-              "amount": "-495.8051263467",
+              "amount": "-495.8051263466462987582678",
               "currency": "USD"
             },
             "POS-1": {
-              "amount": "-991.6102526933",
+              "amount": "-991.6102526932925975165356",
               "currency": "USD"
             }
           },
           "base_value": {
-            "amount": "3000227.8208109116",
+            "amount": "3000227.82081091148746261736",
+            "currency": "USD"
+          }
+        },
+        "reconciliation": {
+          "opening_date": "2025-01-15",
+          "stressed_date": "2025-01-15",
+          "holdings": [
+            {
+              "position_id": "POS-0",
+              "instrument_id": "DEP-0",
+              "scale": "1",
+              "opening": {
+                "unit_value": {
+                  "amount": "1000075.9402703038291542057867",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "1000075.9402703038291542057867",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "1000075.9402703038291542057867",
+                  "currency": "USD"
+                }
+              },
+              "stressed": {
+                "unit_value": {
+                  "amount": "999580.1351439571828554475189",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "999580.1351439571828554475189",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "999580.1351439571828554475189",
+                  "currency": "USD"
+                }
+              }
+            },
+            {
+              "position_id": "POS-1",
+              "instrument_id": "DEP-1",
+              "scale": "1",
+              "opening": {
+                "unit_value": {
+                  "amount": "2000151.8805406076583084115733",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "2000151.8805406076583084115733",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "2000151.8805406076583084115733",
+                  "currency": "USD"
+                }
+              },
+              "stressed": {
+                "unit_value": {
+                  "amount": "1999160.2702879143657108950377",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "1999160.2702879143657108950377",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "1999160.2702879143657108950377",
+                  "currency": "USD"
+                }
+              }
+            }
+          ],
+          "stressed_value": {
+            "amount": "2998740.4054318715485663425566",
+            "currency": "USD"
+          },
+          "holding_subtotal": {
+            "amount": "-1487.4153790399388962748034",
+            "currency": "USD"
+          },
+          "difference": {
+            "amount": "0",
             "currency": "USD"
           }
         },
@@ -599,6 +683,8 @@
           "operations_applied": 1,
           "user_operations": 1,
           "expanded_operations": 1,
+          "template_lineage": [],
+          "hierarchy_selections": [],
           "changes": {
             "market_targets": [
               {
@@ -609,7 +695,10 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "all_dirty": false
+            "all_dirty": false,
+            "statement_nodes": [],
+            "full_reprice_reason": null,
+            "refresh_reporting_fx": false
           },
           "applied_shocks": [
             {
@@ -632,28 +721,215 @@
           "meta": {
             "numeric_mode": "f64",
             "version": "0.11.0"
-          }
+          },
+          "scenario_id": "up_10bp",
+          "changed_actions": 1,
+          "unchanged_actions": 0,
+          "changed_effects": 3,
+          "actions": [
+            {
+              "operation_index": 0,
+              "phase": "market",
+              "shock_start": 0,
+              "shock_count": 1,
+              "changed_effects": 3,
+              "curve": {
+                "request": {
+                  "kind": "curve_parallel_bp",
+                  "curve_kind": "discount",
+                  "curve_id": "USD-OIS",
+                  "bp": 10.0
+                },
+                "before": {
+                  "type": "discount",
+                  "id": "USD-OIS",
+                  "base": "2025-01-15",
+                  "day_count": "act_365f",
+                  "knot_points": [
+                    [
+                      0.0,
+                      1.0
+                    ],
+                    [
+                      0.5,
+                      0.9801986733067553
+                    ],
+                    [
+                      1.0,
+                      0.9607894391523232
+                    ],
+                    [
+                      2.0,
+                      0.9231163463866358
+                    ]
+                  ],
+                  "interp_style": "monotone_convex",
+                  "extrapolation": "extend",
+                  "rate_calibration": null,
+                  "fx_policy": null
+                },
+                "after": {
+                  "type": "discount",
+                  "id": "USD-OIS",
+                  "base": "2025-01-15",
+                  "day_count": "act_365f",
+                  "knot_points": [
+                    [
+                      0.0,
+                      1.0
+                    ],
+                    [
+                      0.5,
+                      0.9797086964745179
+                    ],
+                    [
+                      1.0,
+                      0.9598291299477989
+                    ],
+                    [
+                      2.0,
+                      0.9212719586963487
+                    ]
+                  ],
+                  "interp_style": "monotone_convex",
+                  "extrapolation": "extend",
+                  "rate_calibration": null,
+                  "fx_policy": null,
+                  "transform": {
+                    "source_base_date": "2025-01-15",
+                    "source_points": [
+                      [
+                        0.0,
+                        1.0
+                      ],
+                      [
+                        0.5,
+                        0.9801986733067553
+                      ],
+                      [
+                        1.0,
+                        0.9607894391523232
+                      ],
+                      [
+                        2.0,
+                        0.9231163463866358
+                      ]
+                    ],
+                    "adjustment": {
+                      "initial_value": -0.001,
+                      "segments": []
+                    }
+                  }
+                },
+                "par_spreads": []
+              }
+            }
+          ]
         }
       },
       {
         "scenario_id": "down_15bp",
         "pnl": {
           "total": {
-            "amount": "2232.5065165433",
+            "amount": "2232.5065165433594611994205",
             "currency": "USD"
           },
           "by_position": {
             "POS-0": {
-              "amount": "744.1688388477",
+              "amount": "744.1688388477864870664735",
               "currency": "USD"
             },
             "POS-1": {
-              "amount": "1488.3376776956",
+              "amount": "1488.337677695572974132947",
               "currency": "USD"
             }
           },
           "base_value": {
-            "amount": "3000227.8208109116",
+            "amount": "3000227.82081091148746261736",
+            "currency": "USD"
+          }
+        },
+        "reconciliation": {
+          "opening_date": "2025-01-15",
+          "stressed_date": "2025-01-15",
+          "holdings": [
+            {
+              "position_id": "POS-0",
+              "instrument_id": "DEP-0",
+              "scale": "1",
+              "opening": {
+                "unit_value": {
+                  "amount": "1000075.9402703038291542057867",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "1000075.9402703038291542057867",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "1000075.9402703038291542057867",
+                  "currency": "USD"
+                }
+              },
+              "stressed": {
+                "unit_value": {
+                  "amount": "1000820.1091091516156412722602",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "1000820.1091091516156412722602",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "1000820.1091091516156412722602",
+                  "currency": "USD"
+                }
+              }
+            },
+            {
+              "position_id": "POS-1",
+              "instrument_id": "DEP-1",
+              "scale": "1",
+              "opening": {
+                "unit_value": {
+                  "amount": "2000151.8805406076583084115733",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "2000151.8805406076583084115733",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "2000151.8805406076583084115733",
+                  "currency": "USD"
+                }
+              },
+              "stressed": {
+                "unit_value": {
+                  "amount": "2001640.2182183032312825445203",
+                  "currency": "USD"
+                },
+                "value_native": {
+                  "amount": "2001640.2182183032312825445203",
+                  "currency": "USD"
+                },
+                "value_base": {
+                  "amount": "2001640.2182183032312825445203",
+                  "currency": "USD"
+                }
+              }
+            }
+          ],
+          "stressed_value": {
+            "amount": "3002460.3273274548469238167805",
+            "currency": "USD"
+          },
+          "holding_subtotal": {
+            "amount": "2232.5065165433594611994205",
+            "currency": "USD"
+          },
+          "difference": {
+            "amount": "0",
             "currency": "USD"
           }
         },
@@ -661,6 +937,8 @@
           "operations_applied": 1,
           "user_operations": 1,
           "expanded_operations": 1,
+          "template_lineage": [],
+          "hierarchy_selections": [],
           "changes": {
             "market_targets": [
               {
@@ -671,7 +949,10 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "all_dirty": false
+            "all_dirty": false,
+            "statement_nodes": [],
+            "full_reprice_reason": null,
+            "refresh_reporting_fx": false
           },
           "applied_shocks": [
             {
@@ -694,7 +975,110 @@
           "meta": {
             "numeric_mode": "f64",
             "version": "0.11.0"
-          }
+          },
+          "scenario_id": "down_15bp",
+          "changed_actions": 1,
+          "unchanged_actions": 0,
+          "changed_effects": 3,
+          "actions": [
+            {
+              "operation_index": 0,
+              "phase": "market",
+              "shock_start": 0,
+              "shock_count": 1,
+              "changed_effects": 3,
+              "curve": {
+                "request": {
+                  "kind": "curve_parallel_bp",
+                  "curve_kind": "discount",
+                  "curve_id": "USD-OIS",
+                  "bp": -15.0
+                },
+                "before": {
+                  "type": "discount",
+                  "id": "USD-OIS",
+                  "base": "2025-01-15",
+                  "day_count": "act_365f",
+                  "knot_points": [
+                    [
+                      0.0,
+                      1.0
+                    ],
+                    [
+                      0.5,
+                      0.9801986733067553
+                    ],
+                    [
+                      1.0,
+                      0.9607894391523232
+                    ],
+                    [
+                      2.0,
+                      0.9231163463866358
+                    ]
+                  ],
+                  "interp_style": "monotone_convex",
+                  "extrapolation": "extend",
+                  "rate_calibration": null,
+                  "fx_policy": null
+                },
+                "after": {
+                  "type": "discount",
+                  "id": "USD-OIS",
+                  "base": "2025-01-15",
+                  "day_count": "act_365f",
+                  "knot_points": [
+                    [
+                      0.0,
+                      1.0
+                    ],
+                    [
+                      0.5,
+                      0.9809340980615454
+                    ],
+                    [
+                      1.0,
+                      0.9622317047398176
+                    ],
+                    [
+                      2.0,
+                      0.9258898536064953
+                    ]
+                  ],
+                  "interp_style": "monotone_convex",
+                  "extrapolation": "extend",
+                  "rate_calibration": null,
+                  "fx_policy": null,
+                  "transform": {
+                    "source_base_date": "2025-01-15",
+                    "source_points": [
+                      [
+                        0.0,
+                        1.0
+                      ],
+                      [
+                        0.5,
+                        0.9801986733067553
+                      ],
+                      [
+                        1.0,
+                        0.9607894391523232
+                      ],
+                      [
+                        2.0,
+                        0.9231163463866358
+                      ]
+                    ],
+                    "adjustment": {
+                      "initial_value": 0.0015,
+                      "segments": []
+                    }
+                  }
+                },
+                "par_spreads": []
+              }
+            }
+          ]
         }
       }
     ],
@@ -851,6 +1235,7 @@
               "version": 2
             },
             "execution_policy": "serial",
+            "full_cross_attribution": false,
             "notes": [
               "carry pull-to-par unavailable: the instrument reports no yield; roll_down contains the unpartitioned price-carry residual"
             ]
@@ -956,6 +1341,7 @@
               "version": 2
             },
             "execution_policy": "serial",
+            "full_cross_attribution": false,
             "notes": [
               "carry pull-to-par unavailable: the instrument reports no yield; roll_down contains the unpartitioned price-carry residual"
             ]

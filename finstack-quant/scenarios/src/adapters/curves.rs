@@ -8,10 +8,13 @@
 use super::effect::ScenarioEffect;
 use crate::context::ExecutionContext;
 use crate::error::{Error, Result};
+use crate::spec::coordinates::{NodeCoordinate, ParQuote};
 use crate::spec::{CurveKind, OperationSpec, TenorMatchMode};
 use crate::warning::Warning;
 use finstack_quant_calibration::recalibration::hazard_tenor_pillar_time;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
+#[cfg(test)]
+use finstack_quant_core::dates::Tenor;
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::bumps::{
     BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable, MarketDataTarget,
 };
@@ -20,17 +23,18 @@ use finstack_quant_core::market_data::term_structures::{HazardCurve, PriceCurve}
 use finstack_quant_core::math::units::checked_scale_pct;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::recalibration::{
-    HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
+    HazardRecalibrationAction, HazardRecalibrationRequest, HazardSpreadRiskBucket, QuoteBump,
+    RecalibrationProvider,
 };
-use indexmap::IndexMap;
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 /// Read-only ParCDS delivery settings threaded through effect generation.
 pub(crate) struct HazardApplyEnv<'a> {
-    /// Quote-recalibration service shared by this immutable scenario batch.
+    /// Quote-recalibration service scoped to one scenario application.
     pub provider: &'a dyn RecalibrationProvider,
-    /// Dependency snapshots against which each current hazard recipe was calibrated.
-    pub source_markets: Option<&'a IndexMap<CurveId, Arc<MarketContext>>>,
+    /// Source snapshot for the current quote replay, absent for direct actions.
+    pub source_market: Option<&'a Arc<MarketContext>>,
 }
 
 /// Shared market snapshot for curve-effect generation without a mutable context.
@@ -77,17 +81,6 @@ where
     effects
 }
 
-/// Build the core triangular key-rate bump centered on one native knot.
-fn key_rate_spec(knots: &[f64], index: usize, bump_bp: f64) -> Option<BumpSpec> {
-    let &target = knots.get(index)?;
-    Some(BumpSpec::triangular_key_rate_bucket_bp(
-        knots[..index].last().copied(),
-        target,
-        knots.get(index + 1).copied(),
-        bump_bp,
-    ))
-}
-
 /// Convert resolved curve-node shocks into core triangular key-rate bumps.
 fn node_market_bump_effects(
     target_ctor: fn(CurveId) -> MarketDataTarget,
@@ -95,18 +88,26 @@ fn node_market_bump_effects(
     knots: &[f64],
     indexed_targets: &[(usize, f64)],
     warnings: Vec<Warning>,
-) -> Vec<ScenarioEffect> {
+) -> Result<Vec<ScenarioEffect>> {
     let mut effects = Vec::with_capacity(indexed_targets.len() + warnings.len());
     for &(index, bump_bp) in indexed_targets {
-        let Some(spec) = key_rate_spec(knots, index, bump_bp) else {
-            continue;
-        };
+        let target = *knots.get(index).ok_or_else(|| {
+            Error::Internal(format!(
+                "Resolved bucket {index} is outside the grid of '{curve_id}'"
+            ))
+        })?;
+        let spec = BumpSpec::triangular_key_rate_bucket_bp(
+            knots[..index].last().copied(),
+            target,
+            knots.get(index + 1).copied(),
+            bump_bp,
+        );
         effects.push(ScenarioEffect::MarketBump(
             target_ctor(curve_id.clone()).into_bump(spec),
         ));
     }
     effects.extend(warnings.into_iter().map(ScenarioEffect::Warning));
-    effects
+    Ok(effects)
 }
 
 /// Per-pillar node bumps resolved from a node request, plus warnings.
@@ -127,54 +128,105 @@ enum PillarSet {
     /// zero rate near the origin follows the first pillar's shift, and
     /// commodity / volatility-index spot levels).
     All,
+    /// Exact zero-rate delivery has no zero-rate parameter at the reference.
+    NonZero,
     /// Only knots at `t > 0`: a CPI curve's base level and a hazard curve's
     /// calibration quotes have no origin pillar to move.
     Positive,
 }
 
-/// How a node tenor label maps to a time on the curve's knot axis.
+/// Clock used for both the reference and the node. A conditioned source
+/// retains its own day count and calendar, including on non-additive clocks.
 #[derive(Clone, Copy)]
 enum NodeClock<'a> {
-    /// Anniversary of `as_of`, the curve's own base date, measured in
-    /// `day_count`. Knots are times from the base date, so a node tenor is
-    /// too: after a time roll a curve that keeps its old base date is still
-    /// addressed on its own axis.
-    Anniversary { as_of: Date, day_count: DayCount },
-    /// A quote-calibrated hazard curve: tenors follow the curve's own quoting
-    /// rule ([`hazard_tenor_pillar_time`]), so `"5Y"` on a tenor-quoted curve
-    /// is its CDS roll-date pillar. A curve calibrated from date pillars has
-    /// no tenor rule and uses the anniversary clock.
+    Anniversary {
+        source: Date,
+        as_of: Date,
+        day_count: DayCount,
+        context: DayCountContext<'static>,
+    },
+    Price(&'a PriceCurve),
+    HazardIntensity {
+        curve: &'a HazardCurve,
+    },
     Hazard {
         curve: &'a HazardCurve,
+        buckets: &'a [HazardSpreadRiskBucket],
         as_of: Date,
         day_count: DayCount,
     },
 }
 
 impl NodeClock<'_> {
-    /// Curve time of `tenor` and its `to_years_approx` alias for knot matching.
-    fn years(&self, tenor: &Tenor) -> Result<(f64, f64)> {
-        let (as_of, day_count) = match *self {
-            Self::Anniversary { as_of, day_count } => (as_of, day_count),
+    fn years(self, label: &str, pillars: PillarSet) -> Result<f64> {
+        if let Self::Hazard { buckets, .. } = self
+            && let Some(selector) = ParQuote::parse(label)?
+        {
+            let mut matches = buckets.iter().filter(|bucket| match selector {
+                ParQuote::Id(id) => bucket.quote_id == id,
+                ParQuote::Index(index) => bucket.quote_index == index,
+            });
+            return match (matches.next(), matches.next()) {
+                (Some(bucket), None) => Ok(bucket.pillar_time),
+                _ => Err(Error::Validation(format!(
+                    "Par-CDS selector '{label}' must identify exactly one recipe quote"
+                ))),
+            };
+        }
+        let coordinate = NodeCoordinate::parse(label)?;
+        if let NodeCoordinate::Time(time) = coordinate {
+            return Ok(time);
+        }
+        let (source, reference, day_count, context) = match self {
+            Self::Anniversary {
+                source,
+                as_of,
+                day_count,
+                context,
+            } => (source, as_of, day_count, context),
+            Self::Price(curve) => {
+                return Ok(curve.source_time(coordinate.resolve(curve.base_date())?)?);
+            }
+            Self::HazardIntensity { curve } => (
+                curve.source_base_date(),
+                curve.base_date(),
+                curve.day_count(),
+                curve.day_count_context(),
+            ),
             Self::Hazard {
                 curve,
                 as_of,
                 day_count,
+                ..
             } => {
-                if let Some(t) = hazard_tenor_pillar_time(curve, tenor)? {
-                    return Ok((t, t));
+                if let NodeCoordinate::Tenor {
+                    origin: None,
+                    tenor,
+                } = coordinate
+                    && let Some(t) = hazard_tenor_pillar_time(curve, &tenor)?
+                {
+                    return Ok(t);
                 }
-                (as_of, day_count)
+                (
+                    curve.source_base_date(),
+                    as_of,
+                    day_count,
+                    curve.day_count_context(),
+                )
             }
         };
-        let years = tenor.to_years_with_context(
-            as_of,
-            None,
-            BusinessDayConvention::Unadjusted,
-            day_count,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        Ok((years, tenor.to_years_approx()))
+        let date = coordinate.resolve(reference)?;
+        // Rates admit signed coordinates on both sides of the original
+        // source base. A price source checks its own clock above. CPI and
+        // hazard have nonnegative projection coordinates only.
+        if date < reference && pillars == PillarSet::Positive {
+            return Err(Error::Validation(format!(
+                "Node '{label}' resolves before the curve reference {reference}"
+            )));
+        }
+        let target = day_count.signed_year_fraction(source, date, context)?;
+        let anchor = day_count.signed_year_fraction(source, reference, context)?;
+        Ok(target - anchor)
     }
 }
 
@@ -186,8 +238,8 @@ impl NodeClock<'_> {
 /// eligible pillar by the shock curve's value at that pillar's time
 /// (ADR SCENARIOS-006, amended 2026-12-20).
 ///
-/// In both modes, tenors that resolve to the same time are one request when
-/// their sizes agree and an error when they differ.
+/// Exact targets must be unique. The interpolated shock curve can coalesce
+/// requests at the same coordinate when their sizes agree.
 fn resolve_bump_targets(
     curve_id: &str,
     nodes: &[(String, f64)],
@@ -204,56 +256,52 @@ fn resolve_bump_targets(
     let mut requests: Vec<(f64, f64, &str)> = Vec::new();
 
     let eligible: Vec<usize> = (0..knots.len())
-        .filter(|&i| pillars == PillarSet::All || knots[i] > 0.0)
+        .filter(|&i| match pillars {
+            PillarSet::All => true,
+            PillarSet::NonZero => knots[i] != 0.0,
+            PillarSet::Positive => knots[i] > 0.0,
+        })
         .collect();
 
+    if eligible.is_empty() {
+        return Err(Error::Validation(format!(
+            "No eligible pillars on '{curve_id}'"
+        )));
+    }
     for (tenor_str, bp) in nodes {
-        // `Tenor::parse` rejects a zero count, but node shocks need a way to
-        // address the t=0 front knot (vol-index / commodity spot sync).
-        let (tenor_years_ctx, tenor_years_simple) = if tenor_str == "0Y" {
-            (0.0, 0.0)
+        let t = clock.years(tenor_str, pillars)?;
+        if !t.is_finite() || !bp.is_finite() {
+            return Err(Error::Validation(format!("Nonfinite node on '{curve_id}'")));
+        }
+        let pillar = if match_mode == TenorMatchMode::Exact {
+            let index = eligible
+                .iter()
+                .copied()
+                .find(|&i| knots[i].partial_cmp(&t) == Some(Ordering::Equal))
+                .ok_or_else(|| Error::TenorNotFound {
+                    tenor: tenor_str.clone(),
+                    curve_id: curve_id.to_string(),
+                })?;
+            Some(index)
         } else {
-            let tenor = Tenor::parse(tenor_str).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-            clock.years(&tenor)?
+            None
         };
-
-        let (t, pillar) = match match_mode {
-            TenorMatchMode::Exact => {
-                let match_ctx = knots
-                    .iter()
-                    .enumerate()
-                    .find(|(_, t)| (**t - tenor_years_ctx).abs() < 1e-6);
-                let match_simple = knots
-                    .iter()
-                    .enumerate()
-                    .find(|(_, t)| (**t - tenor_years_simple).abs() < 1e-6);
-
-                let Some((idx, _)) = match_ctx.or(match_simple) else {
-                    return Err(Error::TenorNotFound {
-                        tenor: tenor_str.clone(),
-                        curve_id: curve_id.to_string(),
-                    });
-                };
-
-                (knots[idx], Some(idx))
-            }
-            TenorMatchMode::Interpolate => {
-                let has_exact_ctx = knots.iter().any(|&t| (t - tenor_years_ctx).abs() < 1e-6);
-                let has_exact_simple = knots.iter().any(|&t| (t - tenor_years_simple).abs() < 1e-6);
-                let t = if !has_exact_ctx && has_exact_simple {
-                    tenor_years_simple
-                } else {
-                    tenor_years_ctx
-                };
-                (t, None)
-            }
-        };
-
         if let Some(&(_, size, first)) = requests
             .iter()
-            .find(|(seen, _, _)| (seen - t).abs() < 1e-12)
+            .find(|(seen, _, _)| seen.partial_cmp(&t) == Some(Ordering::Equal))
         {
-            if size.is_nan() || bp.is_nan() || (size - *bp).abs() > 0.0 {
+            if match_mode == TenorMatchMode::Exact {
+                let target = if matches!(clock, NodeClock::Hazard { .. }) {
+                    "par-CDS quote"
+                } else {
+                    "exact node"
+                };
+                return Err(Error::Validation(format!(
+                    "Duplicate {target} target on '{curve_id}': '{first}' ({size}) and \
+                     '{tenor_str}' ({bp}) resolve to the same time {t}Y"
+                )));
+            }
+            if size.partial_cmp(bp) != Some(Ordering::Equal) {
                 return Err(Error::Validation(format!(
                     "Node shocks on '{curve_id}' at tenors '{first}' ({size}) and \
                      '{tenor_str}' ({bp}) resolve to the same time {t:.6}Y with \
@@ -282,7 +330,7 @@ fn resolve_bump_targets(
     if let (Some(&lo), Some(&hi)) = (eligible.first(), eligible.last()) {
         let (min_knot, max_knot) = (knots[lo], knots[hi]);
         for &(t, _, tenor) in &shock_curve {
-            if t < min_knot - 1e-10 || t > max_knot + 1e-10 {
+            if t < min_knot || t > max_knot {
                 warnings.push(Warning::TenorExtrapolated {
                     curve_id: curve_id.to_string(),
                     detail: format!(
@@ -297,7 +345,7 @@ fn resolve_bump_targets(
     }
 
     for idx in eligible {
-        let bp = shock_curve_value(&shock_curve, knots[idx]);
+        let bp = shock_curve_value(&shock_curve, knots[idx])?;
         if bp != 0.0 {
             targets.push((knots[idx], bp));
             indexed_targets.push((idx, bp));
@@ -314,16 +362,18 @@ fn resolve_bump_targets(
 /// distinct, non-empty): linear in time between adjacent points, flat before
 /// the first and after the last. At a point's own time it is that point's
 /// size exactly.
-fn shock_curve_value(points: &[(f64, f64, &str)], t: f64) -> f64 {
+fn shock_curve_value(points: &[(f64, f64, &str)], t: f64) -> Result<f64> {
+    use finstack_quant_core::math::interp::Interpolator;
     let after = points.partition_point(|&(time, _, _)| time <= t);
     match (after.checked_sub(1).map(|i| points[i]), points.get(after)) {
         (Some((t0, s0, _)), Some(&(t1, s1, _))) => {
-            let w = (t - t0) / (t1 - t0);
-            (1.0 - w) * s0 + w * s1
+            // Preserve exact cancellations. An artificial negative remainder
+            // can turn a valid zero volatility-index level into a rejection.
+            Ok(Interpolator::linear_segment((t0, s0), (t1, s1), t)?)
         }
-        (Some((_, s0, _)), None) => s0,
-        (None, Some(&(_, s1, _))) => s1,
-        (None, None) => 0.0,
+        (Some((_, s0, _)), None) => Ok(s0),
+        (None, Some(&(_, s1, _))) => Ok(s1),
+        (None, None) => Err(Error::Internal("No shock curve coordinates".into())),
     }
 }
 
@@ -353,51 +403,159 @@ pub(crate) fn resolve_discount_curve_id(
     Ok(explicit.clone())
 }
 
-/// Hazard curve and explicit discount curve of a par-CDS curve shock.
-///
-/// `None` for every other operation.
-pub(crate) fn par_cds_ids(op: &OperationSpec) -> Option<(&CurveId, Option<&CurveId>)> {
+/// Affected fitted curve, excluding direct intensity and frozen recovery.
+pub(crate) fn hazard_refit_id(op: &OperationSpec) -> Option<&CurveId> {
     match op {
+        OperationSpec::HazardReplay { curve_id, action } => action.discount_id().map(|_| curve_id),
         OperationSpec::CurveParallelBp {
             curve_kind: CurveKind::ParCDS,
             curve_id,
-            discount_curve_id,
             ..
         }
         | OperationSpec::CurveNodeBp {
             curve_kind: CurveKind::ParCDS,
             curve_id,
-            discount_curve_id,
             ..
-        } => Some((curve_id, discount_curve_id.as_ref())),
+        } => Some(curve_id),
         _ => None,
     }
 }
 
-/// Hazard curves the par-CDS shocks in `ops` rebuild, each with the discount
-/// curve it re-bootstraps against, in first-use order.
-pub(crate) fn par_cds_hazard_rolls(
-    ops: &[OperationSpec],
-    market: &MarketContext,
-) -> Result<Vec<(CurveId, CurveId)>> {
-    let mut hazard_rolls = Vec::new();
-    for op in ops {
-        let Some((curve_id, discount_curve_id)) = par_cds_ids(op) else {
-            continue;
-        };
-        if hazard_rolls.iter().any(|(id, _)| id == curve_id) {
-            continue;
+/// Discount authority explicitly selected by an authored hazard replay.
+pub(crate) fn refit_discount_id(op: &OperationSpec) -> Option<&CurveId> {
+    match op {
+        OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::ParCDS,
+            discount_curve_id,
+            ..
         }
-        let discount_id = resolve_discount_curve_id(market, discount_curve_id, curve_id)?;
-        hazard_rolls.push((curve_id.clone(), discount_id));
+        | OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::ParCDS,
+            discount_curve_id,
+            ..
+        } => discount_curve_id.as_ref(),
+        OperationSpec::HazardReplay { action, .. } => action.discount_id(),
+        _ => None,
     }
-    Ok(hazard_rolls)
+}
+
+fn refit_action(action: &crate::HazardAction) -> Option<HazardRecalibrationAction> {
+    match action {
+        crate::HazardAction::FrozenRecovery { .. } => None,
+        crate::HazardAction::RefitOriginal { .. } => {
+            Some(HazardRecalibrationAction::DependencyMarketReplay)
+        }
+        crate::HazardAction::RecoveryReplay { recovery_rate, .. } => {
+            Some(HazardRecalibrationAction::RecoveryRateReplay {
+                recovery_rate: *recovery_rate,
+            })
+        }
+    }
+}
+
+/// Resolve against the verified recipe, never against an arbitrary evaluator grid.
+fn par_node_action(
+    curve: &HazardCurve,
+    nodes: &[(String, f64)],
+    match_mode: TenorMatchMode,
+) -> Result<(HazardRecalibrationAction, Vec<Warning>)> {
+    // Resolve selectors on the recorded canonical grid. No custom
+    // provider may participate before the source itself is admitted.
+    let buckets = finstack_quant_calibration::recalibration::hazard_spread_risk_buckets(curve)?;
+    let knots: Vec<f64> = buckets.iter().map(|bucket| bucket.pillar_time).collect();
+    let result = resolve_bump_targets(
+        curve.id().as_str(),
+        nodes,
+        &knots,
+        match_mode,
+        NodeClock::Hazard {
+            curve,
+            buckets: &buckets,
+            as_of: curve.base_date(),
+            day_count: curve.day_count(),
+        },
+        PillarSet::Positive,
+    )?;
+    // An all-zero curve still elects a par-risk fit on the current market.
+    let bump = if result.targets.is_empty() {
+        QuoteBump::ParallelBp(0.0)
+    } else {
+        QuoteBump::TenorsBp(result.targets)
+    };
+    Ok((HazardRecalibrationAction::SpreadBump(bump), result.warnings))
+}
+
+/// Check each fitted hazard action against its published observations.
+pub(crate) fn verify_hazard_action(
+    op: &OperationSpec,
+    before: &HazardCurve,
+    after: &HazardCurve,
+    warnings: &mut Vec<Warning>,
+) -> Result<()> {
+    let discount_id = refit_discount_id(op)
+        .ok_or_else(|| Error::Validation("expected a hazard discount dependency".into()))?;
+    let action = match op {
+        OperationSpec::HazardReplay { action, .. } => refit_action(action),
+        OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::ParCDS,
+            bp,
+            ..
+        } => Some(HazardRecalibrationAction::SpreadBump(
+            QuoteBump::ParallelBp(*bp),
+        )),
+        OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::ParCDS,
+            nodes,
+            match_mode,
+            ..
+        } => {
+            let (action, observed) = par_node_action(before, nodes, *match_mode)?;
+            warnings.extend(observed);
+            Some(action)
+        }
+        _ => None,
+    }
+    .ok_or_else(|| Error::Validation("expected a hazard refit action".into()))?;
+    Ok(
+        finstack_quant_calibration::recalibration::verify_hazard_transition(
+            before,
+            after,
+            discount_id,
+            &action,
+        )?,
+    )
+}
+
+/// Original-form replay and frozen-intensity recovery are separate elections.
+pub(crate) fn hazard_effects(
+    curve_id: &CurveId,
+    action: &crate::HazardAction,
+    market: &MarketContext,
+    env: &HazardApplyEnv<'_>,
+) -> Result<Vec<ScenarioEffect>> {
+    if let Some(replay) = refit_action(action) {
+        return par_cds_effects(
+            curve_id,
+            action.discount_id(),
+            replay,
+            market,
+            Vec::new(),
+            env,
+        );
+    }
+    let curve = market
+        .get_hazard(curve_id)
+        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
+    let rate = action
+        .recovery()
+        .ok_or_else(|| Error::Validation("missing recovery".into()))?;
+    Ok(update_effects(curve.with_recovery_rate(rate)?, Vec::new()))
 }
 
 fn par_cds_effects(
     curve_id: &CurveId,
     discount_curve_id: Option<&CurveId>,
-    bump_req: &QuoteBump,
+    action: HazardRecalibrationAction,
     market: &MarketContext,
     extra_warnings: Vec<Warning>,
     env: &HazardApplyEnv<'_>,
@@ -407,22 +565,40 @@ fn par_cds_effects(
         .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
     let provider = env.provider;
     let discount_id = resolve_discount_curve_id(market, discount_curve_id, curve_id)?;
+    if base_curve.source_base_date() != base_curve.base_date() {
+        return Err(Error::Validation(format!(
+            "conditioned hazard '{curve_id}' requires an explicit horizon requote before quote replay"
+        )));
+    }
     let target_market = std::sync::Arc::new(market.clone());
-    let source_market = env
-        .source_markets
-        .and_then(|markets| markets.get(curve_id))
-        .cloned()
-        .unwrap_or_else(|| std::sync::Arc::clone(&target_market));
-    let new_curve = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
+    let source_market = env.source_market.cloned().ok_or_else(|| {
+        Error::Validation(format!(
+            "missing calibration source market for '{curve_id}'"
+        ))
+    })?;
+    let request = HazardRecalibrationRequest {
         hazard: base_curve,
-        source_market: std::sync::Arc::clone(&source_market),
+        source_market,
         target_market,
         discount_curve_id: discount_id,
         doc_clause: None,
         cds_valuation_convention: None,
         deal_quote_override: None,
-        action: HazardRecalibrationAction::SpreadBump(bump_req.clone()),
-    })?;
+        action,
+    };
+    finstack_quant_calibration::recalibration::verify_hazard_source(
+        &request.hazard,
+        &request.discount_curve_id,
+        &request.source_market,
+    )?;
+    let new_curve = provider.rebuild_hazard_curve(&request)?;
+    finstack_quant_calibration::recalibration::verify_hazard_refit(
+        &request.hazard,
+        &new_curve,
+        &request.discount_curve_id,
+        market,
+        &request.action,
+    )?;
     Ok(update_effects(new_curve.as_ref().clone(), extra_warnings))
 }
 
@@ -469,10 +645,19 @@ pub(crate) fn curve_parallel_effects(
             };
             Ok(vec![ScenarioEffect::MarketBump(bump)])
         }
+        CurveKind::HazardIntensity => {
+            let hazard = market
+                .get_hazard(curve_id)
+                .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
+            Ok(update_effects(
+                hazard.with_parallel_hazard_rate_bump_bp(bp)?,
+                Vec::new(),
+            ))
+        }
         CurveKind::ParCDS => par_cds_effects(
             curve_id,
             discount_curve_id,
-            &bump_req,
+            HazardRecalibrationAction::SpreadBump(bump_req),
             market,
             Vec::new(),
             env,
@@ -496,8 +681,7 @@ pub(crate) fn curve_node_effects(
     let env = ctx.env;
     struct DirectNodeTarget {
         knots: Vec<f64>,
-        as_of: Date,
-        day_count: DayCount,
+        clock: NodeClock<'static>,
         pillars: PillarSet,
         target_ctor: fn(CurveId) -> MarketDataTarget,
     }
@@ -508,10 +692,18 @@ pub(crate) fn curve_node_effects(
                 .get_discount(curve_id.as_str())
                 .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
             DirectNodeTarget {
-                knots: base.knots().to_vec(),
-                as_of: base.base_date(),
-                day_count: base.day_count(),
-                pillars: PillarSet::All,
+                knots: base.bucket_times()?,
+                clock: NodeClock::Anniversary {
+                    source: base.source_base_date(),
+                    as_of: base.base_date(),
+                    day_count: base.day_count(),
+                    context: base.day_count_context(),
+                },
+                pillars: if match_mode == TenorMatchMode::Exact {
+                    PillarSet::NonZero
+                } else {
+                    PillarSet::All
+                },
                 target_ctor: MarketDataTarget::DiscountCurve,
             }
         }
@@ -520,10 +712,18 @@ pub(crate) fn curve_node_effects(
                 .get_forward(curve_id.as_str())
                 .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
             DirectNodeTarget {
-                knots: base.knots().to_vec(),
-                as_of: base.base_date(),
-                day_count: base.day_count(),
-                pillars: PillarSet::All,
+                knots: base.bucket_times()?,
+                clock: NodeClock::Anniversary {
+                    source: base.source_base_date(),
+                    as_of: base.base_date(),
+                    day_count: base.day_count(),
+                    context: base.day_count_context(),
+                },
+                pillars: if match_mode == TenorMatchMode::Exact {
+                    PillarSet::NonZero
+                } else {
+                    PillarSet::All
+                },
                 target_ctor: MarketDataTarget::ForwardCurve,
             }
         }
@@ -531,42 +731,60 @@ pub(crate) fn curve_node_effects(
             let base = market
                 .get_inflation_curve(curve_id.as_str())
                 .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
-            DirectNodeTarget {
-                knots: base.knots().to_vec(),
-                as_of: base.base_date(),
-                day_count: base.day_count(),
-                // The base CPI at t = 0 is fixed.
-                pillars: PillarSet::Positive,
-                target_ctor: MarketDataTarget::InflationCurve,
+            let result = resolve_bump_targets(
+                curve_id.as_str(),
+                nodes,
+                base.knots(),
+                match_mode,
+                NodeClock::Anniversary {
+                    source: base.base_date(),
+                    as_of: base.base_date(),
+                    day_count: base.day_count(),
+                    context: base.day_count_context(),
+                },
+                PillarSet::Positive,
+            )?;
+            return Ok(update_effects(
+                base.with_pillar_bumps_bp(&result.targets)?,
+                result.warnings,
+            ));
+        }
+        CurveKind::HazardIntensity => {
+            let curve = market
+                .get_hazard(curve_id)
+                .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
+            // A conditioned flat tail retains a reporting coordinate at
+            // one year, even when no original segment end survives.
+            let offset = curve.day_count().year_fraction(
+                curve.source_base_date(),
+                curve.base_date(),
+                curve.day_count_context(),
+            )?;
+            if !curve.iter_source_knots().any(|(end, _)| end > offset) {
+                return Err(Error::Validation(format!(
+                    "Hazard '{curve_id}' has no surviving intensity segment ends"
+                )));
             }
+            let result = resolve_bump_targets(
+                curve_id.as_str(),
+                nodes,
+                curve.knots(),
+                match_mode,
+                NodeClock::HazardIntensity { curve: &curve },
+                PillarSet::Positive,
+            )?;
+            return Ok(update_effects(
+                curve.with_tenor_hazard_rate_bumps_bp(&result.targets)?,
+                result.warnings,
+            ));
         }
         CurveKind::ParCDS => {
             let base_curve = market
                 .get_hazard(curve_id.as_str())
                 .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
 
-            let knots: Vec<f64> = base_curve.knots().to_vec();
-            let result = resolve_bump_targets(
-                curve_id.as_str(),
-                nodes,
-                &knots,
-                match_mode,
-                NodeClock::Hazard {
-                    curve: base_curve.as_ref(),
-                    as_of: base_curve.base_date(),
-                    day_count: base_curve.day_count(),
-                },
-                PillarSet::Positive,
-            )?;
-            let bump_req = QuoteBump::TenorsBp(result.targets);
-            return par_cds_effects(
-                curve_id,
-                discount_curve_id,
-                &bump_req,
-                market,
-                result.warnings,
-                env,
-            );
+            let (action, warnings) = par_node_action(&base_curve, nodes, match_mode)?;
+            return par_cds_effects(curve_id, discount_curve_id, action, market, warnings, env);
         }
         CurveKind::Commodity => {
             return Err(Error::Validation(
@@ -579,19 +797,16 @@ pub(crate) fn curve_node_effects(
         nodes,
         &target.knots,
         match_mode,
-        NodeClock::Anniversary {
-            as_of: target.as_of,
-            day_count: target.day_count,
-        },
+        target.clock,
         target.pillars,
     )?;
-    Ok(node_market_bump_effects(
+    node_market_bump_effects(
         target.target_ctor,
         curve_id,
         &target.knots,
         &result.indexed_targets,
         result.warnings,
-    ))
+    )
 }
 
 pub(crate) fn commodity_curve_parallel_pct_effects(
@@ -628,10 +843,7 @@ pub(crate) fn commodity_curve_node_pct_effects(
         nodes,
         &knots,
         match_mode,
-        NodeClock::Anniversary {
-            as_of: base_curve.base_date(),
-            day_count: base_curve.day_count(),
-        },
+        NodeClock::Price(&base_curve),
         PillarSet::All,
     )?;
 
@@ -691,10 +903,7 @@ pub(crate) fn vol_index_node_effects(
         nodes,
         &knots,
         match_mode,
-        NodeClock::Anniversary {
-            as_of: base_curve.base_date(),
-            day_count: base_curve.day_count(),
-        },
+        NodeClock::Price(&base_curve),
         PillarSet::All,
     )?;
 
@@ -749,7 +958,7 @@ mod shock_curve_node_tests {
         let provider = CachedRecalibrationProvider::default();
         let env = HazardApplyEnv {
             provider: &provider,
-            source_markets: None,
+            source_market: None,
         };
         let spec: Vec<(String, f64)> = nodes.iter().map(|(t, bp)| ((*t).into(), *bp)).collect();
         let effects = curve_node_effects(

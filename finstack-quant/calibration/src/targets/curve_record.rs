@@ -70,6 +70,28 @@ pub(crate) fn discount(context: &MarketContext, id: &CurveId) -> Result<Value> {
     }
 }
 
+/// Recover the native discount evaluator from a stored fit. Analytic curves
+/// carry a model and nodal curves carry knot points. Both wire types reject
+/// unexpected fields. Check the complete canonical state after rebuilding.
+pub(crate) fn discount_market(record: &CalibrationOutcome, id: &CurveId) -> Result<MarketContext> {
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ParametricCurve};
+    let invalid = || Error::Validation(format!("invalid recorded discount evaluator '{id}'"));
+    let value = record.dependencies.get(id.as_str()).ok_or_else(invalid)?;
+    let market = if value.get("model").is_some() {
+        let curve =
+            serde_json::from_value::<ParametricCurve>(value.clone()).map_err(|_| invalid())?;
+        MarketContext::new().insert(curve)?
+    } else {
+        let curve =
+            serde_json::from_value::<DiscountCurve>(value.clone()).map_err(|_| invalid())?;
+        MarketContext::new().insert(curve)?
+    };
+    if !same_payload(value, &discount(&market, id)?) {
+        return Err(invalid());
+    }
+    Ok(market)
+}
+
 pub(crate) fn outcome(
     curve: &impl Serialize,
     dependency: Option<(&CurveId, Value)>,
@@ -97,24 +119,53 @@ pub(crate) fn verify(
     tolerance: f64,
     family: &str,
 ) -> Result<()> {
-    if !recorded.accepted
-        || recorded.producer != PRODUCER
-        || !same_payload(&recorded.output, &evaluator(curve)?)
-        || recorded.dependencies.len() != dependencies.len()
+    verify_fit(curve, recorded, tolerance, family)?;
+    verify_dependencies(recorded, dependencies, family)
+}
+
+/// Bind the dependencies of an intrinsically checked fit to an external market.
+pub(crate) fn verify_dependencies(
+    recorded: &CalibrationOutcome,
+    dependencies: &BTreeMap<String, Value>,
+    family: &str,
+) -> Result<()> {
+    if recorded.dependencies.len() != dependencies.len()
         || dependencies.iter().any(|(id, state)| {
             recorded
                 .dependencies
                 .get(id)
                 .is_none_or(|value| !same_payload(value, state))
         })
+    {
+        return Err(mismatched_fit(family));
+    }
+    Ok(())
+}
+
+/// Validate intrinsic acceptance even for a report that retains only the
+/// closing market. A captured source must additionally use [`verify`] to
+/// compare dependencies with their independently retained evaluators.
+pub(crate) fn verify_fit(
+    curve: &impl Serialize,
+    recorded: &CalibrationOutcome,
+    tolerance: f64,
+    family: &str,
+) -> Result<()> {
+    if !recorded.accepted
+        || recorded.producer != PRODUCER
+        || !same_payload(&recorded.output, &evaluator(curve)?)
         || recorded
             .residuals_per_unit
             .values()
             .any(|x| !x.is_finite() || x.abs() > tolerance)
     {
-        return Err(Error::Validation(format!(
-            "zero-shock {family} replay differs from the original evaluator, dependencies or accepted fit"
-        )));
+        return Err(mismatched_fit(family));
     }
     Ok(())
+}
+
+fn mismatched_fit(family: &str) -> Error {
+    Error::Validation(format!(
+        "zero-shock {family} replay differs from the original evaluator, dependencies or accepted fit"
+    ))
 }

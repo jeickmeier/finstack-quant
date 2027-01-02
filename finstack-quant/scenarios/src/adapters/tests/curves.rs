@@ -14,7 +14,7 @@ use time::macros::date;
 fn solve_env(provider: &CachedRecalibrationProvider) -> HazardApplyEnv<'_> {
     HazardApplyEnv {
         provider,
-        source_markets: None,
+        source_market: None,
     }
 }
 
@@ -51,6 +51,7 @@ fn vol_index_parallel_uses_absolute_index_points() {
             points: 1.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -102,9 +103,18 @@ fn vol_index_node_updates_explicit_origin() {
         as_of,
     };
 
+    assert!(matches!(
+        vol_index_node_effects(
+            &CurveId::from("VIX"),
+            &[("0Y".into(), 1.0)],
+            TenorMatchMode::Exact,
+            &ctx,
+        ),
+        Err(Error::InvalidTenor(_))
+    ));
     let effects = vol_index_node_effects(
         &CurveId::from("VIX"),
-        &[("0Y".into(), 1.0)],
+        &[("time:0".into(), 1.0)],
         TenorMatchMode::Exact,
         &ctx,
     )
@@ -177,7 +187,9 @@ fn curve_shocks_preserve_forward_and_vol_index_metadata() {
                 curve_kind: CurveKind::Forward,
                 curve_id: "USD-SOFR".into(),
                 discount_curve_id: None,
-                nodes: vec![("3M".into(), 1.0)],
+                // The supplied projection knot is exactly 0.25 years. The
+                // 3M anniversary is 90/365 here and 90/360 for VIX below.
+                nodes: vec![("time:0.25".into(), 1.0)],
                 match_mode: TenorMatchMode::Exact,
             },
             OperationSpec::VolIndexNodePts {
@@ -187,6 +199,7 @@ fn curve_shocks_preserve_forward_and_vol_index_metadata() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let engine = ScenarioEngine::default();
@@ -197,9 +210,20 @@ fn curve_shocks_preserve_forward_and_vol_index_metadata() {
         calendar: None,
         as_of,
     };
+    let mut off_grid = scenario.clone();
+    if let OperationSpec::CurveNodeBp { nodes, .. } = &mut off_grid.operations[0] {
+        nodes[0].0 = "3M".into();
+    }
+    let error = engine
+        .apply(&off_grid, &mut ctx)
+        .expect_err("90/365 is not 0.25");
+    assert!(error.to_string().contains("3M"), "{error}");
     engine.apply(&scenario, &mut ctx).expect("should apply");
 
     let updated_forward = market.get_forward("USD-SOFR").expect("forward exists");
+    // 0.9950124791926823 exp(-.0001 · .25), rounded from 50-digit
+    // Decimal. Absolute 1e-14 covers binary64 adjustment and exp rounding.
+    assert!((updated_forward.df(0.25).unwrap() - 0.9949876041916413).abs() < 1e-14);
     assert_eq!(updated_forward.index_tenor(), Some(Tenor::quarterly()));
     assert_eq!(updated_forward.day_count(), DayCount::Act365F);
     assert_eq!(updated_forward.interp_style(), InterpStyle::CubicHermite);
@@ -207,6 +231,7 @@ fn curve_shocks_preserve_forward_and_vol_index_metadata() {
     assert_eq!(updated_forward.fx_policy(), Some("preserve-me"));
 
     let updated_vol = market.get_vol_index_curve("VIX").expect("vol exists");
+    assert_eq!(updated_vol.prices(), &[18.0, 21.0, 22.0]);
     assert_eq!(updated_vol.day_count(), DayCount::Act360);
     assert_eq!(updated_vol.interp_style(), InterpStyle::LogLinear);
     assert_eq!(updated_vol.extrapolation(), ExtrapolationPolicy::Extend);
@@ -430,6 +455,7 @@ fn commodity_parallel_percent_moves_every_knot_and_spot() {
                     pct: 10.0,
                 }],
                 priority: 0,
+                template_lineage: Vec::new(),
                 resolution_mode: Default::default(),
             },
             &mut ctx,
@@ -564,6 +590,8 @@ fn par_cds_pillar_bumps(nodes: &[(&str, f64)]) -> (Vec<(f64, f64)>, usize) {
         &[1.0, 3.0, 5.0],
         TenorMatchMode::Interpolate,
         NodeClock::Anniversary {
+            source: date!(2025 - 01 - 01),
+            context: DayCountContext::default(),
             as_of: date!(2025 - 01 - 01),
             day_count: DayCount::Thirty360,
         },
@@ -635,6 +663,8 @@ fn same_time_nodes_must_agree() {
         &[1.0, 3.0, 5.0],
         TenorMatchMode::Interpolate,
         NodeClock::Anniversary {
+            source: date!(2025 - 01 - 01),
+            context: DayCountContext::default(),
             as_of: date!(2025 - 01 - 01),
             day_count: DayCount::Thirty360,
         },
@@ -657,10 +687,9 @@ fn same_time_nodes_must_agree() {
 /// 3M = 90, 1Y = 365, 2Y = 730, 5Y = 1826 (leap day 2028), 10Y = 3652 (2028,
 /// 2032), 30Y = 10957 (seven leap days 2028-2052).
 fn off_grid_market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = OFF_GRID_DAYS
+    let knots: Vec<(f64, f64)> = OFF_GRID_TIMES
         .into_iter()
         .zip([1.0, 0.996, 0.99, 0.96, 0.925, 0.83, 0.68])
-        .map(|(days, df)| (days / 365.0, df))
         .collect();
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(date!(2025 - 01 - 15))
@@ -673,7 +702,16 @@ fn off_grid_market() -> MarketContext {
     MarketContext::new().insert(curve).expect("insert curve")
 }
 
-const OFF_GRID_DAYS: [f64; 7] = [0.0, 34.0, 92.0, 372.0, 736.0, 1826.0, 3656.0];
+// The original day counts divided by 365, each rounded to binary64.
+const OFF_GRID_TIMES: [f64; 7] = [
+    0.0,
+    0.09315068493150686,
+    0.25205479452054796,
+    1.0191780821917809,
+    2.0164383561643837,
+    5.002739726027397,
+    10.016438356164384,
+];
 
 fn discount_node_effects(
     market: &mut MarketContext,
@@ -709,11 +747,17 @@ fn discount_node_effects(
 
 /// Check one shock curve on the off-grid curve: the adapter emits one
 /// key-rate bump per pillar with a nonzero shock (`pillar_bp`, one entry
-/// per pillar of [`OFF_GRID_DAYS`]) followed by one `TenorExtrapolated`
+/// per pillar of [`OFF_GRID_TIMES`]) followed by one `TenorExtrapolated`
 /// warning per tenor in `warned`; after the engine applies the request,
 /// each pillar's continuous zero rate has moved by its shock, and so has a
 /// point 10 days in, which sits between the 0 and 34-day pillars.
-fn check_off_grid_shock_curve(nodes: &[(&str, f64)], pillar_bp: [f64; 7], warned: &[&str]) {
+fn check_off_grid_shock_curve(
+    nodes: &[(&str, f64)],
+    pillar_bp: [f64; 7],
+    delivered_decimal: [f64; 6],
+    final_rates: [f64; 6],
+    warned: &[&str],
+) {
     let effects =
         discount_node_effects(&mut off_grid_market(), nodes).expect("shock curve applies");
     let bumps: Vec<(f64, f64)> = effects
@@ -731,11 +775,10 @@ fn check_off_grid_shock_curve(nodes: &[(&str, f64)], pillar_bp: [f64; 7], warned
             _ => None,
         })
         .collect();
-    let expected: Vec<(f64, f64)> = OFF_GRID_DAYS
-        .iter()
+    let expected: Vec<(f64, f64)> = OFF_GRID_TIMES
+        .into_iter()
         .zip(pillar_bp)
         .filter(|(_, bp)| *bp != 0.0)
-        .map(|(days, bp)| (days / 365.0, bp))
         .collect();
     assert_pillar_bumps(&bumps, &expected);
     let warnings: Vec<String> = effects
@@ -788,18 +831,39 @@ fn check_off_grid_shock_curve(nodes: &[(&str, f64)], pillar_bp: [f64; 7], warned
         .expect("shock curve applies through the engine");
     let after = ctx.market.get_discount("USD-OIS").expect("curve");
     let cc = finstack_quant_core::math::Compounding::Continuous;
-    // The 0 and 34-day pillars carry the same shock in every case below.
-    let points = OFF_GRID_DAYS
-        .iter()
-        .zip(pillar_bp)
+    // Independent 65-digit decimal evaluations of -365 log(D)/days
+    // and the shifted zeros using the rational day weights below. Allow
+    // 1e-14 for factor, interpolation and log rounding. Retain the separate
+    // 1e-12 change control with its original binary64 bp-to-decimal values.
+    let initial_rates = [
+        0.04302728853240202,
+        0.039873615070956804,
+        0.04005383870939011,
+        0.038662992712560906,
+        0.037245507141235,
+        0.03850295555152473,
+    ];
+    // Both endpoints of the front segment carry the same shock. The
+    // 10-day zero therefore has the same controls as the 34-day zero.
+    for (i, time) in OFF_GRID_TIMES
+        .into_iter()
         .skip(1)
-        .chain([(&10.0, pillar_bp[1])]);
-    for (&days, bp) in points {
-        let t = days / 365.0;
-        let moved = after.zero_rate(t, cc).unwrap() - before.zero_rate(t, cc).unwrap();
+        .enumerate()
+        .chain([(0, 0.0273972602739726)])
+    {
+        let opening = before.zero_rate(time, cc).unwrap();
+        let closing = after.zero_rate(time, cc).unwrap();
         assert!(
-            (moved - bp * 1e-4).abs() < 1e-12,
-            "{nodes:?} at {days} days: zero moved {moved}, shock curve {bp} bp"
+            (opening - initial_rates[i]).abs() < 1e-14,
+            "{nodes:?} at {time}: opening {opening}"
+        );
+        assert!(
+            (closing - final_rates[i]).abs() < 1e-14,
+            "{nodes:?} at {time}: closing {closing}"
+        );
+        assert!(
+            (closing - opening - delivered_decimal[i]).abs() < 1e-12,
+            "{nodes:?} at {time}: opening {opening}, closing {closing}"
         );
     }
 }
@@ -821,6 +885,22 @@ fn off_grid_bull_steepener_follows_the_shock_curve() {
             -34.99657768651608,
             -10.0,
         ],
+        [
+            -0.005,
+            -0.005,
+            -0.005,
+            -0.004991786447638604,
+            -0.0034996577686516087,
+            -0.001,
+        ],
+        [
+            0.03802728853240202,
+            0.03487361507095681,
+            0.03505383870939011,
+            0.0336712062649223,
+            0.03374584937258339,
+            0.037502955551524726,
+        ],
         &[],
     );
 }
@@ -841,6 +921,22 @@ fn off_grid_bear_steepener_follows_the_shock_curve() {
             25.003422313483917,
             50.0,
         ],
+        [
+            0.001,
+            0.001,
+            0.001,
+            0.0010082135523613964,
+            0.002500342231348392,
+            0.005,
+        ],
+        [
+            0.04402728853240202,
+            0.040873615070956805,
+            0.04105383870939011,
+            0.03967120626492231,
+            0.03974584937258339,
+            0.043502955551524725,
+        ],
         &[],
     );
 }
@@ -853,6 +949,22 @@ fn off_grid_twist_follows_the_shock_curve() {
     check_off_grid_shock_curve(
         &[("2Y", -25.0), ("5Y", 0.0), ("10Y", 25.0)],
         [-25.0, -25.0, -25.0, -25.0, -24.863138686131386, 0.0, 25.0],
+        [
+            -0.0025,
+            -0.0025,
+            -0.0025,
+            -0.002486313868613139,
+            0.0,
+            0.0025,
+        ],
+        [
+            0.04052728853240202,
+            0.0373736150709568,
+            0.037553838709390115,
+            0.03617667884394777,
+            0.037245507141235,
+            0.04100295555152473,
+        ],
         &[],
     );
 }
@@ -882,6 +994,22 @@ fn off_grid_steepener_with_zero_front_nodes_follows_the_shock_curve() {
             60.0,
             80.0,
         ],
+        [
+            0.0,
+            5.090909090909091e-06,
+            0.0007249315068493151,
+            0.002021897810218978,
+            0.006,
+            0.008,
+        ],
+        [
+            0.04302728853240202,
+            0.03987870598004772,
+            0.04077877021623943,
+            0.04068489052277988,
+            0.043245507141235,
+            0.04650295555152473,
+        ],
         &[],
     );
 }
@@ -904,6 +1032,22 @@ fn off_grid_covid_2020_rate_nodes_follow_the_shock_curve() {
             -14.996577686516085,
             10.005475701574264,
         ],
+        [
+            -0.003,
+            -0.003,
+            -0.003,
+            -0.002991786447638604,
+            -0.0014996577686516087,
+            0.0010005475701574265,
+        ],
+        [
+            0.04002728853240202,
+            0.0368736150709568,
+            0.037053838709390115,
+            0.0356712062649223,
+            0.03574584937258339,
+            0.03950350312168215,
+        ],
         &["30Y"],
     );
 }
@@ -923,6 +1067,22 @@ fn off_grid_gfc_2008_rate_nodes_follow_the_shock_curve() {
             -49.72627737226277,
             0.0,
             50.01368925393566,
+        ],
+        [
+            -0.005,
+            -0.005,
+            -0.005,
+            -0.004972627737226278,
+            0.0,
+            0.005001368925393566,
+        ],
+        [
+            0.03802728853240202,
+            0.03487361507095681,
+            0.03505383870939011,
+            0.03369036497533463,
+            0.037245507141235,
+            0.043504324476918294,
         ],
         &["30Y"],
     );
@@ -1021,4 +1181,140 @@ fn curve_lookups_preserve_wrong_curve_type_error() {
             }
         )) if id == "USD-OIS" && expected == "Discount" && actual == "Forward"
     ));
+}
+
+#[test]
+fn exact_rejects_same_pillar_even_with_equal_shocks() {
+    // The 5Y anniversary and 60M anniversary are both 2030-01-15, which
+    // is the 1826-day USD-OIS pillar. Only Interpolate admits coalescing.
+    for second in ["5Y", "60M", "2030-01-15", "time:5.002739726027397"] {
+        let spec = ScenarioSpec {
+            id: "same-pillar".into(),
+            operations: vec![OperationSpec::CurveNodeBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "USD-OIS".into(),
+                discount_curve_id: None,
+                nodes: vec![("5Y".into(), 10.0), (second.into(), 10.0)],
+                match_mode: TenorMatchMode::Exact,
+            }],
+            ..Default::default()
+        };
+        let err = crate::apply_scenario(
+            &spec,
+            off_grid_market(),
+            date!(2025 - 01 - 15),
+            None,
+            None,
+            None,
+            None,
+        )
+        .err()
+        .expect("repeated exact target");
+        assert!(err.to_string().contains("Duplicate exact node"), "{err}");
+    }
+}
+
+#[test]
+fn zero_curve_keeps_the_authored_coordinate_and_extrapolation_evidence() {
+    let spec = ScenarioSpec {
+        id: "zero-rate".into(),
+        operations: vec![OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD-OIS".into(),
+            discount_curve_id: None,
+            nodes: vec![("2025-01-15+2Y".into(), 0.0), ("30Y".into(), 0.0)],
+            match_mode: TenorMatchMode::Interpolate,
+        }],
+        ..Default::default()
+    };
+    let result = crate::apply_scenario(
+        &spec,
+        off_grid_market(),
+        date!(2025 - 01 - 15),
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("zero off-grid shock");
+    let action = &result.report.actions[0];
+    assert_eq!(action.changed_effects, 0);
+    assert_eq!(action.shock_count, 0);
+    let delivery = action.curve.as_ref().expect("curve");
+    let OperationSpec::CurveNodeBp {
+        nodes, match_mode, ..
+    } = &delivery.request
+    else {
+        panic!("missing node request")
+    };
+    assert_eq!(*match_mode, TenorMatchMode::Interpolate);
+    assert_eq!(nodes, &[("2025-01-15+2Y".into(), 0.0), ("30Y".into(), 0.0)]);
+    assert!(matches!(
+        result.report.warnings.as_slice(), [Warning::TenorExtrapolated {curve_id, detail}]
+            if curve_id == "USD-OIS" && detail.contains("30Y")
+    ));
+    let mut forged = result.report.clone();
+    forged.warnings.clear();
+    assert!(forged.validate_evidence().is_err());
+    // Equivalent date and zero delivery. The authored selector is still
+    // different, so the check must fail independently of envelope hashes.
+    let mut forged = result.report.clone();
+    let OperationSpec::CurveNodeBp { nodes, .. } =
+        &mut forged.actions[0].curve.as_mut().expect("curve").request
+    else {
+        panic!("missing node request")
+    };
+    nodes[0].0 = "24M".into();
+    assert!(
+        forged
+            .validate_curve_shocks(&spec.operations, &result.market)
+            .is_err()
+    );
+    let wire = serde_json::to_string(result.to_envelope()).expect("wire");
+    crate::ApplicationResult::from_json(&wire).expect("admit snapshot");
+    let mut tampered: serde_json::Value = serde_json::from_str(&wire).expect("wire");
+    tampered["report"]["actions"][0]["curve"]["request"]["nodes"][0][0] = "24M".into();
+    assert!(crate::ApplicationResult::from_json(&tampered.to_string()).is_err());
+}
+
+#[test]
+fn curve_delivery_checks_the_opening_owner_and_resolved_shock() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut market = MarketContext::new()
+        .insert(wti_price_curve(as_of))
+        .expect("oil");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let spec = ScenarioSpec {
+        id: "audit-oil".into(),
+        operations: vec![OperationSpec::CommodityCurveParallelPct {
+            curve_id: "WTI".into(),
+            pct: 10.0,
+        }],
+        ..Default::default()
+    };
+    let mut report = ScenarioEngine::default()
+        .apply(&spec, &mut ctx)
+        .expect("oil shock");
+    let delivery = report.actions[0].curve.as_ref().expect("curve");
+    let finstack_quant_core::market_data::context::CurveState::Price(result) = &delivery.after
+    else {
+        panic!("expected price delivery")
+    };
+    // A ten percent increase on the stated 70, 72 and 75 USD/bbl inputs.
+    assert_eq!(result.prices(), &[77.0, 79.2, 82.5]);
+    report.validate_evidence().expect("consistent");
+    let mut forged = report.clone();
+    forged.actions[0].curve.as_mut().expect("curve").before = delivery.after.clone();
+    assert!(forged.validate_evidence().is_err());
+    let crate::ShockMagnitude::Uniform { value, .. } = &mut report.applied_shocks[0].shock else {
+        panic!("expected percent delivery")
+    };
+    *value = 20.0;
+    assert!(report.validate_evidence().is_err());
 }

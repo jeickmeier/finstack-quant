@@ -486,6 +486,40 @@ class MarketContext:
         """
         ...
 
+    def insert_equity_quote(self, id: str, value: float, currency: Currency | str) -> MarketContext:
+        """
+        Store a numeric equity spot with its per-share currency basis.
+
+        Parameters
+        ----------
+        id : str
+            Exact security, listing and share-class key. Replaces the prior scalar at this key.
+        value : float
+            Finite nonnegative spot per share, retained as a binary64 number.
+        currency : Currency or str
+            ISO 4217 quotation currency for one share.
+
+        Returns
+        -------
+        MarketContext
+            This updated context for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the key is blank, padded or a fixing, the currency code is invalid or the spot is negative or nonfinite.
+        TypeError
+            If the value is boolean or non-real or the key or currency has an unsupported type.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> market = MarketContext().insert_equity_quote(id="AAPL-SPOT", value=100.0, currency="USD")
+        >>> market.get_price("AAPL-SPOT")
+        100.0
+        """
+        ...
+
     def insert_price(
         self,
         id: str,
@@ -975,8 +1009,9 @@ class MarketContext:
         Returns
         -------
         dict[str, Money | float]
-            Exact Money values for currency-tagged prices and floats for
-            unitless market scalars.
+            Exact Money values for monetary prices and floats for numeric
+            equity quotes and unitless observations. Use the market JSON
+            for the per-share currency of a numeric equity quote.
 
         Notes
         -----
@@ -986,7 +1021,7 @@ class MarketContext:
 
     def get_price(self, id: str) -> Money | float:
         """
-        Retrieve a stored monetary price or unitless market scalar.
+        Retrieve a stored monetary price or numeric market scalar.
 
         Parameters
         ----------
@@ -996,8 +1031,9 @@ class MarketContext:
         Returns
         -------
         Money | float
-            Currency-tagged prices return exact ``Money`` values. Unitless
-            scalars return floats.
+            Monetary prices return exact ``Money`` values. Unitless scalars
+            and numeric equity quotes return floats. The latter retain their
+            per-share currency in the market and its JSON representation.
 
         Raises
         ------

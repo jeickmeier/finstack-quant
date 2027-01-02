@@ -5,6 +5,12 @@ export type {
   AblBalanceUpdate,
   AblCollateralCategory,
   AblReserve,
+  ActionPhase,
+  ActionReport,
+  Adjustment,
+  AdjustmentBasketCap,
+  AdjustmentCap,
+  AdjustmentValue,
   AdvanceRate,
   AdvancingPolicy,
   AfcSpec,
@@ -12,9 +18,11 @@ export type {
   AgencyMbsPassthrough,
   AgencyProgram,
   AgencyTba,
+  AllNodes,
   AllocationMode,
   AmortizationEvent,
   AmortizationSpec,
+  AmountOrScalar,
   AntiDilutionPolicy,
   ApplicationReport,
   AppliedShock,
@@ -32,6 +40,7 @@ export type {
   AutocallRow,
   Autocallable,
   AveragingMethod,
+  BalanceSheetArticulation,
   BalloonSpec,
   BarrierCrossing,
   BarrierDirection,
@@ -44,6 +53,7 @@ export type {
   BasketConstituent,
   BasketExpense,
   BasketPricingConfig,
+  BasketSelector,
   BermudanCallProvision,
   BermudanSchedule,
   BermudanSwaption,
@@ -53,14 +63,17 @@ export type {
   BondQuoteInput,
   BondRiskBasis,
   BorrowingBaseRules,
+  BoundKind,
   BoundsType,
   BreakevenConfig,
   BreakevenMode,
   BreakevenTarget,
+  BuiltinCheckSpec,
   BumpConfig,
   BumpUnits,
   BusinessDayConvention,
   CFKind,
+  CalibrationOutcome,
   CalibrationParameter,
   CalibrationSnapshot,
   CallAssumption,
@@ -70,18 +83,28 @@ export type {
   CallRateModel,
   CallScope,
   CallableRangeAccrual,
+  CapBaseMode,
   CapFloor,
   CapFloorVolType,
+  CapitalStructureCashflows,
+  CapitalStructureWarning,
   CapturedCashflow,
   CapturedPath,
   CardPortfolioSpec,
+  CarryCoverage,
   CarryDetail,
+  CarryPosition,
+  CarryRow,
+  CarryStage,
+  CarryStatus,
   CashFlow,
   CashFlowAccrual,
   CashFlowMeta,
   CashFlowSchedule,
+  CashReconciliation,
   CashSettlementMethod,
   CashSweepEvent,
+  CashflowBreakdown,
   CashflowRepresentation,
   CashflowSpec,
   CatchUpMode,
@@ -98,6 +121,18 @@ export type {
   CdsOptionStrike,
   CdsTranche,
   CdsValuationConvention,
+  CellSource,
+  CellStatus,
+  CheckCategory,
+  CheckComparison,
+  CheckConfig,
+  CheckFinding,
+  CheckOutcome,
+  CheckReport,
+  CheckResult,
+  CheckSeverity,
+  CheckSuiteSpec,
+  CheckSummary,
   CirParams,
   ClawbackSpec,
   ClearingStatus,
@@ -111,7 +146,9 @@ export type {
   CmsSpreadOption,
   CmsSwap,
   CollateralAssetClass,
+  CollateralChange,
   CollateralEligibility,
+  CollateralModels,
   CollateralSpec,
   CollateralType,
   CommitmentFeeBase,
@@ -127,6 +164,7 @@ export type {
   CommoditySpreadOption,
   CommoditySwap,
   CommoditySwaption,
+  ComparisonRounding,
   CompositeExposureReport,
   CompositeInstrument,
   CompositeLegSpec,
@@ -137,6 +175,8 @@ export type {
   Compounding,
   ConcentrationLimit,
   ConcentrationScope,
+  ConsequenceApplication,
+  ConsequenceApplicationOutcome,
   ConstituentReference,
   ControlledAccumulationSpec,
   ConversionEvent,
@@ -152,6 +192,10 @@ export type {
   CouponContribution,
   CouponDeferral,
   CouponType,
+  CovenantBreach,
+  CovenantConsequence,
+  CovenantScope,
+  CovenantValue,
   CoveragePlacement,
   CoverageRules,
   CoverageTestAction,
@@ -169,11 +213,18 @@ export type {
   CreditStateVariable,
   CrossFactorDetail,
   CsaSpec,
+  CureBasis,
+  CureRecord,
+  CureRule,
   Currency,
   CurrencyPair,
+  CurveAdjustmentSegment,
+  CurveDelivery,
   CurveKind,
+  CurveState,
   CurveType,
   DateWire,
+  DatedOpening,
   DayCount,
   DayCountContextState,
   DdtlSpec,
@@ -187,12 +238,15 @@ export type {
   DelinquencyModel,
   DeliverableBond,
   Deposit,
+  DetachmentChange,
   Diagnostic,
   DigitalPayoutType,
   DilutionEvent,
   DilutionSecurity,
+  DiscountCurveTransform,
   DiscountObligationRule,
   DiscountedCashFlow,
+  DistressCashflow,
   DistributionSummary,
   Dividend,
   DividendAdjustment,
@@ -221,12 +275,14 @@ export type {
   EquityTotalReturnSwap,
   EquityUnderlyingParams,
   ErrorKind,
+  EvalWarning,
   ExcessSpreadSpec,
   ExecutionPolicy,
   ExerciseStyle,
   ExplanationTrace,
   Expr,
   ExprNode,
+  ExtrapolationPolicy,
   FactorContribution,
   FactorDescriptor,
   FeeStep,
@@ -234,13 +290,18 @@ export type {
   FiIndexTotalReturnSwap,
   FinalPayoffType,
   FinancingLegSpec,
+  FiscalConfig,
   FixedCouponSpec,
   FixedLegSpec,
   FloatLegSpec,
   FloatingCouponSpec,
   FloatingLegCompounding,
   FloatingRateSpec,
+  ForecastStream,
   ForecastTiming,
+  FormulaCheckMode,
+  FormulaCheckSpec,
+  ForwardCurveTransform,
   ForwardRateAgreement,
   ForwardVarianceCurve,
   FrtbSensitivities,
@@ -257,13 +318,18 @@ export type {
   FutureOptionSettlement,
   FutureOptionTerms,
   FxBarrierOption,
+  FxConfig,
   FxConversionPolicy,
+  FxConversionRecord,
+  FxCrossComparison,
+  FxCrossOutcome,
   FxDeltaConvention,
   FxDeltaVolSurface,
   FxDigitalOption,
   FxForward,
   FxFuture,
   FxFutureOption,
+  FxMatrixState,
   FxOption,
   FxOptionDelivery,
   FxOptionPosition,
@@ -276,8 +342,19 @@ export type {
   FxValuationDetails,
   FxVarianceSwap,
   GbmParams,
+  GeneratedFxQuote,
   GridMode,
+  HazardAction,
+  HazardCalibrationInput,
+  HazardCalibrationOrigin,
+  HazardCalibrationRecipe,
+  HazardConditionSource,
+  HazardCurve,
+  HazardRoll,
+  HazardRollEvidence,
   HedgeSwap,
+  HierarchySelection,
+  HierarchyTarget,
   HullWhite1FParams,
   HurstExponent,
   Id,
@@ -286,6 +363,7 @@ export type {
   ImParameters,
   ImpliedWingPolicy,
   IncentiveFeeSpec,
+  IndeterminateReason,
   IndexEvent,
   IndexEventCash,
   IndexPricing,
@@ -302,6 +380,8 @@ export type {
   InstrumentEnvelope,
   InstrumentExerciseOverride,
   InstrumentJson,
+  InstrumentOverrideEffect,
+  InstrumentParameter,
   InstrumentPricingOverrides,
   InstrumentSchema,
   InstrumentType,
@@ -309,6 +389,7 @@ export type {
   InterestRateFutureOption,
   InterestRateProcessSpec,
   InterestRateSwap,
+  InterpStyle,
   Interpolation,
   IssuePrice,
   LcEvent,
@@ -326,6 +407,8 @@ export type {
   LoanCall,
   LoanCallSchedule,
   LoanCallType,
+  LoanPricingChange,
+  LoanPricingSource,
   LocalVolGridKind,
   LocalVolSurface,
   LookbackOption,
@@ -337,9 +420,12 @@ export type {
   MarginStep,
   MarginTenor,
   MarketConditions,
+  MarketDataTarget,
   MarketDependencies,
   MarketDependency,
   MarketQuoteOverrides,
+  MarketScalar,
+  Materiality,
   MaturityConstraints,
   McConfig,
   MertonBarrierType,
@@ -356,6 +442,7 @@ export type {
   MetricNormalization,
   MetricPricingOverrides,
   MetricUnit,
+  MissingValueCheck,
   ModelConfig,
   ModelKey,
   ModificationSpec,
@@ -368,14 +455,21 @@ export type {
   Ndf,
   NdfFixingSource,
   NdfQuoteConvention,
+  NelsonSiegelModel,
   NettingSetId,
+  NodeSelection,
+  NodeValueType,
+  NonFiniteCheck,
   NonFiniteF64Wire,
   NonFiniteSentinel,
+  NormalizationConfig,
   NotionalExchange,
+  ObservationCutoff,
   OidEirSpec,
   OidPolicy,
   OpenUnitIntervalF64Wire,
   Opening,
+  OperationSpec,
   OptionType,
   OtcMarginSpec,
   OveradvancePolicy,
@@ -387,18 +481,27 @@ export type {
   PacCollar,
   PacPayment,
   PacSchedule,
+  ParSpreadChange,
   PathDataset,
   PathMode,
   PathRequest,
   PayReceive,
   PaymentCalculation,
   PaymentDisposition,
+  PaymentPriority,
   PaymentType,
   PayoutTiming,
   PeFundWaterfallSpec,
   PeFundWaterfallTranche,
   PenaltyStep,
+  Period,
+  PeriodCalendar,
+  PeriodId,
+  PeriodKind,
+  PeriodPlan,
+  PeriodScope,
   PiecewiseConstantCurve,
+  PiecewiseLinearAdjustment,
   PikMode,
   PikSchedule,
   PikToggle,
@@ -414,7 +517,9 @@ export type {
   PrepaymentApplicationOrder,
   PrepaymentCurve,
   PrepaymentModelSpec,
+  PrepaymentOutcome,
   PrepaymentPenalty,
+  PriceCurveKind,
   PriceTrigger,
   PricingCapture,
   PricingEvent,
@@ -435,7 +540,18 @@ export type {
   QuantoSpec,
   RangeAccrual,
   RangeAccrualTerms,
+  RateBindingSpec,
+  RateCalibrationCurveRole,
+  RateCalibrationExecution,
+  RateCalibrationMethod,
+  RateCalibrationOisCompounding,
+  RateCalibrationOrigin,
+  RateCalibrationPillar,
+  RateCalibrationQuote,
+  RateCalibrationRecipe,
   RateOptionType,
+  RateQuoteBinding,
+  RateSource,
   RateSpec,
   RatingFactorRow,
   RatingFactorTable,
@@ -450,6 +566,8 @@ export type {
   RecoveryCurve,
   RecoveryModelSpec,
   RecoverySpec,
+  RefinancingOutcome,
+  RefinancingStatus,
   RegimeInitialization,
   ReinvestmentAssumptions,
   ReinvestmentCriteria,
@@ -457,13 +575,16 @@ export type {
   RepLine,
   Repo,
   RepoDayCountWire,
+  RepriceReason,
   ReserveAccountSpec,
   ReserveInterestDestination,
   ReserveTarget,
   ResettingSide,
   ResidualContributionSource,
   ResolvedCompositeLeg,
+  ResultCell,
   ResultsMeta,
+  RetainedEarningsReconciliation,
   ReturnFloorKind,
   ReturnFloorSpec,
   RevolverTermOutSpec,
@@ -472,13 +593,18 @@ export type {
   RevolvingCreditValuationDetails,
   RiskDecomposition,
   RiskMeasure,
+  RollFixings,
   RollForwardReport,
+  RollVolatility,
+  RollupMethod,
+  RollupProvenance,
   RoughHestonControls,
   RoundingContext,
   RoundingConvention,
   RoundingMode,
   RraoPosition,
   RunMetadata,
+  RunProvenance,
   SabrParameterData,
   SabrParameters,
   Sampling,
@@ -486,6 +612,7 @@ export type {
   ScenarioChangeManifest,
   ScenarioMarketTarget,
   ScenarioPricingOverrides,
+  ScenarioTemplateSchema,
   ScheduleParams,
   ScheduledFee,
   SchemaVersion,
@@ -508,8 +635,12 @@ export type {
   ShockMagnitude,
   ShockNode,
   ShockUnit,
+  ShortRatePeriod,
+  ShortRateQuotes,
   ShortRateTreeModel,
   SifmaSettlementClass,
+  SignConventionCheck,
+  SignConventionPolicy,
   SimmCreditClassification,
   SimmCreditSector,
   SimmCurvatureSensitivity,
@@ -521,6 +652,13 @@ export type {
   SobolProfile,
   SourceLine,
   SpecialServicingSpec,
+  StatementAction,
+  StatementConfig,
+  StatementEffect,
+  StatementEvalStats,
+  StatementReport,
+  StatementRequest,
+  StatementResult,
   StepDownSpec,
   StepDownTrigger,
   StepUpCouponSpec,
@@ -536,13 +674,19 @@ export type {
   SwapNotional,
   SwapPriority,
   Swaption,
+  TagFilter,
+  TagPredicate,
   TailConfidenceF64Wire,
   TargetOcSpec,
   Tarn,
   TaylorAttributionConfig,
   TbaTerm,
+  TemplateClassification,
+  TemplateLineage,
   Tenor,
+  TenorMatchMode,
   TenorUnit,
+  TermBasisQuotes,
   TermLoan,
   TermLoanCovenantEvents,
   TermObservation,
@@ -550,7 +694,10 @@ export type {
   TerminalValueSpec,
   ThetaDayBasis,
   ThresholdDirection,
+  ThresholdSource,
   ThresholdToggle,
+  TimeRollMode,
+  TimeRollPolicy,
   ToggleExerciseModel,
   TouchType,
   TraceEntry,
@@ -559,6 +706,7 @@ export type {
   TrancheClaimKind,
   TrancheClaims,
   TrancheCopula,
+  TrancheCorrelationBinding,
   TrancheCreditEvent,
   TrancheDraw,
   TrancheLimits,
@@ -578,9 +726,9 @@ export type {
   TrsDividendSettlement,
   TrsScheduleSpec,
   UnaryOp,
+  UnavailableReason,
   UnmodelledReason,
   UnmodelledRisk,
-  UnresolvedTargetKind,
   UpfrontFee,
   UtilizationProcess,
   ValidationReport,
@@ -596,6 +744,7 @@ export type {
   VarianceSwap,
   VmParameters,
   VolBoundary,
+  VolCellChange,
   VolConstruction,
   VolCube,
   VolInterpolationMode,
@@ -603,6 +752,7 @@ export type {
   VolSurface,
   VolSurfaceAxis,
   VolSurfaceExtrapolation,
+  VolSurfaceFilter,
   VolatilityClock,
   VolatilityDependency,
   VolatilityIndexFuture,
@@ -4970,15 +5120,11 @@ export interface ScenarioAttributionView {
  *
  * # Reconciliation
  *
- * `by_position` sums to `total` in the base currency: both sides are derived
- * from the same per-position `value_base` amounts, so a desk-style
- * "does the drill-down foot to the headline" check passes.
- *
- * # Ordering
- *
- * `by_position` is deterministically ordered: positions present in the
- * stressed valuation come first, in stressed-valuation order, followed by any
- * position that only exists in the base valuation, in base-valuation order.
+ * The headline is the change in checked NAV. A batch carries the ordered
+ * holding subtotal, its arithmetic difference from the headline, and the
+ * endpoint marks in [`ScenarioPnlBatchItem::reconciliation`]. Small
+ * differences can arise when Money rounds a sub-minor amount at NAV scale.
+ * A standalone ladder carries only a common currency, without endpoint proof.
  */
 export interface ScenarioPnl {
   /**
@@ -5013,6 +5159,52 @@ export interface ScenarioRevalueView {
   valuation: PortfolioValuation;
 }
 /**
+ * The same holding occurrence and normalized signed quantity at both endpoints.
+ */
+export interface ScenarioHoldingMarks {
+  /**
+   * Embedded instrument identifier. Multiple holdings can use the same instrument.
+   */
+  instrument_id: string;
+  /**
+   * Opening mark, before applying this scenario.
+   */
+  opening: ScenarioHoldingValue;
+  /**
+   * Unique portfolio position identifier.
+   */
+  position_id: _common.Id;
+  /**
+   * Exact signed number of deals after percentage normalization.
+   */
+  scale: _common.DecimalWire;
+  /**
+   * Repriced mark after all actions, excluding any separately reported cash.
+   */
+  stressed: ScenarioHoldingValue;
+}
+/**
+ * Monetary evidence for one position at a single valuation cut.
+ */
+export interface ScenarioHoldingValue {
+  /**
+   * Base units per native unit at this endpoint. Absent for a domestic holding.
+   */
+  fx_rate?: number | null;
+  /**
+   * Published instrument mark in the native currency before position sizing.
+   */
+  unit_value: _common.Money;
+  /**
+   * Signed translated mark contributing to the portfolio NAV.
+   */
+  value_base: _common.Money;
+  /**
+   * Signed native mark after applying the position scale.
+   */
+  value_native: _common.Money;
+}
+/**
  * One scenario's P&L with its provenance: one entry of `scenario_pnl`.
  */
 export interface ScenarioPnlBatchItem {
@@ -5020,6 +5212,10 @@ export interface ScenarioPnlBatchItem {
    * Scenario-attributable portfolio P&L.
    */
   pnl: ScenarioPnl;
+  /**
+   * Signed position marks supporting the reported headline and ladder.
+   */
+  reconciliation: ScenarioPnlReconciliation;
   /**
    * Application provenance and warnings for this scenario.
    */
@@ -5032,6 +5228,35 @@ export interface ScenarioPnlBatchItem {
    * Display name copied from the input scenario, when it has one.
    */
   scenario_name?: string | null;
+}
+/**
+ * Checked change in NAV and holding-level reconciliation for a scenario.
+ */
+export interface ScenarioPnlReconciliation {
+  /**
+   * Headline NAV change less the holding subtotal, including Money rounding.
+   */
+  difference: _common.Money;
+  /**
+   * Checked sum of the signed position changes in portfolio base currency.
+   */
+  holding_subtotal: _common.Money;
+  /**
+   * Complete position axis in opening portfolio order.
+   */
+  holdings: ScenarioHoldingMarks[];
+  /**
+   * Shared portfolio opening cut.
+   */
+  opening_date: _common.DateWire;
+  /**
+   * Final valuation cut after applying the scenario roll, if any.
+   */
+  stressed_date: _common.DateWire;
+  /**
+   * Final NAV in portfolio base currency.
+   */
+  stressed_value: _common.Money;
 }
 /**
  * Per-strategy allocation output row.

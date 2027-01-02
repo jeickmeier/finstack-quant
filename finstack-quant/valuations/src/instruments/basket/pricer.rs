@@ -45,6 +45,9 @@ fn constituent_price(
         ConstituentReference::MarketData { price_id, .. } => {
             match context.get_price(price_id.as_ref())?.get_kind() {
                 MarketScalarKind::Price(money) => Ok(money),
+                MarketScalarKind::EquityQuote { value, currency } => {
+                    Ok(Money::new(value, currency)?)
+                }
                 // For unitless scalars, use the basket currency by default
                 MarketScalarKind::Unitless(v) => Ok(Money::new(v, basket.reporting_currency)?),
             }

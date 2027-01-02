@@ -56,6 +56,13 @@ type MetricSeriesEntry = crate::metrics::MetricSeriesEntry<'static>;
 
 /// The one-deposit fixture used by the portfolio materialization examples.
 pub(super) fn example_portfolio() -> Result<crate::Portfolio> {
+    deposit_portfolio(None)
+}
+
+/// Scenario examples need a contractual coupon for repricing.
+pub(super) fn deposit_portfolio(
+    fixed_rate: Option<rust_decimal::Decimal>,
+) -> Result<crate::Portfolio> {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations::instruments::rates::deposit::Deposit;
@@ -79,6 +86,7 @@ pub(super) fn example_portfolio() -> Result<crate::Portfolio> {
         .start_date(as_of)
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .fixed_rate_opt(fixed_rate)
         .discount_curve_id("USD-OIS".into())
         .build()
         .map_err(|error| {

@@ -1,0 +1,83 @@
+[
+  {
+    "name": "five dollars on a hundred for one 365-day year",
+    "opening": "100",
+    "pnl": "5",
+    "start": "2025-01-01",
+    "end": "2026-01-01",
+    "total": 0.05,
+    "annual": 0.05
+  },
+  {
+    "name": "ACT/365F leap year",
+    "opening": "100",
+    "pnl": "10",
+    "start": "2024-01-01",
+    "end": "2025-01-01",
+    "total": 0.1,
+    "annual": 0.09971358593414124
+  },
+  {
+    "name": "same day gain",
+    "opening": "100",
+    "pnl": "5",
+    "start": "2025-01-01",
+    "end": "2025-01-01",
+    "total": 0.05,
+    "annual": null
+  },
+  {
+    "name": "liability",
+    "opening": "-100",
+    "pnl": "5",
+    "start": "2025-01-01",
+    "end": "2026-01-01",
+    "total": null,
+    "annual": null
+  },
+  {
+    "name": "zero mark",
+    "opening": "0",
+    "pnl": "5",
+    "start": "2025-01-01",
+    "end": "2026-01-01",
+    "total": null,
+    "annual": null
+  },
+  {
+    "name": "positive monetary remainder rounds to apparent wipeout",
+    "opening": "1",
+    "pnl": "-0.9999999999999999999999999999",
+    "start": "2000-01-01",
+    "end": "2099-12-07",
+    "total": -1.0,
+    "annual": -0.4751925397502274
+  },
+  {
+    "name": "exact wipeout",
+    "opening": "1",
+    "pnl": "-1",
+    "start": "2000-01-01",
+    "end": "2099-12-07",
+    "total": -1.0,
+    "annual": -1.0
+  },
+  {
+    "name": "excess monetary loss rounds to apparent wipeout",
+    "opening": "1",
+    "pnl": "-1.0000000000000000000000000001",
+    "start": "2000-01-01",
+    "end": "2099-12-07",
+    "total": -1.0,
+    "annual": null
+  },
+  {
+    "name": "loss beyond opening capital",
+    "opening": "100",
+    "pnl": "-125",
+    "start": "2025-01-01",
+    "end": "2026-01-01",
+    "total": -1.25,
+    "annual": null
+  }
+]

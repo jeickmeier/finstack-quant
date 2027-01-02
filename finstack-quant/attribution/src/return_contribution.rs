@@ -292,7 +292,7 @@ fn exact_f64(number: f64, field: &str) -> Result<BigRational> {
         .ok_or_else(|| Error::Validation(format!("{field} must be finite (got {number})")))
 }
 
-fn decimal_to_rational(number: Decimal) -> BigRational {
+pub(crate) fn decimal_to_rational(number: Decimal) -> BigRational {
     BigRational::new(number.mantissa().into(), 10_u128.pow(number.scale()).into())
 }
 

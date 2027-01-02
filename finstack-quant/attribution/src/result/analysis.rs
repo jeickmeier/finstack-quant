@@ -143,19 +143,28 @@ impl PnlAttribution {
             return false;
         }
 
-        let abs_residual = self.residual.amount().abs();
-        let abs_total = self.total_pnl.amount().abs();
-
-        // Tolerance is the larger of percentage-based or absolute.
-        // Relative residual tolerance has no meaning at an exact zero denominator.
-        let total_is_zero = self.total_pnl.amount_decimal().is_zero();
-        let tolerance = if total_is_zero {
-            abs_tolerance
-        } else {
-            (abs_total * pct_tolerance / 100.0).max(abs_tolerance)
+        use crate::return_contribution::decimal_to_rational;
+        use finstack_quant_core::decimal::f64_to_decimal;
+        use num_rational::BigRational;
+        // Compare in widened decimal units. In particular, a residual one cent
+        // above a large native threshold must not pass after conversion to f64.
+        if self.residual.currency() != self.total_pnl.currency()
+            || pct_tolerance < 0.0
+            || abs_tolerance < 0.0
+        {
+            return false;
+        }
+        let (Ok(native), Ok(percent)) =
+            (f64_to_decimal(abs_tolerance), f64_to_decimal(pct_tolerance))
+        else {
+            return false;
         };
-
-        abs_residual <= tolerance
+        let residual = self.residual.amount_decimal().abs();
+        let total = self.total_pnl.amount_decimal().abs();
+        residual <= native
+            || (!total.is_zero()
+                && decimal_to_rational(residual) * BigRational::from_integer(100.into())
+                    <= decimal_to_rational(total) * decimal_to_rational(percent))
     }
 
     /// Generate a structured tree explanation of P&L attribution.

@@ -13,8 +13,9 @@ use finstack_quant_core::table::TableColumnData;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::{
-    ApplicationReport, CurveKind, ExecutionContext, HorizonResult, OperationSpec, Result,
-    ScenarioEngine, ScenarioSpec, TimeRollMode, compute_horizon_return, horizon_breakeven,
+    CurveKind, ExecutionContext, HorizonResult, OperationSpec, Result, ScenarioEngine,
+    ScenarioSpec, TimeRollMode, compute_horizon_return, horizon_breakeven,
+    normalize_horizon_return,
 };
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
@@ -82,9 +83,9 @@ fn check_bond_horizon(
     total_return: f64,
     annual: Option<f64>,
 ) {
-    assert!((result.initial_value.amount() - 104.65).abs() < 1e-10);
-    assert!((result.terminal_value.amount() - terminal).abs() < 1e-10);
-    let a = &result.attribution;
+    assert!((result.get_initial_value().amount() - 104.65).abs() < 1e-10);
+    assert!((result.get_terminal_value().amount() - terminal).abs() < 1e-10);
+    let a = result.get_attribution();
     assert!(
         (a.carry.amount() - carry).abs() < 1e-10,
         "carry {}",
@@ -109,12 +110,12 @@ fn check_bond_horizon(
         assert!(inactive.amount().abs() < 1e-10, "{inactive:?}");
     }
     assert!((a.total_pnl.amount() - pnl).abs() < 1e-10);
-    assert!((result.total_return() - total_return).abs() < 1e-12);
+    assert!((result.total_return().unwrap() - total_return).abs() < 1e-12);
     if let Some(target) = annual {
-        assert_eq!(result.horizon_days, Some(33));
+        assert_eq!(result.get_horizon_days(), Some(33));
         assert!((result.annualized_return().unwrap() - target).abs() < 1e-11);
     } else {
-        assert_eq!(result.horizon_days, None);
+        assert_eq!(result.get_horizon_days(), None);
         assert_eq!(result.annualized_return(), None);
     }
 }
@@ -131,10 +132,18 @@ fn no_op_scenario_returns_zero_pnl() -> Result<()> {
         description: None,
         operations: vec![],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
+    let result = compute_horizon_return(
+        &instrument,
+        &market,
+        as_of,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
     check_bond_horizon(&result, 104.65, 0., 0., 0., 0., None);
     Ok(())
 }
@@ -152,13 +161,27 @@ fn time_roll_only_has_horizon_days_and_carry() -> Result<()> {
         operations: vec![OperationSpec::TimeRollForward {
             period: "1M".into(),
             apply_shocks: false,
-            roll_mode: TimeRollMode::BusinessDays,
+            roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
+    let result = compute_horizon_return(
+        &instrument,
+        &market,
+        as_of,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
     check_bond_horizon(
         &result,
         104.81573573342462,
@@ -185,7 +208,13 @@ fn combined_time_roll_and_shock() -> Result<()> {
             OperationSpec::TimeRollForward {
                 period: "1M".into(),
                 apply_shocks: true,
-                roll_mode: TimeRollMode::BusinessDays,
+                roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
             OperationSpec::CurveParallelBp {
                 curve_kind: CurveKind::Discount,
@@ -195,10 +224,18 @@ fn combined_time_roll_and_shock() -> Result<()> {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
+    let result = compute_horizon_return(
+        &instrument,
+        &market,
+        as_of,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
     check_bond_horizon(
         &result,
         103.84408982080714,
@@ -228,10 +265,18 @@ fn shock_only_has_no_horizon_and_zero_carry() -> Result<()> {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
+    let result = compute_horizon_return(
+        &instrument,
+        &market,
+        as_of,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
     check_bond_horizon(
         &result,
         103.63303206452366,
@@ -240,6 +285,744 @@ fn shock_only_has_no_horizon_and_zero_carry() -> Result<()> {
         -1.0169679354763446,
         -0.009717801581235919,
         None,
+    );
+    Ok(())
+}
+
+#[test]
+fn waterfall_restore_requires_every_ordered_price_step_and_its_factor_amount() -> Result<()> {
+    let start = date!(2025 - 01 - 15);
+    let scenario = ScenarioSpec {
+        id: "waterfall-shock".into(),
+        operations: vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD-OIS".into(),
+            discount_curve_id: None,
+            bp: 50.0,
+        }],
+        ..Default::default()
+    };
+    let order = vec![
+        AttributionFactor::Carry,
+        AttributionFactor::RatesCurves,
+        AttributionFactor::Fx,
+    ];
+    let result = compute_horizon_return(
+        &test_bond(start)?,
+        &test_market(start)?,
+        start,
+        &scenario,
+        horizon_controls(AttributionMethod::Waterfall(order), None),
+        None,
+    )?;
+    // Independent 1Y and 2Y USD 5 and 105 discounting as above. Only
+    // RatesCurves changes the price, including the full 50bp move.
+    check_bond_horizon(
+        &result,
+        103.63303206452366,
+        0.,
+        -1.0169679354763446,
+        -1.0169679354763446,
+        -0.009717801581235919,
+        None,
+    );
+    let steps = &result.get_attribution().waterfall_steps;
+    assert_eq!(steps.len(), 3);
+    assert_eq!(steps[0].step_pnl, Money::zero(Currency::USD));
+    assert!((steps[1].pv_before.amount() - 104.65).abs() < 1e-10);
+    assert!((steps[1].pv_after.amount() - 103.63303206452366).abs() < 1e-10);
+    assert!((steps[1].step_pnl.amount() + 1.0169679354763446).abs() < 1e-10);
+    assert_eq!(steps[2].step_pnl, Money::zero(Currency::USD));
+    let wire = serde_json::to_value(result.report()).expect("waterfall projection");
+    let restored: HorizonResult = serde_json::from_value(wire.clone()).expect("valid waterfall");
+    assert!((restored.get_terminal_value().amount() - 103.63303206452366).abs() < 1e-10);
+    use serde_json::json;
+    for (field, tamper) in [
+        ("/waterfall_steps", json!([])),
+        ("/waterfall_steps/0/step_pnl/amount", json!("100000")),
+        ("/waterfall_steps/1/step_index", json!(2)),
+        ("/waterfall_steps/1/factor", json!("fx")),
+        ("/waterfall_steps/1/pv_before/amount", json!("105")),
+        ("/waterfall_steps/1/pv_after/amount", json!("104")),
+        ("/carry_detail", json!(null)),
+        ("/carry_detail/total/amount", json!("123456")),
+    ] {
+        let mut changed = wire.clone();
+        *changed["attribution"]
+            .pointer_mut(field)
+            .expect("step field") = tamper;
+        assert!(
+            serde_json::from_value::<HorizonResult>(changed).is_err(),
+            "{field}"
+        );
+    }
+    // Even a zero-valued, arithmetically balanced split would assert an
+    // unelected methodology. Also reject altered coupon and roll amounts.
+    for amount in ["0", "9"] {
+        for field in ["coupon_income", "roll_down", "pull_to_par", "funding_cost"] {
+            let mut changed = wire.clone();
+            let money = json!({"amount": amount, "currency": "USD"});
+            changed["attribution"]["carry_detail"][field] = match field {
+                "coupon_income" | "roll_down" => json!({"total": money}),
+                _ => money,
+            };
+            assert!(
+                serde_json::from_value::<HorizonResult>(changed).is_err(),
+                "{field} {amount}"
+            );
+        }
+    }
+    // A permutation preserves the headline and every step's own delta.
+    let mut changed = wire.clone();
+    changed["attribution"]["waterfall_steps"]
+        .as_array_mut()
+        .expect("steps")
+        .swap(0, 2);
+    assert!(serde_json::from_value::<HorizonResult>(changed).is_err());
+    // Reassigning a bucket can preserve the overall residual but contradict
+    // the retained stages.
+    let mut changed = wire;
+    changed["attribution"]["fx_pnl"] = changed["attribution"]["rates_curves_pnl"].take();
+    changed["attribution"]["rates_curves_pnl"] = json!({"amount":"0","currency":"USD"});
+    assert!(serde_json::from_value::<HorizonResult>(changed).is_err());
+
+    // Keep all steps and the running PV chain internally consistent while
+    // moving the 50 bp rate effect to an undeclared credit dependency.
+    let result = compute_horizon_return(
+        &test_bond(start)?,
+        &test_market(start)?,
+        start,
+        &scenario,
+        horizon_controls(
+            AttributionMethod::Waterfall(vec![
+                AttributionFactor::Carry,
+                AttributionFactor::RatesCurves,
+                AttributionFactor::CreditCurves,
+            ]),
+            None,
+        ),
+        None,
+    )?;
+    let steps = &result.get_attribution().waterfall_steps;
+    assert!((steps[1].step_pnl.amount() + 1.0169679354763446).abs() < 1e-10);
+    assert_eq!(steps[2].step_pnl, Money::zero(Currency::USD));
+    let mut changed = serde_json::to_value(result.report()).expect("credit step");
+    let pnl = &mut changed["attribution"];
+    let rates = pnl["rates_curves_pnl"].take();
+    pnl["rates_curves_pnl"] = pnl["credit_curves_pnl"].take();
+    pnl["credit_curves_pnl"] = rates;
+    let steps = &mut pnl["waterfall_steps"];
+    let initial = steps[1]["pv_before"].clone();
+    steps[1]["pv_after"] = initial.clone();
+    steps[2]["pv_before"] = initial;
+    let effect = steps[1]["step_pnl"].take();
+    steps[1]["step_pnl"] = steps[2]["step_pnl"].take();
+    steps[2]["step_pnl"] = effect;
+    let error = serde_json::from_value::<HorizonResult>(changed)
+        .expect_err("balanced waterfall with impossible credit effect");
+    assert!(
+        error
+            .to_string()
+            .contains("undeclared horizon factor credit_curves"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn horizon_restore_reconciles_sensitivity_working_with_its_parent_factor() -> Result<()> {
+    let start = date!(2025 - 01 - 15);
+    let scenario = ScenarioSpec {
+        id: "sensitivity-shock".into(),
+        operations: vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD-OIS".into(),
+            discount_curve_id: None,
+            bp: 50.0,
+        }],
+        ..Default::default()
+    };
+    for method in [
+        AttributionMethod::Taylor(finstack_quant_attribution::TaylorAttributionConfig {
+            include_gamma: true,
+            ..Default::default()
+        }),
+        AttributionMethod::MetricsBased,
+    ] {
+        let result = compute_horizon_return(
+            &test_bond(start)?,
+            &test_market(start)?,
+            start,
+            &scenario,
+            horizon_controls(method.clone(), None),
+            None,
+        )?;
+        // Same two independently discounted cashflows as the Waterfall
+        // control. Neither sensitivity expansion changes the endpoint P&L.
+        assert!((result.get_initial_value().amount() - 104.65).abs() < 1e-10);
+        assert!((result.get_terminal_value().amount() - 103.63303206452366).abs() < 1e-10);
+        let wire = serde_json::to_value(result.report()).expect("sensitivity projection");
+        let restored: HorizonResult = serde_json::from_value(wire.clone()).expect("valid working");
+        assert!((restored.get_attribution().total_pnl.amount() + 1.0169679354763446).abs() < 1e-10);
+        use serde_json::json;
+        for (field, tamper) in [
+            ("/sensitivity_steps", json!([])),
+            ("/sensitivity_steps/0/explained_pnl/amount", json!("100000")),
+            ("/sensitivity_steps/0/move_unit", json!("percent")),
+            ("/sensitivity_steps/0/factor", json!("Spot")),
+        ] {
+            let mut changed = wire.clone();
+            *changed["attribution"]
+                .pointer_mut(field)
+                .expect("row field") = tamper;
+            assert!(
+                serde_json::from_value::<HorizonResult>(changed).is_err(),
+                "{method} {field}"
+            );
+        }
+        let mut duplicated = wire.clone();
+        let rows = duplicated["attribution"]["sensitivity_steps"]
+            .as_array_mut()
+            .expect("rows");
+        rows.insert(0, rows[0].clone());
+        assert!(serde_json::from_value::<HorizonResult>(duplicated).is_err());
+        if matches!(method, AttributionMethod::Taylor(_)) {
+            // Both cashflows lie exactly at key-rate nodes. Offline Decimal
+            // (84 digits) 4.90 exp(∓0.0001) + 99.75 exp(∓0.0002)
+            // gives USD 104.62956201936619 and 104.67044201963382. The
+            // first and second central differences scale by 25 and 1250.
+            // USD 1e-9 covers binary64 cancellation after the larger scaling.
+            let rates = &restored.get_attribution().sensitivity_steps[0];
+            assert_eq!(rates.factor, "Rates:USD-OIS");
+            assert!((rates.explained_pnl.amount() + 1.0220000066908334).abs() < 1e-10);
+            assert!((rates.gamma_pnl.expect("gamma").amount() - 0.005048750016676042).abs() < 1e-9);
+            for (field, tamper) in [
+                ("/0/factor", json!("Rates:MISSING")),
+                ("/0/gamma_pnl/amount", json!("100000")),
+                ("/0/gamma_model_value", json!(100000.0)),
+                ("/0/buckets/0/sensitivity/amount", json!("100000")),
+                ("/0/buckets/0/tenor_years", json!(100.0)),
+            ] {
+                let mut changed = wire.clone();
+                *changed["attribution"]["sensitivity_steps"]
+                    .pointer_mut(field)
+                    .expect("Taylor working") = tamper;
+                assert!(
+                    serde_json::from_value::<HorizonResult>(changed).is_err(),
+                    "{field}"
+                );
+            }
+            let mut changed = wire;
+            let rows = changed["attribution"]["sensitivity_steps"]
+                .as_array_mut()
+                .expect("rows");
+            let theta = rows
+                .iter_mut()
+                .find(|row| row["factor"] == "Theta")
+                .expect("theta");
+            theta["repriced_pv"]["amount"] = json!("102");
+            assert!(serde_json::from_value::<HorizonResult>(changed).is_err());
+        } else {
+            let mut changed = wire;
+            let rows = changed["attribution"]["sensitivity_steps"]
+                .as_array_mut()
+                .expect("rows");
+            let convexity = rows
+                .iter_mut()
+                .find(|row| row["factor"] == "RatesConvexity")
+                .expect("bond convexity");
+            convexity["market_move"] = json!(1234.0);
+            assert!(serde_json::from_value::<HorizonResult>(changed).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_identity_roll_keeps_same_day_rate_pnl_and_checks_restored_evidence() -> Result<()> {
+    let as_of = date!(2025 - 01 - 15);
+    let instrument = test_bond(as_of)?;
+    let market = test_market(as_of)?;
+    let scenario = ScenarioSpec {
+        id: "identity-then-shift".into(),
+        operations: vec![
+            OperationSpec::time_roll_forward(
+                "2025-01-15",
+                true,
+                TimeRollMode::ExactDate,
+                finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Preserve,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
+            ),
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "USD-OIS".into(),
+                discount_curve_id: None,
+                bp: 50.0,
+            },
+        ],
+        ..Default::default()
+    };
+    let controls = horizon_controls(AttributionMethod::Parallel, None);
+    let result = compute_horizon_return(&instrument, &market, as_of, &scenario, controls, None)?;
+    // Same independently discounted USD 5 and 105 as the no-roll control.
+    // A civil span of zero changes provenance only, and settles no cash.
+    assert_eq!(result.get_horizon_days(), Some(0));
+    assert_eq!(result.annualized_return(), None);
+    assert_eq!(result.get_settlement_cash(), Money::zero(Currency::USD));
+    assert!((result.get_initial_value().amount() - 104.65).abs() < 1e-10);
+    assert!((result.get_terminal_value().amount() - 103.63303206452366).abs() < 1e-10);
+    assert!((result.get_attribution().total_pnl.amount() + 1.0169679354763446).abs() < 1e-10);
+    let summary = result.summary();
+    assert!((summary.total_return.unwrap() + 0.009717801581235919).abs() < 1e-12);
+    assert!(
+        (summary.factor_contributions[&AttributionFactor::RatesCurves].unwrap()
+            + 0.009717801581235919)
+            .abs()
+            < 1e-12
+    );
+    assert_eq!(summary.cross_factor_contribution, Some(0.0));
+    assert_eq!(summary.residual_contribution, Some(0.0));
+    assert!(!summary.fx_translation_active);
+    assert_eq!(summary.fx_translation_contribution, None);
+
+    let mut wire = serde_json::to_value(result.report()).expect("report projection");
+    wire["summary"]["total_return"] = serde_json::json!(1.0);
+    let restored: HorizonResult =
+        serde_json::from_value(wire.clone()).expect("authoritative marks");
+    assert!((restored.total_return().unwrap() + 0.009717801581235919).abs() < 1e-12);
+    for (field, tamper) in [
+        ("/horizon_days", serde_json::json!(1)),
+        ("/settlement_cash/amount", serde_json::json!("1")),
+        (
+            "/attribution/meta/opening_provenance/requested_as_of",
+            serde_json::json!("2025-01-14"),
+        ),
+        ("/terminal_value/amount", serde_json::json!("103")),
+        ("/attribution/residual/amount", serde_json::json!("0.01")),
+        ("/controls/residual_abs", serde_json::json!(100.0)),
+        ("/controls/full_cross_attribution", serde_json::json!(true)),
+        (
+            "/attribution/meta/full_cross_attribution",
+            serde_json::json!(true),
+        ),
+    ] {
+        let mut changed = wire.clone();
+        *changed.pointer_mut(field).expect("report field") = tamper;
+        assert!(
+            serde_json::from_value::<HorizonResult>(changed).is_err(),
+            "{field}"
+        );
+    }
+    let mut changed = wire;
+    changed["attribution"]["meta"]["closing_provenance"]["scenario_price_shock_decimal"] =
+        serde_json::json!(-0.5);
+    assert!(serde_json::from_value::<HorizonResult>(changed.clone()).is_err());
+    for endpoint in ["opening_provenance", "closing_provenance"] {
+        changed["attribution"]["meta"][endpoint]["scenario_price_shock_decimal"] =
+            serde_json::json!(-2.0);
+    }
+    assert!(serde_json::from_value::<HorizonResult>(changed).is_err());
+    // A sensitivity approximation leaves genuine higher-order rate P&L.
+    // Both elected materiality limits are exactly zero for this request.
+    let controls = finstack_quant_scenarios::HorizonControls {
+        residual_abs: 0.0,
+        residual_fraction: 0.0,
+        ..horizon_controls(AttributionMethod::MetricsBased, None)
+    };
+    let error = compute_horizon_return(&instrument, &market, as_of, &scenario, controls, None)
+        .expect_err("unqualified residual");
+    assert!(error.to_string().contains("horizon residual"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn normalize_horizon_return_preserves_civil_days_and_exact_capital_boundaries() -> Result<()> {
+    let start = date!(2025 - 01 - 15);
+    let capital = Money::from((100_i64, Currency::USD));
+    let gain = Money::from((10_i64, Currency::USD));
+    let same = normalize_horizon_return(capital, gain, start, start)?;
+    assert_eq!(same.total_return, Some(0.1));
+    assert_eq!(same.annualized_return, None);
+
+    // Independent 80-digit Decimal powers, 1.1^(365/366) and
+    // (1e-28)^(365/36500) less one. The absolute 1e-15 budget covers
+    // rounding in log, year fraction, division and exponential increment.
+    let span = normalize_horizon_return(capital, gain, start, date!(2026 - 01 - 16))?;
+    assert_eq!(span.total_return, Some(0.1));
+    assert!((span.annualized_return.unwrap() - 0.09971358593414124).abs() < 1e-15);
+    let end = date!(2124 - 12 - 22);
+    let unit = Money::from((1_i64, Currency::USD));
+    // The three losses all round to -1 on the display basis. Only the exact
+    // wipeout permits an annual equivalent of -1.
+    let near = normalize_horizon_return(
+        unit,
+        Money::from_decimal_str("-0.9999999999999999999999999999", Currency::USD)?,
+        start,
+        end,
+    )?;
+    assert_eq!(near.total_return, Some(-1.0));
+    assert!((near.annualized_return.unwrap() + 0.4751925397502274).abs() < 1e-15);
+    let wipeout = normalize_horizon_return(unit, Money::from((-1_i64, Currency::USD)), start, end)?;
+    assert_eq!(wipeout.total_return, Some(-1.0));
+    assert_eq!(wipeout.annualized_return, Some(-1.0));
+    let excess = normalize_horizon_return(
+        unit,
+        Money::from_decimal_str("-1.0000000000000000000000000001", Currency::USD)?,
+        start,
+        end,
+    )?;
+    assert_eq!(excess.total_return, Some(-1.0));
+    assert_eq!(excess.annualized_return, None);
+    Ok(())
+}
+
+#[test]
+fn normalize_horizon_return_distinguishes_unavailable_invalid_and_unrepresentable() -> Result<()> {
+    use finstack_quant_core::ErrorKind;
+    let start = date!(2025 - 01 - 15);
+    let end = date!(2025 - 01 - 16);
+    let base = Money::from((100_i64, Currency::USD));
+    for initial in [
+        Money::zero(Currency::USD),
+        Money::from((-100_i64, Currency::USD)),
+    ] {
+        let unavailable = normalize_horizon_return(initial, base, start, end)?;
+        assert_eq!(unavailable.total_return, None);
+        assert_eq!(unavailable.annualized_return, None);
+        assert_eq!(
+            serde_json::to_value(unavailable).unwrap(),
+            serde_json::json!({"total_return": null, "annualized_return": null})
+        );
+        assert_eq!(
+            normalize_horizon_return(initial, Money::from((1_i64, Currency::EUR)), start, end)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Validation
+        );
+    }
+    assert_eq!(
+        normalize_horizon_return(base, base, end, start)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Validation
+    );
+    // 0.9^365 = 1.9884558162725615e-17 (80-digit Decimal), below half
+    // the binary64 spacing above -1. A tenfold gain gives 10^365,
+    // exceeding finite binary64. Neither is an unavailable return.
+    for amount in [-10_i64, 900] {
+        assert_eq!(
+            normalize_horizon_return(base, Money::from((amount, Currency::USD)), start, end)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Computation
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn horizon_requires_method_and_budgets_for_every_schedule() -> Result<()> {
+    use finstack_quant_attribution::ExecutionPolicy;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_scenarios::HorizonControls;
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+    let start = date!(2025 - 01 - 15);
+    let instrument: Arc<dyn Instrument> = Arc::new(
+        Deposit::builder()
+            .id("DEP-0".into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .start_date(start)
+            .maturity(date!(2025 - 07 - 15))
+            .day_count(DayCount::Act360)
+            .fixed_rate_opt(Some("0.04".parse().unwrap()))
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .attributes(Attributes::new())
+            .build()?,
+    );
+    let market = MarketContext::new().insert(
+        DiscountCurve::builder("USD-OIS")
+            .base_date(start)
+            .knots([(0., 1.), (0.5, 0.98), (1., 0.96), (2., 0.92)])
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::MonotoneConvex)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()?,
+    )?;
+    let spec = ScenarioSpec {
+        id: "up25".into(),
+        operations: vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD-OIS".into(),
+            bp: 25.,
+            discount_curve_id: None,
+        }],
+        ..Default::default()
+    };
+    for policy in [ExecutionPolicy::Parallel, ExecutionPolicy::Serial] {
+        let controls = HorizonControls {
+            execution_policy: policy,
+            ..horizon_controls(AttributionMethod::Parallel, None)
+        };
+        let result = compute_horizon_return(&instrument, &market, start, &spec, controls, None)?;
+        // Independently evaluated 70-digit Decimal exp(-0.0025 × 181/365) − 1.
+        // Absolute 1e-12 covers discount interpolation and Money ratio rounding.
+        assert!((result.total_return().unwrap() + 0.001238957884547443).abs() < 1e-12);
+        assert_eq!(
+            result.get_attribution().meta.method,
+            AttributionMethod::Parallel
+        );
+        assert_eq!(result.get_attribution().meta.execution_policy, Some(policy));
+        assert_eq!(
+            result.get_attribution().meta.full_cross_attribution,
+            Some(false)
+        );
+        assert_eq!(result.get_attribution().meta.tolerance_abs, 1.0);
+        assert_eq!(result.get_attribution().meta.tolerance_pct, 0.1);
+        let wire = serde_json::to_value(&result).unwrap();
+        for field in [
+            "method",
+            "execution_policy",
+            "full_cross_attribution",
+            "residual_abs",
+            "residual_fraction",
+        ] {
+            let mut missing = wire.clone();
+            missing["controls"]
+                .as_object_mut()
+                .unwrap()
+                .remove(field)
+                .unwrap();
+            let mut null = wire.clone();
+            null["controls"][field] = serde_json::Value::Null;
+            for malformed in [missing, null] {
+                assert!(
+                    serde_json::from_value::<HorizonControls>(malformed["controls"].clone())
+                        .is_err()
+                );
+                assert!(serde_json::from_value::<HorizonResult>(malformed).is_err());
+            }
+        }
+        let mut omitted = wire.clone();
+        omitted.as_object_mut().unwrap().remove("controls").unwrap();
+        assert!(serde_json::from_value::<HorizonResult>(omitted).is_err());
+        let mut null = wire;
+        null["controls"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<HorizonResult>(null).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn horizon_uses_the_elected_model_at_both_endpoints() -> Result<()> {
+    use finstack_quant_valuations::pricer::ModelKey;
+    let start = date!(2025 - 01 - 15);
+    let bond = test_bond(start)?;
+    let market = test_market(start)?;
+    let hold = ScenarioSpec {
+        id: "hold-model".into(),
+        ..Default::default()
+    };
+    let mut controls = horizon_controls(AttributionMethod::Parallel, None);
+    controls.model = Some(ModelKey::Discounting);
+    let result = compute_horizon_return(&bond, &market, start, &hold, controls.clone(), None)?;
+    // Independent knot marks, 5 × 0.98 + 105 × 0.95 = USD 104.65.
+    assert!((result.get_initial_value().amount() - 104.65).abs() < 1e-10);
+    assert!((result.get_terminal_value().amount() - 104.65).abs() < 1e-10);
+    let meta = &result.get_attribution().meta;
+    assert_eq!(
+        meta.opening_provenance.as_ref().unwrap().model,
+        ModelKey::Discounting
+    );
+    assert_eq!(
+        meta.closing_provenance.as_ref().unwrap().model,
+        ModelKey::Discounting
+    );
+    let mut tampered = serde_json::to_value(result.report()).unwrap();
+    tampered["controls"]["model"] = serde_json::json!("black76");
+    assert!(serde_json::from_value::<HorizonResult>(tampered).is_err());
+    controls.model = Some(ModelKey::Black76);
+    let error = compute_horizon_return(&bond, &market, start, &hold, controls, None)
+        .expect_err("Black-76 is not a registered bond model");
+    assert!(
+        error.to_string().to_ascii_lowercase().contains("black76"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn short_equity_gain_has_no_normalized_contributions() -> Result<()> {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+    let start = date!(2025 - 01 - 15);
+    let instrument: Arc<dyn Instrument> = Arc::new(Equity::example()?.with_quantity(-1.0));
+    let market = MarketContext::new().insert_price(
+        "AAPL-SPOT",
+        MarketScalar::price(Money::from((100_i64, Currency::USD))),
+    );
+    let scenario = ScenarioSpec {
+        id: "short".into(),
+        operations: vec![OperationSpec::EquityPricePct {
+            ids: vec!["AAPL-SPOT".into()],
+            pct: -25.0,
+        }],
+        ..Default::default()
+    };
+    let result = compute_horizon_return(
+        &instrument,
+        &market,
+        start,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
+    // A one-share short opened at USD 100 gains USD 25 at USD 75.
+    assert_eq!(
+        result.get_initial_value(),
+        Money::from((-100_i64, Currency::USD))
+    );
+    assert_eq!(
+        result.get_terminal_value(),
+        Money::from((-75_i64, Currency::USD))
+    );
+    assert_eq!(
+        result.get_attribution().total_pnl,
+        Money::from((25_i64, Currency::USD))
+    );
+    let summary = result.summary();
+    assert!(summary.total_return.is_none());
+    assert!(summary.factor_contributions.values().all(Option::is_none));
+    assert!(summary.cross_factor_contribution.is_none());
+    assert!(summary.residual_contribution.is_none());
+    Ok(())
+}
+
+#[test]
+fn settled_coupon_and_principal_are_required_even_without_inventory_carry() -> Result<()> {
+    let opening = date!(2025 - 01 - 15);
+    let instrument = test_bond(opening)?;
+    let market = MarketContext::new().insert(DiscountCurve::flat(
+        "USD-OIS",
+        opening,
+        0.0,
+        DayCount::Act365F,
+    )?)?;
+    // At zero rates every discount factor is one. This annual 5% bullet
+    // pays USD 5 on 2026-01-15 and USD 105 on 2027-01-15. Moving either
+    // payment out of the mark and into cash leaves holder wealth unchanged.
+    for (end, terminal, cash, price_change) in [
+        ("2026-01-16", 105_i64, 5_i64, -5_i64),
+        ("2027-01-19", 0_i64, 110_i64, -110_i64),
+    ] {
+        let scenario = ScenarioSpec {
+            id: "hold".into(),
+            operations: vec![OperationSpec::time_roll_forward(
+                end,
+                false,
+                TimeRollMode::ExactDate,
+                finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Preserve,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
+            )],
+            ..Default::default()
+        };
+        let result = compute_horizon_return(
+            &instrument,
+            &market,
+            opening,
+            &scenario,
+            horizon_controls(AttributionMethod::Parallel, None),
+            None,
+        )?;
+        assert_eq!(
+            result.get_initial_value(),
+            Money::from((110_i64, Currency::USD))
+        );
+        assert_eq!(
+            result.get_terminal_value(),
+            Money::from((terminal, Currency::USD))
+        );
+        assert_eq!(
+            result.get_settlement_cash(),
+            Money::from((cash, Currency::USD))
+        );
+        assert_eq!(
+            result.get_attribution().total_pnl,
+            Money::zero(Currency::USD)
+        );
+        assert_eq!(result.total_return(), Some(0.0));
+        assert_eq!(result.annualized_return(), Some(0.0));
+
+        let waterfall = compute_horizon_return(
+            &instrument,
+            &market,
+            opening,
+            &scenario,
+            horizon_controls(
+                AttributionMethod::Waterfall(vec![AttributionFactor::Carry]),
+                None,
+            ),
+            None,
+        )?;
+        let restored: HorizonResult = serde_json::from_value(
+            serde_json::to_value(waterfall.report()).expect("carry projection"),
+        )
+        .expect("signed cash is outside the price change");
+        assert_eq!(
+            restored.get_settlement_cash(),
+            Money::from((cash, Currency::USD))
+        );
+        assert_eq!(
+            restored.get_attribution().waterfall_steps[0].step_pnl,
+            Money::from((price_change, Currency::USD))
+        );
+        assert_eq!(restored.get_attribution().carry, Money::zero(Currency::USD));
+        assert_eq!(
+            restored.get_attribution().total_pnl,
+            Money::zero(Currency::USD)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn horizon_rejects_zero_statement_action_before_market_resolution() -> Result<()> {
+    let as_of = date!(2025 - 01 - 15);
+    let scenario = ScenarioSpec {
+        id: "statement".into(),
+        operations: vec![
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "MISSING".into(),
+                discount_curve_id: None,
+                bp: 50.0,
+            },
+            OperationSpec::StmtForecastPercent {
+                node_id: "Revenue".into(),
+                pct: 0.0,
+            },
+        ],
+        ..Default::default()
+    };
+    let error = compute_horizon_return(
+        &test_bond(as_of)?,
+        &test_market(as_of)?,
+        as_of,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )
+    .expect_err("market only");
+    assert!(
+        error.to_string().contains("stmt_forecast_percent"),
+        "{error}"
     );
     Ok(())
 }
@@ -259,11 +1042,19 @@ fn instrument_scoped_shocks_are_rejected_in_horizon_analysis() -> Result<()> {
             pct: -10.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let err = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)
-        .expect_err("instrument-scoped horizon shocks should fail loudly");
+    let err = compute_horizon_return(
+        &instrument,
+        &market,
+        as_of,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )
+    .expect_err("instrument-scoped horizon shocks should fail loudly");
 
     assert!(
         err.to_string().contains("instrument_price_pct_by_type")
@@ -273,104 +1064,209 @@ fn instrument_scoped_shocks_are_rejected_in_horizon_analysis() -> Result<()> {
     Ok(())
 }
 
-fn empty_report() -> ApplicationReport {
-    ApplicationReport {
-        operations_applied: 0,
-        user_operations: 0,
-        expanded_operations: 0,
-        changes: Default::default(),
-        applied_shocks: Vec::new(),
-        warnings: vec![],
-        meta: None,
-        time_roll: None,
-    }
-}
-
-fn synthetic_result(
-    initial_currency: Currency,
-    initial_amount: f64,
-    pnl_currency: Currency,
-    pnl_amount: f64,
-    terminal_amount: f64,
-    days: i64,
-    horizon: Date,
-) -> HorizonResult {
-    let attribution = PnlAttribution::new(
-        Money::new(pnl_amount, pnl_currency).expect("valid money fixture"),
-        "TEST",
-        date!(2025 - 01 - 15),
-        horizon,
-        AttributionMethod::Parallel,
+// Buy EUR 256 for a fixed USD amount, with cash spot at par and both
+// yield curves flat at zero. Contract rates 0.609375, 1 and 1.390625 fix
+// USD 156, 256 and 356 respectively. A 1.953125% move in EURUSD changes
+// the received leg by USD 5. These binary-exact quotes preserve the prior
+// exact controls through the actual pricing, roll and attribution owners.
+fn forward_inputs(contract_rate: f64) -> Result<(Arc<dyn Instrument>, MarketContext, Date)> {
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    use finstack_quant_valuations::instruments::fx::{FxSpotBasis, fx_forward::FxForward};
+    let start = date!(2025 - 01 - 15);
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.0)])?;
+    let market = MarketContext::new()
+        .insert_fx(FxMatrix::new(provider, None))
+        .insert(DiscountCurve::flat(
+            "USD-OIS",
+            start,
+            0.,
+            DayCount::Act365F,
+        )?)?
+        .insert(DiscountCurve::flat(
+            "EUR-OIS",
+            start,
+            0.,
+            DayCount::Act365F,
+        )?)?;
+    let instrument: Arc<dyn Instrument> = Arc::new(
+        FxForward::builder()
+            .id("EURUSD".into())
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .maturity(date!(2027 - 01 - 15))
+            .spot_basis(FxSpotBasis::Cash)
+            .notional(Money::from((256_i64, Currency::EUR)))
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .contract_rate_opt(Some(contract_rate))
+            .attributes(Attributes::new())
+            .build()?,
     );
-    HorizonResult {
-        attribution,
-        initial_value: Money::new(initial_amount, initial_currency).expect("valid money fixture"),
-        terminal_value: Money::new(terminal_amount, initial_currency).expect("valid money fixture"),
-        horizon_days: Some(days),
-        scenario_report: empty_report(),
-    }
+    Ok((instrument, market, start))
 }
 
-/// Currency mismatch between initial value and total P&L must surface as
-/// NaN rather than a silently wrong ratio.
 #[test]
-fn total_return_currency_mismatch_returns_nan() {
-    let result = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::EUR,
-        10.0,
-        110.0,
-        30,
-        date!(2025 - 02 - 14),
-    );
-
-    assert!(result.total_return().is_nan());
-    assert!(result.annualized_return().is_none());
-    assert!(
-        result
-            .factor_contribution(&AttributionFactor::Carry)
-            .is_nan()
-    );
-    let table = result.to_table().expect("horizon table");
-    assert!(matches!(
-        table.column("total_return").map(|column| &column.data),
-        Some(TableColumnData::Float64(values))
-            if matches!(values.as_slice(), [value] if value.is_nan())
-    ));
+fn waterfall_requires_changed_active_sources_even_when_marks_are_equal() -> Result<()> {
+    let (instrument, market, start) = forward_inputs(1.0)?;
+    let scenario = ScenarioSpec {
+        id: "fx-forward-matched-rates".into(),
+        operations: ["EUR-OIS", "USD-OIS"]
+            .into_iter()
+            .map(|id| OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: id.into(),
+                discount_curve_id: None,
+                bp: 10.0,
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let price = |order| {
+        compute_horizon_return(
+            &instrument,
+            &market,
+            start,
+            &scenario,
+            horizon_controls(AttributionMethod::Waterfall(order), None),
+            None,
+        )
+    };
+    // EUR 256 received and USD 256 paid are identical in USD at unit spot
+    // and matched discount factors, both before and after the common shock.
+    let matched = price(vec![
+        AttributionFactor::Carry,
+        AttributionFactor::RatesCurves,
+    ])?;
+    assert_eq!(matched.get_initial_value(), Money::zero(Currency::USD));
+    assert_eq!(matched.get_terminal_value(), Money::zero(Currency::USD));
     assert_eq!(
-        table.column("annualized_return").map(|column| &column.data),
-        Some(&TableColumnData::NullableFloat64(vec![None])),
+        matched.get_attribution().rates_curves_pnl,
+        Money::zero(Currency::USD)
     );
+    let missing = price(vec![AttributionFactor::Carry]).expect_err("rates stage required");
+    assert!(
+        missing.to_string().contains("omits changed RatesCurves"),
+        "{missing}"
+    );
+    let mut wire = serde_json::to_value(matched.report()).expect("waterfall projection");
+    for field in [
+        "/controls/method/waterfall",
+        "/attribution/meta/method/waterfall",
+        "/attribution/waterfall_steps",
+    ] {
+        wire.pointer_mut(field)
+            .expect("ordered factors")
+            .as_array_mut()
+            .expect("order")
+            .truncate(1);
+    }
+    assert!(serde_json::from_value::<HorizonResult>(wire).is_err());
+    Ok(())
 }
 
-/// `compare` stacks results one row each, with each factor's contribution
-/// null where the accessor reports it undefined (here a currency mismatch).
+fn forward_horizon(contract_rate: f64, pct: f64, end: &str) -> Result<HorizonResult> {
+    use finstack_quant_core::money::fx::FxConversionPolicy;
+    let (instrument, market, start) = forward_inputs(contract_rate)?;
+    let scenario = ScenarioSpec {
+        id: "fx-forward-hold".into(),
+        operations: vec![
+            OperationSpec::time_roll_forward(
+                end,
+                true,
+                TimeRollMode::ExactDate,
+                finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Preserve,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
+            ),
+            OperationSpec::MarketFxPct {
+                policy: FxConversionPolicy::CashflowDate,
+                base: Currency::EUR,
+                quote: Currency::USD,
+                pct,
+            },
+        ],
+        ..Default::default()
+    };
+    compute_horizon_return(
+        &instrument,
+        &market,
+        start,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )
+}
+
 #[test]
-fn compare_lists_factor_contributions_per_result() {
-    let same = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::USD,
-        10.0,
-        110.0,
-        30,
-        date!(2025 - 02 - 14),
-    );
-    let mismatched = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::EUR,
-        10.0,
-        110.0,
-        30,
-        date!(2025 - 02 - 14),
-    );
-    let table = HorizonResult::compare([&same, &mismatched]).expect("compare");
+fn currency_mismatch_rejects_normalization_and_forged_reports() -> Result<()> {
+    // SCENARIOS-015 requires one currency even when the resulting ratio
+    // would look plausible. Retain the USD 100 and EUR 10 mismatch at
+    // 30 and 365 days and reject each corrupted monetary assertion.
+    for (end, date) in [
+        ("2025-02-14", date!(2025 - 02 - 14)),
+        ("2026-01-15", date!(2026 - 01 - 15)),
+    ] {
+        let error = normalize_horizon_return(
+            Money::from((100_i64, Currency::USD)),
+            Money::from((10_i64, Currency::EUR)),
+            date!(2025 - 01 - 15),
+            date,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            finstack_quant_scenarios::Error::Core(
+                finstack_quant_core::Error::CurrencyMismatch { .. }
+            )
+        ));
+        let valid = forward_horizon(0.609375, 3.90625, end)?;
+        assert_eq!(
+            valid.get_initial_value(),
+            Money::from((100_i64, Currency::USD))
+        );
+        assert_eq!(
+            valid.get_terminal_value(),
+            Money::from((110_i64, Currency::USD))
+        );
+        assert_eq!(
+            valid.get_attribution().total_pnl,
+            Money::from((10_i64, Currency::USD))
+        );
+        for field in ["total_pnl", "carry", "residual", "cross_factor_pnl"] {
+            let mut wire = serde_json::to_value(valid.report()).unwrap();
+            *wire
+                .pointer_mut(&format!("/attribution/{field}/currency"))
+                .unwrap() = serde_json::json!("EUR");
+            assert!(
+                serde_json::from_value::<HorizonResult>(wire).is_err(),
+                "{field}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn compare_lists_factor_contributions_per_result() -> Result<()> {
+    let same = forward_horizon(0.609375, 3.90625, "2025-02-14")?;
+    let no_capital = forward_horizon(1.0, 3.90625, "2025-02-14")?;
+    let table = HorizonResult::compare([&same, &no_capital]).expect("compare");
     assert_eq!(table.get_row_count(), 2);
     assert_eq!(
         table.column("total_pnl").map(|column| &column.data),
         Some(&TableColumnData::Float64(vec![10.0, 10.0])),
+    );
+    assert_eq!(
+        table.column("total_return").map(|column| &column.data),
+        Some(&TableColumnData::NullableFloat64(vec![Some(0.1), None])),
+    );
+    assert_eq!(
+        table.column("fx_contribution").map(|column| &column.data),
+        Some(&TableColumnData::NullableFloat64(vec![Some(0.1), None])),
     );
     assert_eq!(
         table
@@ -387,72 +1283,91 @@ fn compare_lists_factor_contributions_per_result() {
     assert_eq!(at("carry_contribution"), at("horizon_days") + 1);
     assert_eq!(at("market_scalars_contribution") + 1, at("user_operations"));
     assert_eq!(same.to_table().expect("single").get_row_count(), 1);
+    let table = no_capital.to_table()?;
+    for field in [
+        "total_return",
+        "annualized_return",
+        "carry_contribution",
+        "cross_factor_contribution",
+        "residual_contribution",
+        "fx_translation_contribution",
+    ] {
+        assert_eq!(
+            table.column(field).map(|column| &column.data),
+            Some(&TableColumnData::NullableFloat64(vec![None])),
+            "{field}"
+        );
+    }
+    Ok(())
 }
 
-/// A negative initial value (payer swap, short protection, any liability
-/// mark) must not produce a sign-inverted return. Dividing a gain by a
-/// negative denominator previously reported a profitable horizon as a
-/// loss, and could drive `annualized_return` to a spurious `-100%`.
 #[test]
-fn negative_initial_value_returns_nan_rather_than_inverted_sign() {
-    // +$5 of P&L against a -$100 mark.
-    let gain_on_liability = synthetic_result(
-        Currency::USD,
-        -100.0,
-        Currency::USD,
-        5.0,
-        -95.0,
-        30,
-        date!(2025 - 02 - 14),
+fn negative_initial_value_has_no_sign_inverted_return() -> Result<()> {
+    let gain_on_liability = forward_horizon(1.390625, 1.953125, "2025-02-14")?;
+    assert_eq!(
+        gain_on_liability.get_initial_value(),
+        Money::from((-100_i64, Currency::USD))
     );
-
-    assert!(
-        gain_on_liability.total_return().is_nan(),
-        "return on a negative mark is undefined, must not report -5%"
+    assert_eq!(
+        gain_on_liability.get_terminal_value(),
+        Money::from((-95_i64, Currency::USD))
     );
-    assert!(
-        gain_on_liability.annualized_return().is_none(),
-        "non-finite total return must not annualize"
+    assert_eq!(
+        gain_on_liability.get_attribution().total_pnl,
+        Money::from((5_i64, Currency::USD))
+    );
+    assert_eq!(gain_on_liability.total_return(), None);
+    assert_eq!(gain_on_liability.annualized_return(), None);
+    assert_eq!(
+        gain_on_liability.factor_contribution(&AttributionFactor::Carry),
+        None
+    );
+    assert_eq!(
+        gain_on_liability.factor_contribution(&AttributionFactor::Fx),
+        None
     );
     assert!(
         gain_on_liability
-            .factor_contribution(&AttributionFactor::Carry)
-            .is_nan()
+            .to_string()
+            .starts_with("Horizon Total Return: unavailable")
     );
+    Ok(())
 }
 
 #[test]
-fn zero_initial_value_has_undefined_return_even_with_pnl() {
-    for pnl in [0.0, 5.0, -5.0] {
-        let result = synthetic_result(
-            Currency::USD,
-            0.0,
-            Currency::USD,
-            pnl,
-            pnl,
-            30,
-            date!(2025 - 02 - 14),
+fn zero_initial_value_has_undefined_return_even_with_pnl() -> Result<()> {
+    for (pct, pnl) in [(0., 0_i64), (1.953125, 5), (-1.953125, -5)] {
+        let result = forward_horizon(1.0, pct, "2025-02-14")?;
+        assert_eq!(result.get_initial_value(), Money::zero(Currency::USD));
+        assert_eq!(
+            result.get_terminal_value(),
+            Money::from((pnl, Currency::USD))
         );
-        assert!(result.total_return().is_nan());
-        assert!(
-            result
-                .factor_contribution(&AttributionFactor::Carry)
-                .is_nan()
+        assert_eq!(
+            result.get_attribution().total_pnl,
+            Money::from((pnl, Currency::USD))
         );
-        assert!(result.annualized_return().is_none());
+        assert_eq!(result.total_return(), None);
+        assert_eq!(result.factor_contribution(&AttributionFactor::Carry), None);
+        assert_eq!(result.annualized_return(), None);
     }
+    Ok(())
 }
 
 #[test]
-fn summary_reports_the_accessor_values_with_nan_as_none() {
-    let result = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::USD,
-        5.0,
-        105.0,
-        30,
-        date!(2025 - 02 - 14),
+fn summary_reports_the_accessor_values_and_undefined_returns() -> Result<()> {
+    let result = forward_horizon(0.609375, 1.953125, "2025-02-14")?;
+    assert_eq!(
+        result.get_initial_value(),
+        Money::from((100_i64, Currency::USD))
+    );
+    assert_eq!(
+        result.get_terminal_value(),
+        Money::from((105_i64, Currency::USD))
+    );
+    assert_eq!(
+        result.get_attribution().total_pnl,
+        Money::from((5_i64, Currency::USD))
     );
     let summary = result.summary();
     // 5% over 30 calendar days, annualized on a 365-day basis.
@@ -462,27 +1377,22 @@ fn summary_reports_the_accessor_values_with_nan_as_none() {
         summary.factor_contributions[&AttributionFactor::Carry],
         Some(0.)
     );
-    assert_eq!(summary.total_return, Some(result.total_return()));
+    assert_eq!(
+        summary.factor_contributions[&AttributionFactor::Fx],
+        Some(0.05)
+    );
+    assert_eq!(summary.total_return, result.total_return());
     assert_eq!(summary.annualized_return, result.annualized_return());
     assert_eq!(summary.currency, Currency::USD);
     assert_eq!(summary.factor_contributions.len(), 9);
     assert_eq!(
         summary.factor_contributions[&AttributionFactor::Carry],
-        Some(result.factor_contribution(&AttributionFactor::Carry))
+        result.factor_contribution(&AttributionFactor::Carry)
     );
-
-    let mismatch = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::EUR,
-        10.0,
-        110.0,
-        30,
-        date!(2025 - 02 - 14),
-    )
-    .summary();
-    assert_eq!(mismatch.total_return, None);
-    assert_eq!(mismatch.annualized_return, None);
+    let no_capital = forward_horizon(1., 3.90625, "2025-02-14")?;
+    let unavailable = no_capital.summary();
+    assert_eq!(unavailable.total_return, None);
+    assert_eq!(unavailable.annualized_return, None);
 
     let report = serde_json::to_value(result.report()).expect("serialize report");
     let plain = serde_json::to_value(&result).expect("serialize result");
@@ -491,6 +1401,7 @@ fn summary_reports_the_accessor_values_with_nan_as_none() {
     }
     assert_eq!(report["summary"]["total_return"], serde_json::json!(0.05));
     assert!(report["summary"]["factor_contributions"]["carry"].is_number());
+    Ok(())
 }
 
 /// An unknown calendar identifier must fail loudly at compute time rather
@@ -508,9 +1419,16 @@ fn unknown_calendar_id_is_rejected() -> Result<()> {
         operations: vec![OperationSpec::TimeRollForward {
             period: "1M".into(),
             apply_shocks: false,
-            roll_mode: TimeRollMode::BusinessDays,
+            roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -519,9 +1437,11 @@ fn unknown_calendar_id_is_rejected() -> Result<()> {
         &market,
         as_of,
         &scenario,
+        horizon_controls(
+            AttributionMethod::Parallel,
+            Some("not_a_real_calendar".into()),
+        ),
         None,
-        None,
-        Some("not_a_real_calendar"),
     )
     .expect_err("unknown calendar id should fail loudly");
     assert!(
@@ -548,28 +1468,45 @@ fn named_calendar_adjusts_horizon_past_a_holiday() -> Result<()> {
         operations: vec![OperationSpec::TimeRollForward {
             period: "1M".into(),
             apply_shocks: false,
-            roll_mode: TimeRollMode::BusinessDays,
+            roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    // Weekends-only fallback: 2025-06-19 is a Thursday, so no adjustment.
-    let base = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
-    assert_eq!(base.horizon_days, Some(31));
+    // Weekends-only adjustment: 2025-06-19 is a Thursday, so no adjustment.
+    let base = compute_horizon_return(
+        &instrument,
+        &market,
+        as_of,
+        &scenario,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
+    assert_eq!(base.get_horizon_days(), Some(31));
 
+    let mut scenario = scenario;
+    if let OperationSpec::TimeRollForward { roll_mode, .. } = &mut scenario.operations[0] {
+        *roll_mode = TimeRollMode::ModifiedFollowing;
+    }
     // NYSE: Juneteenth is a holiday, so ModifiedFollowing carries to Fri 06-20.
     let adjusted = compute_horizon_return(
         &instrument,
         &market,
         as_of,
         &scenario,
+        horizon_controls(AttributionMethod::Parallel, Some("nyse".into())),
         None,
-        None,
-        Some("nyse"),
     )?;
     assert_eq!(
-        adjusted.horizon_days,
+        adjusted.get_horizon_days(),
         Some(32),
         "NYSE calendar should push the horizon past Juneteenth"
     );
@@ -579,48 +1516,43 @@ fn named_calendar_adjusts_horizon_past_a_holiday() -> Result<()> {
 /// Exactly a total loss annualizes to `-100%`; losses beyond initial
 /// capital have no compounded annualized return.
 #[test]
-fn annualized_return_total_loss_returns_minus_one() {
-    let total_loss = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::USD,
-        -100.0,
-        0.0,
-        30,
-        date!(2025 - 02 - 14),
+fn annualized_return_total_loss_returns_minus_one() -> Result<()> {
+    let total_loss = forward_horizon(0.609375, -39.0625, "2025-02-14")?;
+    assert_eq!(
+        total_loss.get_initial_value(),
+        Money::from((100_i64, Currency::USD))
     );
-    assert_eq!(total_loss.total_return(), -1.0);
+    assert_eq!(total_loss.get_terminal_value(), Money::zero(Currency::USD));
+    assert_eq!(
+        total_loss.get_attribution().total_pnl,
+        Money::from((-100_i64, Currency::USD))
+    );
+    assert_eq!(total_loss.total_return(), Some(-1.0));
     assert_eq!(total_loss.annualized_return(), Some(-1.0));
 
     // A loss beyond initial capital has a negative accumulation factor
     // and cannot be annualized as a compounded capital return.
-    let blown_up = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::USD,
-        -120.0,
-        -20.0,
-        30,
-        date!(2025 - 02 - 14),
+    let blown_up = forward_horizon(0.609375, -46.875, "2025-02-14")?;
+    assert_eq!(
+        blown_up.get_terminal_value(),
+        Money::from((-20_i64, Currency::USD))
     );
+    assert_eq!(
+        blown_up.get_attribution().total_pnl,
+        Money::from((-120_i64, Currency::USD))
+    );
+    assert_eq!(blown_up.total_return(), Some(-1.2));
     assert!(blown_up.annualized_return().is_none());
+    Ok(())
 }
 
 #[test]
-fn json_view_contains_canonical_returns_and_null_undefined_values() -> serde_json::Result<()> {
-    let result = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::USD,
-        10.0,
-        110.0,
-        365,
-        date!(2026 - 01 - 15),
-    );
-    let json = serde_json::to_value(result.report())?;
+fn json_view_contains_canonical_returns_and_null_undefined_values() -> Result<()> {
+    let result = forward_horizon(0.609375, 3.90625, "2026-01-15")?;
+    let json = serde_json::to_value(result.report()).unwrap();
     assert_eq!(
         json["initial_value"],
-        serde_json::to_value(result.initial_value)?
+        serde_json::to_value(result.get_initial_value()).unwrap()
     );
     assert_eq!(json["summary"]["total_return"], 0.1);
     assert!(
@@ -637,51 +1569,38 @@ fn json_view_contains_canonical_returns_and_null_undefined_values() -> serde_jso
     assert_eq!(factors.len(), 9);
     assert_eq!(factors["carry"], 0.0);
     assert_eq!(factors["model_parameters"], 0.0);
+    assert_eq!(factors["fx"], 0.1);
 
-    for result in [
-        synthetic_result(
-            Currency::USD,
-            0.0,
-            Currency::USD,
-            10.0,
-            10.0,
-            365,
-            date!(2026 - 01 - 15),
-        ),
-        synthetic_result(
-            Currency::USD,
-            -100.0,
-            Currency::USD,
-            10.0,
-            -90.0,
-            365,
-            date!(2026 - 01 - 15),
-        ),
-        synthetic_result(
-            Currency::USD,
-            100.0,
-            Currency::EUR,
-            10.0,
-            110.0,
-            365,
-            date!(2026 - 01 - 15),
-        ),
-    ] {
-        let json = serde_json::to_value(result.report())?;
+    for (strike, opening, closing) in [(1., 0_i64, 10_i64), (1.390625, -100, -90)] {
+        let result = forward_horizon(strike, 3.90625, "2026-01-15")?;
+        assert_eq!(
+            result.get_initial_value(),
+            Money::from((opening, Currency::USD))
+        );
+        assert_eq!(
+            result.get_terminal_value(),
+            Money::from((closing, Currency::USD))
+        );
+        assert_eq!(
+            result.get_attribution().total_pnl,
+            Money::from((10_i64, Currency::USD))
+        );
+        let json = serde_json::to_value(result.report()).unwrap();
         assert!(json["summary"]["total_return"].is_null());
         assert!(json["summary"]["annualized_return"].is_null());
         assert!(json["summary"]["factor_contributions"]["carry"].is_null());
+        assert!(json["summary"]["factor_contributions"]["fx"].is_null());
     }
-    let leveraged_loss = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::USD,
-        -220.0,
-        -120.0,
-        365,
-        date!(2026 - 01 - 15),
+    let leveraged_loss = forward_horizon(0.609375, -85.9375, "2026-01-15")?;
+    assert_eq!(
+        leveraged_loss.get_terminal_value(),
+        Money::from((-120_i64, Currency::USD))
     );
-    let json = serde_json::to_value(leveraged_loss.report())?;
+    assert_eq!(
+        leveraged_loss.get_attribution().total_pnl,
+        Money::from((-220_i64, Currency::USD))
+    );
+    let json = serde_json::to_value(leveraged_loss.report()).unwrap();
     assert_eq!(json["summary"]["total_return"], -2.2);
     assert!(json["summary"]["annualized_return"].is_null());
     Ok(())
@@ -801,6 +1720,12 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
                 period: "4D".into(),
                 apply_shocks: false,
                 roll_mode: TimeRollMode::CalendarDays,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             }],
             ..Default::default()
         };
@@ -839,42 +1764,41 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
                 &market,
                 origin,
                 &scenario,
-                Some(method.clone()),
-                None,
+                horizon_controls(method.clone(), None),
                 None,
             )?;
-            assert_eq!(result.horizon_days, Some(4), "{method}");
-            assert_eq!(result.initial_value.currency(), Currency::USD);
-            assert_eq!(result.terminal_value.currency(), Currency::USD);
+            assert_eq!(result.get_horizon_days(), Some(4), "{method}");
+            assert_eq!(result.get_initial_value().currency(), Currency::USD);
+            assert_eq!(result.get_terminal_value().currency(), Currency::USD);
             assert!(
-                (result.initial_value.amount() - opening).abs() < 1e-6,
+                (result.get_initial_value().amount() - opening).abs() < 1e-6,
                 "{method} {issue_date}: opening {:?}",
-                result.initial_value
+                result.get_initial_value()
             );
             assert!(
-                (result.terminal_value.amount() - closing).abs() < 1e-6,
+                (result.get_terminal_value().amount() - closing).abs() < 1e-6,
                 "{method} {issue_date}: closing {:?}",
-                result.terminal_value
+                result.get_terminal_value()
             );
             assert!(
-                (result.total_return() - ret).abs() < 1e-12,
+                (result.total_return().unwrap() - ret).abs() < 1e-12,
                 "{method} {issue_date}: {}",
-                result.total_return()
+                result.total_return().unwrap()
             );
             assert!(
                 result
-                    .attribution
+                    .get_attribution()
                     .meta
                     .notes
                     .iter()
                     .all(|note| !note.contains("theta factor failed")),
                 "{method}: {:?}",
-                result.attribution.meta.notes
+                result.get_attribution().meta.notes
             );
             assert!(
-                result.scenario_report.warnings.is_empty(),
+                result.get_scenario_report().warnings.is_empty(),
                 "{method}: {:?}",
-                result.scenario_report.warnings
+                result.get_scenario_report().warnings
             );
         }
         assert_eq!(
@@ -913,6 +1837,9 @@ impl Instrument for CountingEndpoints {
     fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
         self.bond.key()
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.bond.default_model()
+    }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -940,6 +1867,27 @@ impl Instrument for CountingEndpoints {
         self.all_prices.fetch_add(1, Ordering::Relaxed);
         self.bond.base_value(market, as_of)
     }
+    fn price_with_metrics(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[finstack_quant_valuations::metrics::MetricId],
+        options: finstack_quant_valuations::instruments::PricingOptions,
+    ) -> std::result::Result<
+        finstack_quant_valuations::results::ValuationResult,
+        finstack_quant_valuations::pricer::PricingError,
+    > {
+        use std::sync::atomic::Ordering;
+        // Count only PV requests. Advisory metric batches have separate work counters.
+        if metrics.is_empty() {
+            if as_of == self.origin {
+                self.initial_prices.fetch_add(1, Ordering::Relaxed);
+            }
+            self.all_prices.fetch_add(1, Ordering::Relaxed);
+        }
+        self.bond
+            .price_with_metrics(market, as_of, metrics, options)
+    }
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
@@ -966,6 +1914,12 @@ fn horizon_prices_each_endpoint_once() -> Result<()> {
             period: "1M".into(),
             apply_shocks: false,
             roll_mode: TimeRollMode::CalendarDays,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         ..Default::default()
     };
@@ -974,15 +1928,14 @@ fn horizon_prices_each_endpoint_once() -> Result<()> {
         &test_market(origin)?,
         origin,
         &scenario,
-        None,
-        None,
+        horizon_controls(AttributionMethod::Parallel, None),
         None,
     )?;
     // The observer counts calls and delegates pricing and cashflows to
     // the standard bond. Condition the USD 5 and 105 cashflows on the
     // 31-day Hagan-West discount, with rounding error only.
-    assert!((result.initial_value.amount() - 104.65).abs() < 1e-10);
-    assert!((result.terminal_value.amount() - 104.80566039703997).abs() < 1e-10);
+    assert!((result.get_initial_value().amount() - 104.65).abs() < 1e-10);
+    assert!((result.get_terminal_value().amount() - 104.80566039703997).abs() < 1e-10);
     // One opening endpoint, then the closing endpoint, carry, and rates
     // restore at T1. Horizon analysis should reuse both endpoint prices.
     assert_eq!(initial_prices.load(Ordering::Relaxed), 1);
@@ -993,46 +1946,34 @@ fn horizon_prices_each_endpoint_once() -> Result<()> {
 #[test]
 fn annualized_return_preserves_tiny_moves_and_near_wipeout_in_decimal() {
     // Tiny positive PnL preserves precision rather than collapsing 1 + tr to 1.0.
-    let mut tiny = synthetic_result(
-        Currency::USD,
-        100.0,
-        Currency::USD,
-        0.0,
-        100.0,
-        365,
+    let start = date!(2025 - 01 - 15);
+    let tiny = normalize_horizon_return(
+        Money::from((100_i64, Currency::USD)),
+        Money::from_decimal_str("0.0000000000000001", Currency::USD).expect("decimal pnl"),
+        start,
         date!(2026 - 01 - 15),
-    );
-    tiny.attribution.total_pnl =
-        Money::from_decimal_str("0.0000000000000001", Currency::USD).expect("decimal pnl");
-    let tiny_ann = tiny.annualized_return().expect("finite tiny return");
+    )
+    .unwrap();
+    let tiny_ann = tiny.annualized_return.expect("finite tiny return");
     assert!(
         (tiny_ann - 1e-18).abs() <= 1e-30,
         "expected ~1e-18 annualized return, got {tiny_ann}"
     );
 
-    // Near-wipeout distinguishable in exact Decimal must not falsely report -100%
-    // over 1 year (where binary64 rounds 1e-18 - 1 to -1.0 -> None), and over
-    // 20 years produces the finite positive-ending annualized return ~10^-0.9 - 1.
-    let mut near_wipe = synthetic_result(
-        Currency::USD,
-        1.0,
-        Currency::USD,
-        0.0,
-        1.0,
-        365,
-        date!(2026 - 01 - 15),
-    );
-    near_wipe.initial_value =
-        Money::from_decimal_str("10000000000000000", Currency::USD).expect("decimal iv");
-    near_wipe.attribution.total_pnl =
-        Money::from_decimal_str("-9999999999999999.99", Currency::USD).expect("decimal pnl");
-    assert_eq!(near_wipe.annualized_return(), None);
+    // USD 0.01 remains. Its one-year decimal return rounds to a false
+    // -100% in binary64. SCENARIOS-015 §6 requires a calculation failure.
+    let initial = Money::from_decimal_str("10000000000000000", Currency::USD).expect("decimal iv");
+    let pnl = Money::from_decimal_str("-9999999999999999.99", Currency::USD).expect("decimal pnl");
+    let error = normalize_horizon_return(initial, pnl, start, date!(2026 - 01 - 15)).unwrap_err();
+    assert_eq!(error.kind(), finstack_quant_core::ErrorKind::Computation);
+    assert!(error.to_string().contains("collapsed positive growth"));
 
-    near_wipe.horizon_days = Some(7300);
     // Independently computed offline: (1e-18)^(365/7300) - 1 = (1e-18)^0.05 - 1.
+    // 2045-01-10 is 7,300 civil days after 2025-01-15.
     let expected = -0.8741074588205833_f64;
-    let near_ann = near_wipe
-        .annualized_return()
+    let near_ann = normalize_horizon_return(initial, pnl, start, date!(2045 - 01 - 10))
+        .unwrap()
+        .annualized_return
         .expect("20-year annualized near-wipeout is representable");
     assert!(
         (near_ann - expected).abs() <= 1e-12,
@@ -1044,25 +1985,30 @@ fn annualized_return_preserves_tiny_moves_and_near_wipeout_in_decimal() {
 /// cross-factor term, so its lines add up to the total P&L.
 #[test]
 fn display_reconciles_cross_factor_to_total() {
-    // Hand-built buckets: carry 2,000, rates -30,000, credit -15,014 and
-    // cross-factor -1,194 sum to the total of -44,208; residual 0.
-    let mut result = synthetic_result(
-        Currency::USD,
-        1_000_000.0,
-        Currency::USD,
-        -44_208.0,
-        955_792.0,
-        90,
-        date!(2025 - 04 - 15),
-    );
+    // These literal inputs exercise the public explanation formatter only.
+    // Reconcile them through production residual calculation. The full
+    // HorizonResult display is checked on a repriced option with interactions.
     let usd = |amount: i64| Money::from((amount, Currency::USD));
-    result.attribution.carry = usd(2_000);
-    result.attribution.rates_curves_pnl = usd(-30_000);
-    result.attribution.credit_curves_pnl = usd(-15_014);
-    result.attribution.cross_factor_pnl = usd(-1_194);
-    result.attribution.residual = usd(0);
-
-    let text = result.to_string();
+    let mut pnl = PnlAttribution::new(
+        usd(-44_208),
+        "TEST",
+        date!(2025 - 01 - 15),
+        date!(2025 - 04 - 15),
+        AttributionMethod::Parallel,
+    );
+    pnl.pv_t0 = Some(usd(1_000_000));
+    pnl.pv_t1 = Some(usd(955_792));
+    pnl.carry = usd(2_000);
+    pnl.rates_curves_pnl = usd(-30_000);
+    pnl.credit_curves_pnl = usd(-15_014);
+    pnl.cross_factor_pnl = usd(-1_194);
+    pnl.cross_factor_detail = Some(finstack_quant_attribution::CrossFactorDetail {
+        total: usd(-1_194),
+        by_pair: [("Rates×Credit".into(), usd(-1_194))].into(),
+    });
+    pnl.compute_residual().unwrap();
+    assert_eq!(pnl.residual, Money::zero(Currency::USD));
+    let text = pnl.explain(false);
 
     for line in [
         "Total P&L: USD -44208.00",
@@ -1089,9 +2035,16 @@ fn breakeven_rate_move_zeroes_the_horizon_pnl() -> Result<()> {
         operations: vec![OperationSpec::TimeRollForward {
             period: "1M".into(),
             apply_shocks: true,
-            roll_mode: TimeRollMode::BusinessDays,
+            roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let shift = |bp: f64| OperationSpec::CurveParallelBp {
@@ -1103,19 +2056,48 @@ fn breakeven_rate_move_zeroes_the_horizon_pnl() -> Result<()> {
 
     // One month of carry against a rate rise: the same hold with +50 bp loses
     // (combined_time_roll_and_shock), so the breakeven lies between 0 and 50 bp.
-    let breakeven =
-        horizon_breakeven(&instrument, &market, as_of, &hold, &shift(50.0), None, None)?;
+    let breakeven = horizon_breakeven(
+        &instrument,
+        &market,
+        as_of,
+        &hold,
+        &shift(50.0),
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
     assert!(
-        breakeven.shift_bp > 0.0 && breakeven.shift_bp < 50.0,
+        breakeven.get_shift_bp() > 0.0 && breakeven.get_shift_bp() < 50.0,
         "{}",
-        breakeven.shift_bp
+        breakeven.get_shift_bp()
     );
     assert!(
-        breakeven.result.attribution.total_pnl.amount().abs() < 1e-6,
+        breakeven
+            .get_result()
+            .get_attribution()
+            .total_pnl
+            .amount()
+            .abs()
+            < 1e-6,
         "{}",
-        breakeven.result.attribution.total_pnl
+        breakeven.get_result().get_attribution().total_pnl
     );
-    assert_eq!(breakeven.result.horizon_days, Some(33));
+    assert_eq!(breakeven.get_result().get_horizon_days(), Some(33));
+    // First Hagan-West interval at u = 33/365 gives D33 = 0.9984187895809258876.
+    // Offline 80-digit Newton solve of
+    // 4.90 exp(-b * 332/3_650_000) + 99.75 exp(-b * 697/3_650_000) = 104.65 D33.
+    // The accepted solver tolerance is in bp, separate from the USD bound above.
+    assert!((breakeven.get_shift_bp() - 8.495311311323775).abs() <= 1e-6);
+    let mut wire = serde_json::to_value(&breakeven).expect("breakeven report");
+    let restored: finstack_quant_scenarios::HorizonBreakeven =
+        serde_json::from_value(wire.clone()).expect("valid solved curve action");
+    assert!((restored.get_shift_bp() - 8.495311311323775).abs() <= 1e-6);
+    wire["shift_bp"] = serde_json::json!(999.0);
+    let err = serde_json::from_value::<finstack_quant_scenarios::HorizonBreakeven>(wire)
+        .expect_err("999 bp is not the delivered move");
+    assert!(
+        err.to_string()
+            .contains("final direct parallel curve action")
+    );
 
     // A falling rate only adds to the carry: no breakeven below zero.
     assert!(
@@ -1125,7 +2107,7 @@ fn breakeven_rate_move_zeroes_the_horizon_pnl() -> Result<()> {
             as_of,
             &hold,
             &shift(-50.0),
-            None,
+            horizon_controls(AttributionMethod::Parallel, None),
             None
         )
         .is_err()
@@ -1134,12 +2116,155 @@ fn breakeven_rate_move_zeroes_the_horizon_pnl() -> Result<()> {
     let roll = OperationSpec::TimeRollForward {
         period: "1M".into(),
         apply_shocks: true,
-        roll_mode: TimeRollMode::BusinessDays,
+        roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+        policy: finstack_quant_scenarios::TimeRollPolicy {
+            fixings: finstack_quant_scenarios::RollFixings::Project,
+            volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+            carry: false,
+            hazard_rolls: vec![],
+        },
     };
-    assert!(horizon_breakeven(&instrument, &market, as_of, &hold, &roll, None, None).is_err());
     assert!(
-        horizon_breakeven(&instrument, &market, as_of, &hold, &shift(0.0), None, None).is_err()
+        horizon_breakeven(
+            &instrument,
+            &market,
+            as_of,
+            &hold,
+            &roll,
+            horizon_controls(AttributionMethod::Parallel, None),
+            None
+        )
+        .is_err()
     );
+    assert!(
+        horizon_breakeven(
+            &instrument,
+            &market,
+            as_of,
+            &hold,
+            &shift(0.0),
+            horizon_controls(AttributionMethod::Parallel, None),
+            None
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn breakeven_reserves_template_identity_and_keeps_the_selected_blocks() -> Result<()> {
+    use finstack_quant_scenarios::{HorizonBreakeven, build_template_component, compose_scenarios};
+    let as_of = date!(2025 - 01 - 15);
+    let instrument = test_bond(as_of)?;
+    let mut market = test_market(as_of)?;
+    market.insert_equity_quote("SPX", 100.0, Currency::USD)?;
+    market.insert_equity_quote("RTY", 80.0, Currency::USD)?;
+    let equity = build_template_component("gfc_2008", "gfc_2008_equity")?;
+    let shift = OperationSpec::CurveParallelBp {
+        curve_kind: CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        discount_curve_id: None,
+        bp: 100.0,
+    };
+    let solve = |spec: &ScenarioSpec| {
+        horizon_breakeven(
+            &instrument,
+            &market,
+            as_of,
+            spec,
+            &shift,
+            horizon_controls(AttributionMethod::Parallel, None),
+            None,
+        )
+    };
+    let err = solve(&equity).expect_err("an appended move changes a registered scenario");
+    assert!(
+        err.to_string()
+            .contains("compose_scenarios with a distinct scenario ID")
+    );
+    let trial = compose_scenarios("bond-gfc-rate-root", vec![equity])?;
+    let solved = solve(&trial)?;
+    let restored: HorizonBreakeven =
+        serde_json::from_value(serde_json::to_value(&solved).expect("serialize zero endpoint"))
+            .expect("valid zero endpoint");
+    // Same-day fixed cashflows have no SPX or RTY exposure. Without a rate
+    // change the opening and closing USD amounts coincide exactly.
+    for breakeven in [solved, restored] {
+        assert_eq!(breakeven.get_shift_bp(), 0.0);
+        let result = breakeven.get_result();
+        assert_eq!(
+            result.get_attribution().total_pnl,
+            Money::zero(Currency::USD)
+        );
+        let report = result.get_scenario_report();
+        assert_eq!(report.scenario_id, "bond-gfc-rate-root");
+        assert_eq!(report.template_lineage[0].components, ["gfc_2008_equity"]);
+        assert_eq!(report.user_operations, 3);
+        assert!(matches!(
+            &report.actions[2].curve.as_ref().expect("zero shift").request,
+            OperationSpec::CurveParallelBp { bp: 0.0, curve_kind: CurveKind::Discount, curve_id, .. }
+                if curve_id.as_str() == "USD-OIS"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn breakeven_restore_requires_an_appended_direct_parallel_shift() -> Result<()> {
+    use finstack_quant_scenarios::HorizonBreakeven;
+    let as_of = date!(2025 - 01 - 15);
+    let instrument = test_bond(as_of)?;
+    let mut market = test_market(as_of)?;
+    market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Rates/USD")
+            .targets([MarketDataTarget::DiscountCurve("USD-OIS".into())])
+            .build()?,
+    );
+    let shift = OperationSpec::CurveParallelBp {
+        curve_kind: CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        bp: 10.0,
+        discount_curve_id: None,
+    };
+    // Each underlying horizon is valid. None can be the solver's final trial.
+    for (operations, shift_bp) in [
+        (vec![], 999.0),
+        (vec![shift.clone(), shift], 10.0),
+        (
+            vec![OperationSpec::HierarchyCurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                target: HierarchyTarget {
+                    path: vec!["Rates".into()],
+                    tag_filter: None,
+                },
+                bp: 10.0,
+                discount_curve_id: None,
+            }],
+            10.0,
+        ),
+    ] {
+        let result = compute_horizon_return(
+            &instrument,
+            &market,
+            as_of,
+            &ScenarioSpec {
+                id: "direct-horizon".into(),
+                operations,
+                ..Default::default()
+            },
+            horizon_controls(AttributionMethod::Parallel, None),
+            None,
+        )?;
+        let forged = serde_json::json!({ "shift_bp": shift_bp, "result": result });
+        let err = serde_json::from_value::<HorizonBreakeven>(forged)
+            .expect_err("a horizon without an eligible final move is not a breakeven");
+        assert!(
+            err.to_string()
+                .contains("final direct parallel curve action"),
+            "{err}"
+        );
+    }
     Ok(())
 }
 
@@ -1160,7 +2285,13 @@ fn horizon_breakeven_refuses_a_scenario_that_fixes_or_skips_the_move() -> Result
     let roll = |apply_shocks: bool| OperationSpec::TimeRollForward {
         period: "1M".into(),
         apply_shocks,
-        roll_mode: TimeRollMode::BusinessDays,
+        roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+        policy: finstack_quant_scenarios::TimeRollPolicy {
+            fixings: finstack_quant_scenarios::RollFixings::Project,
+            volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+            carry: false,
+            hazard_rolls: vec![],
+        },
     };
     let shift = |bp: f64| OperationSpec::CurveParallelBp {
         curve_kind: CurveKind::Discount,
@@ -1180,7 +2311,7 @@ fn horizon_breakeven_refuses_a_scenario_that_fixes_or_skips_the_move() -> Result
             as_of,
             &scenario,
             &shift(50.0),
-            None,
+            horizon_controls(AttributionMethod::Parallel, None),
             None,
         )
         .expect_err("the scenario cannot be solved for this shift")
@@ -1222,7 +2353,13 @@ fn horizon_breakeven_to_table_prepends_shift_bp() -> Result<()> {
         operations: vec![OperationSpec::TimeRollForward {
             period: "3M".into(),
             apply_shocks: true,
-            roll_mode: TimeRollMode::BusinessDays,
+            roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         ..Default::default()
     };
@@ -1232,14 +2369,22 @@ fn horizon_breakeven_to_table_prepends_shift_bp() -> Result<()> {
         discount_curve_id: None,
         bp: 200.0,
     };
-    let breakeven = horizon_breakeven(&instrument, &market, as_of, &scenario, &shift, None, None)?;
+    let breakeven = horizon_breakeven(
+        &instrument,
+        &market,
+        as_of,
+        &scenario,
+        &shift,
+        horizon_controls(AttributionMethod::Parallel, None),
+        None,
+    )?;
     let table = breakeven.to_table()?;
-    let result_table = breakeven.result.to_table()?;
+    let result_table = breakeven.get_result().to_table()?;
     assert_eq!(table.get_row_count(), 1);
     assert_eq!(table.get_columns()[0].name, "shift_bp");
     assert!(matches!(
         &table.get_columns()[0].data,
-        TableColumnData::Float64(values) if values.len() == 1 && (values[0] - breakeven.shift_bp).abs() == 0.0
+        TableColumnData::Float64(values) if values.len() == 1 && (values[0] - breakeven.get_shift_bp()).abs() == 0.0
     ));
     let tail_names: Vec<&str> = table.get_columns()[1..]
         .iter()
@@ -1252,4 +2397,27 @@ fn horizon_breakeven_to_table_prepends_shift_bp() -> Result<()> {
         .collect();
     assert_eq!(tail_names, result_names);
     Ok(())
+}
+
+// Existing method-specific native and percentage budgets in the attribution
+// owner, expressed as fractions at the horizon boundary.
+fn horizon_controls(
+    method: AttributionMethod,
+    calendar_id: Option<String>,
+) -> finstack_quant_scenarios::HorizonControls {
+    let (residual_abs, residual_fraction) = match method {
+        AttributionMethod::Parallel => (1.0, 0.001),
+        AttributionMethod::Waterfall(_) => (0.01, 0.00001),
+        AttributionMethod::MetricsBased => (10.0, 0.01),
+        AttributionMethod::Taylor(_) => (10.0, 0.05),
+    };
+    finstack_quant_scenarios::HorizonControls {
+        method,
+        model: None,
+        execution_policy: finstack_quant_attribution::ExecutionPolicy::Parallel,
+        full_cross_attribution: false,
+        residual_abs,
+        residual_fraction,
+        calendar_id,
+    }
 }

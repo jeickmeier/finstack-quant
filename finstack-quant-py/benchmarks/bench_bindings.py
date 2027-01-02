@@ -1742,4 +1742,4 @@ class TestScenariosBenchmarks:
                 priority=1,
             ),
         ]
-        benchmark(compose_scenarios, specs)
+        benchmark(compose_scenarios, "combined", specs)

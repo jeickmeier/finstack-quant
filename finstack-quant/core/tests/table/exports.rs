@@ -266,6 +266,7 @@ fn fx_rate_result_and_converted_money_tables_are_single_rows() {
 fn fx_matrix_quote_tables_export_each_quote_store() {
     let on = d(2025, Month::March, 31);
     let matrix = FxMatrix::from_state(&FxMatrixState {
+        generated: Vec::new(),
         config: FxConfig::new(Some(Currency::USD)),
         quotes: vec![(Currency::EUR, Currency::USD, 1.1)],
         provider_quotes: vec![(Currency::GBP, Currency::USD, 1.27)],

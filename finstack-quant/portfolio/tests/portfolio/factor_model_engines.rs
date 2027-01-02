@@ -364,7 +364,8 @@ pub(super) fn equity_vol_market(as_of: Date) -> Result<MarketContext> {
         .insert_surface(surface.build()?)
         .insert_price(
             "EQUITY-SPOT",
-            MarketScalar::unitless(VOL_SPOT).expect("valid scalar"),
+            // aggregation_metrics::spx_call binds this spot to its USD contract.
+            MarketScalar::equity_quote(VOL_SPOT, Currency::USD).expect("valid scalar"),
         )
         .insert_price(
             "EQUITY-DIVYIELD",

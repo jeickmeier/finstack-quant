@@ -103,12 +103,13 @@ pub fn attribute_scenario_pnl(
 /// The Rust engine values the unstressed base leg once for the whole request,
 /// then applies and revalues each scenario independently. Returns one
 /// `ScenarioPnlBatchItem` (`scenario_id`, a structured `pnl` with
-/// base-currency `total` plus `by_position`, and `report`) per input scenario,
-/// in input order. Positions added or removed by a scenario are zero-filled
-/// against the missing side, so each drill-down sums to its total. An empty
-/// array returns `[]` without a valuation.
+/// base-currency `total` plus `by_position`, `report` and `reconciliation`)
+/// per input scenario, in input order. Reconciliation includes opening and
+/// stressed dates, scaled holding marks, the stressed value, the holding
+/// P&L subtotal and headline less subtotal. Money amounts are decimal
+/// strings. An empty array returns `[]` without a valuation.
 /// @param portfolio - Built portfolio valued for the shared base and every scenario.
-/// @param scenarios - Array of one or more `ScenarioSpec` objects, or its JSON. A single scenario goes in an array of one.
+/// @param scenarios - Array of `ScenarioSpec` objects or its JSON. Nonempty arrays are validated item by item after base valuation.
 /// @param market - `core.MarketContext` handle holding the unshocked market snapshot.
 /// @returns The ordered `ScenarioPnlBatchItem` array.
 ///
@@ -125,12 +126,15 @@ pub fn scenario_pnl(
     #[wasm_bindgen(unchecked_param_type = "ScenarioSpec[] | string")] scenarios: JsValue,
     market: &JsMarketContext,
 ) -> Result<JsValue, JsValue> {
-    // Intentionally delegates `ScenarioSpec::validate()` to Rust `scenario_pnl`
-    // to preserve Rust's base-valuation-first error precedence (`portfolio_parity.test.mjs`).
-    let scenarios: Vec<finstack_quant_scenarios::ScenarioSpec> =
-        from_js_json(&scenarios, "scenarios")?;
+    if !scenarios.is_string() && !js_sys::Array::is_array(&scenarios) {
+        return Err(crate::utils::input::invalid_type(
+            "scenarios",
+            "expected an array or JSON text",
+        ));
+    }
+    let scenarios = json_text(&scenarios, "scenarios")?;
     let config = finstack_quant_core::config::FinstackConfig::default();
-    let items = finstack_quant_portfolio::scenarios::scenario_pnl(
+    let items = finstack_quant_portfolio::scenarios::scenario_pnl_from_json(
         &portfolio.inner,
         &scenarios,
         market.inner(),
@@ -146,10 +150,10 @@ pub fn scenario_pnl(
 /// batch order, each the position's base-currency P&L (losses negative): the
 /// `PositionRiskSource` a `PositionRiskRequest` takes for historical VaR, ES
 /// and component VaR.
-/// @param batch - Ordered `ScenarioPnlBatchItem` array returned by `scenarioPnl`, one per historical scenario, or its JSON.
-/// @param positionIds - Positions to include, in the order the risk request names them; each must appear in every scenario's `by_position`.
+/// @param batch - Ordered `ScenarioPnlBatchItem` array returned by `scenarioPnl`, or its JSON. Each historical scenario must share the same opening holdings and values and valuation horizon.
+/// @param positionIds - Distinct positions to include, in risk-request order. Each must appear in every scenario's `by_position`.
 /// @returns The `historical` `PositionRiskSource` as a plain object.
-/// @throws FinstackError (kind `validation`) when the batch is empty, a position has no P&L in some scenario, or a P&L is not finite.
+/// @throws FinstackError (kind `validation`) for an empty or inconsistent batch, invalid reconciliation, repeated position IDs or missing or nonfinite P&L.
 ///
 /// # Arguments
 ///
@@ -178,9 +182,9 @@ pub fn historical_risk_source(
 }
 
 /// Scenario P&L as a decimal share of the unstressed portfolio value.
-/// @param pnl - `ScenarioPnl` object (the `pnl` of a `scenarioPnl` item), or its JSON.
+/// @param pnl - `ScenarioPnl` object or JSON with base-currency values. An empty position map can carry a headline-only result. Full holding evidence is on the batch item.
 /// @returns `total / base_value`; `-0.0172` is a loss of 1.72% of the book's value.
-/// @throws FinstackError (kind `validation`) for a malformed object or a zero base value.
+/// @throws FinstackError (kind `validation`) for a malformed object, inconsistent currencies or a zero base value.
 ///
 /// # Arguments
 ///

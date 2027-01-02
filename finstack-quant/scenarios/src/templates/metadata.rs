@@ -64,7 +64,41 @@ pub enum AssetClass {
     Commodity,
 }
 
-/// Metadata describing a historical stress test template.
+/// Evidence basis of the catalogue's fixed shocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TemplateClassification {
+    /// Descriptive stress inspired by an event, without empirical calibration.
+    StylizedEventInspired,
+}
+
+/// Provenance of a contiguous built-in template block in an authored scenario.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateLineage {
+    /// Version of the admitted template document.
+    pub schema: crate::ScenarioTemplateSchema,
+    /// Evidence basis of the selected shocks.
+    pub classification: TemplateClassification,
+    /// Exact identifier of the catalogue document.
+    pub template_id: String,
+    /// Canonical serialization version used for the document digest.
+    #[schemars(extend("const" = "c2"))]
+    pub canonical_version: String,
+    /// Canonical digest of the complete admitted document before selection or binding.
+    pub content_hash: String,
+    /// Exact selected component IDs in execution order.
+    pub components: Vec<String>,
+    /// Zero-based start in the scenario's authored operations.
+    #[serde(with = "finstack_quant_core::wire::count")]
+    #[schemars(with = "u32")]
+    pub operation_start: usize,
+    /// Effective identifier of each selected market role, including unchanged identifiers.
+    #[serde(deserialize_with = "crate::spec::operations::deserialize_unique_strings")]
+    pub bindings: indexmap::IndexMap<String, String>,
+}
+
+/// Discovery metadata for a stylized event-inspired stress template.
 ///
 /// A template registry stores this metadata alongside a clonable builder. The
 /// fields are intentionally discovery-oriented: they identify the historical
@@ -73,6 +107,8 @@ pub enum AssetClass {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateMetadata {
+    /// Evidence basis of these shock magnitudes and labels.
+    pub classification: TemplateClassification,
     /// Stable identifier for the template.
     pub id: String,
     /// Human-readable template name.
@@ -107,6 +143,7 @@ mod tests {
     #[test]
     fn test_metadata_construction() {
         let meta = TemplateMetadata {
+            classification: crate::TemplateClassification::StylizedEventInspired,
             id: "gfc_2008".into(),
             name: "Global Financial Crisis 2008".into(),
             description: "Lehman collapse scenario".into(),
@@ -125,6 +162,7 @@ mod tests {
     #[test]
     fn test_metadata_serde_roundtrip() {
         let meta = TemplateMetadata {
+            classification: crate::TemplateClassification::StylizedEventInspired,
             id: "test".into(),
             name: "Test".into(),
             description: "A test template".into(),
@@ -146,6 +184,7 @@ mod tests {
     #[test]
     fn test_metadata_serde_contract() {
         let meta = TemplateMetadata {
+            classification: crate::TemplateClassification::StylizedEventInspired,
             id: "test".into(),
             name: "Test".into(),
             description: "A test template".into(),
@@ -175,6 +214,7 @@ mod tests {
             "tags": ["systemic"],
             "severity": "mild",
             "components": [],
+            "classification": "stylized_event_inspired",
             "unexpected": true
         });
 

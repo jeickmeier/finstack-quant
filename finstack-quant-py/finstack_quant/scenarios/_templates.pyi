@@ -8,7 +8,7 @@ from finstack_quant.scenarios._operation_spec.kinds import CurveKind
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec
 from finstack_quant.scenarios._spec import ScenarioSpec, ScenarioValidationReport, TemplateMetadata
 
-def compose_scenarios(specs: list[ScenarioSpec]) -> ScenarioSpec:
+def compose_scenarios(result_id: str, specs: list[ScenarioSpec]) -> ScenarioSpec:
     """
     Merge multiple scenario specs using the scenario engine composer.
 
@@ -16,15 +16,13 @@ def compose_scenarios(specs: list[ScenarioSpec]) -> ScenarioSpec:
     input order) and their operations concatenated in that order. Every input
     must use the same ``resolution_mode``.
 
-    The composed spec takes its ``id`` and ``name`` from the inputs joined
-    with ``+`` / ``" + "`` (or ``"composed"`` / ``"Composed Scenario"`` for an
-    empty input list), its ``description`` from the present input
-    descriptions joined with ``" + "`` (``None`` when no input has one), and
-    the lowest input ``priority`` (``0`` for an empty list), all in
-    execution order.
+    Each input remains a block, including previously composed inputs.
+    The result takes the lowest priority or zero for an empty reference case.
 
     Parameters
     ----------
+    result_id : str
+        Exact nonblank identifier to store on the composed scenario.
     specs : list[ScenarioSpec]
         Typed scenario specifications to compose; execution order is determined
         by each spec's ``priority``, not by list position.
@@ -37,12 +35,12 @@ def compose_scenarios(specs: list[ScenarioSpec]) -> ScenarioSpec:
     Raises
     ------
     ValueError
-        If scenario composition fails.
+        If the identifier is blank, modes differ, validation fails, or a roll conflicts with another operation.
 
     Examples
     --------
     >>> from finstack_quant.scenarios import compose_scenarios
-    >>> compose_scenarios([]).operations
+    >>> compose_scenarios("base", []).operations
     []
     """
     ...
@@ -99,12 +97,12 @@ def list_builtin_template_metadata() -> list[TemplateMetadata]:
 
 def builtin_template_table() -> ArrowTable:
     """
-    Tabulate the built-in historical stress templates, one row each.
+    Tabulate the built-in event-inspired stress templates, one row each.
 
     Returns
     -------
     ArrowTable
-        Rows in registry order with columns ``id``, ``name``,
+        Rows in registry order with columns ``id``, ``classification``, ``name``,
         ``event_date`` (date of the historical event), ``severity``
         (``mild``, ``moderate`` or ``severe``), ``asset_classes`` and
         ``tags`` (comma-separated labels), ``components`` (comma-separated
@@ -136,7 +134,8 @@ def build_from_template(template_id: str) -> ScenarioSpec:
     Returns
     -------
     ScenarioSpec
-        Typed scenario specification built from the template.
+        Stylized stress with the complete ordered component list, document
+        identity and effective market bindings in its template lineage.
 
     Raises
     ------
@@ -196,7 +195,7 @@ def parallel_bp_many(
     Parameters
     ----------
     curve_kind : CurveKind | str
-        Typed family or canonical discount, forward, par_cds or inflation
+        Typed family or canonical discount, forward, hazard_intensity, par_cds or inflation
         family. Commodity curves take percentage shocks and are rejected.
     curve_ids : list[str]
         Identifiers in execution order; an empty list produces no operations.

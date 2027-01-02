@@ -248,11 +248,39 @@ pub struct AttributionMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution_policy: Option<ExecutionPolicy>,
 
+    /// Whether Parallel evaluated all active factor pairs, even when none
+    /// produced a material interaction. Absent for other methodologies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_cross_attribution: Option<bool>,
+
+    /// Registry model, requested date, declared dependencies and bump policy
+    /// for the opening valuation. Required on a single-instrument scenario.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_provenance: Option<Box<finstack_quant_valuations::results::ValuationProvenance>>,
+
+    /// Corresponding registry evidence for the closing instrument valuation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closing_provenance: Option<Box<finstack_quant_valuations::results::ValuationProvenance>>,
+
     /// Diagnostic notes and warnings.
     pub notes: Vec<String>,
 }
 
 impl AttributionMethod {
+    /// Validate the elected factor order or numerical bump controls before pricing.
+    ///
+    /// # Errors
+    ///
+    /// Rejects duplicate factors, an empty order, an order that does not begin
+    /// with carry, and Taylor controls outside the method's supported domain.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        match self {
+            Self::Waterfall(order) => crate::waterfall::validate_waterfall_order(order),
+            Self::Taylor(config) => config.validate(),
+            Self::Parallel | Self::MetricsBased => Ok(()),
+        }
+    }
+
     /// Return the canonical snake-case serde variant name for this method.
     #[must_use]
     pub const fn as_str(&self) -> &'static str {

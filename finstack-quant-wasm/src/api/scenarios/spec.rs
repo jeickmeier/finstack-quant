@@ -18,7 +18,7 @@ pub(super) fn parse_config(
 ) -> Result<Option<finstack_quant_core::config::FinstackConfig>, JsValue> {
     opt_json_text(config_json, "configJson")?
         .as_deref()
-        .map(serde_json::from_str)
+        .map(|json| finstack_quant_core::wire::parse_json(json, "configJson"))
         .transpose()
         .map_err(to_js_err)
 }
@@ -36,22 +36,37 @@ pub fn parse_scenario_spec(
     crate::utils::to_js_value(&scenario_spec(&json_str, "jsonStr")?)
 }
 
+/// Compute the scoped c2 identity of the validated scenario instructions.
+/// @param scenarioJson - Scenario object or exact JSON text, including executable operation order.
+/// @returns SHA-256 digest scoped to the scenario schema, independent of the opening market.
+/// @throws FinstackError for malformed, inadmissible or noncanonicalizable scenario inputs.
+#[wasm_bindgen(js_name = scenarioSpecSpecificationIdText)]
+pub fn scenario_spec_specification_id_text(
+    #[wasm_bindgen(
+        js_name = "scenarioJson",
+        unchecked_param_type = "ScenarioSpec | string"
+    )]
+    scenario_json: JsValue,
+) -> Result<String, JsValue> {
+    scenario_spec(&scenario_json, "scenarioJson")?
+        .specification_id()
+        .map_err(to_js_err)
+}
+
 /// Compose multiple scenario specifications into a single scenario.
 ///
-/// Specs are merged in priority order (lower number runs first; equal
-/// priorities keep input order). The composed spec takes its `id` and `name`
-/// from the inputs joined with `+` / `" + "` (or `"composed"` /
-/// `"Composed Scenario"` for an empty array), its `description` from the
-/// present input descriptions joined with `" + "` (`null` when no input has
-/// one), and the lowest input `priority` (`0` for an empty array), all in
-/// execution order.
+/// Each input is an intact block, ordered by ascending priority and then
+/// input position. An empty array produces a named reference scenario.
+/// @param resultId - Exact nonblank identifier for the composed specification.
 /// @param specs - Array of ScenarioSpec objects or JSON documents to validate and compose in priority order.
 /// @returns Structured composed scenario specification.
-/// @throws FinstackError for a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message identifies the offending item), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
+/// @throws FinstackError for a blank result identifier, a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message identifies the offending item), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
 #[wasm_bindgen(js_name = composeScenarios, unchecked_return_type = "ScenarioSpec")]
 pub fn compose_scenarios(
+    #[wasm_bindgen(js_name = "resultId", unchecked_param_type = "string")] result_id: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly (ScenarioSpec | string)[]")] specs: JsValue,
 ) -> Result<JsValue, JsValue> {
+    let result_id = js_string(&result_id, "resultId")?;
     let specs = specs
         .dyn_into::<js_sys::Array>()
         .map_err(|_| invalid_type("specs", "expected an array of scenario specifications"))?;
@@ -68,7 +83,8 @@ pub fn compose_scenarios(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let composed = finstack_quant_scenarios::compose_scenarios(specs).map_err(to_js_err)?;
+    let composed =
+        finstack_quant_scenarios::compose_scenarios(&result_id, specs).map_err(to_js_err)?;
     crate::utils::to_js_value(&composed)
 }
 
@@ -85,7 +101,7 @@ pub fn validate_scenario_spec_json(
     crate::utils::to_js_value(&report)
 }
 
-/// Get typed metadata for all built-in templates as plain JavaScript objects.
+/// List stylized event-inspired stress metadata in registry order. Magnitudes do not carry empirical probabilities.
 /// @returns Metadata objects in deterministic registry order.
 /// @throws FinstackError if the embedded template registry cannot be parsed and validated, or if its metadata cannot be serialized to JSON.
 #[wasm_bindgen(js_name = listBuiltinTemplateMetadata, unchecked_return_type = "TemplateMetadata[]")]
@@ -98,7 +114,7 @@ pub fn list_builtin_template_metadata() -> Result<JsValue, JsValue> {
 ///
 /// Returns a structured `ScenarioSpec` object.
 /// @param templateId - Identifier of a built-in scenario template in the embedded registry.
-/// @returns Validated scenario specification from the built-in template.
+/// @returns Validated scenario specification with its ordered component list, document identity and effective market bindings in template_lineage.
 /// @throws FinstackError with kind `"not_found"` for an unknown `templateId`, or for a failure to load the embedded registry, a template whose resolved scenario fails validation, or failure to serialize the scenario.
 #[wasm_bindgen(js_name = buildFromTemplate, unchecked_return_type = "ScenarioSpec")]
 pub fn build_from_template(

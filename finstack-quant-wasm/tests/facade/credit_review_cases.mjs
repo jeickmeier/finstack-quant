@@ -107,8 +107,13 @@ function checkRepricedReview(facade, data) {
   close('unpaid on B', Number(second.shortfall.amount), 125_000);
 
   const horizon = (scenario) =>
-    scenarios.computeHorizonReturn(repricing.instrument, repricing.market, decision, scenario)
-      .summary.total_return;
+    scenarios.computeHorizonReturn(repricing.instrument, repricing.market, decision, scenario, {
+      method: 'parallel',
+      execution_policy: 'parallel',
+      full_cross_attribution: false,
+      residual_abs: 1,
+      residual_fraction: 0.001,
+    }).summary.total_return;
   const allocation = structuredClone(data.credit_allocation);
   allocation.positions[1].return_before_loss = horizon(repricing.hold);
   allocation.positions[1].stress_loss = -horizon(repricing.stress);

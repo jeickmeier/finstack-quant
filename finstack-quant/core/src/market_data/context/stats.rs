@@ -88,7 +88,8 @@ impl MarketContext {
                 _ => false,
             }
         }
-        self.fixings_known_through == other.fixings_known_through
+        self.fixing_cutoff == other.fixing_cutoff
+            && self.fixings_known_through == other.fixings_known_through
             && self.published_fixings == other.published_fixings
             && self.cap_floor_hw1f_models == other.cap_floor_hw1f_models
             && self.student_t_fits == other.student_t_fits

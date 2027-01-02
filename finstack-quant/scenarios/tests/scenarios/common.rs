@@ -27,6 +27,7 @@ pub(crate) fn scenario(operations: Vec<OperationSpec>) -> ScenarioSpec {
         description: None,
         operations,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     }
 }
@@ -111,4 +112,39 @@ pub(crate) fn calibrate_hazard_quotes(
         .expect("calibrated hazard")
         .as_ref()
         .clone()
+}
+
+/// Bind an existing numeric detachment ladder to a 125-name pool, explicit
+/// Gaussian law and a single contractual maturity. No fitted quotes.
+pub(crate) fn bind_cdx(market: &mut MarketContext) {
+    use finstack_quant_core::market_data::term_structures::CreditIndexData;
+    use std::sync::Arc;
+    use time::macros::date;
+    let origin = date!(2025 - 01 - 01);
+    let hazard = Arc::new(
+        HazardCurve::builder("CDX-HAZARD")
+            .base_date(origin)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.01), (5.0, 0.02)])
+            .build()
+            .unwrap(),
+    );
+    let index = CreditIndexData::builder()
+        .homogeneous(125, 0.4)
+        .index_credit_curve(Arc::clone(&hazard))
+        .base_correlation_curve(market.get_base_correlation("CDX_IG").unwrap())
+        .numeric_tranche(
+            42,
+            1,
+            date!(2029 - 12 - 20),
+            origin,
+            finstack_quant_models::correlation::CopulaSpec::Gaussian
+                .fingerprint()
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
+    market.insert_mut(hazard).unwrap();
+    market.insert_credit_index_mut("CDX-42", index).unwrap();
 }

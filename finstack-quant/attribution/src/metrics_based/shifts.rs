@@ -17,6 +17,35 @@ use finstack_quant_core::{Error, FxHashMap, Result};
 use finstack_quant_valuations::metrics::{MetricId, parse_key_rate_label};
 use finstack_quant_valuations::recalibration::RecalibrationProvider;
 
+/// Threshold below which the total |DV01| weight is treated as zero when
+/// forming the DV01-weighted convexity shift (falls back to the unweighted
+/// mean instead of dividing by ~0).
+const KEYRATE_WEIGHT_EPS: f64 = 1e-12;
+
+/// Reproduce the metric producer's scalar convexity move across all
+/// curves in execution order. Rates weight by absolute DV01. Credit uses
+/// the arithmetic mean of its quoted movements.
+pub(crate) fn convexity_move_bp(
+    cells: impl Iterator<Item = (f64, f64)> + Clone,
+    weight_by_dv01: bool,
+) -> Result<Option<f64>> {
+    use finstack_quant_core::math::summation::neumaier_sum;
+    if weight_by_dv01 {
+        let weight = neumaier_sum(cells.clone().map(|(dv01, _)| dv01.abs()))?;
+        if weight > KEYRATE_WEIGHT_EPS {
+            let weighted = neumaier_sum(cells.map(|(dv01, movement)| dv01.abs() * movement))?;
+            return Ok(Some(weighted / weight));
+        }
+    }
+    let count = cells.clone().count();
+    if count == 0 {
+        return Ok(None);
+    }
+    Ok(Some(
+        neumaier_sum(cells.map(|(_, movement)| movement))? / count as f64,
+    ))
+}
+
 /// Diagnostic tenor grid (in years) shared by aggregate rolling-horizon attribution shift helpers.
 pub(crate) const DIAGNOSTIC_RATE_TENORS_YEARS: [f64; 9] =
     [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 30.0];

@@ -1,8 +1,5 @@
-//! Unresolved scenario targets (audit M6, owner decision D1): a miss on an
-//! equity id or an instrument filter is one `UnresolvedTarget` warning and is
-//! not counted; a padded id is rejected at validation; a statement node or a
-//! rate-binding curve that does not exist is an error raised before the
-//! market is touched.
+//! Selected equity quotes, instrument filters and statement targets are
+//! mandatory. A failed operation leaves the entire opening market intact.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, build_periods};
@@ -68,14 +65,6 @@ fn rate_model() -> FinancialModelSpec {
     model
 }
 
-fn warning_json(report: &finstack_quant_scenarios::ApplicationReport) -> Vec<serde_json::Value> {
-    report
-        .warnings
-        .iter()
-        .map(|w| serde_json::to_value(w).expect("warning serializes"))
-        .collect()
-}
-
 #[test]
 fn padded_equity_id_fails_validation() {
     let padded = spec(vec![OperationSpec::EquityPricePct {
@@ -90,10 +79,9 @@ fn padded_equity_id_fails_validation() {
     assert!(blank.validate().is_err(), "a blank id must be rejected");
 }
 
-/// SPX is in the market, NDX is not: SPX moves 100 -> 90 and counts once; NDX
-/// is one unresolved-equity warning and is not counted.
+/// SCENARIOS-001 and 004 require every active quote, even after a valid first id.
 #[test]
-fn unknown_equity_is_one_unresolved_target_and_not_counted() {
+fn unknown_equity_rejects_the_whole_list_before_any_price_moves() {
     let mut market = MarketContext::new().insert_price(
         "SPX",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("money")),
@@ -105,23 +93,66 @@ fn unknown_equity_is_one_unresolved_target_and_not_counted() {
         calendar: None,
         as_of: as_of(),
     };
-    let report = ScenarioEngine::default()
-        .apply(
-            &spec(vec![OperationSpec::EquityPricePct {
-                ids: vec!["SPX".into(), "NDX".into()],
-                pct: -10.0,
-            }]),
-            &mut ctx,
-        )
-        .expect("apply");
-    assert_eq!(report.operations_applied, 1);
+    let operation = OperationSpec::EquityPricePct {
+        ids: vec!["SPX".into(), "NDX".into()],
+        pct: -10.0,
+    };
+    let engine = ScenarioEngine::default();
+    let error = engine
+        .apply(&spec(vec![operation.clone()]), &mut ctx)
+        .expect_err("NDX is required");
+    assert!(error.to_string().contains("NDX"));
+    for pct in [0.0, -100.0] {
+        let missing = OperationSpec::EquityPricePct {
+            ids: vec!["SPX".into(), "NDX".into()],
+            pct,
+        };
+        assert_eq!(
+            engine
+                .apply(&spec(vec![missing]), &mut ctx)
+                .expect_err("missing at boundary"),
+            finstack_quant_scenarios::Error::MarketDataNotFound { id: "NDX".into() }
+        );
+    }
     assert_eq!(
-        warning_json(&report),
-        vec![serde_json::json!({
-            "kind": "unresolved_target",
-            "target_kind": "equity",
-            "target": "NDX",
-        })]
+        ctx.market
+            .get_price("SPX")
+            .expect("SPX")
+            .get_price()
+            .expect("price")
+            .amount(),
+        100.0
+    );
+
+    // Fully bound, each quote falls by ten percent: 100 -> 90, 80 -> 72.
+    ctx.market.insert_price_mut(
+        "NDX",
+        MarketScalar::price(Money::from((80_i64, Currency::USD))),
+    );
+    let report = engine
+        .apply(&spec(vec![operation]), &mut ctx)
+        .expect("both quotes present");
+    assert_eq!(report.changed_actions, 1);
+    assert_eq!(report.operations_applied, 2);
+    assert_eq!(report.changed_effects, 2);
+    assert!(report.warnings.is_empty());
+    assert_eq!(
+        ctx.market
+            .get_price("SPX")
+            .expect("SPX")
+            .get_price()
+            .expect("price")
+            .amount(),
+        90.0
+    );
+    assert_eq!(
+        ctx.market
+            .get_price("NDX")
+            .expect("NDX")
+            .get_price()
+            .expect("price")
+            .amount(),
+        72.0
     );
 }
 
@@ -137,7 +168,7 @@ fn instrument_type_filter_matching_nothing_is_unresolved() {
         calendar: None,
         as_of: as_of(),
     };
-    let report = ScenarioEngine::default()
+    let error = ScenarioEngine::default()
         .apply(
             &spec(vec![OperationSpec::InstrumentPricePctByType {
                 instrument_types: vec![InstrumentType::Cds],
@@ -145,13 +176,19 @@ fn instrument_type_filter_matching_nothing_is_unresolved() {
             }]),
             &mut ctx,
         )
-        .expect("apply");
-    assert_eq!(report.operations_applied, 0);
-    let warnings = warning_json(&report);
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(warnings[0]["kind"], "unresolved_target");
-    assert_eq!(warnings[0]["target_kind"], "instrument_types");
-    assert_eq!(warnings[0]["target"], "credit_default_swap");
+        .expect_err("required active target");
+    assert_eq!(
+        error,
+        finstack_quant_scenarios::Error::NoInstrumentMatch {
+            selector: "instrument types [credit_default_swap]".into()
+        }
+    );
+    assert!(
+        instruments[0]
+            .get_scenario_pricing_overrides()
+            .expect("inventory")
+            .is_empty()
+    );
 }
 
 /// A curve shock followed by a forecast shock on a missing node errors, and
@@ -168,6 +205,7 @@ fn unknown_statement_node_errors_before_the_market_changes() {
         as_of: as_of(),
     };
     let error = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot())
         .apply(
             &spec(vec![
                 OperationSpec::CurveParallelBp {
@@ -202,10 +240,14 @@ fn unknown_statement_node_errors_before_the_market_changes() {
 fn rate_binding_to_missing_curve_errors() {
     let binding = RateBindingSpec {
         node_id: "Rate".into(),
-        curve_id: "EUR-OIS".into(),
-        tenor: "1Y".into(),
+        source: finstack_quant_scenarios::RateSource::Discount {
+            curve_id: "EUR-OIS".into(),
+        },
+        start: time::macros::date!(2025 - 01 - 01),
+        end: time::macros::date!(2026 - 01 - 01),
         compounding: Compounding::Continuous,
-        day_count: None,
+        day_count: finstack_quant_core::dates::DayCount::Act365F,
+        context: Default::default(),
     };
     let mut market = MarketContext::new().insert(usd_ois()).expect("market");
     let mut model = rate_model();
@@ -218,6 +260,7 @@ fn rate_binding_to_missing_curve_errors() {
         as_of: as_of(),
     };
     let error = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot())
         .apply(
             &spec(vec![OperationSpec::RateBinding { binding }]),
             &mut ctx,
@@ -274,19 +317,21 @@ fn statement_op_without_model_errors_before_the_market_changes() {
     assert!((df - 0.96).abs() < 1e-15, "market changed: DF(1Y) = {df}");
 }
 
-/// m14: validation and application parse the binding tenor the same way, so a
-/// padded tenor is rejected up front instead of failing after the market
-/// commit.
+/// Reject padded binding identifiers before the market commit.
 #[test]
-fn padded_rate_binding_tenor_fails_validation() {
+fn padded_rate_binding_curve_id_fails_validation() {
     let binding = RateBindingSpec {
         node_id: "Rate".into(),
-        curve_id: "USD-OIS".into(),
-        tenor: " 1Y".into(),
+        source: finstack_quant_scenarios::RateSource::Discount {
+            curve_id: " USD-OIS".into(),
+        },
+        start: time::macros::date!(2025 - 01 - 01),
+        end: time::macros::date!(2026 - 01 - 01),
         compounding: Compounding::Continuous,
-        day_count: None,
+        day_count: finstack_quant_core::dates::DayCount::Act365F,
+        context: Default::default(),
     };
-    let error = binding.validate().expect_err("' 1Y' must be rejected");
+    let error = binding.validate().expect_err("' USD-OIS' must be rejected");
     assert!(
         matches!(error, finstack_quant_scenarios::Error::Validation(_)),
         "{error:?}"

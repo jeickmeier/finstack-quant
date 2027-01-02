@@ -30,6 +30,8 @@ from finstack_quant.portfolio import (
     PortfolioError,
     PortfolioValuation,
     Position,
+    ScenarioPnl,
+    ScenarioPnlBatchItem,
     StressPnl,
     aggregate_metrics,
     allocate_weights,
@@ -37,6 +39,7 @@ from finstack_quant.portfolio import (
     attribute_portfolio_pnl,
     brinson_linked,
     build_credit_vol_report,
+    historical_risk_source,
     scenario_pnl,
     twrr_linked,
     value_portfolio,
@@ -382,3 +385,75 @@ def test_position_instrument_is_a_copy_whatever_built_the_position() -> None:
 
     book = Portfolio.builder("book", "USD", "2025-01-15").position(typed_built).build()
     assert [type(position.instrument) for position in book.positions] == [Deposit]
+
+
+def test_scenario_batch_checks_marks_and_common_opening() -> None:
+    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    book = Portfolio.from_json(json.dumps(inputs["portfolio_spec"]))
+    market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
+    scenarios = [ScenarioSpec.from_json(json.dumps(spec)) for spec in inputs["scenarios"]]
+    batch = scenario_pnl(book, scenarios, market)
+    evidence = batch[0].reconciliation
+    assert evidence["opening_date"] == "2025-01-15"
+    assert evidence["stressed_date"] == "2025-01-15"
+    assert [row["position_id"] for row in evidence["holdings"]] == ["POS-0", "POS-1"]
+    assert [row["instrument_id"] for row in evidence["holdings"]] == ["DEP-0", "DEP-1"]
+
+    missing = json.loads(batch[0].to_json())
+    del missing["reconciliation"]
+    with pytest.raises(ValueError, match="reconciliation"):
+        ScenarioPnlBatchItem.from_json(json.dumps(missing))
+    for path, replacement, reason in [
+        (("pnl", "base_value", "amount"), "0", "NAV"),
+        (("pnl", "total", "currency"), "EUR", "currency disagrees"),
+        (("pnl", "by_position", "POS-0", "amount"), "0", "endpoint marks"),
+        (("reconciliation", "holdings", 0, "opening", "value_native", "amount"), "0", "signed native mark"),
+        (("reconciliation", "holdings", 1, "stressed", "value_base", "amount"), "0", "translated mark"),
+        (("reconciliation", "holdings", 0, "scale"), "3", "signed native mark"),
+        (("reconciliation", "holdings", 0, "position_id"), "POS-1", "position identity"),
+        (("reconciliation", "difference", "amount"), "1", "difference"),
+        (("reconciliation", "stressed_date"), "2025-01-16", "dates disagree"),
+    ]:
+        doc = json.loads(batch[0].to_json())
+        parent = doc
+        for key in path[:-1]:
+            parent = parent[key]
+        parent[path[-1]] = replacement
+        with pytest.raises(ValueError, match=reason):
+            ScenarioPnlBatchItem.from_json(json.dumps(doc))
+
+    standalone = json.loads(batch[0].pnl.to_json())
+    standalone["base_value"]["currency"] = "EUR"
+    with pytest.raises(ValueError, match=r"(?i)currency"):
+        ScenarioPnl.from_json(json.dumps(standalone))
+    with pytest.raises(PortfolioError, match="position identifiers must be unique"):
+        historical_risk_source(batch, ["POS-0", "POS-0"])
+
+    inputs["portfolio_spec"]["positions"][0]["quantity"] = 3.0
+    resized = Portfolio.from_json(json.dumps(inputs["portfolio_spec"]))
+    [other] = scenario_pnl(resized, [scenarios[1]], market)
+    with pytest.raises(PortfolioError, match=r"(?i)opening"):
+        historical_risk_source([batch[0], other], ["POS-0", "POS-1"])
+
+
+def test_scenario_holdings_survive_javascript_integer_key_enumeration() -> None:
+    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    inputs["portfolio_spec"]["positions"][0]["position_id"] = "10"
+    inputs["portfolio_spec"]["positions"][1]["position_id"] = "2"
+    book = Portfolio.from_json(json.dumps(inputs["portfolio_spec"]))
+    market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
+    scenarios = [ScenarioSpec.from_json(json.dumps(spec)) for spec in inputs["scenarios"]]
+    restored = []
+    for item in scenario_pnl(book, scenarios, market):
+        assert [row["position_id"] for row in item.reconciliation["holdings"]] == ["10", "2"]
+        doc = json.loads(item.to_json())
+        # Native JavaScript object enumeration puts "2" before "10".
+        marks = doc["pnl"]["by_position"]
+        doc["pnl"]["by_position"] = {"2": marks["2"], "10": marks["10"]}
+        restored.append(ScenarioPnlBatchItem.from_json(json.dumps(doc)))
+    source = historical_risk_source(restored, ["10", "2"])
+    first, second = json.loads(source.to_json())["pnls"]
+    # SCENARIOS-014's independently derived 181-day deposit amounts.
+    # USD 1e-12 allows at most five binary64 spacings near USD 1,488.
+    assert first == pytest.approx([-495.8051263466463, 744.1688388477865], abs=1e-12)
+    assert second == pytest.approx([-991.6102526932926, 1488.337677695573], abs=1e-12)

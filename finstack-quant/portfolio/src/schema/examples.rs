@@ -16,22 +16,6 @@ fn usd(amount: &str) -> Value {
     json!({"amount": amount, "currency": "USD"})
 }
 
-/// An empty application report, as produced by a scenario with one operation.
-fn application_report() -> Value {
-    json!({
-        "operations_applied": 1,
-        "user_operations": 1,
-        "expanded_operations": 1,
-        "changes": {
-            "market_targets": [],
-            "changed_instrument_indices": [],
-            "as_of_changed": false,
-            "all_dirty": true
-        },
-        "warnings": []
-    })
-}
-
 /// The valuation of the example portfolio's single deposit position.
 fn valuation() -> Value {
     json!({
@@ -768,16 +752,36 @@ pub(super) fn market_factor_key() -> Result<Vec<Value>> {
     })
 }
 
-fn scenario_pnl() -> Value {
-    json!({"total": usd("-425.25"), "by_position": {"POS_001": usd("-425.25")}, "base_value": usd("1000000")})
+/// One contractual 5% ACT/360 deposit under the scenario catalogue's
+/// illustrative parallel 50 bp USD-OIS stress.
+fn rates_stress() -> Result<(
+    crate::Portfolio,
+    finstack_quant_scenarios::ScenarioSpec,
+    finstack_quant_core::market_data::context::MarketContext,
+)> {
+    use finstack_quant_core::market_data::{
+        context::MarketContext, term_structures::DiscountCurve,
+    };
+    let portfolio = super::artifacts::deposit_portfolio(Some(rust_decimal::Decimal::new(5, 2)))?;
+    let curve = DiscountCurve::flat(
+        "USD-OIS",
+        portfolio.as_of,
+        0.04,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )?;
+    let scenario = finstack_quant_scenarios::ScenarioSpec::from_json(
+        r#"{"id":"usd_rates_stress","operations":[{"kind":"curve_parallel_bp","curve_kind":"discount","curve_id":"USD-OIS","bp":50.0}]}"#,
+    )?;
+    Ok((portfolio, scenario, MarketContext::new().insert(curve)?))
 }
 
 pub(super) fn scenario_pnl_batch_item() -> Result<Vec<Value>> {
-    example_from_json::<crate::scenarios::ScenarioPnlBatchItem>(json!({
-        "scenario_id": "usd_rates_stress",
-        "pnl": scenario_pnl(),
-        "report": application_report()
-    }))
+    let (book, spec, market) = rates_stress()?;
+    let batch = crate::scenarios::scenario_pnl(&book, &[spec], &market, &Default::default())?;
+    let item = batch.first().ok_or_else(|| {
+        finstack_quant_core::Error::Internal("scenario batch missing its rates stress".into())
+    })?;
+    example(item)
 }
 
 pub(super) fn scenario_attribution_view() -> Result<Vec<Value>> {
@@ -802,10 +806,15 @@ pub(super) fn scenario_attribution_view() -> Result<Vec<Value>> {
 }
 
 pub(super) fn scenario_revalue_view() -> Result<Vec<Value>> {
-    example_from_json::<crate::scenarios::ScenarioRevalueView>(json!({
-        "valuation": valuation(),
-        "report": application_report()
-    }))
+    let (book, spec, market) = rates_stress()?;
+    let view = crate::scenarios::apply_scenario_and_revalue(
+        &book,
+        &spec,
+        &market,
+        &Default::default(),
+        None,
+    )?;
+    example(&view)
 }
 
 // ---------------------------------------------------------------------------

@@ -385,6 +385,43 @@ impl BaseCorrelationCurve {
         &self.id
     }
 
+    /// Resolve the exact source positions selected by a native shock.
+    ///
+    /// # Arguments
+    ///
+    /// * `detachment_filter` - Unique detachments in percent of original pool
+    ///   notional, in request order. Omission selects every stored knot in
+    ///   curve order and an empty slice selects none.
+    ///
+    /// # Errors
+    ///
+    /// Rejects any invalid, off-grid or repeated coordinate.
+    pub fn get_detachment_indices(&self, detachment_filter: Option<&[f64]>) -> Result<Vec<usize>> {
+        let Some(filter) = detachment_filter else {
+            return Ok((0..self.len()).collect());
+        };
+        let mut selected = vec![false; self.len()];
+        let mut indices = Vec::with_capacity(filter.len());
+        for &target in filter {
+            let target = TrancheStrike::from_percent(target)?.as_percent();
+            let index = self
+                .detachment_points
+                .binary_search_by(|point| point.total_cmp(&target))
+                .map_err(|_| {
+                    crate::Error::Validation(format!("unknown detachment {target}% on {}", self.id))
+                })?;
+            if selected[index] {
+                return Err(crate::Error::Validation(format!(
+                    "duplicate detachment {target}% on {}",
+                    self.id
+                )));
+            }
+            selected[index] = true;
+            indices.push(index);
+        }
+        Ok(indices)
+    }
+
     /// Apply a filtered additive bump to matching detachment points.
     ///
     /// # Arguments
@@ -408,30 +445,18 @@ impl BaseCorrelationCurve {
                 "base correlation bump must be finite".to_string(),
             ));
         }
-        let mut selected = vec![detachment_filter.is_none(); self.len()];
-        for &target in detachment_filter.unwrap_or_default() {
-            let target = TrancheStrike::from_percent(target)?.as_percent();
-            let index = self
-                .detachment_points
-                .binary_search_by(|point| point.total_cmp(&target))
-                .map_err(|_| {
-                    crate::Error::Validation(format!("unknown detachment {target}% on {}", self.id))
-                })?;
-            if selected[index] {
+        let mut levels = self.correlations.clone();
+        for index in self.get_detachment_indices(detachment_filter)? {
+            // A tiny outward move at the upper endpoint can round back to 1.
+            if levels[index] >= 1.0 && points > 0.0 {
                 return Err(crate::Error::Validation(format!(
-                    "duplicate detachment {target}% on {}",
-                    self.id
+                    "base correlation exceeds one at detachment {}%",
+                    self.detachment_points[index]
                 )));
             }
-            selected[index] = true;
+            levels[index] += points;
         }
-        let knots = self
-            .detachment_points
-            .iter()
-            .zip(&self.correlations)
-            .zip(selected)
-            .map(|((&det, &corr), selected)| (det, if selected { corr + points } else { corr }));
-        self.with_shocked_knots(knots)
+        self.with_shocked_knots(self.detachment_points.iter().copied().zip(levels))
     }
 
     fn with_shocked_knots(&self, knots: impl IntoIterator<Item = (f64, f64)>) -> Result<Self> {

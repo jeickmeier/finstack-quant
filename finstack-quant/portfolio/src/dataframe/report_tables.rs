@@ -777,8 +777,9 @@ impl ScenarioPnl {
     ///
     /// # Errors
     ///
-    /// Returns an error if the resulting columns fail table validation.
+    /// Returns an error for mixed currencies or invalid table columns.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate_currency()?;
         TableEnvelope::new(
             Vec::from(scenario_pnl_columns(&self.by_position)),
             IndexMap::new(),
@@ -791,8 +792,9 @@ impl ScenarioPnlBatchItem {
     ///
     /// # Errors
     ///
-    /// Returns an error if the resulting columns fail table validation.
+    /// Returns an error for inconsistent scenario evidence or invalid columns.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let positions = &self.pnl.by_position;
         let [position_id, pnl] = scenario_pnl_columns(positions);
         TableEnvelope::new(
@@ -826,10 +828,18 @@ impl ScenarioPnlBatchItem {
     ///
     /// # Errors
     ///
-    /// Returns an error if a position id repeats a leading column name, or the
-    /// columns fail table validation.
+    /// Returns an error for inconsistent evidence, mixed base currencies,
+    /// repeated leading column names or invalid columns.
     pub fn concat<'a>(items: impl IntoIterator<Item = &'a Self>) -> Result<TableEnvelope> {
         let items: Vec<&Self> = items.into_iter().collect();
+        for item in &items {
+            item.validate()?;
+            if item.pnl.total.currency() != items[0].pnl.total.currency() {
+                return Err(Error::Validation(
+                    "scenario P&L table requires one base currency".into(),
+                ));
+            }
+        }
         let positions: IndexSet<&PositionId> = items
             .iter()
             .flat_map(|item| item.pnl.by_position.keys())
@@ -890,17 +900,18 @@ impl ScenarioPnlBatchItem {
     ///
     /// # Errors
     ///
-    /// Returns an error if the columns fail table validation.
+    /// Returns an error for inconsistent scenario evidence or invalid columns.
     pub fn concat_warnings<'a>(items: impl IntoIterator<Item = &'a Self>) -> Result<TableEnvelope> {
-        let rows: Vec<(&str, &finstack_quant_scenarios::Warning)> = items
-            .into_iter()
-            .flat_map(|item| {
+        let mut rows = Vec::new();
+        for item in items {
+            item.validate()?;
+            rows.extend(
                 item.report
                     .warnings
                     .iter()
-                    .map(move |warning| (item.scenario_id.as_str(), warning))
-            })
-            .collect();
+                    .map(|warning| (item.scenario_id.as_str(), warning)),
+            );
+        }
         TableEnvelope::new(
             vec![
                 TableColumn::new(

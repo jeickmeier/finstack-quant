@@ -625,6 +625,8 @@ fn semantic_restore_fixture() -> MarketContextState {
     .expect("vol cube");
 
     MarketContextState {
+        fixing_cutoff: None,
+        fixings_known_through: None,
         published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![
@@ -1142,6 +1144,8 @@ fn curve_storage_roundtrip_and_market_context_state_error_branch() {
 
     // MarketContextState -> MarketContext error branch: credit index references missing curve IDs.
     let bad_state = MarketContextState {
+        fixing_cutoff: None,
+        fixings_known_through: None,
         published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![],

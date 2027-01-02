@@ -34,7 +34,7 @@ use finstack_quant_core::market_data::context::{
 };
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{VolCube, VolQuoteType, VolSurface};
-use finstack_quant_core::market_data::term_structures::CreditIndexData;
+use finstack_quant_core::market_data::term_structures::{CreditIndexData, HazardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::rates::clock::model_time_on_curve;
 use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, hw1f_scalar_keys};
@@ -356,6 +356,16 @@ fn execute_params(
     context: &MarketContext,
     global_config: &CalibrationConfig,
 ) -> Result<StepOutcome> {
+    execute_with_par_center(params, quotes, context, global_config, None)
+}
+
+fn execute_with_par_center(
+    params: &StepParams,
+    quotes: &[MarketQuote],
+    context: &MarketContext,
+    global_config: &CalibrationConfig,
+    par_center: Option<&HazardCurve>,
+) -> Result<StepOutcome> {
     for quote in quotes {
         quote.validate()?;
     }
@@ -369,7 +379,8 @@ fn execute_params(
             Ok(validated_curve_outcome(curve, report, global_config))
         }
         StepParams::Hazard(p) => {
-            let (curve, report) = HazardCurveTarget::solve(p, quotes, context, global_config)?;
+            let (curve, report) =
+                HazardCurveTarget::solve(p, quotes, context, global_config, par_center)?;
             Ok(validated_curve_outcome(curve, report, global_config))
         }
         StepParams::Inflation(p) => {
@@ -673,7 +684,17 @@ pub(crate) fn execute_params_and_apply(
     context: &MarketContext,
     global_config: &CalibrationConfig,
 ) -> Result<(MarketContext, CalibrationReport)> {
-    let outcome = execute_params(params, quotes, context, global_config)?;
+    execute_replay(params, quotes, context, global_config, None)
+}
+
+pub(crate) fn execute_replay(
+    params: &StepParams,
+    quotes: &[MarketQuote],
+    context: &MarketContext,
+    global_config: &CalibrationConfig,
+    par_center: Option<&HazardCurve>,
+) -> Result<(MarketContext, CalibrationReport)> {
+    let outcome = execute_with_par_center(params, quotes, context, global_config, par_center)?;
     let StepOutcome {
         output,
         credit_index_update,

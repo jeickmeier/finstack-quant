@@ -1,8 +1,8 @@
 # SCENARIOS-016: Embedded stress templates, assembly order and parameter provenance
 
 - Decision status: **Accepted 2026-11-15 — complete event-inspired stress catalogue, ordered composition, exact bindings and template lineage package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent asset counts, component order and shock-unit calculations verified.** Production application, restoration and host qualification remain pending.
+- Implementation status: **Catalogue and lineage implemented.** The 2027-01-01 confirmations below govern target admission and priority.
+- Validation status: **Scoped controls and independent review completed.** All five assets retain their shock parameters. Controls cover component order, priority, required targets, selected subsets and restored lineage. Pricing qualification for the single-name model remains in 007.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -89,7 +89,7 @@
 
 Observed choice: provide reusable **stylized stress specifications** inspired by named events. The five embedded documents contain fixed market shocks and modern placeholder identifiers; they do not load historical time series, fit joint distributions, estimate probabilities or establish an observation window. Event names, dates and severity labels are descriptive metadata, not independently verified market facts or regulatory stress certification.
 
-## Ordered assembly and validation
+## Ordered assembly and validation at the audit revision
 
 The compile-time load order is GFC 2008, COVID 2020, 2022 rate shock, SVB 2023 and LTCM 1998. Each versioned JSON document rejects unknown fields, requires nonblank template ID and nonempty components, requires exact component-ID equality/order with metadata, rejects duplicate component IDs and validates every component scenario.
 
@@ -109,7 +109,7 @@ Rate entries below are discount continuous-zero basis-point changes on `USD-SOFR
 
 The five JSON files contain 5 components each and respectively 9, 8, 7, 7 and 9 operation entries (GFC, COVID, 2022, SVB, LTCM). No time roll is included. No severity scaling is applied when building a template.
 
-## Limitations, alternatives and evidence
+## Audit-era limitations, alternatives and evidence
 
 Curve and entity IDs are placeholders (`svb_2023` names `USD-SOFR`, `KRE`, `SPX`, and `SPX_VOL`, not `USD-IG`); `ScenarioSpec::retarget` maps them to the intended market's IDs, leaving unbound placeholders unchanged (missing curves and FX pairs fail at application; missing equity targets warn). Every builtin ParCDS operation carries `discount_curve_id` `USD-SOFR`, the rates placeholder, so one binding sets both. ParCDS targets require lossless calibration recipes. SVB's credit operation requires an instrument inventory; the full SVB composite is rejected by `HorizonAnalysis` because it mutates instruments. Missing equity quotes can warn/skip while missing credit/volatility data errors, so application completeness differs across factor types.
 
@@ -119,8 +119,9 @@ Empirically sourced event-window shocks, covariance-consistent macro factor stre
 
 ## Follow-up tracking
 
-Implementation reconciliation and production qualification are tracked
-in the [scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.
 
 ## Amendment 2026-12-20: retargeting and template discount curves
 
@@ -131,3 +132,79 @@ that matches nothing is ignored; an unbound curve, hazard curve or FX pair keeps
 missing-data error, while an unbound equity or attribute target records an `unresolved_target` warning. Each
 builtin ParCDS operation carries an explicit `discount_curve_id` (SCENARIOS-007 §3 forbids inferring it). The retargeted
 spec keeps its scenario ID; edit lineage (§6–7) is not recorded.
+
+## Amendment 2027-01-01 — mandatory selected targets
+
+The owner approved failure and rollback for missing selected targets, including
+retargeted templates and SVB inventory. This supersedes the 2026-12-20
+warning treatment for unbound equity and attribute targets. A missing
+Russell 2000 quote cannot remove the GFC equity component's −55% move.
+SVB's +150 bp credit component requires a supported regional-bank match.
+An incomplete run publishes no market, inventory or report changes.
+
+Retargeting retains the selected scenario ID. The admitted source block
+records its effective identifier bindings. An intentional subset uses
+explicit component selection and a distinct scenario ID for composition.
+The event name and severity describe a stylized stress. They confer no
+historical calibration or probability.
+
+[Production catalogue](../../../../finstack-quant/scenarios/src/templates/registry.rs)
+and [template controls](../../../../finstack-quant/scenarios/tests/templates/mod.rs)
+cover exact source IDs, ordered selection, bindings, source identity,
+native volatility examples and rollback. The [configuration snapshot](../../../../finstack-quant/scenarios/tests/data/templates_built.json)
+retains the authored shock values. It includes the explicit point-date
+FX policy and c2 source digests. Digest references were independently
+prepared over the complete admitted document using sorted compact UTF-8
+JSON, including null component descriptions and effective hierarchy
+policies, with the core c2 domain prefix.
+
+## Confirmation 2027-01-01 — ordered catalogue admission
+
+The owner confirmed §4. The full template inherits the minimum component
+priority. The document schema rejects an independent composite priority.
+The order in metadata, the order in the document and the stable order by
+ascending priority must agree. All five authored sets retain every shock
+value, role and unit. Their component priorities remain 0 through 4.
+
+The registry controls keep the priority-7 tie and both original unsorted
+blocks. Generic composition of +10 and −10 priorities produces the
+−10 block first. Registration rejects the conflicting document and accepts
+those same blocks in the declared priority order.
+
+## Implementation evidence for selection and report identity
+
+The [source loader](../../../../finstack-quant/scenarios/src/templates/json.rs)
+rejects nested lineage before decoding any component. Catalogue admission
+checks authored operations without recursively consulting the catalogue
+being initialized. The public specification and composition entry points
+also check every claimed block against the admitted catalogue. A reserved
+full-template or component ID cannot survive removal of its lineage.
+A new ID permits a custom composition with ordered, intact source blocks.
+Custom edits within an individual block cannot claim that block's identity.
+
+The [application report](../../../../finstack-quant/scenarios/src/report/application.rs)
+carries the resulting scenario ID and selected blocks. Its
+[standalone checks](../../../../finstack-quant/scenarios/src/report/standalone.rs)
+bind each source to the delivered quote requests and positions in the
+operation list. A standalone SVB spread report checks basis points and
+spread parameters. Verifying membership in the regional-bank selection
+also requires the execution inventory. The
+[portfolio batch](../../../../finstack-quant/portfolio/src/scenarios.rs)
+requires the outer scenario ID to match its report.
+
+A [breakeven trial](15-horizon-attribution-and-returns.md#breakeven-controls-and-restoration)
+appends a new move. The caller gives it a distinct identity by composing
+the source component under a new ID before solving. Reusing the reserved
+ID fails preflight. A same-day fixed USD deposit has no exposure to SPX
+or RTY, so the selected GFC equity block gives a zero USD-OIS breakeven
+and zero P&L. The [Python](../../../../finstack-quant-py/tests/test_risk_horizon.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/risk_horizon.test.mjs)
+controls require that result, the caller's ID and the selected block.
+
+The [portfolio parity fixture](../../../../finstack-quant/portfolio/tests/fixtures/host_parity.json)
+retains all previous inputs and expected values. For the new curve
+evidence, the flat 4% continuously compounded source and +10 bp or −15 bp
+moves give 4.10% and 3.85%. At 0.5, 1 and 2 years the discount factors
+were evaluated independently as exp(−rt) at 70 decimal digits. The
+derivatives of the log-factor shifts are −0.001 and +0.0015. Three
+non-origin pillars move in each action and the origin remains 1.

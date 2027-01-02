@@ -92,17 +92,20 @@ test('scenarioPnl matches Python and keeps input order', () => {
 test('historicalRiskSource arranges a scenario batch position-major', () => {
   const batch = portfolio.scenarioPnl(book, inputs.scenarios, marketT0);
   const ids = Object.keys(batch[0].pnl.by_position);
+  assert.deepEqual(ids, ['POS-0', 'POS-1']);
   const source = portfolio.historicalRiskSource(batch, ids);
-  assertClose(
-    source.pnls,
-    ids.map((id) => batch.map((item) => Number(item.pnl.by_position[id].amount)))
-  );
+  // SCENARIOS-014 records the offline 181-day deposit values. Rows are
+  // positions and columns are the +10 bp and −15 bp scenarios.
+  assertClose(source.pnls, [
+    [-495.8051263466463, Number('744.1688388477865')],
+    [-991.6102526932926, 1488.337677695573],
+  ]);
   assert.throws(
     () => portfolio.historicalRiskSource(batch, ['NOT-HELD']),
     (error) => error.kind === 'validation' && /NOT-HELD/.test(error.message)
   );
   const pnl = batch[0].pnl;
-  const expectedReturn = Number(pnl.total.amount) / Number(pnl.base_value.amount);
+  const expectedReturn = -0.0004957674776303872;
   assert.ok(Math.abs(portfolio.scenarioPnlTotalReturn(pnl) - expectedReturn) < 1e-12);
 });
 
@@ -578,4 +581,89 @@ test('twrrLinked matches Python, annualised flag included', () => {
     ),
     expected.twrr_linked
   );
+});
+
+test('historicalRiskSource checks exact holding marks and common opening', () => {
+  const batch = portfolio.scenarioPnl(book, inputs.scenarios, marketT0);
+  const ids = ['POS-0', 'POS-1'];
+  const evidence = batch[0].reconciliation;
+  assert.equal(evidence.opening_date, '2025-01-15');
+  assert.equal(evidence.stressed_date, '2025-01-15');
+  assert.deepEqual(
+    evidence.holdings.map((row) => row.position_id),
+    ids
+  );
+  assert.deepEqual(
+    evidence.holdings.map((row) => row.instrument_id),
+    ['DEP-0', 'DEP-1']
+  );
+
+  const missing = structuredClone(batch);
+  delete missing[0].reconciliation;
+  assert.throws(() => portfolio.historicalRiskSource(missing, ids), /reconciliation/);
+  for (const [path, replacement, reason] of [
+    [['pnl', 'base_value', 'amount'], '0', /NAV/],
+    [['pnl', 'total', 'currency'], 'EUR', /currency disagrees/],
+    [['pnl', 'by_position', 'POS-0', 'amount'], '0', /endpoint marks/],
+    [
+      ['reconciliation', 'holdings', 0, 'opening', 'value_native', 'amount'],
+      '0',
+      /signed native mark/,
+    ],
+    [['reconciliation', 'holdings', 1, 'stressed', 'value_base', 'amount'], '0', /translated mark/],
+    [['reconciliation', 'holdings', 0, 'scale'], '3', /signed native mark/],
+    [['reconciliation', 'holdings', 0, 'position_id'], 'POS-1', /position identity/],
+    [['reconciliation', 'difference', 'amount'], '1', /difference/],
+    [['reconciliation', 'stressed_date'], '2025-01-16', /dates disagree/],
+  ]) {
+    const doc = structuredClone(batch);
+    let parent = doc[0];
+    for (const key of path.slice(0, -1)) parent = parent[key];
+    parent[path.at(-1)] = replacement;
+    assert.throws(
+      () => portfolio.historicalRiskSource(doc, ids),
+      (error) => error.kind === 'validation' && reason.test(error.message)
+    );
+  }
+
+  const standalone = structuredClone(batch[0].pnl);
+  standalone.base_value.currency = 'EUR';
+  assert.throws(() => portfolio.scenarioPnlTotalReturn(standalone), /currency/i);
+  assert.throws(
+    () => portfolio.historicalRiskSource(batch, ['POS-0', 'POS-0']),
+    /position identifiers must be unique/
+  );
+  const resizedSpec = structuredClone(inputs.portfolio_spec);
+  resizedSpec.positions[0].quantity = 3;
+  const resized = portfolio.Portfolio.fromSpec(resizedSpec);
+  try {
+    const [other] = portfolio.scenarioPnl(resized, [inputs.scenarios[1]], marketT0);
+    assert.throws(() => portfolio.historicalRiskSource([batch[0], other], ids), /opening/i);
+  } finally {
+    resized.free();
+  }
+});
+
+test('historicalRiskSource keeps original holding order across integer-like position IDs', () => {
+  const numberedSpec = structuredClone(inputs.portfolio_spec);
+  numberedSpec.positions[0].position_id = '10';
+  numberedSpec.positions[1].position_id = '2';
+  const numbered = portfolio.Portfolio.fromSpec(numberedSpec);
+  try {
+    const batch = portfolio.scenarioPnl(numbered, inputs.scenarios, marketT0);
+    // JS enumerates integer keys numerically, independently of authored order.
+    assert.deepEqual(Object.keys(batch[0].pnl.by_position), ['2', '10']);
+    assert.deepEqual(
+      batch[0].reconciliation.holdings.map((row) => row.position_id),
+      ['10', '2']
+    );
+    const source = portfolio.historicalRiskSource(batch, ['10', '2']);
+    // Independent 181-day deposit references in SCENARIOS-014.
+    assertClose(source.pnls, [
+      [-495.8051263466463, Number('744.1688388477865')],
+      [-991.6102526932926, 1488.337677695573],
+    ]);
+  } finally {
+    numbered.free();
+  }
 });

@@ -53,6 +53,14 @@ from finstack_quant.valuations.instruments import (
 )
 from tests.tests_typed_helpers import projection_curve, typed_pricing_inputs
 
+_PARALLEL_HORIZON = {
+    "method": "parallel",
+    "execution_policy": "parallel",
+    "full_cross_attribution": False,
+    "residual_abs": 1,
+    "residual_fraction": 0.001,
+}
+
 AS_OF = datetime.date(2024, 1, 15)
 
 EXAMPLE_TYPES = [
@@ -298,18 +306,48 @@ def test_statement_add_debt_typed_equal_envelope(cls: type) -> None:
 def test_scenario_and_horizon_typed_equal_envelope(cls: type) -> None:
     instrument, market, day, _ = typed_pricing_inputs(cls)
     envelope = _envelope(instrument)
-    roll = ScenarioSpec("roll", [OperationSpec.time_roll_forward("1M", roll_mode="calendar_days")])
+    roll = ScenarioSpec(
+        "roll",
+        [
+            OperationSpec.time_roll_forward(
+                "1M",
+                True,
+                "calendar_days",
+                {"fixings": "project", "volatility": "constant_tenor", "carry": True, "hazard_rolls": []},
+            )
+        ],
+    )
     shock = ScenarioSpec("up25", [OperationSpec.curve_parallel_bp("discount", "USD-OIS", 25.0)])
     _assert_same(
         lambda: apply_scenario(roll, market, day, instruments=[instrument]),
         lambda: apply_scenario(roll, market, day, instruments=[envelope]),
     )
     _assert_same(
-        lambda: compute_horizon_return(instrument, market, day, shock),
-        lambda: compute_horizon_return(envelope, market, day, shock),
+        lambda: compute_horizon_return(
+            instrument,
+            market,
+            day,
+            shock,
+            controls=_PARALLEL_HORIZON,
+        ),
+        lambda: compute_horizon_return(
+            envelope,
+            market,
+            day,
+            shock,
+            controls=_PARALLEL_HORIZON,
+        ),
     )
     _assert_text_refused(lambda: apply_scenario(roll, market, day, instruments=[instrument.to_json()]))
-    _assert_text_refused(lambda: compute_horizon_return(instrument.to_json(), market, day, shock))
+    _assert_text_refused(
+        lambda: compute_horizon_return(
+            instrument.to_json(),
+            market,
+            day,
+            shock,
+            controls=_PARALLEL_HORIZON,
+        )
+    )
 
 
 @pytest.mark.parametrize("cls", EXAMPLE_TYPES, ids=lambda cls: cls.__name__)
@@ -387,7 +425,17 @@ def test_instrument_mapping_keeps_numeric_validation(value: bool | float, messag
 @pytest.mark.parametrize("cls", EXAMPLE_TYPES, ids=lambda cls: cls.__name__)
 def test_attribution_typed_equal_envelope(cls: type) -> None:
     instrument, market, day, _ = typed_pricing_inputs(cls)
-    roll = ScenarioSpec("roll", [OperationSpec.time_roll_forward("7D", roll_mode="calendar_days")])
+    roll = ScenarioSpec(
+        "roll",
+        [
+            OperationSpec.time_roll_forward(
+                "7D",
+                True,
+                "calendar_days",
+                {"fixings": "project", "volatility": "constant_tenor", "carry": True, "hazard_rolls": []},
+            )
+        ],
+    )
     end = apply_scenario(roll, market, day, instruments=[instrument])
     inputs = AttributionInputs(
         market_t0=market,
@@ -424,7 +472,17 @@ def test_cds_index_attribution_typed_equal_envelope_at_the_confirmed_close() -> 
 
 def test_cap_attribution_requires_the_fixing_the_window_crosses() -> None:
     instrument, market, day, _ = typed_pricing_inputs(CapFloor)
-    roll = ScenarioSpec("roll", [OperationSpec.time_roll_forward("7D", roll_mode="calendar_days")])
+    roll = ScenarioSpec(
+        "roll",
+        [
+            OperationSpec.time_roll_forward(
+                "7D",
+                True,
+                "calendar_days",
+                {"fixings": "project", "volatility": "constant_tenor", "carry": False, "hazard_rolls": []},
+            )
+        ],
+    )
     # The explicit USD-SOFR-3M history is empty. Without the cap on the
     # roll there is no projected observation to fill the December 29 reset.
     end = apply_scenario(roll, market, day)
@@ -502,7 +560,17 @@ def test_priced_scenario_horizon_attribution_typed_equal_envelope(make: Callable
     """Most examples need curves `_market` lacks; these bonds price on it, so results are compared."""
     bond = make()
     envelope = _envelope(bond)
-    roll = ScenarioSpec("roll", [OperationSpec.time_roll_forward("1M", roll_mode="calendar_days")])
+    roll = ScenarioSpec(
+        "roll",
+        [
+            OperationSpec.time_roll_forward(
+                "1M",
+                True,
+                "calendar_days",
+                {"fixings": "project", "volatility": "constant_tenor", "carry": True, "hazard_rolls": []},
+            )
+        ],
+    )
     shock = ScenarioSpec("up25", [OperationSpec.curve_parallel_bp("discount", "USD-OIS", 25.0)])
     t1 = datetime.date(2024, 1, 22)
     market_t1 = _market(t1, df_5y=0.81)
@@ -512,8 +580,20 @@ def test_priced_scenario_horizon_attribution_typed_equal_envelope(make: Callable
             lambda: apply_scenario(roll, _market(), AS_OF, instruments=[envelope]),
         ),
         (
-            lambda: compute_horizon_return(bond, _market(), AS_OF, shock),
-            lambda: compute_horizon_return(envelope, _market(), AS_OF, shock),
+            lambda: compute_horizon_return(
+                bond,
+                _market(),
+                AS_OF,
+                shock,
+                controls=_PARALLEL_HORIZON,
+            ),
+            lambda: compute_horizon_return(
+                envelope,
+                _market(),
+                AS_OF,
+                shock,
+                controls=_PARALLEL_HORIZON,
+            ),
         ),
         (
             lambda: attribute_pnl(
@@ -540,4 +620,12 @@ def test_priced_scenario_horizon_attribution_typed_equal_envelope(make: Callable
     ]:
         _assert_same(typed, via_json)
     _assert_text_refused(lambda: apply_scenario(roll, _market(), AS_OF, instruments=[bond.to_json()]))
-    _assert_text_refused(lambda: compute_horizon_return(bond.to_json(), _market(), AS_OF, shock))
+    _assert_text_refused(
+        lambda: compute_horizon_return(
+            bond.to_json(),
+            _market(),
+            AS_OF,
+            shock,
+            controls=_PARALLEL_HORIZON,
+        )
+    )

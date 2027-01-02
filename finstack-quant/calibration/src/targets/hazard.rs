@@ -17,7 +17,7 @@ use crate::targets::setup::{scheme_factor, sorted_knot_grid};
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
-    HazardCalibrationInput, HazardCalibrationRecipe, HazardCurve,
+    CalibrationOutcome, HazardCalibrationInput, HazardCalibrationRecipe, HazardCurve,
 };
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 use finstack_quant_valuations_core::market::conventions::{CdsConventionSpec, ConventionRegistry};
@@ -54,12 +54,48 @@ pub(crate) struct HazardCurveTarget {
 pub(crate) struct PreparedHazardQuote {
     source: PreparedQuote<CdsQuote>,
     pricer: HazardPricer,
+    /// First trial for this quote's equivalent-par bootstrap, never a committed knot.
+    par_center_seed: Option<f64>,
 }
 
 #[derive(Clone)]
 enum HazardPricer {
     Standard(Arc<PreparedCds>),
     FixedCoupon(Arc<IsdaQuote>),
+}
+
+/// Numerical source qualification and exact scenario evidence have different
+/// obligations when the original calibration ran on another target.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HazardFitCheck {
+    /// A fresh zero-shock solve must also reproduce the retained source.
+    ReplaySource,
+    /// Each signed residual must reproduce the same-build report exactly.
+    ReportEvidence,
+}
+
+impl PreparedHazardQuote {
+    /// Use the very same contractual payout, settlement and clean/dirty
+    /// convention at fit publication and when verifying retained evidence.
+    fn spread_risk_quote(&self, curve: &HazardCurve, market: &MarketContext) -> Result<CdsQuote> {
+        let input = self.source.quote.as_ref();
+        if matches!(input, CdsQuote::CdsParSpread { .. }) {
+            return Ok(input.clone());
+        }
+        let spread_bp = match &self.pricer {
+            HazardPricer::FixedCoupon(pricer) => pricer.par_spread_bp(curve),
+            HazardPricer::Standard(_) => {
+                prepared_cds(&self.source)?.zero_upfront_spread(market, curve.base_date())
+            }
+        }
+        .map_err(|error| {
+            finstack_quant_core::Error::Validation(format!(
+                "cannot derive par-spread replay input for fixed-coupon quote '{}': {error}",
+                input.id()
+            ))
+        })?;
+        Ok(input.to_par_spread_quote(input.pillar().clone(), spread_bp))
+    }
 }
 
 fn prepared_cds(source: &PreparedQuote<CdsQuote>) -> Result<&CreditDefaultSwap> {
@@ -104,11 +140,17 @@ pub(crate) fn pillar_par_spread(
     build: &CreditBuildCtx,
     market: &MarketContext,
     recovery_rate: f64,
+    index_settlement: bool,
 ) -> Result<f64> {
     // Replay quotes are par equivalents on the fitted term curve. Only the
     // original conventional spread needs a flat-hazard conversion.
     let mut cds = crate::build::cds::build_cds_instrument(quote, build)?;
     cds.protection_leg.recovery_rate = recovery_rate;
+    if index_settlement {
+        let curve = market.get_hazard(&build.credit_curve_id)?;
+        return IsdaQuote::new(quote, &cds, market, build.as_of, recovery_rate)?
+            .par_spread_bp(&curve);
+    }
     cds.zero_upfront_spread(market, build.as_of)
 }
 
@@ -357,11 +399,14 @@ impl HazardCurveTarget {
     }
 
     /// Execute the full calibration for a hazard curve step.
+    /// Only the replay owner can supply a requalified source for the
+    /// equivalent-par bootstrap on the source market.
     pub(crate) fn solve(
         params: &HazardCurveParams,
         quotes: &[MarketQuote],
         context: &MarketContext,
         global_config: &CalibrationConfig,
+        par_center: Option<&HazardCurve>,
     ) -> Result<(HazardCurve, CalibrationReport)> {
         let cds_quotes: Vec<crate::quotes::CdsQuote> = quotes.extract_quotes();
 
@@ -394,6 +439,35 @@ impl HazardCurveTarget {
         // The solver works in maturity order. Persist the same permutation for
         // observations, derived par quotes and their resolved contract dates.
         prepared_quotes.sort_by(|a, b| a.source.pillar_time.total_cmp(&b.source.pillar_time));
+
+        if let Some(source) = par_center {
+            let mismatch = || {
+                finstack_quant_core::Error::Validation(
+                    "hazard par-center seed does not match the qualified source grid".into(),
+                )
+            };
+            if !matches!(params.method, CalibrationMethod::Bootstrap)
+                || source.id() != &params.curve_id
+                || source.base_date() != params.base_date
+                || source.recovery_rate() != params.recovery_rate
+                || source.knots().len() != prepared_quotes.len()
+            {
+                return Err(mismatch());
+            }
+            for (contract, (time, intensity)) in prepared_quotes.iter_mut().zip(source.iter_knots())
+            {
+                if time != contract.source.pillar_time
+                    || !matches!(
+                        contract.source.quote.as_ref(),
+                        CdsQuote::CdsParSpread { .. }
+                    )
+                {
+                    return Err(mismatch());
+                }
+                target.validate_knot(time, intensity)?;
+                contract.par_center_seed = Some(intensity);
+            }
+        }
 
         // Target-specific validation tolerance for hazard curves.
         let success_tolerance = config.hazard_curve.validation_tolerance;
@@ -445,23 +519,7 @@ impl HazardCurveTarget {
                 pillar_time: prepared.pillar_time,
             });
 
-            let risk_quote = match original_quote {
-                crate::quotes::CdsQuote::CdsParSpread { .. } => original_quote.clone(),
-                CdsQuote::CdsQuotedSpread { id, pillar, .. }
-                | CdsQuote::CdsUpfront { id, pillar, .. } => {
-                    let spread_bp = match &contract.pricer {
-                        HazardPricer::FixedCoupon(pricer) => pricer.par_spread_bp(&curve),
-                        HazardPricer::Standard(_) => prepared_cds(prepared)?
-                            .zero_upfront_spread(&calibrated_context, params.base_date),
-                    }.map_err(|error| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "cannot derive par-spread replay input for fixed-coupon quote '{}': {error}",
-                            id.as_str()
-                        ))
-                    })?;
-                    original_quote.to_par_spread_quote(pillar.clone(), spread_bp)
-                }
-            };
+            let risk_quote = contract.spread_risk_quote(&curve, &calibrated_context)?;
             risk_quote.validate()?;
             spread_risk_inputs.push(HazardCalibrationInput {
                 quote: serde_json::to_value(risk_quote).map_err(|error| {
@@ -531,7 +589,81 @@ impl HazardCurveTarget {
                 self.params.base_date,
             )?))
         };
-        Ok(PreparedHazardQuote { source, pricer })
+        Ok(PreparedHazardQuote {
+            source,
+            pricer,
+            par_center_seed: None,
+        })
+    }
+
+    /// Reprice every original observation on the delivered evaluator. The
+    /// fit's output copy and residual table alone cannot establish pricing.
+    /// Call after `curve_record::verify_fit` checks the retained residuals
+    /// against the fit policy. Returns whether the par-risk center requires
+    /// its own solve.
+    pub(crate) fn verify_fit_observations(
+        curve: &HazardCurve,
+        fit: &CalibrationOutcome,
+        params: &HazardCurveParams,
+        config: &CalibrationConfig,
+        original: &[ReplayQuote],
+        check: HazardFitCheck,
+    ) -> Result<bool> {
+        use super::curve_record;
+        use finstack_quant_core::Error;
+        let invalid = || {
+            Error::Validation(format!(
+                "hazard replay for '{}' has inconsistent evaluator or quote coverage",
+                curve.id()
+            ))
+        };
+        let recipe = curve.hazard_calibration().ok_or_else(invalid)?;
+        let risk = recipe.spread_risk_inputs();
+        if original.is_empty()
+            || original.len() != curve.knots().len()
+            || original.len() != risk.len()
+            || original.len() != fit.residuals_per_unit.len()
+        {
+            return Err(invalid());
+        }
+        let market =
+            curve_record::discount_market(fit, &params.discount_curve_id)?.insert(curve.clone())?;
+        let quotes: Vec<_> = original.iter().map(|input| input.quote.clone()).collect();
+        let target = Self::new(params.clone(), market, config.clone(), &quotes)?;
+        let times: Vec<_> = original.iter().map(|input| input.pillar_time).collect();
+        // Rebuild only the allowed evaluator shape from the quote grid
+        // and stored intensities. This excludes overlays, changed clocks,
+        // recovery mismatches and hidden segments beyond the last maturity.
+        let expected = target.build_curve_from_params(&times, curve.hazard_rates())?;
+        if !curve_record::same_payload(&curve_record::evaluator(&expected)?, &fit.output) {
+            return Err(invalid());
+        }
+        let build = CreditBuildCtx::new(
+            params.base_date,
+            params.notional,
+            params.discount_curve_id.clone(),
+            params.curve_id.clone(),
+        )
+        .with_cds_valuation_convention(params.cds_valuation_convention);
+        let mut needs_center = false;
+        for (quote, par) in quotes.into_iter().zip(risk) {
+            needs_center |= !matches!(quote, CdsQuote::CdsParSpread { .. });
+            let contract = target.prepare_contract(quote, &build)?;
+            let key = contract.source.quote.id().as_str();
+            let recorded = fit.residuals_per_unit.get(key).ok_or_else(invalid)?;
+            let actual = target.calculate_residual(curve, &contract)?;
+            if !actual.is_finite()
+                || actual.abs() > config.hazard_curve.validation_tolerance
+                || (matches!(check, HazardFitCheck::ReportEvidence) && *recorded != actual)
+            {
+                return Err(Error::Validation(format!(
+                    "zero-shock hazard replay differs from the recorded fit: hazard replay quote '{key}' failed signed PV-per-unit residual verification"
+                )));
+            }
+            let expected = contract.spread_risk_quote(curve, &target.base_context)?;
+            curve_record::require_complete(&par.quote, &expected, "hazard spread-risk quote")?;
+        }
+        Ok(needs_center)
     }
 
     fn quote_hazard_guess(&self, pq: &PreparedHazardQuote) -> Option<f64> {
@@ -617,6 +749,10 @@ impl BootstrapTarget for HazardCurveTarget {
     fn initial_guess(&self, quote: &Self::Quote, previous_knots: &[(f64, f64)]) -> Result<f64> {
         let hazard_min = self.config.hazard_curve.hazard_hard_min;
         let hazard_max = self.config.hazard_curve.hazard_hard_max;
+
+        if let Some(seed) = quote.par_center_seed {
+            return Ok(seed);
+        }
 
         // Prefer a spread-implied guess: λ ≈ spread / (1 − R)
         if let Some(spread_guess) = self.quote_hazard_guess(quote) {

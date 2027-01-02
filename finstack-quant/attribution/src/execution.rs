@@ -211,9 +211,7 @@ impl AttributionOptions {
         instrument: ParsedInstrument,
         market_t0: &MarketContext,
         market_t1: &MarketContext,
-        recalibration: Option<
-            &finstack_quant_calibration::recalibration::CachedRecalibrationProvider,
-        >,
+        recalibration: Option<&dyn finstack_quant_valuations::recalibration::RecalibrationProvider>,
     ) -> Result<AttributionResult> {
         let instrument_arc: Arc<dyn Instrument> = Arc::from(instrument.into_boxed());
         let rounding_probe = probe_rounding_currency(

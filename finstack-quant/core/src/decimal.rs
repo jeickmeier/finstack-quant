@@ -275,6 +275,32 @@ pub fn f64_to_decimal(value: f64) -> Result<Decimal> {
     decimal_from_parts(negative, coefficient, power)
 }
 
+/// Lift the shortest round-trip decimal spelling into exact rational arithmetic.
+///
+/// # Arguments
+///
+/// * `value` - Finite decimal input, such as a fractional change or percentage.
+///   A value of 0.1 means exactly one tenth. For a binary64 model output use
+///   [`crate::math::stats::exact::rational`] to retain the binary value.
+///
+/// # Errors
+///
+/// Rejects nonfinite input.
+pub fn decimal_rational(value: f64) -> Result<num_rational::BigRational> {
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+
+    let (negative, coefficient, power) = shortest_parts(value)?;
+    let significand = BigInt::from(coefficient);
+    let signed = if negative { -significand } else { significand };
+    let magnitude = BigInt::from(10_u8).pow(power.unsigned_abs() as u32);
+    Ok(if power >= 0 {
+        BigRational::from_integer(signed * magnitude)
+    } else {
+        BigRational::new(signed, magnitude)
+    })
+}
+
 /// Construct the already-scanned shortest spelling without formatting and
 /// parsing its coefficient a second time.
 pub(crate) fn decimal_from_parts(negative: bool, coefficient: u128, power: i64) -> Result<Decimal> {

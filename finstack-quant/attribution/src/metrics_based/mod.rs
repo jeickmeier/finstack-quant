@@ -98,7 +98,7 @@
 mod carry;
 mod context;
 mod credit;
-mod cross_factor;
+pub(crate) mod cross_factor;
 pub(crate) mod engine;
 mod equity;
 mod fx;
@@ -109,6 +109,8 @@ pub(crate) mod shifts;
 mod tests;
 mod unmeasured;
 mod volatility;
+
+pub(crate) use context::can_measure;
 
 #[cfg(test)]
 pub(super) use engine::attribute_pnl_metrics_based;

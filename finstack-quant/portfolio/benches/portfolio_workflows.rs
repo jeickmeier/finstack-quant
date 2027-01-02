@@ -55,6 +55,7 @@ fn market_scenarios(count: usize) -> Vec<ScenarioSpec> {
                 bp: 2.5 * (index + 1) as f64,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         })
         .collect()

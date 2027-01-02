@@ -1,0 +1,100 @@
+{
+  "reference": "SCENARIOS-003, 005. Flat 4% ACT/365F continuous discount rates. A retains direct +25, filtered -25 and both repeated +25 bp shifts. Only cumulative retains its broad +50 bp. B retains +50 and filtered -25. One-year factors exp(-0.045), exp(-0.05), exp(-0.0425) computed offline with 42-digit Decimal. The first value 0.955997481833099907013927629498066505643466 rounds to 0.9559974818330999 at 16 decimal places. Absolute 1e-14 permits decimal reference rounding and binary64 products near unit scale.",
+  "hierarchy": {
+    "roots": [
+      {
+        "name": "Rates",
+        "node": {
+          "tags": { "desk": "USD" },
+          "children": [
+            {
+              "name": "2",
+              "node": {
+                "tags": { "desk": "USD" },
+                "targets": [
+                  { "kind": "discount_curve", "id": "A" },
+                  { "kind": "vol_surface", "id": "A" }
+                ]
+              }
+            },
+            { "name": "1", "node": { "targets": [{ "kind": "discount_curve", "id": "B" }] } }
+          ]
+        }
+      }
+    ]
+  },
+  "scenario": {
+    "id": "overlap",
+    "operations": [
+      { "kind": "hierarchy_curve_parallel_bp", "curve_kind": "discount", "target": { "path": ["Rates"] }, "bp": 50 },
+      { "kind": "curve_parallel_bp", "curve_kind": "discount", "curve_id": "A", "bp": 25 },
+      {
+        "kind": "hierarchy_curve_parallel_bp",
+        "curve_kind": "discount",
+        "target": {
+          "path": ["Rates"],
+          "tag_filter": { "predicates": [{ "equals": { "key": "desk", "value": "USD" } }] }
+        },
+        "bp": -25
+      },
+      { "kind": "hierarchy_curve_parallel_bp", "curve_kind": "discount", "target": { "path": ["Rates", "2"] }, "bp": 25 },
+      { "kind": "hierarchy_curve_parallel_bp", "curve_kind": "discount", "target": { "path": ["Rates", "2"] }, "bp": 25 }
+    ]
+  },
+  "selections": [
+    {
+      "operation_index": 0,
+      "selector": { "path": ["Rates"] },
+      "target": { "kind": "discount_curve", "id": "A" },
+      "matched_path": ["Rates"],
+      "matched_depth": 1,
+      "retained": false
+    },
+    {
+      "operation_index": 0,
+      "selector": { "path": ["Rates"] },
+      "target": { "kind": "discount_curve", "id": "B" },
+      "matched_path": ["Rates"],
+      "matched_depth": 1,
+      "retained": true
+    },
+    {
+      "operation_index": 2,
+      "selector": {
+        "path": ["Rates"],
+        "tag_filter": { "predicates": [{ "equals": { "key": "desk", "value": "USD" } }] }
+      },
+      "target": { "kind": "discount_curve", "id": "A" },
+      "matched_path": ["Rates", "2"],
+      "matched_depth": 2,
+      "retained": true
+    },
+    {
+      "operation_index": 2,
+      "selector": {
+        "path": ["Rates"],
+        "tag_filter": { "predicates": [{ "equals": { "key": "desk", "value": "USD" } }] }
+      },
+      "target": { "kind": "discount_curve", "id": "B" },
+      "matched_path": ["Rates"],
+      "matched_depth": 1,
+      "retained": true
+    },
+    {
+      "operation_index": 3,
+      "selector": { "path": ["Rates", "2"] },
+      "target": { "kind": "discount_curve", "id": "A" },
+      "matched_path": ["Rates", "2"],
+      "matched_depth": 2,
+      "retained": true
+    },
+    {
+      "operation_index": 4,
+      "selector": { "path": ["Rates", "2"] },
+      "target": { "kind": "discount_curve", "id": "A" },
+      "matched_path": ["Rates", "2"],
+      "matched_depth": 2,
+      "retained": true
+    }
+  ]
+}

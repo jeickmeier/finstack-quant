@@ -1,7 +1,9 @@
 //! FX quote storage, triangulation, caching, and provider-backed conversion.
 //!
+use super::GeneratedFxQuote;
 use lru::LruCache;
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -70,6 +72,9 @@ fn is_not_found(error: &crate::Error) -> bool {
 pub struct FxMatrix {
     provider: Arc<dyn FxProvider>,
     store: QuoteStore,
+    // Lock across writes and capture so an explicit replacement and its
+    // change of provenance are published in one revision.
+    generated: Mutex<BTreeSet<GeneratedFxQuote>>,
     /// Query-sensitive quotes observed from providers or triangulation. This is
     /// the only genuinely bounded cache (governed by `config.cache_capacity`).
     observed_quotes: Mutex<
@@ -154,6 +159,7 @@ impl FxMatrix {
         Self {
             provider,
             store: QuoteStore::default(),
+            generated: Mutex::default(),
             observed_quotes: Mutex::new(observed_quotes),
             has_observed: AtomicBool::new(false),
             config,
@@ -317,7 +323,8 @@ impl FxMatrix {
     /// Returns an error if `from == to`, `rate` is non-finite or not strictly
     /// positive, or the matrix revision is exhausted. The existing pinned
     /// fixing for this exact pair/date/policy key is unchanged on error;
-    /// reciprocal lookup is derived on demand rather than stored.
+    /// reciprocal lookup is derived on demand. Replacing the source of a
+    /// generated reverse retires that reverse in the same scope only.
     ///
     /// # Arguments
     ///
@@ -335,7 +342,21 @@ impl FxMatrix {
         rate: f64,
     ) -> crate::Result<()> {
         self.check_observation_cache()?;
-        self.store.pin(FxQuery::new(from, to, on, policy), rate)?;
+        let mut generated = lock(&self.generated)?;
+        let key = GeneratedFxQuote {
+            provider: false,
+            from,
+            to,
+            scope: Some((on, policy)),
+        };
+        let reverse = key.reverse();
+        let retire = generated
+            .contains(&reverse)
+            .then_some(FxQuery::new(to, from, on, policy));
+        self.store
+            .pin(FxQuery::new(from, to, on, policy), rate, retire)?;
+        generated.remove(&key);
+        generated.remove(&reverse);
         self.invalidate_observed_quotes()
     }
 
@@ -358,10 +379,28 @@ impl FxMatrix {
     /// (opposite orientations are distinct), or the matrix revision is
     /// exhausted. In that case the matrix retains every pre-existing explicit
     /// quote and none of the batch is applied. Separate calls may replace an
-    /// existing quote.
+    /// existing quote. A generated inverse of a replaced global source
+    /// is retired with it. Independently supplied opposite rates remain.
     pub fn set_quotes(&self, quotes: &[(Currency, Currency, f64)]) -> crate::Result<()> {
         self.check_observation_cache()?;
-        self.store.set_quotes(quotes)?;
+        let mut generated = lock(&self.generated)?;
+        let key = |from, to| GeneratedFxQuote {
+            provider: false,
+            from,
+            to,
+            scope: None,
+        };
+        let retire = quotes.iter().filter_map(|&(from, to, _)| {
+            generated.contains(&key(to, from)).then_some(CurrencyPair {
+                base: to,
+                quote: from,
+            })
+        });
+        self.store.set_quotes(quotes, retire)?;
+        for &(from, to, _) in quotes {
+            generated.remove(&key(from, to));
+            generated.remove(&key(to, from));
+        }
         self.invalidate_observed_quotes()
     }
 
@@ -421,6 +460,7 @@ impl FxMatrix {
                     .into(),
             ));
         };
+        let generated = lock(&self.generated)?;
         let FxProviderSnapshot {
             quotes: mut quote_vec,
             pinned_quotes: mut pinned_vec,
@@ -436,6 +476,7 @@ impl FxMatrix {
         validate_captured_pinned(&provider_pinned_quotes)?;
         Ok(FxMatrixState {
             config: self.config,
+            generated: generated.iter().copied().collect(),
             quotes: quote_vec,
             provider_quotes,
             provider_pinned_quotes,
@@ -466,9 +507,26 @@ impl FxMatrix {
         let provider = super::SimpleFxProvider::new();
         provider.set_quotes(&state.provider_quotes)?;
         provider.set_snapshot_pinned_quotes(&state.provider_pinned_quotes)?;
-        let matrix = Self::with_config(Arc::new(provider), state.config)?;
+        let mut matrix = Self::with_config(Arc::new(provider), state.config)?;
         matrix.set_quotes(&state.quotes)?;
         matrix.insert_pinned_batch(&state.pinned_quotes)?;
+        if !state.generated.is_empty() {
+            let keys = quote_keys(state);
+            let mut generated = BTreeSet::new();
+            for &key in &state.generated {
+                let reverse = key.reverse();
+                if !keys.contains(&key)
+                    || !keys.contains(&reverse)
+                    || generated.contains(&reverse)
+                    || !generated.insert(key)
+                {
+                    return Err(crate::Error::Validation(
+                        "invalid generated FX quote provenance".into(),
+                    ));
+                }
+            }
+            matrix.generated = Mutex::new(generated);
+        }
         Ok(matrix)
     }
 
@@ -514,15 +572,36 @@ impl FxMatrix {
     /// or when any shocked rate is non-finite, non-positive or unchanged by a
     /// non-zero bump.
     pub fn with_bumped_rate(&self, reference: FxQuery, bump: f64) -> crate::Result<Self> {
+        self.with_observed_bump(reference, bump)
+            .map(|(matrix, _, _)| matrix)
+    }
+
+    /// Apply a frozen relative pair shock and return the candidate, original rate and frozen input.
+    /// The two observations share a single coherent capture of the live source.
+    ///
+    /// # Arguments
+    ///
+    /// * `reference` - Ordered pair, point date and provider purpose resolved on the frozen baseline.
+    /// * `bump` - Finite relative fraction above -1, subject to the same representability
+    ///   checks as [`Self::with_bumped_rate`].
+    pub fn with_observed_bump(
+        &self,
+        reference: FxQuery,
+        bump: f64,
+    ) -> crate::Result<(Self, f64, FxMatrixState)> {
         let shock = PairShock::new(reference.from, reference.to, bump)?;
         let state = self.get_serializable_state()?;
         let baseline = Self::from_state(&state)?;
         let reference_rate = baseline.rate(reference)?.rate;
         shock.apply(reference.from, reference.to, reference_rate)?;
         if bump == 0.0 {
-            return Ok(baseline);
+            return Ok((baseline, reference_rate, state));
         }
-        Self::from_state(&shock.shocked_state(&baseline, &state)?)
+        Ok((
+            Self::from_state(&shock.shocked_state(&baseline, &state)?)?,
+            reference_rate,
+            state,
+        ))
     }
 
     /// Derive `query` through `pivot` after the provider reported it missing.
@@ -943,14 +1022,64 @@ impl PairShock {
                 }
             }
         }
-        Ok(FxMatrixState {
+        let mut candidate = FxMatrixState {
             config: state.config,
+            generated: Vec::new(),
             quotes: self.shock_store(&state.quotes)?,
             provider_quotes,
             provider_pinned_quotes,
             pinned_quotes: self.shock_scoped_store(&state.pinned_quotes)?,
-        })
+        };
+        // An explicit shock on a pivot-only pair pins the authored direction.
+        // The computed opposite of a single supplied or authored direction
+        // remains a synthetic quote, even after a later shock or state restore.
+        let before = quote_keys(state);
+        let mut generated: BTreeSet<_> = state.generated.iter().copied().collect();
+        for &key in quote_keys(&candidate).difference(&before) {
+            let reverse = key.reverse();
+            if before.contains(&reverse) || (key.from, key.to) == (self.to, self.from) {
+                generated.insert(key);
+            }
+        }
+        candidate.generated = generated.into_iter().collect();
+        Ok(candidate)
     }
+}
+
+impl GeneratedFxQuote {
+    fn reverse(self) -> Self {
+        Self {
+            from: self.to,
+            to: self.from,
+            ..self
+        }
+    }
+}
+
+fn quote_keys(state: &FxMatrixState) -> BTreeSet<GeneratedFxQuote> {
+    let mut keys = BTreeSet::new();
+    for (provider, global, pinned) in [
+        (false, &state.quotes, &state.pinned_quotes),
+        (true, &state.provider_quotes, &state.provider_pinned_quotes),
+    ] {
+        keys.extend(global.iter().map(|&(from, to, _)| GeneratedFxQuote {
+            provider,
+            from,
+            to,
+            scope: None,
+        }));
+        keys.extend(
+            pinned
+                .iter()
+                .map(|&(from, to, on, policy, _)| GeneratedFxQuote {
+                    provider,
+                    from,
+                    to,
+                    scope: Some((on, policy)),
+                }),
+        );
+    }
+    keys
 }
 
 /// A date/policy outside every captured scope, where only global quotes

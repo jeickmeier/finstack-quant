@@ -5,7 +5,7 @@ applies, and what behavior callers can rely on.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-The current catalogue maps **1,920 Rust file entries** to **641 detailed methodology
+The current catalogue maps **1,935 Rust file entries** to **641 detailed methodology
 records across 35 source scopes**. Scope ledgers distinguish original audit
 fingerprints from later source-ownership additions. Accepted scopes are
 identified below; remaining choices retain their stated Proposed or Draft status.
@@ -49,7 +49,7 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Statements: capital structure](statements-capital/README.md) | Dated debt and hedge flows, principal/PIK balances, residual schedules, funding/prepayment waterfalls and capital results | 19 | 11 | [Coverage](statements-capital/coverage.json) |
 | [Statements analytics: valuation and analysis](statements-analytics-valuation/README.md) | Corporate/LBO valuation, comparable companies, goal seek and scenarios, backtesting/reports, scorecards and operating templates | 33 | 16 | [Coverage](statements-analytics-valuation/coverage.json) |
 | [Statements analytics: credit and financial checks](statements-analytics-credit/README.md) | ECL/CECL projection/staging/reversion, credit measures, covenant adapters and financial consistency/reconciliation checks | 31 | 19 | [Coverage](statements-analytics-credit/coverage.json) |
-| [Scenarios](scenarios/README.md) | Shock composition and execution, market/statement/instrument adapters, curve repair/calibration, horizon roll and partial-failure semantics | 42 | 17 | [Coverage](scenarios/coverage.json) |
+| [Scenarios](scenarios/README.md) | Scenario composition and ordered execution, market, statement and instrument actions, carry, horizon attribution and replay | 57 | 17 | [Coverage](scenarios/coverage.json) |
 | [Portfolio: execution, risk and aggregation](portfolio-execution/README.md) | State/dependency reuse, materialization and valuation, cashflows/FX/metrics, sensitivity/scenarios, margin aggregation and replay | 41 | 17 | [Coverage](portfolio-execution/coverage.json) |
 | [Portfolio: attribution, allocation and optimization](portfolio-attribution/README.md) | Attribution composition, Brinson/fixed-income/factor/excess-return analysis, return measures, allocation, optimization and factor aggregation | 23 | 17 | [Coverage](portfolio-attribution/coverage.json) |
 | [Attribution: instrument P&L decomposition](attribution/README.md) | Waterfall/parallel/Taylor/metric attribution, factor shocks and interactions, carry/roll, cashflow/FX translation and reconciliation | 29 | 16 | [Coverage](attribution/coverage.json) |
@@ -61,8 +61,8 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Curve fitting](curve-fit/README.md) | Penalized additive curve fits: natural cubic knot-value spline and curvature penalty, sum-to-zero categorical coding, raw and Kish-rescaled weights, Huber reweighting, checked dense solve with an identifiability gate, tabulation and serving of the published curve, joint fits with shared terms, the constrained minimum of a solved problem by a library solver, comparisons and ladders over grids with the fit under their rows, knots chosen for each cohort by the support of its rows (Accepted 2026-12-13; production values not chosen) | 24 | 10 | [Coverage](curve-fit/coverage.json) |
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
-The current ledgers classify **1,470 algorithm-bearing**, **342 support**,
-**103 dedicated test**, and **5 generated** Rust files. These counts include
+The current ledgers classify **1,481 algorithm-bearing**, **345 support**,
+**104 dedicated test**, and **5 generated** Rust files. These counts include
 ownership changes since the audit. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several
 choices; several sources can implement one coherent choice. File counts are
@@ -1785,9 +1785,9 @@ changes, original clocks and anchors, and CPI pillar growth changes.
 [SCENARIOS-005](scenarios/05-direct-rate-shocks.md#accepted-decision-for-typed-direct-rate-and-cpi-parameter-shocks).
 
 Scenario tenor matching and node delivery were accepted on 2026-11-15.
-The package covers exact source coordinates, direct evaluated factor
-shifts, explicitly identified native-pillar inverses and complete
-post-action residual checks.
+The [2026-12-20 amendment](scenarios/06-node-delivery-solve.md#amendment-2026-12-20-linear-shock-curve)
+replaced the inverse solve and residual gates with a linear shock curve
+over eligible native pillars. Exact mode still requires exact coordinates.
 [SCENARIOS-006](scenarios/06-node-delivery-solve.md#accepted-decision-for-exact-scenario-coordinates-and-checked-node-delivery).
 
 Native hazard shocks and exact CDS scenario replay were accepted on
@@ -1823,7 +1823,8 @@ factor conversion and atomic publication with the evaluated result.
 
 Scenario time rolls were accepted on 2026-11-15. The package covers
 explicit date resolution, exact fixing dependencies, retained source
-conditioning and expressly elected horizon replay.
+conditioning, the [volatility aging election](scenarios/13-market-time-roll.md#accepted-amendment-on-volatility-clocks-2027-01-01)
+and expressly elected horizon replay.
 [SCENARIOS-013](scenarios/13-market-time-roll.md#accepted-decision-for-checked-scenario-time-rolls-and-horizon-replay).
 
 Scenario roll carry was accepted on 2026-11-15. The package covers

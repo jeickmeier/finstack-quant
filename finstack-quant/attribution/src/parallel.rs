@@ -50,7 +50,7 @@ use crate::credit_cascade::{
 use crate::factors::*;
 use crate::model_params::{ModelParamsSnapshot, extract_model_params};
 use crate::pnl_support::*;
-use crate::{AttributionFactor, AttributionMethod, CrossFactorDetail, PnlAttribution};
+use crate::{AttributionFactor, AttributionMethod, PnlAttribution};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -176,6 +176,39 @@ const DEFAULT_CROSS_PAIRS: [(&str, &str); 9] = [
     ("Rates", "Inflation"),
     ("Credit", "Correlations"),
 ];
+
+/// Use the producer's ordered menus and publication threshold. A market-only
+/// horizon holds the model parameters fixed at both ends of the comparison.
+pub(crate) fn admits_horizon_pair(
+    label: &str,
+    amount: Money,
+    full_cross: bool,
+    declared: InstrumentFactorUse,
+) -> bool {
+    let Some(pair) = label.split_once('×') else {
+        return false;
+    };
+    if amount.amount().abs() <= CROSS_FACTOR_TOLERANCE {
+        return false;
+    }
+    let factors: &[FactorSpec] = if full_cross {
+        &FULL_CROSS_FACTORS
+    } else {
+        &DEFAULT_FACTORS
+    };
+    let index = |label| {
+        factors.iter().position(|spec| {
+            spec.label == label
+                && spec.factor != AttributionFactor::ModelParameters
+                && declared.uses_attribution_factor(&spec.factor)
+        })
+    };
+    match (index(pair.0), index(pair.1)) {
+        (Some(i), Some(j)) if full_cross => i < j,
+        (Some(_), Some(_)) => DEFAULT_CROSS_PAIRS.contains(&pair),
+        _ => false,
+    }
+}
 
 /// First-order outcome for one factor.
 struct FactorEval {
@@ -363,6 +396,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         AttributionMethod::Parallel,
         execution_policy,
     )?;
+    attribution.meta.full_cross_attribution = Some(full_cross_attribution);
     let factor_use = InstrumentFactorUse::from_deps(&dependencies, instrument.as_ref(), market_t0);
     let window = HorizonWindow::for_request(request, instrument.as_ref(), &dependencies);
 
@@ -386,21 +420,19 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
     //
     // Realize crossed resets at their opening projections. Restoring this
     // rates family at T₁ isolates the difference from the actual closing fixings.
-    let frozen = frozen_market_at_horizon(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1)?;
+    let frozen = window.frozen_market(instrument_t0.as_ref())?;
     let val_carry = window.value(instrument_t0.as_ref(), &frozen, MarketRestoreFlags::all())?;
     num_repricings += 1;
 
     let theta = compute_pnl(val_t0, val_carry, ccy, market_t1, as_of_t1)?;
-    let carry_inputs = total_return_carry_inputs(
+    let (projected_cash, carry_repricings) = apply_window_carry(
+        &mut attribution,
+        theta,
+        request,
         instrument_t0.as_ref(),
-        market_t0,
         &frozen,
-        as_of_t0,
-        as_of_t1,
-        ccy,
     )?;
-    let projected_cash = carry_inputs.cash_paid;
-    num_repricings += apply_total_return_carry(&mut attribution, theta, carry_inputs)?;
+    num_repricings += carry_repricings;
 
     // Steps 3-10: restore each factor to T₀ on the T₁ market and reprice.
     // Every factor is an independent full revaluation, so they fan out under
@@ -443,9 +475,8 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
                     let pnl = compute_pnl(reprice, val_t1, ccy, market_t1, as_of_t1)?;
                     Ok(eval(MarketSnapshot::default(), Some((pnl, reprice)), None))
                 }
-                // A model-parameter failure aborts a full-cross run but is
-                // only noted on the default path, leaving the move in residual.
-                Err(e) if !full_cross_attribution => Ok(eval(
+                // A checked scenario must not hide a failed factor in residual.
+                Err(e) if !full_cross_attribution && !request.simulated_closing => Ok(eval(
                     MarketSnapshot::default(),
                     None,
                     Some(format!(
@@ -559,22 +590,14 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         let pnl = cross_interaction_pnl(val_t1, *val_a, *val_b, val_both)?;
         Ok::<_, finstack_quant_core::Error>((format!("{}×{}", a.label, b.label), pnl))
     };
-    let mut cross_total = 0.0;
     let mut cross_by_pair: IndexMap<String, Money> = IndexMap::new();
     for (pair, pnl) in try_map_policy(execution_policy, &cross_pairs, reprice_cross)? {
         num_repricings += 1;
         if pnl.amount().abs() > CROSS_FACTOR_TOLERANCE {
-            cross_total += pnl.amount();
             cross_by_pair.insert(pair, pnl);
         }
     }
-    if !cross_by_pair.is_empty() {
-        attribution.cross_factor_pnl = Money::new(cross_total, ccy)?;
-        attribution.cross_factor_detail = Some(CrossFactorDetail {
-            total: attribution.cross_factor_pnl,
-            by_pair: cross_by_pair,
-        });
-    }
+    attribution.set_cross_factor_pairs(cross_by_pair)?;
 
     // Credit-factor hierarchy detail via cumulative-bump cascade.
     //

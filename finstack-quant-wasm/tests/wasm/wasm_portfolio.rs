@@ -407,8 +407,11 @@ fn campisi_link_requires_verified_contiguous_periods() {
 fn empty_scenario_json() -> String {
     let value =
         parse_scenario_spec(JsValue::from(r#"{"id":"stress","operations":[]}"#)).expect("scenario");
-    let spec: finstack_quant_scenarios::ScenarioSpec =
-        serde_wasm_bindgen::from_value(value).expect("typed scenario");
+    // Use the public object reader and bounded Rust loader. Direct
+    // serde_wasm_bindgen decoding has no raw JSON token stream.
+    let text = finstack_quant_wasm::utils::input::json_text(&value, "scenarioJson")
+        .expect("lossless scenario object");
+    let spec = finstack_quant_scenarios::ScenarioSpec::from_json(&text).expect("typed scenario");
     serde_json::to_string(&spec).expect("scenario json")
 }
 

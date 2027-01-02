@@ -57,6 +57,8 @@ fn sample_bond() -> Bond {
 
 fn make_market_state(as_of: finstack_quant_core::dates::Date, rate: f64) -> MarketContextState {
     MarketContextState {
+        fixing_cutoff: None,
+        fixings_known_through: None,
         published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![CurveState::Discount(flat_discount_curve(as_of, rate))],

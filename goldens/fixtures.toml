@@ -766,6 +766,8 @@ files = [
 
 [inputs]
 files = [
+    "finstack-quant/scenarios/tests/data/first_error.json",
+    "finstack-quant/scenarios/tests/data/roll_inventory.json",
     "finstack-quant/valuations/tests/fixtures/variance_observations_inputs.json",
     "finstack-quant-py/tests/data/book_rollup_inputs.json",
     "finstack-quant-py/tests/data/credit_factor_inputs.json",
@@ -849,7 +851,6 @@ files = [
     "finstack-quant/portfolio/tests/data/canonical/portfolio_materialization.json",
     "finstack-quant/portfolio/tests/data/simm_margin_without_bucketed_credit.json",
     "finstack-quant/scenarios/tests/data/canonical/scenario.json",
-    "finstack-quant/scenarios/tests/data/templates_built.json",
     "finstack-quant/statements/tests/data/canonical/financial_model.json",
     "finstack-quant/statements/tests/data/source/label_variants.json",
     "finstack-quant/statements/tests/data/source/three_statements.mapping.json",
@@ -957,6 +958,11 @@ files = [
 
 [regression_pin]
 files = [
+    # Shared host controls. See SCENARIOS-003, 007 and 015 for independent derivations.
+    "finstack-quant/scenarios/tests/data/templates_built.json",
+    "finstack-quant/scenarios/tests/data/hierarchy_overlap.json",
+    "finstack-quant/scenarios/tests/data/hazard_replay.json",
+    "finstack-quant-py/tests/fixtures/horizon_returns.json",
     "finstack-quant-py/tests/data/analyst_barrier.json",
     "finstack-quant-py/tests/data/core_independent.json",
     "finstack-quant-py/tests/data/cds_quote_replay_pin.json",

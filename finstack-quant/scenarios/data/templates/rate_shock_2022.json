@@ -1,6 +1,7 @@
 {
   "schema": "finstack_quant.scenario_template/1",
   "metadata": {
+    "classification": "stylized_event_inspired",
     "id": "rate_shock_2022",
     "name": "2022 Fed Hiking Cycle",
     "description": "Inflation-driven 2022 hiking cycle. Sharp rate repricing, wider credit spreads, equity drawdowns, higher volatility, and a stronger USD. Market-data identifiers in this template (e.g. USD-SOFR, USD-IG, SPX_VOL) are modern placeholders, not historical instruments; to match your market data, build the template (or one of its components) and bind each placeholder to your market's identifier with ScenarioSpec.retarget before applying it. Credit spread shocks reprice on the USD-SOFR discount placeholder, so bind it as well.",
@@ -101,6 +102,7 @@
       "operations": [
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "EUR",
           "quote": "USD",
           "pct": -15.0
@@ -110,7 +112,6 @@
     }
   ],
   "composite": {
-    "description": "Inflation shock - rates surge, credit widens, equities fall, vol rises",
-    "priority": 0
+    "description": "Inflation shock - rates surge, credit widens, equities fall, vol rises"
   }
 }

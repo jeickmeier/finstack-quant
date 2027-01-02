@@ -34,7 +34,17 @@ def test_ois_theta_observes_the_same_day_sofr_fixing_at_the_as_of_forward() -> N
     """Verify USD carry, both marks and the May 4 overnight projection independently."""
     instrument, market = _inputs()
     opening = price_instrument(instrument, market, AS_OF, metrics=["theta"])
-    scenario = ScenarioSpec("theta", [OperationSpec.time_roll_forward("1D", False, "calendar_days")])
+    scenario = ScenarioSpec(
+        "theta",
+        [
+            OperationSpec.time_roll_forward(
+                "1D",
+                False,
+                "calendar_days",
+                {"fixings": "project", "volatility": "preserve", "carry": True, "hazard_rolls": []},
+            )
+        ],
+    )
     rolled = apply_scenario(scenario, market, AS_OF, instruments=[instrument])
     fixing = rolled.market.get_series("FIXING:USD-SOFR")
     # Offline NumPy simultaneous solve of the 26 Curve 490 quotes. Natural
