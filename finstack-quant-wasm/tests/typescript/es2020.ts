@@ -663,12 +663,13 @@ const scenarioSpec = scenarios.parseScenarioSpec({ id: 'metadata', operations: [
 const scenarioName: string | null | undefined = scenarioSpec.name;
 scenarioSpec.name = null;
 scenarioSpec.description = null;
-const horizon = scenarios.computeHorizonReturn(
-  '{}',
-  '{}',
-  '2025-01-15',
-  '{}'
-) satisfies HorizonReport;
+const horizon = scenarios.computeHorizonReturn('{}', '{}', '2025-01-15', '{}', {
+  method: 'parallel',
+  execution_policy: 'parallel',
+  full_cross_attribution: false,
+  residual_abs: 1,
+  residual_fraction: 0.001,
+}) satisfies HorizonReport;
 const horizonExplain: string = horizon.explain;
 const horizonBuckets: PnlBucketShare[] = horizon.attributionBuckets;
 const horizonReturn: number | null | undefined = horizon.summary.total_return;

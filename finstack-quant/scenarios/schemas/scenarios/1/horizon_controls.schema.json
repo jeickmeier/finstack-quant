@@ -1,0 +1,387 @@
+{
+  "$defs": {
+    "AttributionFactor": {
+      "description": "Factor types for P&L attribution.\n\nGroups `MarketContext` inputs by their economic role:\n- **RatesCurves**: discount_curves + forward_curves\n- **CreditCurves**: hazard_curves\n- **InflationCurves**: inflation_curves + published inflation_indices\n- **Correlations**: base_correlation_curves\n- **Fx**: FxMatrix\n- **Volatility**: surfaces and declared scalar volatility quotes\n- **MarketScalars**: other prices, non-fixing series and dividends",
+      "oneOf": [
+        {
+          "const": "carry",
+          "description": "Time decay and accruals (Theta).",
+          "type": "string"
+        },
+        {
+          "const": "rates_curves",
+          "description": "Interest rate curves (discount & forward).",
+          "type": "string"
+        },
+        {
+          "const": "credit_curves",
+          "description": "Credit hazard curves (spread risk).",
+          "type": "string"
+        },
+        {
+          "const": "inflation_curves",
+          "description": "Inflation curves and published CPI index changes.",
+          "type": "string"
+        },
+        {
+          "const": "correlations",
+          "description": "Base correlation curves (structured credit).",
+          "type": "string"
+        },
+        {
+          "const": "fx",
+          "description": "FX rate changes.",
+          "type": "string"
+        },
+        {
+          "const": "volatility",
+          "description": "Implied volatility changes.",
+          "type": "string"
+        },
+        {
+          "const": "market_scalars",
+          "description": "Market scalars (dividends and equity/commodity prices).",
+          "type": "string"
+        },
+        {
+          "const": "model_parameters",
+          "description": "Model-specific parameters (prepayment, default, recovery, conversion).",
+          "type": "string"
+        }
+      ]
+    },
+    "AttributionMethod": {
+      "description": "Attribution methodology for decomposing P&L.\n\nFour methodologies are supported:\n- **Parallel**: Independent factor isolation (may not sum due to cross-effects)\n- **Waterfall**: Sequential application (guarantees sum = total, order matters)\n- **MetricsBased**: Linear approximation using existing metrics (fast but approximate)\n- **Taylor**: Sensitivity-based Taylor expansion (first/second order via bump-and-reprice)",
+      "oneOf": [
+        {
+          "const": "parallel",
+          "description": "Independent factor isolation (may not sum due to cross-effects).\n\nEach factor is isolated independently by restoring T₀ values for that\nfactor while keeping T₁ values for all others. Residual captures\ncross-effects and non-linearities.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sequential waterfall attribution (guarantees sum = total, order matters).\n\nFactors are applied one-by-one in the specified order. Each factor's\nP&L is computed with all previous factors at T₁ and remaining at T₀.\nResidual is minimal by construction.",
+          "properties": {
+            "waterfall": {
+              "items": {
+                "$ref": "#/$defs/AttributionFactor"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "waterfall"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "metrics_based",
+          "description": "Use existing metrics (Theta, DV01, CS01) for approximation.\n\nLinear approximation using pre-computed sensitivities. Fast but less\naccurate for large market moves due to convexity effects.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward, credit and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends). Optionally includes second-order\ngamma/convexity terms.",
+          "properties": {
+            "taylor": {
+              "$ref": "#/$defs/TaylorAttributionConfig"
+            }
+          },
+          "required": [
+            "taylor"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExecutionPolicy": {
+      "description": "Controls where attribution repricing work spends parallelism.\n\n`Serial` is the default: typical standalone factor sets are small enough\nthat inner Rayon costs more than it saves. `Parallel` opts into Rayon for\nindependent factor repricings when the caller is not already parallelizing\nan outer portfolio or batch loop.",
+      "oneOf": [
+        {
+          "const": "parallel",
+          "description": "Use Rayon for independent attribution repricings.",
+          "type": "string"
+        },
+        {
+          "const": "serial",
+          "description": "Run independent attribution repricings sequentially.",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelKey": {
+      "description": "Pricing model selection for the pricer registry.\n\nDetermines which mathematical model is used to price an instrument.\nEach model has different computational characteristics and accuracy\nprofiles for different instrument types.\n\n# Model Categories\n\n## Analytical Models\n- [`Discounting`](Self::Discounting): Simple present value discounting\n- [`Black76`](Self::Black76): Black-76 formula for options\n- [`Normal`](Self::Normal): Bachelier (normal) model for rate options\n\n## Tree Models\n- [`Tree`](Self::Tree): Binomial/trinomial lattice\n- [`HullWhite1F`](Self::HullWhite1F): Hull-White one-factor short rate\n\n## Credit Models\n- [`HazardRate`](Self::HazardRate): Fractional-recovery hazard-rate pricing\n- [`RatesCredit`](Self::RatesCredit): Joint short-rate and hazard-rate pricing\n- [`TsiveriotisFernandes`](Self::TsiveriotisFernandes): Convertible lattice with\n  spread-discounted cash component\n\n## Monte Carlo Models\n- [`MonteCarloGBM`](Self::MonteCarloGBM): GBM simulation\n- [`MonteCarloHeston`](Self::MonteCarloHeston): Heston stochastic vol\n- [`MonteCarloThreeFactor`](Self::MonteCarloThreeFactor): revolver\n  utilization, short-rate and credit-spread simulation\n\n## Exotic Analytical\n- [`BarrierBSContinuous`](Self::BarrierBSContinuous): Reiner-Rubinstein barriers\n- [`AsianGeometricBS`](Self::AsianGeometricBS): Geometric Asian (exact)\n- [`AsianTurnbullWakeman`](Self::AsianTurnbullWakeman): Arithmetic Asian (approx)\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_core::pricer::ModelKey;\n\n// Select appropriate model for instrument type\nlet model = ModelKey::Discounting;  // For bonds\nlet model = ModelKey::Black76;      // For caps/floors\nlet model = ModelKey::MonteCarloGBM; // For path-dependent exotics\n\n// Parse from string\nlet model: ModelKey = \"black76\".parse().unwrap();\nassert_eq!(model, ModelKey::Black76);\n```",
+      "oneOf": [
+        {
+          "const": "discounting",
+          "description": "Present value discounting of projected cashflows.\n\nUsed for: bonds, swaps, deposits, repos, forwards.",
+          "type": "string"
+        },
+        {
+          "const": "tree",
+          "description": "Binomial or trinomial tree for callable/putable instruments.\n\nUsed for: callable bonds, Bermudan options and the default convertible\nmodel, where issuer default wipes out equity and pays principal recovery.",
+          "type": "string"
+        },
+        {
+          "const": "black76",
+          "description": "Black-76 lognormal model for forward-based options.\n\nUsed for: caps, floors, swaptions, FX options, commodity options.",
+          "type": "string"
+        },
+        {
+          "const": "black_scholes",
+          "description": "Black-Scholes-Merton spot option model.\n\nUsed for: European equity options.",
+          "type": "string"
+        },
+        {
+          "const": "hull_white_1f",
+          "description": "Hull-White one-factor short rate model.\n\nUsed for: callable bonds with OAS, Bermudan swaptions.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_rate",
+          "description": "Hazard rate model for credit instruments.\n\nUsed for: CDS, CDS indices, and non-callable credit-risky bonds.",
+          "type": "string"
+        },
+        {
+          "const": "rates_credit",
+          "description": "Joint short-rate and hazard-rate model for credit-risky bonds.\n\nUsed for: callable, puttable, return-floor, and straight bonds whose\nrates and credit dynamics must be valued on one calibrated path.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "Bachelier (normal) model for rate options.\n\nUsed for: inflation caps/floors, options on rates near zero.",
+          "type": "string"
+        },
+        {
+          "const": "monte_carlo_gbm",
+          "description": "Monte Carlo with Geometric Brownian Motion.\n\nUsed for: path-dependent options, exotics requiring simulation.",
+          "type": "string"
+        },
+        {
+          "const": "monte_carlo_heston",
+          "description": "Monte Carlo with Heston stochastic volatility.\n\nUsed for: options requiring volatility smile dynamics.",
+          "type": "string"
+        },
+        {
+          "const": "monte_carlo_hull_white_1f",
+          "description": "Monte Carlo with Hull-White 1F rates.\n\nUsed for: Bermudan swaptions, CMS options.",
+          "type": "string"
+        },
+        {
+          "const": "monte_carlo_three_factor",
+          "description": "Monte Carlo with joint utilization, short-rate and credit-spread\nfactors.\n\nUsed for: revolving credit facilities with a stochastic draw/repay\nspecification (mean-reverting utilization, a deterministic or\nHull-White short rate, and a market-anchored or CIR credit spread).",
+          "type": "string"
+        },
+        {
+          "const": "barrier_bs_continuous",
+          "description": "Reiner-Rubinstein continuous barrier formulas.\n\nUsed for: equity/FX barrier options with continuous monitoring.",
+          "type": "string"
+        },
+        {
+          "const": "asian_geometric_bs",
+          "description": "Kemna-Vorst exact geometric Asian formula.\n\nUsed for: geometric average Asian options.",
+          "type": "string"
+        },
+        {
+          "const": "asian_turnbull_wakeman",
+          "description": "Turnbull-Wakeman approximation for arithmetic Asians.\n\nUsed for: arithmetic average Asian options.",
+          "type": "string"
+        },
+        {
+          "const": "lookback_bs_continuous",
+          "description": "Conze-Viswanathan lookback option formulas.\n\nUsed for: lookback options with continuous monitoring.",
+          "type": "string"
+        },
+        {
+          "const": "quanto_bs",
+          "description": "Quanto BS with drift adjustment.\n\nUsed for: quanto options (cross-currency).",
+          "type": "string"
+        },
+        {
+          "const": "fx_barrier_bs_continuous",
+          "description": "FX barrier with Reiner-Rubinstein mapping.\n\nUsed for: FX barrier options.",
+          "type": "string"
+        },
+        {
+          "const": "heston_fourier",
+          "description": "Heston semi-analytical via Fourier transform.\n\nUsed for: European options requiring stochastic vol.",
+          "type": "string"
+        },
+        {
+          "const": "merton_mc",
+          "description": "Merton structural credit Monte Carlo with PIK support.\n\nUsed for: PIK bonds, credit-risky bonds with structural default model.",
+          "type": "string"
+        },
+        {
+          "const": "monte_carlo_schwartz_smith",
+          "description": "Monte Carlo with Schwartz-Smith two-factor commodity model.\n\nUsed for: commodity options requiring mean-reverting short-term dynamics.\nVolatility comes from the registered Schwartz-Smith parameters, not from\nthe option's volatility surface, and the simulated forward is pinned to\nthe market price curve, so neither the surface nor the spot price (with\nthe curve held fixed) changes this model's price.",
+          "type": "string"
+        },
+        {
+          "const": "static_replication",
+          "description": "Static replication via a portfolio of vanilla options.\n\nUsed for: CMS options (replicates the payoff with a smile-consistent\nswaption portfolio, capturing all convexity orders beyond Hagan's\nfirst-order approximation).",
+          "type": "string"
+        },
+        {
+          "const": "lmm_monte_carlo",
+          "description": "LMM/BGM Monte Carlo with predictor-corrector discretization.\n\nUsed for: Bermudan swaptions, exotic rate derivatives requiring\nmulti-factor forward rate dynamics.",
+          "type": "string"
+        },
+        {
+          "const": "structured_credit_stochastic",
+          "description": "Structured-credit stochastic scenario waterfall model.\n\nUsed for: ABS/CLO/RMBS/CMBS tranche PVs with path-level waterfall cashflows.",
+          "type": "string"
+        },
+        {
+          "const": "bond_future_clean_price_proxy",
+          "description": "Bond future clean-price proxy model.\n\nUsed for: bond futures priced as the lowest carry-adjusted forward clean\nprice over conversion factor in the deliverable basket. This is\nintentionally separate from [`Discounting`](Self::Discounting) because it\ngives no value to the seller's delivery options.",
+          "type": "string"
+        },
+        {
+          "const": "monte_carlo_rough_bergomi",
+          "description": "Monte Carlo with rough Bergomi (rBergomi) stochastic volatility.\n\nUsed for: European/exotic equity options requiring rough volatility\ndynamics with fractional Brownian motion.",
+          "type": "string"
+        },
+        {
+          "const": "monte_carlo_rough_heston",
+          "description": "Monte Carlo with rough Heston stochastic volatility.\n\nUsed for: European/exotic equity options requiring rough Heston\ndynamics with Volterra-driven variance.",
+          "type": "string"
+        },
+        {
+          "const": "rough_heston_fourier",
+          "description": "Rough Heston semi-analytical via fractional Riccati Fourier transform.\n\nUsed for: European equity options with rough Heston dynamics,\nusing Lewis (2000) single-integral Fourier inversion.",
+          "type": "string"
+        },
+        {
+          "const": "pde_crank_nicolson_1d",
+          "description": "1D Crank-Nicolson finite difference PDE solver.\n\nUsed for: European/American equity options, barrier options,\nFX options. Names the scheme family: production pricers run\nRannacher-damped CN (implicit start-up steps, Rannacher 1984),\nwith a penalty method for early exercise.",
+          "type": "string"
+        },
+        {
+          "const": "pde_adi_2d",
+          "description": "2D ADI (Craig-Sneyd) finite difference PDE solver.\n\nUsed for: Heston stochastic volatility, local-stochastic vol,\nand other 2D pricing problems. Splits the 2D PDE into\ndirectional tridiagonal sweeps with explicit cross-derivative.",
+          "type": "string"
+        },
+        {
+          "const": "cds_spread_quadrature",
+          "description": "CDS option quadrature on lognormal spreads with dated CDS legs repriced\nat each spread. Expected cash matches the clean delivered CDS and any\nexpected index front-end loss in exercise settlement units.",
+          "type": "string"
+        },
+        {
+          "const": "tsiveriotis_fernandes",
+          "description": "Tsiveriotis-Fernandes convertible model on a binomial equity lattice.\n\nDiscount the cash component at the risk-free rate plus issuer hazard\ntimes one minus recovery, and the remaining equity value at the risk-free\nrate. There is no default event or separate recovery payment.\n\nUsed for: convertible bonds (`InstrumentType::Convertible`).",
+          "type": "string"
+        },
+        {
+          "const": "kirk",
+          "description": "Kirk's approximation for two-asset commodity spread options.\n\nMaps a spread option on correlated lognormal forwards `F1, F2` with\nstrike `K` (`F2 + K > 0`) onto Black-76 with adjusted strike `F2 + K`\nand effective volatility `hypot(σ1 - ρwσ2, wσ2 sqrt((1 - ρ)(1 + ρ)))`.\n\nUsed for: commodity spread options (`InstrumentType::CommoditySpreadOption`).",
+          "type": "string"
+        },
+        {
+          "const": "cms_spread_lognormal",
+          "description": "Lognormal payment-measure marginals coupled by a Gaussian copula for\ntwo-tenor CMS spread options.\n\nUsed for: CMS spread options (`InstrumentType::CmsSpreadOption`).",
+          "type": "string"
+        }
+      ]
+    },
+    "TaylorAttributionConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for Taylor-based P&L attribution.",
+      "properties": {
+        "credit_spread_bump_bp": {
+          "default": 1.0,
+          "description": "Credit spread bump size for CS01 computation (basis points).",
+          "format": "double",
+          "type": "number"
+        },
+        "include_gamma": {
+          "default": false,
+          "description": "Include second-order (gamma/convexity) terms.",
+          "type": "boolean"
+        },
+        "rate_bump_bp": {
+          "default": 1.0,
+          "description": "Rate bump size for DV01 computation (basis points).",
+          "format": "double",
+          "type": "number"
+        },
+        "vol_bump": {
+          "default": null,
+          "description": "Vol bump size for vega, in the unit the surface is quoted in: `0.01` is\none Black vol point and `0.0001` is one normal basis point. It must be\nbelow the lowest quote on the surface. When absent, a Black surface is\nbumped by one vol point and a normal surface by one basis point, or by\nhalf the lowest quote if that is smaller.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_controls.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Explicit attribution method, scheduling, cross effects and native and fractional residual limits.",
+  "examples": [
+    {
+      "calendar_id": null,
+      "execution_policy": "parallel",
+      "full_cross_attribution": false,
+      "method": "parallel",
+      "model": "discounting",
+      "residual_abs": 1.0,
+      "residual_fraction": 0.001
+    }
+  ],
+  "properties": {
+    "calendar_id": {
+      "description": "Exact built-in calendar identifier for a named adjustment, absent otherwise.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "execution_policy": {
+      "$ref": "#/$defs/ExecutionPolicy",
+      "description": "Schedule independent factor repricings. Waterfall always executes serially."
+    },
+    "full_cross_attribution": {
+      "description": "Include all pairwise interactions in Parallel attribution. False for other methods.",
+      "type": "boolean"
+    },
+    "method": {
+      "$ref": "#/$defs/AttributionMethod",
+      "description": "Factor algorithm, with the ordered factors or Taylor controls when applicable."
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelKey"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Registered model for both endpoints and factor repricings.\nOmission uses the authored instrument's default pricing model."
+    },
+    "residual_abs": {
+      "description": "Inclusive nonnegative absolute residual budget in native mark currency units.",
+      "format": "double",
+      "type": "number"
+    },
+    "residual_fraction": {
+      "description": "Inclusive nonnegative fractional budget on absolute headline P&L (0.01 = 1%).",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "method",
+    "execution_policy",
+    "full_cross_attribution",
+    "residual_abs",
+    "residual_fraction"
+  ],
+  "title": "HorizonControls",
+  "type": "object"
+}

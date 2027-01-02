@@ -29,6 +29,8 @@ pub fn sample_bond_idx(idx: usize) -> Bond {
 
 fn market_state(as_of: Date, rate: f64, curve_id: &str) -> MarketContextState {
     MarketContextState {
+        fixing_cutoff: None,
+        fixings_known_through: None,
         published_fixings: Default::default(),
         schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
         curves: vec![CurveState::Discount(build_flat_curve(

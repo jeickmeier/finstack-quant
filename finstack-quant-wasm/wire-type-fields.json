@@ -13,6 +13,15 @@
   "AccuracyGroup": ["metrics", "nested", "scale", "training_cutoff", "training_pairs"],
   "AccuracyMetrics": ["mape", "mase", "model", "proportions", "smape", "theil_u1", "theil_u2"],
   "AccuracySpec": ["evaluation", "nested", "season"],
+  "ActionPhase": [],
+  "ActionReport": [
+    "changed_effects",
+    "curve",
+    "operation_index",
+    "phase",
+    "shock_count",
+    "shock_start"
+  ],
   "ActiveBindingNamespace": [],
   "ActiveMarketBinding": ["basis", "id", "namespace", "role"],
   "AdaptivePenalty": ["floor", "gamma", "lambda"],
@@ -256,14 +265,36 @@
     "unavailable"
   ],
   "AntiDilutionPolicy": [],
-  "ApplicationEnvelope": ["instruments", "market", "model", "report"],
+  "ApplicationEnvelope": [
+    "application_id",
+    "canonical_version",
+    "effective_as_of",
+    "instruments",
+    "market",
+    "model",
+    "replay",
+    "replay_id",
+    "report",
+    "requested_as_of",
+    "scenario",
+    "schema_version",
+    "specification_id"
+  ],
   "ApplicationReport": [
+    "actions",
     "applied_shocks",
+    "changed_actions",
+    "changed_effects",
     "changes",
     "expanded_operations",
+    "hierarchy_selections",
     "meta",
     "operations_applied",
+    "scenario_id",
+    "statements",
+    "template_lineage",
     "time_roll",
+    "unchanged_actions",
     "user_operations",
     "warnings"
   ],
@@ -582,12 +613,15 @@
     "tolerance_pct"
   ],
   "AttributionMeta": [
+    "closing_provenance",
     "execution_policy",
+    "full_cross_attribution",
     "fx_policy",
     "instrument_id",
     "method",
     "notes",
     "num_repricings",
+    "opening_provenance",
     "residual_pct",
     "rounding",
     "t0",
@@ -1691,7 +1725,21 @@
     "periods",
     "portfolio_return_compounded"
   ],
+  "CarryCoverage": ["failed", "requested", "rows", "status", "successful"],
   "CarryDetail": ["coupon_income", "funding_cost", "pull_to_par", "roll_down", "total"],
+  "CarryPosition": ["instrument_id", "position_id", "scale"],
+  "CarryRow": [
+    "carry",
+    "cash",
+    "closing",
+    "failure",
+    "instrument_id",
+    "opening",
+    "position",
+    "slot"
+  ],
+  "CarryStage": [],
+  "CarryStatus": [],
   "CashFlow": [
     "accrual",
     "accrual_factor",
@@ -2344,6 +2392,7 @@
   ],
   "CointegratingSpec": ["bandwidth", "data", "kernel", "lags", "leads", "method", "regression"],
   "CollateralAssetClass": [],
+  "CollateralChange": ["after", "before", "deal_id", "root_id", "root_index"],
   "CollateralEligibility": [
     "asset_class",
     "concentration_limit",
@@ -2353,6 +2402,7 @@
     "min_rating"
   ],
   "CollateralEntry": [],
+  "CollateralModels": ["default", "prepayment", "recovery"],
   "CollateralPiece": ["book_value", "collateral_type", "haircut", "id"],
   "CollateralPool": ["entity", "haircut", "id", "value"],
   "CollateralSpec": ["collateral_type", "instrument_id", "market_value_id", "quantity"],
@@ -3674,6 +3724,7 @@
   "CurrencyPairInput": [],
   "CurrencyScalePolicy": ["overrides"],
   "CurveAdjustmentSegment": ["slope", "start", "value"],
+  "CurveDelivery": ["after", "before", "par_spreads", "request"],
   "CurveKind": [],
   "CurvePctParams": ["curve", "max", "min", "start"],
   "CurvePoint": ["value", "x"],
@@ -4058,6 +4109,7 @@
     "scenario_pricing_overrides",
     "start_date"
   ],
+  "DetachmentChange": ["after", "before", "detachment_pct"],
   "Diagnostic": [
     "actual_version",
     "artifact_hash",
@@ -6049,6 +6101,8 @@
   "FxConstructor": ["prototype"],
   "FxConversionPolicy": [],
   "FxConversionRecord": ["date", "from", "rate", "source", "to"],
+  "FxCrossComparison": ["direct", "from", "outcome", "to"],
+  "FxCrossOutcome": ["status"],
   "FxDeltaConvention": ["premium_currency"],
   "FxDeltaVolSurface": [
     "atm_vols",
@@ -6155,6 +6209,7 @@
   "FxHandle": ["id"],
   "FxMatrixState": [
     "config",
+    "generated",
     "pinned_quotes",
     "provider_pinned_quotes",
     "provider_quotes",
@@ -6443,6 +6498,7 @@
     "projector_imag",
     "projector_real"
   ],
+  "GeneratedFxQuote": ["from", "provider", "scope", "to"],
   "GeneratorBatchFit": ["failed", "outcomes", "seed"],
   "GeneratorBatchSpec": ["chunk_size", "replications", "sample"],
   "GeneratorDesign": ["family", "parameters"],
@@ -6658,6 +6714,7 @@
     "slope",
     "tolerance"
   ],
+  "HazardAction": ["kind"],
   "HazardCalibrationInput": ["pillar_date", "pillar_time", "quote"],
   "HazardCalibrationOrigin": [],
   "HazardCalibrationRecipe": [
@@ -6668,6 +6725,21 @@
     "spread_risk_inputs"
   ],
   "HazardConditionSource": ["base_date", "knot_points"],
+  "HazardCurve": [
+    "adjustment",
+    "base",
+    "calendar_id",
+    "currency",
+    "day_count",
+    "fx_policy",
+    "hazard_calibration",
+    "id",
+    "issuer",
+    "knot_points",
+    "recovery_rate",
+    "seniority",
+    "source"
+  ],
   "HazardCurveOptions": [
     "baseDate",
     "calendarId",
@@ -6698,6 +6770,16 @@
     "index_settlement",
     "validation_tolerance",
     "weighting_scheme"
+  ],
+  "HazardRoll": ["discount_curve_id", "end_date", "hazard_id", "max_abs_error", "max_days"],
+  "HazardRollEvidence": [
+    "election",
+    "expired_indices",
+    "live_count",
+    "max_abs_error",
+    "replayed",
+    "source",
+    "worst_date"
   ],
   "HazardSpreadControls": ["lower_shift", "max_iters", "residual_tol", "solver_tol", "upper_shift"],
   "HeadroomOverflow": [],
@@ -6732,25 +6814,56 @@
   "HierarchyDimension": [],
   "HierarchyNode": ["children", "tags", "targets"],
   "HierarchyNodeEntry": ["name", "node"],
+  "HierarchySelection": [
+    "matched_depth",
+    "matched_path",
+    "operation_index",
+    "retained",
+    "selector",
+    "target"
+  ],
   "HierarchyTarget": ["path", "tag_filter"],
   "HistoryPanel": ["dates", "observation_cut", "spreads"],
   "HorizonBreakeven": ["result", "shift_bp"],
+  "HorizonControls": [
+    "calendar_id",
+    "execution_policy",
+    "full_cross_attribution",
+    "method",
+    "model",
+    "residual_abs",
+    "residual_fraction"
+  ],
   "HorizonReport": [
     "attribution",
+    "controls",
     "horizon_days",
     "initial_value",
     "scenario_report",
+    "settlement_cash",
     "summary",
     "terminal_value"
   ],
   "HorizonResult": [
     "attribution",
+    "controls",
     "horizon_days",
     "initial_value",
     "scenario_report",
+    "settlement_cash",
     "terminal_value"
   ],
-  "HorizonSummary": ["annualized_return", "currency", "factor_contributions", "total_return"],
+  "HorizonReturns": ["annualized_return", "total_return"],
+  "HorizonSummary": [
+    "annualized_return",
+    "cross_factor_contribution",
+    "currency",
+    "factor_contributions",
+    "fx_translation_active",
+    "fx_translation_contribution",
+    "residual_contribution",
+    "total_return"
+  ],
   "HostValuationResult": [
     "as_of",
     "capture",
@@ -7219,6 +7332,8 @@
   "InstrumentEnvelope": ["instrument", "schema"],
   "InstrumentExerciseOverride": ["call", "id", "put"],
   "InstrumentJson": ["spec", "type"],
+  "InstrumentOverrideEffect": ["after", "before", "leg_path", "parameter", "root_id", "root_index"],
+  "InstrumentParameter": [],
   "InstrumentPricingOverrides": ["market_quotes", "model_config"],
   "InstrumentSchema": [],
   "InstrumentTest": [
@@ -8104,6 +8219,8 @@
     "credit_indices",
     "curves",
     "dividends",
+    "fixing_cutoff",
+    "fixings_known_through",
     "fx",
     "fx_delta_vol_surfaces",
     "hierarchy",
@@ -9468,6 +9585,7 @@
   ],
   "PanelVarTransform": [],
   "PanelVarWald": ["cause", "df", "p_value", "response", "statistic"],
+  "ParSpreadChange": ["after_bp", "before_bp", "delta_bp", "id", "pillar_date", "pillar_time"],
   "ParameterBound": ["lower", "upper"],
   "ParameterSpec": ["base_value", "pct_range", "perturbations", "target"],
   "ParametricCurveParams": [
@@ -10715,7 +10833,7 @@
     "vol_surface_id"
   ],
   "RangeTest": ["adjusted_p_value", "eliminated", "p_value", "statistic"],
-  "RateBindingSpec": ["compounding", "curve_id", "day_count", "node_id", "tenor"],
+  "RateBindingSpec": ["compounding", "context", "day_count", "end", "node_id", "source", "start"],
   "RateBounds": ["max_rate", "min_rate"],
   "RateBoundsPolicy": [],
   "RateCalibrationCurveRole": [],
@@ -10772,6 +10890,7 @@
   "RateQuote": ["id", "type"],
   "RateQuoteBinding": ["pillar_date", "pillar_time", "quote_id"],
   "RateShockCurveKind": [],
+  "RateSource": ["curve_id", "kind"],
   "RateSpec": [],
   "RatesCurveKind": [],
   "RatesStepConventions": ["curve_day_count", "ois_compounding"],
@@ -11130,6 +11249,19 @@
   ],
   "ReplayConfig": ["attribution_method", "mode", "on_error", "valuation_options"],
   "ReplayErrorPolicy": [],
+  "ReplayGuarantee": [],
+  "ReplayInputs": [
+    "calendar_editions",
+    "config",
+    "guarantee",
+    "instruments",
+    "market",
+    "model",
+    "options",
+    "package_version",
+    "provider",
+    "target"
+  ],
   "ReplayMode": [],
   "ReplayResult": ["skipped_attributions", "skipped_dates", "steps", "summary"],
   "ReplayStep": ["attribution", "cumulative_mtm_pnl", "daily_mtm_pnl", "date", "valuation"],
@@ -11228,6 +11360,7 @@
     "return_policy",
     "valuation"
   ],
+  "RepriceReason": [],
   "RequestedMetrics": ["mode"],
   "ReserveAccountSpec": [
     "covers_principal_at_final",
@@ -11556,14 +11689,19 @@
     "weights"
   ],
   "RobustSpec": ["bootstrap", "intercept", "max_iterations", "names", "tolerance", "tuning"],
+  "RollFixings": [],
   "RollForwardReport": [
+    "calendar_id",
+    "coverage",
     "days",
     "failed_instruments",
+    "hazard_replays",
     "instrument_carry",
     "new_date",
     "old_date",
     "total_carry"
   ],
+  "RollVolatility": [],
   "RollingFit": ["coefficients", "end_periods", "level", "lower", "names", "std_errors", "upper"],
   "RollingGreeks": ["alphas", "betas", "dates"],
   "RollingMetric": [],
@@ -11872,7 +12010,10 @@
     "all_dirty",
     "as_of_changed",
     "changed_instrument_indices",
-    "market_targets"
+    "full_reprice_reason",
+    "market_targets",
+    "refresh_reporting_fx",
+    "statement_nodes"
   ],
   "ScenarioDefinition": [
     "forecast_overrides",
@@ -11889,16 +12030,36 @@
     "total_pool_balance"
   ],
   "ScenarioGrid": ["cdrs", "cprs", "recovery_lag", "severities"],
+  "ScenarioHoldingMarks": ["instrument_id", "opening", "position_id", "scale", "stressed"],
+  "ScenarioHoldingValue": ["fx_rate", "unit_value", "value_base", "value_native"],
   "ScenarioMarketTarget": ["kind"],
+  "ScenarioOptions": ["calendar_id", "replay_build_id", "statements"],
   "ScenarioPnl": ["base_value", "by_position", "total"],
-  "ScenarioPnlBatchItem": ["pnl", "report", "scenario_id", "scenario_name"],
+  "ScenarioPnlBatchItem": ["pnl", "reconciliation", "report", "scenario_id", "scenario_name"],
+  "ScenarioPnlReconciliation": [
+    "difference",
+    "holding_subtotal",
+    "holdings",
+    "opening_date",
+    "stressed_date",
+    "stressed_value"
+  ],
   "ScenarioPricingOverrides": ["scenario_price_shock_decimal", "scenario_spread_shock_bp"],
   "ScenarioResults": [],
   "ScenarioRevalueView": ["report", "valuation"],
   "ScenarioSet": ["scenarios"],
-  "ScenarioSpec": ["description", "id", "name", "operations", "priority", "resolution_mode"],
+  "ScenarioSpec": [
+    "description",
+    "id",
+    "name",
+    "operations",
+    "priority",
+    "resolution_mode",
+    "template_lineage"
+  ],
   "ScenarioTable": ["affected_exposure", "cells", "currency", "tranche_id"],
   "ScenarioTableFieldUnits": ["axes", "measures"],
+  "ScenarioTemplateSchema": [],
   "ScenarioValidationReport": [
     "errors",
     "mutates_instruments",
@@ -12163,6 +12324,7 @@
     "buckets",
     "explained_pnl",
     "factor",
+    "gamma_model_value",
     "gamma_pnl",
     "market_move",
     "move_unit",
@@ -12272,7 +12434,7 @@
     "response_lower",
     "response_upper"
   ],
-  "ShockMagnitude": ["kind", "unit"],
+  "ShockMagnitude": ["kind"],
   "ShockNode": ["tenor", "value"],
   "ShockPair": ["cramer_von_mises", "distance_covariance", "first", "hsic", "second"],
   "ShockRecoverySpec": [
@@ -12673,6 +12835,8 @@
   "StarterProfileProvenance": ["profile_id", "schema_version"],
   "StateInitialization": [],
   "Statement": [],
+  "StatementAction": ["configured", "effects", "node_id", "position", "request"],
+  "StatementConfig": ["bindings", "checks", "cutoff"],
   "StatementCovenantAssessment": ["periods", "provenance", "scope"],
   "StatementCovenantForecast": [
     "assessment",
@@ -12683,6 +12847,7 @@
   ],
   "StatementCovenantPeriod": ["assessments", "date", "is_actual", "observations", "period"],
   "StatementCovenantSpec": ["bindings", "covenant_ids", "observed_through", "periods", "scope"],
+  "StatementEffect": ["after", "before", "period"],
   "StatementEvalStats": ["eval_time_ms", "num_nodes", "num_periods", "parallel", "warnings"],
   "StatementProceedsSweepSpec": [
     "facilities",
@@ -12691,6 +12856,8 @@
     "reinvestment_expression",
     "rule"
   ],
+  "StatementReport": ["actions", "config", "result"],
+  "StatementRequest": ["kind"],
   "StatementResult": [
     "cells",
     "check_report",
@@ -13309,6 +13476,7 @@
     "temperatures",
     "warnings"
   ],
+  "TemplateClassification": [],
   "TemplateCovenantTerms": [
     "comparison_rounding",
     "consequences",
@@ -13321,8 +13489,19 @@
     "test_frequency"
   ],
   "TemplateEffect": ["kind", "term"],
+  "TemplateLineage": [
+    "bindings",
+    "canonical_version",
+    "classification",
+    "components",
+    "content_hash",
+    "operation_start",
+    "schema",
+    "template_id"
+  ],
   "TemplateMetadata": [
     "asset_classes",
+    "classification",
     "components",
     "description",
     "event_date",
@@ -13473,6 +13652,7 @@
   "TimeGridSpec": ["type"],
   "TimePair": ["kind"],
   "TimeRollMode": [],
+  "TimeRollPolicy": ["carry", "fixings", "hazard_rolls", "volatility"],
   "TimeSeriesOp": [],
   "TimeSeriesParams": ["alpha", "beta", "historical", "max", "method", "min", "phi", "window"],
   "TimeTransition": ["kind"],
@@ -13824,7 +14004,6 @@
   "UnmatchedPolicy": [],
   "UnmodelledReason": [],
   "UnmodelledRisk": ["position_id", "reason"],
-  "UnresolvedTargetKind": [],
   "Unseen": [],
   "UnshiftedHazardPolicy": [],
   "UpdatePaths": ["assumptions", "news", "refit", "revised"],
@@ -14272,6 +14451,7 @@
     "unrounded_call"
   ],
   "VolBoundary": [],
+  "VolCellChange": ["after", "before", "expiry_years", "secondary_value"],
   "VolConstruction": ["kind"],
   "VolCube": [
     "expiries",
@@ -14314,6 +14494,7 @@
   ],
   "VolSurfaceAxis": [],
   "VolSurfaceExtrapolation": [],
+  "VolSurfaceFilter": ["axis", "values"],
   "VolSurfaceOptions": [
     "displacements",
     "expiryClock",
@@ -14368,25 +14549,7 @@
   "WaccInputs": ["cost_of_debt", "cost_of_equity", "debt_weight", "equity_weight", "tax_rate"],
   "WaldSpec": ["restrictions", "targets"],
   "WaldTest": ["denominator_df", "df", "differences", "law", "p_value", "statistic"],
-  "Warning": [
-    "curve_id",
-    "detail",
-    "earlier_expiry",
-    "earlier_total_variance",
-    "inst_type",
-    "instrument_id",
-    "kind",
-    "later_expiry",
-    "later_total_variance",
-    "node_id",
-    "op",
-    "reason",
-    "secondary_value",
-    "shock_kind",
-    "target",
-    "target_kind",
-    "vol_surface_id"
-  ],
+  "Warning": ["kind"],
   "WasmOwned": [],
   "WatchReason": ["detail", "period", "status"],
   "WatchStatus": [],

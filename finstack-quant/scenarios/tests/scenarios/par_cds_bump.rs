@@ -92,6 +92,7 @@ fn test_par_cds_bump_integration() {
             match_mode: TenorMatchMode::Exact,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -221,6 +222,7 @@ fn test_par_cds_bump_reprices_credit_bond() {
             bp: 25.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -359,7 +361,20 @@ fn roll_with_discount_and_par_cds_bump_survives_knot_on_roll_tenor() {
                 OperationSpec::TimeRollForward {
                     period: period.into(),
                     apply_shocks: true,
-                    roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+                    roll_mode:
+                        finstack_quant_scenarios::TimeRollMode::WeekendsOnlyModifiedFollowing,
+                    policy: finstack_quant_scenarios::TimeRollPolicy {
+                        fixings: finstack_quant_scenarios::RollFixings::Project,
+                        volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                        carry: false,
+                        hazard_rolls: vec![finstack_quant_scenarios::HazardRoll {
+                            hazard_id: "CORP-HAZARD".into(),
+                            discount_curve_id: "USD-OIS".into(),
+                            end_date: time::macros::date!(2036 - 06 - 30),
+                            max_abs_error: 1e-8,
+                            max_days: 4500,
+                        }],
+                    },
                 },
                 OperationSpec::CurveParallelBp {
                     curve_kind: CurveKind::Discount,
@@ -375,6 +390,7 @@ fn roll_with_discount_and_par_cds_bump_survives_knot_on_roll_tenor() {
                 },
             ],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         };
 
@@ -449,6 +465,72 @@ fn apply_par_cds(
         as_of,
     };
     engine.apply(spec, &mut ctx).expect("apply")
+}
+
+#[test]
+fn standalone_par_cds_reports_bind_request_and_shock_to_the_delivered_fit() {
+    use finstack_quant_scenarios::{ApplicationReport, ShockMagnitude};
+    // Independent SCENARIOS-007 daily Gauss–Legendre integration on the
+    // two anniversary pillars, 40% recovery and the stated USD-OIS knots.
+    for (op, controls) in [
+        (
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "USD-CDS".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                bp: 10.0,
+            },
+            [
+                (date!(2026 - 01 - 01), 70., 0.0115900123603),
+                (date!(2030 - 01 - 01), 130., 0.0244737691941),
+            ],
+        ),
+        (
+            OperationSpec::CurveNodeBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "USD-CDS".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                nodes: vec![("5Y".into(), 10.0)],
+                match_mode: TenorMatchMode::Exact,
+            },
+            [
+                (date!(2026 - 01 - 01), 60., 0.0099342711970),
+                (date!(2030 - 01 - 01), 130., 0.0249616012855),
+            ],
+        ),
+    ] {
+        let (as_of, mut market) = par_cds_market();
+        let spec = regression_scenario("credit-report", vec![op]);
+        let report = apply_par_cds(&mut market, as_of, &spec);
+        check_credit(&market.get_hazard("USD-CDS").unwrap(), &controls);
+        let wire = serde_json::to_string(&report).unwrap();
+        let mut altered: ApplicationReport = serde_json::from_str(&wire).unwrap();
+        let change = altered.actions[0].curve.as_mut().unwrap();
+        assert!((change.par_spreads[1].delta_bp - 10.0).abs() < 1e-8);
+        // The request and the reported magnitude agree with each other
+        // after the edit. The retained fit still delivered only +10 bp.
+        match (&mut change.request, &mut altered.applied_shocks[0].shock) {
+            (OperationSpec::CurveParallelBp { bp, .. }, ShockMagnitude::Uniform { value, .. }) => {
+                *bp = 20.0;
+                *value = 20.0;
+            }
+            (
+                OperationSpec::CurveNodeBp { nodes, .. },
+                ShockMagnitude::Nodes {
+                    nodes: reported, ..
+                },
+            ) => {
+                nodes[0].1 = 20.0;
+                reported[0].value = 20.0;
+            }
+            _ => panic!("missing par-CDS shock"),
+        }
+        let error = altered.validate_evidence().unwrap_err();
+        assert!(error.to_string().contains("hazard replay quote"), "{error}");
+        let wire = serde_json::to_string(&altered).unwrap();
+        let error = serde_json::from_str::<ApplicationReport>(&wire).unwrap_err();
+        assert!(error.to_string().contains("hazard replay quote"), "{error}");
+    }
 }
 
 #[test]
@@ -631,6 +713,7 @@ fn sequential_same_curve_first_order_ops_compound() {
             bp: 25.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let twice = ScenarioSpec {
@@ -652,6 +735,7 @@ fn sequential_same_curve_first_order_ops_compound() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -729,6 +813,17 @@ fn two_independent_par_cds_curves_match_separate_applies() {
         0.3,
         &[("1Y", 350.0), ("5Y", 490.0)],
     );
+    // Independent midpoint integration at 16 slices per civil day on
+    // these log-linear discount knots. Following quarterly payments,
+    // 2025-01-06 rebate and the historical ACT/360 half-day convention
+    // under review in SCENARIOS-007. IG and HY use 60% and 70% LGD.
+    check_credit(
+        &hy,
+        &[
+            (date!(2026 - 01 - 01), 350., 0.04967437013717557),
+            (date!(2030 - 01 - 01), 490., 0.0762074756253952),
+        ],
+    );
     let market = MarketContext::new()
         .insert(discount)
         .expect("insert market curve")
@@ -756,10 +851,25 @@ fn two_independent_par_cds_curves_match_separate_applies() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let mut combined = market.clone();
     apply_par_cds(&mut combined, base_date, &together);
+    check_credit(
+        &combined.get_hazard("IG").unwrap(),
+        &[
+            (date!(2026 - 01 - 01), 70., 0.011590012360365165),
+            (date!(2030 - 01 - 01), 130., 0.024473769194315764),
+        ],
+    );
+    check_credit(
+        &combined.get_hazard("HY").unwrap(),
+        &[
+            (date!(2026 - 01 - 01), 375., 0.053222827855535115),
+            (date!(2030 - 01 - 01), 515., 0.07981677372509921),
+        ],
+    );
 
     let mut only_ig = market.clone();
     apply_par_cds(
@@ -771,6 +881,7 @@ fn two_independent_par_cds_curves_match_separate_applies() {
             description: None,
             operations: vec![together.operations[0].clone()],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         },
     );
@@ -784,6 +895,7 @@ fn two_independent_par_cds_curves_match_separate_applies() {
             description: None,
             operations: vec![together.operations[1].clone()],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         },
     );
@@ -854,10 +966,10 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
     let original = source.get_hazard("ISSUER-A-CDS").unwrap();
     let base = original.base_date();
     let engine = ScenarioEngine::default()
-        .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()));
+        .with_recalibration_factory(|| Arc::new(CachedRecalibrationProvider::default()));
     // Horizon par quotes of each case, in case order. The cases come in
     // pairs that differ only in the par-CDS shock (0 bp, then +25 bp).
-    let mut horizon_pars: Vec<Vec<f64>> = Vec::new();
+    let mut horizon_pars = Vec::new();
     for (period, date, discount_bp, bp, controls) in [
         ("1M", date!(2026 - 06 - 08), 0., 0., ONE_MONTH),
         (
@@ -921,6 +1033,18 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
                     period: period.into(),
                     apply_shocks: true,
                     roll_mode: finstack_quant_scenarios::TimeRollMode::CalendarDays,
+                    policy: finstack_quant_scenarios::TimeRollPolicy {
+                        fixings: finstack_quant_scenarios::RollFixings::Project,
+                        volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                        carry: false,
+                        hazard_rolls: vec![finstack_quant_scenarios::HazardRoll {
+                            hazard_id: "ISSUER-A-CDS".into(),
+                            discount_curve_id: "USD-OIS".into(),
+                            end_date: time::macros::date!(2036 - 06 - 30),
+                            max_abs_error: 1e-8,
+                            max_days: 4500,
+                        }],
+                    },
                 },
                 OperationSpec::CurveParallelBp {
                     curve_kind: CurveKind::Discount,
@@ -943,7 +1067,7 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
             calendar: None,
             as_of: base,
         };
-        engine
+        let report = engine
             .apply(&scenario, &mut ctx)
             .expect("horizon credit scenario");
         let mut independent = source.clone();
@@ -955,7 +1079,7 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
             as_of: base,
         };
         ScenarioEngine::default()
-            .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()))
+            .with_recalibration_factory(|| Arc::new(CachedRecalibrationProvider::default()))
             .apply(&scenario, &mut independent_ctx)
             .expect("uncached horizon scenario");
         let fresh = independent.get_hazard("ISSUER-A-CDS").unwrap();
@@ -979,13 +1103,20 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
                 .iter()
                 .all(|input| input.pillar_date > horizon)
         );
-        horizon_pars.push(
-            recipe
-                .spread_risk_inputs()
-                .iter()
-                .map(|input| input.quote["spread_bp"].as_f64().unwrap())
-                .collect(),
-        );
+        let delivery = &report
+            .actions
+            .last()
+            .unwrap()
+            .curve
+            .as_ref()
+            .unwrap()
+            .par_spreads;
+        assert_eq!(delivery.len(), controls.len());
+        for (row, input) in delivery.iter().zip(recipe.spread_risk_inputs()) {
+            assert_eq!(row.pillar_date, input.pillar_date);
+            assert_eq!(row.after_bp, input.quote["spread_bp"].as_f64().unwrap());
+        }
+        horizon_pars.push(delivery.clone());
         // The returned recipe is usable by a subsequent independent request.
         let repeat = regression_scenario(
             "repeat",
@@ -1015,9 +1146,12 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
         let (unshocked, shocked) = (&pair[0], &pair[1]);
         assert_eq!(unshocked.len(), shocked.len());
         for (base, bumped) in unshocked.iter().zip(shocked) {
+            assert_eq!(base.pillar_date, bumped.pillar_date);
+            assert_eq!(base.delta_bp, 0.0);
+            assert_eq!(base.after_bp, bumped.before_bp);
             assert!(
-                (bumped - base - 25.0).abs() < 1e-8,
-                "+25 bp par shock delivered {bumped} from {base}"
+                (bumped.delta_bp - 25.0).abs() < 1e-8,
+                "+25 bp par shock delivered {bumped:?} from {base:?}"
             );
         }
     }
@@ -1040,7 +1174,7 @@ fn standalone_roll_preserves_calibrated_hazard_for_a_later_zero_spread_shock() {
     let original = source.get_hazard("ISSUER-A-CDS").expect("source hazard");
     let base = original.base_date();
     let engine = ScenarioEngine::default()
-        .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()));
+        .with_recalibration_factory(|| Arc::new(CachedRecalibrationProvider::default()));
     for (period, apply_shocks, date, controls) in [
         ("1M", false, date!(2026 - 06 - 08), ONE_MONTH),
         ("2Y", true, date!(2028 - 05 - 08), TWO_YEARS),
@@ -1072,6 +1206,18 @@ fn standalone_roll_preserves_calibrated_hazard_for_a_later_zero_spread_shock() {
                         period: period.into(),
                         apply_shocks,
                         roll_mode: finstack_quant_scenarios::TimeRollMode::CalendarDays,
+                        policy: finstack_quant_scenarios::TimeRollPolicy {
+                            fixings: finstack_quant_scenarios::RollFixings::Project,
+                            volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                            carry: false,
+                            hazard_rolls: vec![finstack_quant_scenarios::HazardRoll {
+                                hazard_id: "ISSUER-A-CDS".into(),
+                                discount_curve_id: "USD-OIS".into(),
+                                end_date: time::macros::date!(2036 - 06 - 30),
+                                max_abs_error: 1e-8,
+                                max_days: 4500,
+                            }],
+                        },
                     }],
                 ),
                 &mut ctx,
@@ -1114,11 +1260,23 @@ fn standalone_roll_preserves_calibrated_hazard_for_a_later_zero_spread_shock() {
         for (t, _) in rolled.iter_knots() {
             assert!((rolled.sp(t).unwrap() - replayed.sp(t).unwrap()).abs() < 1e-8);
         }
-        let sp_h = original.sp_on_date(horizon).unwrap();
-        for &(pillar, _, _) in controls {
-            let cond_sp = original.sp_on_date(pillar).unwrap() / sp_h;
+        // Check transport and the external conditional probabilities at
+        // the same precision. Independent cross-check outside this test:
+        // on the 731-day flat-intensity segment starting 2027-06-20 the
+        // second horizon is day 323. Log-linear survival through ONE_MONTH
+        // gives 0.9675577439176465 there. Dividing its last four controls
+        // by that value gives 0.976149793578, 0.922848841439,
+        // 0.864467863813 and 0.785874983462, within 1e-9 of TWO_YEARS.
+        let conditioned = original.condition(horizon).unwrap();
+        for &(pillar, _, reference) in controls {
+            let cond_sp = conditioned.sp_on_date(pillar).unwrap();
+            let actual = rolled.sp_on_date(pillar).unwrap();
             assert!(
-                (rolled.sp_on_date(pillar).unwrap() - cond_sp).abs() < 1e-8,
+                (actual - reference).abs() < 1e-8,
+                "{period} independent survival at {pillar}: {actual} vs {reference}"
+            );
+            assert!(
+                (actual - cond_sp).abs() < 1e-8,
                 "{period} conditional survival mismatch at {pillar}"
             );
         }
@@ -1137,7 +1295,11 @@ fn default_provider_replays_calibrated_hazard_rolls_without_explicit_wiring() {
     let calibrated = engine::calibrate(&envelope).expect("source calibration");
     let source = MarketContext::try_from(calibrated.result.final_market)
         .expect("source market")
-        .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar"));
+        .insert_price(
+            "SPOT",
+            MarketScalar::equity_quote(100.0, finstack_quant_core::currency::Currency::USD)
+                .expect("valid scalar"),
+        );
     let original = source.get_hazard("ISSUER-A-CDS").expect("hazard");
     let base = original.base_date();
     // `ScenarioEngine::default()` is given no provider: it carries the default one,
@@ -1156,6 +1318,18 @@ fn default_provider_replays_calibrated_hazard_rolls_without_explicit_wiring() {
             period: "1M".into(),
             apply_shocks: true,
             roll_mode: finstack_quant_scenarios::TimeRollMode::CalendarDays,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![finstack_quant_scenarios::HazardRoll {
+                    hazard_id: "ISSUER-A-CDS".into(),
+                    discount_curve_id: "USD-OIS".into(),
+                    end_date: time::macros::date!(2036 - 06 - 30),
+                    max_abs_error: 1e-8,
+                    max_days: 4500,
+                }],
+            },
         }];
         if !roll_only {
             operations.push(OperationSpec::EquityPricePct {
@@ -1202,7 +1376,11 @@ fn zero_day_business_rolls_preserve_recipes_and_allow_subsequent_shocks_without_
     let calibrated = engine::calibrate(&envelope).expect("source calibration");
     let source = MarketContext::try_from(calibrated.result.final_market)
         .expect("source market")
-        .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar"));
+        .insert_price(
+            "SPOT",
+            MarketScalar::equity_quote(100.0, finstack_quant_core::currency::Currency::USD)
+                .expect("valid scalar"),
+        );
     let base = date!(2026 - 01 - 30);
     let original_hazard = source.get_hazard("ISSUER-A-CDS").expect("source hazard");
     let original_discount = source.get_discount("USD-OIS").expect("source discount");
@@ -1224,14 +1402,20 @@ fn zero_day_business_rolls_preserve_recipes_and_allow_subsequent_shocks_without_
             };
             let scenario_engine = if with_provider {
                 ScenarioEngine::default()
-                    .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()))
+                    .with_recalibration_factory(|| Arc::new(CachedRecalibrationProvider::default()))
             } else {
                 ScenarioEngine::default()
             };
             let mut ops = vec![OperationSpec::TimeRollForward {
                 period: "1D".into(),
                 apply_shocks,
-                roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+                roll_mode: finstack_quant_scenarios::TimeRollMode::WeekendsOnlyModifiedFollowing,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Preserve,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             }];
             if apply_shocks {
                 ops.push(OperationSpec::EquityPricePct {
@@ -1264,7 +1448,7 @@ fn zero_day_business_rolls_preserve_recipes_and_allow_subsequent_shocks_without_
                 ctx.market
                     .get_price("SPOT")
                     .expect("spot")
-                    .get_unitless()
+                    .get_equity_quote()
                     .is_some_and(|spot| (spot - expected).abs() < 1e-12)
             );
             assert_eq!(report.operations_applied, applied);
@@ -1289,7 +1473,14 @@ fn zero_day_business_rolls_preserve_recipes_and_allow_subsequent_shocks_without_
                 vec![OperationSpec::TimeRollForward {
                     period: "1D".into(),
                     apply_shocks: true,
-                    roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+                    roll_mode:
+                        finstack_quant_scenarios::TimeRollMode::WeekendsOnlyModifiedFollowing,
+                    policy: finstack_quant_scenarios::TimeRollPolicy {
+                        fixings: finstack_quant_scenarios::RollFixings::Preserve,
+                        volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                        carry: false,
+                        hazard_rolls: vec![],
+                    },
                 }],
             ),
             &mut ctx,
@@ -1317,9 +1508,8 @@ fn regression_scenario(id: &str, operations: Vec<OperationSpec>) -> ScenarioSpec
 
 #[test]
 fn several_failing_par_cds_ops_report_the_first_op_in_order() {
-    // Sixteen independent ParCDS replacements on missing hazard curves run as
-    // one parallel batch on native targets. The error must name the first op's
-    // curve on every run, as the serial (wasm32) path does.
+    // Each host must reject the first missing hazard in authored order,
+    // including long runs of distinct replacement targets.
     let base_date = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let scenario = ScenarioSpec {
         id: "missing_hazards".into(),
@@ -1334,6 +1524,7 @@ fn several_failing_par_cds_ops_report_the_first_op_in_order() {
             })
             .collect(),
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let engine = ScenarioEngine::default();
@@ -1431,7 +1622,7 @@ fn par_cds_interpolated_nodes_move_every_quote_by_the_shock_curve() {
         assert!((got - want).abs() < 1e-12, "t={t}: {got} vs {want}");
     }
 
-    // An all-zero interpolated request sends no quote bump and leaves the curve as is.
+    // A zero par shock fits the same par-risk quotes on this unchanged market.
     let mut zero = market;
     apply_par_cds(
         &mut zero,
@@ -1538,7 +1729,6 @@ fn recipe_spreads(hazard: &HazardCurve) -> Vec<f64> {
             input
                 .quote
                 .pointer("/spread_bp")
-                .or_else(|| input.quote.pointer("/CdsParSpread/spread_bp"))
                 .and_then(serde_json::Value::as_f64)
                 .unwrap_or_else(|| panic!("par spread quote: {}", input.quote))
         })
@@ -1635,19 +1825,19 @@ fn par_cds_shocks_are_exact_in_quote_space() {
     check_credit(&zero_curve, USD_ANNIVERSARY);
     assert_eq!(zero, vec![60.0, 90.0, 120.0], "0bp leaves the quotes");
 
-    // 36M names the 3Y pillar again: one request, so the quote moves once.
-    for tenors in [vec!["3Y"], vec!["3Y", "36M"]] {
+    // Either selector alone identifies exactly the same contractual quote.
+    for tenor in ["3Y", "36M"] {
         let (node_up, node_curve) = quotes_after(vec![OperationSpec::CurveNodeBp {
             curve_kind: CurveKind::ParCDS,
             curve_id: "USD-CDS".into(),
             discount_curve_id: Some("USD-OIS".into()),
-            nodes: tenors.iter().map(|t| ((*t).into(), 10.0)).collect(),
+            nodes: vec![(tenor.into(), 10.0)],
             match_mode: TenorMatchMode::Exact,
         }]);
         assert_eq!(
             node_up,
             vec![60.0, 100.0, 120.0],
-            "only the 3Y quote moves, once: {tenors:?}"
+            "only the 3Y quote moves, once: {tenor}"
         );
 
         check_credit(
@@ -1659,6 +1849,52 @@ fn par_cds_shocks_are_exact_in_quote_space() {
             ],
         );
     }
+    // SCENARIOS-006 and 007 reject duplicate Exact quote targets even
+    // when the sizes coincide. No part of the request may be published.
+    let duplicate = regression_scenario(
+        "q",
+        vec![OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::ParCDS,
+            curve_id: "USD-CDS".into(),
+            discount_curve_id: Some("USD-OIS".into()),
+            nodes: vec![("3Y".into(), 10.0), ("36M".into(), 10.0)],
+            match_mode: TenorMatchMode::Exact,
+        }],
+    );
+    let mut rejected = market.clone();
+    let mut ctx = ExecutionContext {
+        market: &mut rejected,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: base_date,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&duplicate, &mut ctx)
+        .unwrap_err();
+    assert!(error.to_string().contains("Duplicate par-CDS"), "{error}");
+    check_credit(&rejected.get_hazard("USD-CDS").unwrap(), USD_ANNIVERSARY);
+
+    // Equal interpolated coordinates coalesce. A single point has flat
+    // tails, so all three observations receive exactly +10 bp. Independent
+    // daily integration uses QuantLib US Settlement dates, log-linear
+    // discounts, T+3 rebate, midpoint default mass and half-day ACT/360 AoD.
+    let (sampled, sampled_curve) = quotes_after(vec![OperationSpec::CurveNodeBp {
+        curve_kind: CurveKind::ParCDS,
+        curve_id: "USD-CDS".into(),
+        discount_curve_id: Some("USD-OIS".into()),
+        nodes: vec![("3Y".into(), 10.0), ("36M".into(), 10.0)],
+        match_mode: TenorMatchMode::Interpolate,
+    }]);
+    assert_eq!(sampled, [70., 100., 130.]);
+    check_credit(
+        &sampled_curve,
+        &[
+            (date!(2026 - 01 - 01), 70., 0.0115900123796),
+            (date!(2028 - 01 - 01), 100., 0.0193032898521),
+            (date!(2030 - 01 - 01), 130., 0.0303594168171),
+        ],
+    );
     let (round, curve) = quotes_after(vec![parallel(10.0), parallel(-10.0)]);
     check_credit(&curve, USD_ANNIVERSARY);
     assert_eq!(round, [60., 90., 120.]);
@@ -1750,4 +1986,491 @@ fn retargeted_template_credit_component_applies_with_its_bound_discount_curve() 
     assert_eq!(quotes.len(), 2);
     assert!((quotes[0] - 360.0).abs() < 1e-9, "1Y quote {}", quotes[0]);
     assert!((quotes[1] - 420.0).abs() < 1e-9, "5Y quote {}", quotes[1]);
+}
+
+#[test]
+fn native_intensity_nodes_sample_ending_parameters_and_preserve_the_constant_tail() {
+    let as_of = date!(2025 - 01 - 01);
+    let curve = HazardCurve::builder("NATIVE")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(1.0, 0.02), (3.0, 0.05)])
+        .recovery_rate(1.0)
+        .build()
+        .unwrap();
+    let mut market = MarketContext::new().insert(curve).unwrap();
+    let spec = ScenarioSpec::from_json(
+        r#"{
+        "id":"triangle",
+        "operations":[{
+            "kind":"curve_node_bp","curve_kind":"hazard_intensity","curve_id":"NATIVE",
+            "nodes":[["time:0",0],["time:2",100],["time:4",0]],"match_mode":"interpolate"
+        }]
+    }"#,
+    )
+    .unwrap();
+    apply_par_cds(&mut market, as_of, &spec);
+    let shifted = market.get_hazard("NATIVE").unwrap();
+    // SCENARIOS-007: both original ends sample a 50bp shift. No change
+    // occurs at year two, and the second segment extends through the tail.
+    // 1e-15 absolute allows binary rounding of bp conversion and addition.
+    assert_eq!(shifted.knots(), &[1.0, 3.0]);
+    assert_eq!(shifted.recovery_rate(), 1.0);
+    for (time, expected) in [(0.5, 0.025), (1.0, 0.025), (2.0, 0.055), (8.0, 0.055)] {
+        assert!((shifted.hazard_rate(time).unwrap() - expected).abs() < 1e-15);
+    }
+    let exact = regression_scenario(
+        "missing-end",
+        vec![OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::HazardIntensity,
+            curve_id: "NATIVE".into(),
+            discount_curve_id: None,
+            nodes: vec![("time:2".into(), 0.0)],
+            match_mode: TenorMatchMode::Exact,
+        }],
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&exact, &mut ctx)
+        .unwrap_err();
+    assert!(error.to_string().contains("time:2"), "{error}");
+    // No end lies inside this narrow triangle. Its center nevertheless
+    // carries a nonzero bp move that cannot be represented in decimal.
+    let underflow = OperationSpec::CurveNodeBp {
+        curve_kind: CurveKind::HazardIntensity,
+        curve_id: "NATIVE".into(),
+        discount_curve_id: None,
+        nodes: vec![
+            ("time:1".into(), 0.0),
+            ("time:2".into(), f64::from_bits(1)),
+            ("time:3".into(), 0.0),
+        ],
+        match_mode: TenorMatchMode::Interpolate,
+    };
+    let error = underflow.validate().unwrap_err();
+    assert!(error.to_string().contains("underflows"), "{error}");
+}
+
+#[test]
+fn conditioned_tail_has_no_exact_node_after_the_last_original_segment_end() {
+    let as_of = date!(2026 - 01 - 01);
+    let curve = HazardCurve::builder("TAIL")
+        .base_date(date!(2025 - 01 - 01))
+        .day_count(DayCount::Act365F)
+        .knots([(1.0, 0.03)])
+        .recovery_rate(0.4)
+        .build()
+        .unwrap()
+        .condition(as_of)
+        .unwrap();
+    let mut market = MarketContext::new().insert(curve).unwrap();
+    let spec = regression_scenario(
+        "expired-end",
+        vec![OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::HazardIntensity,
+            curve_id: "TAIL".into(),
+            discount_curve_id: None,
+            nodes: vec![("time:1".into(), 0.0)],
+            match_mode: TenorMatchMode::Exact,
+        }],
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&spec, &mut ctx)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("no surviving intensity"),
+        "{error}"
+    );
+    assert_eq!(
+        market.get_hazard("TAIL").unwrap().hazard_rate(1.0).unwrap(),
+        0.03
+    );
+}
+
+#[test]
+fn native_intensity_and_frozen_recovery_never_authorize_a_stale_par_replay() {
+    use finstack_quant_scenarios::HazardAction;
+    let (as_of, mut market) = par_cds_market();
+    let spec = regression_scenario(
+        "direct",
+        vec![
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::HazardIntensity,
+                curve_id: "USD-CDS".into(),
+                discount_curve_id: None,
+                bp: -10.0,
+            },
+            OperationSpec::HazardReplay {
+                curve_id: "USD-CDS".into(),
+                action: HazardAction::FrozenRecovery {
+                    recovery_rate: 0.25,
+                },
+            },
+        ],
+    );
+    apply_par_cds(&mut market, as_of, &spec);
+    let shifted = market.get_hazard("USD-CDS").unwrap();
+    // Independent two-pillar controls from test_par_cds_bump_integration,
+    // minus 0.001 annual intensity, unchanged 1e-6 quadrature budget.
+    assert!((shifted.hazard_rate(1.0).unwrap() - 0.0089342712).abs() < 1e-6);
+    assert!((shifted.hazard_rate(5.0).unwrap() - 0.0218041880).abs() < 1e-6);
+    assert_eq!(shifted.recovery_rate(), 0.25);
+    assert_eq!(recipe_spreads(&shifted), [60.0, 120.0]);
+    let replay = regression_scenario(
+        "stale",
+        vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::ParCDS,
+            curve_id: "USD-CDS".into(),
+            discount_curve_id: Some("USD-OIS".into()),
+            bp: 0.0,
+        }],
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&replay, &mut ctx)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("zero-shock hazard replay"),
+        "{error}"
+    );
+}
+
+#[test]
+fn par_quote_selectors_match_one_bound_observation_including_at_zero() {
+    let (as_of, market) = par_cds_market();
+    let exact = |nodes| {
+        regression_scenario(
+            "bound-quote",
+            vec![OperationSpec::CurveNodeBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "USD-CDS".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                nodes,
+                match_mode: TenorMatchMode::Exact,
+            }],
+        )
+    };
+    for label in ["quote:USD-CDS-5Y", "index:1", "2030-01-01"] {
+        let mut shocked = market.clone();
+        let report = apply_par_cds(&mut shocked, as_of, &exact(vec![(label.into(), 10.0)]));
+        // Independent 5Y +10bp control from test_par_cds_bump_integration.
+        check_credit(
+            &shocked.get_hazard("USD-CDS").unwrap(),
+            &[
+                (date!(2026 - 01 - 01), 60., 0.0099342712),
+                (date!(2030 - 01 - 01), 130., 0.0249616013),
+            ],
+        );
+        let changes = &report.actions[0].curve.as_ref().unwrap().par_spreads;
+        assert_eq!(changes[1].id, "USD-CDS-5Y");
+        assert_eq!(changes[1].delta_bp, 10.0);
+    }
+    for (nodes, reason) in [
+        (
+            vec![("quote:USD-CDS-7Y".into(), 0.0)],
+            "exactly one recipe quote",
+        ),
+        (vec![("index:2".into(), 0.0)], "exactly one recipe quote"),
+        // The ACT/360 time of the 2026-01-01 intensity segment end
+        // is not a contractual maturity or an explicit quote identifier.
+        (
+            vec![("time:1.0138888888888888".into(), 0.0)],
+            "must name a quote or contractual maturity",
+        ),
+        (
+            vec![("index:1".into(), 0.0), ("quote:USD-CDS-5Y".into(), 0.0)],
+            "Duplicate par-CDS",
+        ),
+        (
+            vec![("2030-01-01".into(), 0.0), ("2030-01-01".into(), 0.0)],
+            "Duplicate par-CDS",
+        ),
+    ] {
+        let mut unchanged = market.clone();
+        let mut ctx = ExecutionContext {
+            market: &mut unchanged,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of,
+        };
+        let error = ScenarioEngine::default()
+            .apply(&exact(nodes), &mut ctx)
+            .unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn horizon_credit_replay_matches_the_shared_host_controls() {
+    use finstack_quant_calibration::api::{engine, schema::CalibrationEnvelope};
+    #[derive(serde::Deserialize)]
+    struct Case {
+        as_of: Date,
+        scenario: ScenarioSpec,
+        controls: Vec<(String, Date, f64, f64)>,
+    }
+    let case: Case = serde_json::from_str(include_str!("../data/hazard_replay.json")).unwrap();
+    let envelope: CalibrationEnvelope = serde_json::from_str(include_str!(
+        "../../../calibration/examples/market_bootstrap/03_single_name_hazard.json"
+    ))
+    .unwrap();
+    let calibration = engine::calibrate(&envelope).unwrap();
+    let mut market = MarketContext::try_from(calibration.result.final_market).unwrap();
+    let report = apply_par_cds(&mut market, case.as_of, &case.scenario);
+    let curve = market.get_hazard("ISSUER-A-CDS").unwrap();
+    assert_eq!(curve.base_date(), date!(2026 - 06 - 08));
+    let delivery = &report.actions[3].curve.as_ref().unwrap().par_spreads;
+    assert_eq!(delivery.len(), 5);
+    assert_eq!(case.controls.len(), 5);
+    // Independent controls and absolute budgets from check_issuer_horizon.
+    for (row, (id, date, bp, survival)) in delivery.iter().zip(case.controls) {
+        assert_eq!(row.id, id);
+        assert_eq!(row.pillar_date, date);
+        assert!((row.delta_bp - 25.0).abs() < 1e-8);
+        assert!((row.after_bp - bp).abs() < 1e-4);
+        assert!((curve.sp_on_date(date).unwrap() - survival).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn horizon_requote_must_cover_the_adjusted_last_coupon() {
+    use finstack_quant_scenarios::{
+        HazardRoll, RollFixings, RollVolatility, TimeRollMode, TimeRollPolicy,
+    };
+    let (as_of, mut market) = par_cds_market();
+    // The final literal maturity is New Year's Day 2030, a Tuesday.
+    // The USNY calendar moves its coupon payment to Wednesday January 2.
+    let spec = regression_scenario(
+        "short-window",
+        vec![OperationSpec::TimeRollForward {
+            period: "1M".into(),
+            apply_shocks: true,
+            roll_mode: TimeRollMode::CalendarDays,
+            policy: TimeRollPolicy {
+                fixings: RollFixings::Preserve,
+                volatility: RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![HazardRoll {
+                    hazard_id: "USD-CDS".into(),
+                    discount_curve_id: "USD-OIS".into(),
+                    end_date: date!(2030 - 01 - 01),
+                    max_abs_error: 1e-8,
+                    max_days: 1900,
+                }],
+            },
+        }],
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&spec, &mut ctx)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("required pricing date 2030-01-02"),
+        "{error}"
+    );
+    assert_eq!(ctx.as_of, as_of);
+    assert_eq!(market.get_hazard("USD-CDS").unwrap().base_date(), as_of);
+}
+
+#[test]
+fn a_later_zero_par_move_cannot_elect_a_horizon_requote() {
+    use finstack_quant_scenarios::{RollFixings, RollVolatility, TimeRollMode, TimeRollPolicy};
+    let (as_of, mut market) = par_cds_market();
+    let spec = regression_scenario(
+        "conditioning-only",
+        vec![
+            OperationSpec::TimeRollForward {
+                period: "1M".into(),
+                apply_shocks: true,
+                roll_mode: TimeRollMode::CalendarDays,
+                policy: TimeRollPolicy {
+                    fixings: RollFixings::Preserve,
+                    volatility: RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
+            },
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "USD-CDS".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                bp: 0.0,
+            },
+        ],
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&spec, &mut ctx)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("explicit horizon requote"),
+        "{error}"
+    );
+    assert_eq!(ctx.as_of, as_of);
+    let retained = market.get_hazard("USD-CDS").unwrap();
+    assert_eq!(retained.base_date(), as_of);
+    check_credit(
+        &retained,
+        &[
+            (date!(2026 - 01 - 01), 60., 0.0099342712),
+            (date!(2030 - 01 - 01), 120., 0.0228041880),
+        ],
+    );
+}
+
+#[test]
+fn unrepresentable_par_move_rolls_back_an_earlier_discount_shift() {
+    let (as_of, mut market) = par_cds_market();
+    let spec = regression_scenario(
+        "lost-move",
+        vec![
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "USD-OIS".into(),
+                discount_curve_id: None,
+                bp: 100.0,
+            },
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "USD-CDS".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                bp: 1e-18,
+            },
+        ],
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let error = ScenarioEngine::default()
+        .apply(&spec, &mut ctx)
+        .unwrap_err();
+    assert!(error.to_string().contains("cannot represent"), "{error}");
+    assert_eq!(
+        market.get_discount("USD-OIS").unwrap().df(1.0).unwrap(),
+        0.95
+    );
+    assert_eq!(
+        recipe_spreads(&market.get_hazard("USD-CDS").unwrap()),
+        [60.0, 120.0]
+    );
+}
+
+#[test]
+fn explicit_recovery_replay_fits_the_original_quotes_at_the_selected_recovery() {
+    let as_of = date!(2025 - 01 - 01);
+    let discount = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots([(0.0, 1.0), (1.0, 0.95), (5.0, 0.80), (10.0, 0.60)])
+        .build()
+        .unwrap();
+    let hazard = calibrate_test_hazard(
+        as_of,
+        &discount,
+        "USD-CDS",
+        0.3,
+        &[("1Y", 60.), ("3Y", 90.), ("5Y", 120.)],
+    );
+    let mut market = MarketContext::new()
+        .insert(discount)
+        .unwrap()
+        .insert(hazard)
+        .unwrap();
+    let spec = ScenarioSpec::from_json(
+        r#"{
+        "id":"recovery",
+        "operations":[{
+            "kind":"hazard_replay","curve_id":"USD-CDS",
+            "action":{"kind":"recovery_replay","discount_curve_id":"USD-OIS","recovery_rate":0.4}
+        }]
+    }"#,
+    )
+    .unwrap();
+    apply_par_cds(&mut market, as_of, &spec);
+    let replayed = market.get_hazard("USD-CDS").unwrap();
+    assert_eq!(replayed.recovery_rate(), 0.4);
+    // The 60/90/120bp par list and discount curve at 40% recovery are
+    // exactly those of the independent ISDA controls for USD_ANNIVERSARY.
+    check_credit(&replayed, USD_ANNIVERSARY);
+}
+
+#[test]
+fn refitting_original_observations_advances_the_source_for_the_next_replay() {
+    use finstack_quant_scenarios::HazardAction;
+    let (as_of, mut market) = par_cds_market();
+    let spec = regression_scenario(
+        "dependencies",
+        vec![
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "USD-OIS".into(),
+                discount_curve_id: None,
+                bp: 100.0,
+            },
+            OperationSpec::HazardReplay {
+                curve_id: "USD-CDS".into(),
+                action: HazardAction::RefitOriginal {
+                    discount_curve_id: "USD-OIS".into(),
+                },
+            },
+            // Recovery replay requires the discount state of the last admitted
+            // calibration. This fails if the original-form refit did not publish.
+            OperationSpec::HazardReplay {
+                curve_id: "USD-CDS".into(),
+                action: HazardAction::RecoveryReplay {
+                    discount_curve_id: "USD-OIS".into(),
+                    recovery_rate: 0.3,
+                },
+            },
+        ],
+    );
+    apply_par_cds(&mut market, as_of, &spec);
+    let curve = market.get_hazard("USD-CDS").unwrap();
+    assert_eq!(curve.recovery_rate(), 0.3);
+    assert_eq!(recipe_spreads(&curve), [60., 120.]);
+    // DF(1) = .95 exp(-.01). Absolute tolerance covers binary exp/product rounding.
+    assert!(
+        (market.get_discount("USD-OIS").unwrap().df(1.0).unwrap() - 0.9405473420617096).abs()
+            < 1e-15
+    );
 }

@@ -256,6 +256,59 @@ fn serde_round_trip() {
 }
 
 #[test]
+fn hierarchy_schema_checks_local_names_tags_and_typed_uniqueness() {
+    use serde_json::json;
+
+    let schema = serde_json::to_value(schemars::schema_for!(MarketDataHierarchy)).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let discount = json!({"kind":"discount_curve","id":"A"});
+    let vol = json!({"kind":"vol_surface","id":"A"});
+    let valid = json!({"roots":[{"name":" Rates ","node":{
+        "tags":{"desk":""},"targets":[discount,vol]
+    }}]});
+    assert!(validator.is_valid(&valid));
+    assert!(serde_json::from_value::<MarketDataHierarchy>(valid).is_ok());
+    // Unicode White_Space includes NEXT LINE but excludes ZERO WIDTH NO-BREAK SPACE.
+    let bom = json!({"roots":[{"name":"\u{feff}","node":{"tags":{"\u{feff}":"USD"}}}]});
+    assert!(validator.is_valid(&bom));
+    assert!(serde_json::from_value::<MarketDataHierarchy>(bom).is_ok());
+    for invalid in [
+        json!({"roots":[{"name":"\u{85}","node":{}}]}),
+        json!({"roots":[{"name":"R","node":{"tags":{"\u{85}":"USD"}}}]}),
+        json!({"roots":[{"name":"R/USD","node":{}}]}),
+        json!({"roots":[{"name":" ","node":{}}]}),
+        json!({"roots":[{"name":"R","node":{"tags":{" ":"USD"}}}]}),
+        json!({"roots":[{"name":"R","node":{"targets":[discount,discount]}}]}),
+    ] {
+        assert!(!validator.is_valid(&invalid), "{invalid}");
+        assert!(serde_json::from_value::<MarketDataHierarchy>(invalid).is_err());
+    }
+}
+
+#[test]
+fn hierarchy_rejects_unknown_association_fields_before_execution() {
+    let input = r#"{"roots":[{"name":"Rates","node":{"targets":[
+        {"kind":"discount_curve","id":"USD-OIS","currency":"USD"}
+    ]}}]}"#;
+    let error = finstack_quant_core::wire::parse_json::<MarketDataHierarchy>(input, "hierarchy")
+        .expect_err("unrecognized binding information must not disappear");
+    // Serde's adjacent-tag visitor reports the unexpected key and both
+    // permitted names. A generic decoding failure would not identify this defect.
+    assert!(
+        error
+            .to_string()
+            .contains(r#"string "currency", expected "kind" or "id""#),
+        "{error}"
+    );
+    let schema = serde_json::to_value(schemars::schema_for!(MarketDataTarget)).unwrap();
+    let variants = schema["oneOf"].as_array().unwrap();
+    assert!(!variants.is_empty());
+    for variant in variants {
+        assert_eq!(variant["additionalProperties"], false, "{variant}");
+    }
+}
+
+#[test]
 fn json_loader_rejects_duplicate_siblings_and_duplicate_keys() {
     let dup_roots = r#"{
         "roots": [

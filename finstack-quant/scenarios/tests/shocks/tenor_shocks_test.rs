@@ -30,8 +30,9 @@ fn test_tenor_exact_match() {
         .insert(curve)
         .expect("insert market curve");
 
-    // Create scenario with exact tenor matching at 5Y
-    let scenario = ScenarioSpec {
+    // The ACT/365F anniversary spans 1826 days. The native 5.0 knot is
+    // 1825 days from the origin and must never serve as a 5Y alias.
+    let scenario = |label: &str| ScenarioSpec {
         id: "tenor_exact".into(),
         name: Some("Tenor Exact Match".into()),
         description: None,
@@ -39,10 +40,11 @@ fn test_tenor_exact_match() {
             curve_kind: CurveKind::Discount,
             curve_id: "USD-OIS".into(),
             discount_curve_id: None,
-            nodes: vec![("5Y".into(), 25.0)], // +25bp at 5Y
+            nodes: vec![(label.into(), 25.0)],
             match_mode: TenorMatchMode::Exact,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -56,7 +58,11 @@ fn test_tenor_exact_match() {
         as_of: base_date,
     };
 
-    let report = engine.apply(&scenario, &mut ctx).unwrap();
+    let error = engine
+        .apply(&scenario("5Y"), &mut ctx)
+        .expect_err("5Y is not on this grid");
+    assert!(error.to_string().contains("5Y"), "{error}");
+    let report = engine.apply(&scenario("time:5"), &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1);
 
     let bumped_curve = market.get_discount("USD-OIS").unwrap();
@@ -115,6 +121,7 @@ fn test_tenor_interpolate_mode() {
             match_mode: TenorMatchMode::Interpolate,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -191,6 +198,7 @@ fn single_interpolated_forward_node_is_a_parallel_shift() {
             match_mode: TenorMatchMode::Interpolate,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -248,6 +256,7 @@ fn tenor_not_found_error_names_curve() {
             match_mode: TenorMatchMode::Exact,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -305,6 +314,7 @@ fn extrapolation_warning_includes_both_bounds_and_curve_id() {
             match_mode: TenorMatchMode::Interpolate,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 

@@ -1,6 +1,7 @@
 {
   "schema": "finstack_quant.scenario_template/1",
   "metadata": {
+    "classification": "stylized_event_inspired",
     "id": "svb_2023",
     "name": "SVB / Regional Banking Crisis 2023",
     "description": "March 2023 regional banking stress after Silicon Valley Bank failed. Front-end rates rallied, regional bank spreads widened, equities sold off, volatility rose, and the USD strengthened modestly. Market-data identifiers in this template (e.g. USD-SOFR, KRE, SPX, SPX_VOL) are modern placeholders, not historical instruments; to match your market data, build the template (or one of its components) and bind each placeholder to your market's identifier with ScenarioSpec.retarget before applying it. The credit component is an instrument-level spread shock and requires a portfolio of instruments in the execution context to take effect.",
@@ -110,6 +111,7 @@
       "operations": [
         {
           "kind": "market_fx_pct",
+          "policy": "cashflow_date",
           "base": "EUR",
           "quote": "USD",
           "pct": -1.0
@@ -119,7 +121,6 @@
     }
   ],
   "composite": {
-    "description": "Regional banking stress - front-end rally, bank spread widening, volatility jump",
-    "priority": 0
+    "description": "Regional banking stress - front-end rally, bank spread widening, volatility jump"
   }
 }

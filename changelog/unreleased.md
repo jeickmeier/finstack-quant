@@ -2,6 +2,27 @@
 
 ## Itemized changes
 
+### Scenario instructions and results across Rust, Python and WASM (breaking)
+
+- Pass a result ID to `compose_scenarios` or `composeScenarios`. Python's
+  `+` operator has been removed. Select an explicit node matching mode.
+  Exact instructions use the source clock. Use `time:0.25` for a native
+  quarter-year coordinate when that is the intended pillar.
+- All selected targets must resolve, including retargeted stress templates.
+  A failed required action leaves the opening state intact. Select the
+  intended components explicitly when applying only part of a stress.
+- A roll requires explicit fixing, volatility aging, carry and hazard
+  elections. The volatility clock used for carry also applies to later
+  pricing. FX forwards and swaps retain separate settlement currencies.
+  Other products use their existing cash conversion and payment cutoffs.
+  Check coverage before using the totals.
+- Rate assignments require dated periods and explicit accumulation
+  conventions. Forecast edits apply to eligible stored inputs. A generated
+  forecast alone cannot be edited as a stored value.
+- Scenario reports distinguish ordered deliveries from net changes.
+  A saved application supports replay only when it includes the required
+  opening inputs and the matching build is available.
+
 ### Core contracts across Rust, Python and WASM (breaking)
 
 - Canonical identity uses `c2`. Integer and floating-point tokens have
@@ -5299,7 +5320,13 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   (`kind: "structured_credit_assumptions"`) replaces the prepayment, default and/or recovery spec of every
   structured-credit deal and note in the instrument inventory; Python
   `OperationSpec.structured_credit_assumptions(prepayment_spec=, default_spec=, recovery_spec=)`.
-  New warning `StructuredCreditAssumptionsNoMatch`.
+  A request without a matching deal or note now fails. Reports identify
+  each selected model before and after replacement, including unchanged models.
+- **Scenario correlation targets (breaking)** require a bound credit index
+  for base correlation and explicit ordered top-level `instrument_ids` for
+  `asset_correlation_pts`. The latter shifts the selected stochastic default
+  copula. A missing or inactive target fails even at zero. The withdrawn
+  prepayment/default coefficient remains unsupported.
 - **Instrument-level schedule IM:** `valuations::margin::calculate_schedule_im(instruments, market, as_of, currency)`
   prices and classifies each trade (`schedule_im_terms`: regulatory notional, schedule asset class,
   residual maturity) and applies the BCBS-IOSCO schedule with the NGR factor; the portfolio margin

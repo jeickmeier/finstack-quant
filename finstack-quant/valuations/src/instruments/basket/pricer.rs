@@ -59,9 +59,10 @@ fn constituent_price_raw(
         ConstituentReference::MarketData { price_id, .. } => {
             match context.get_price(price_id.as_ref())?.get_kind() {
                 MarketScalarKind::Price(money) => Ok((money.amount(), money.currency())),
+                MarketScalarKind::EquityQuote { value, currency } => Ok((value, currency)),
                 MarketScalarKind::Unitless(_) => {
                     Err(finstack_quant_core::Error::Validation(format!(
-                        "basket '{}' market-data constituent '{}' requires an explicit currency (MarketScalar::Price), not a unitless scalar",
+                        "basket '{}' market-data constituent '{}' requires an explicit currency (MarketScalar::Price or EquityQuote), not a unitless scalar",
                         basket.id, constituent.id
                     )))
                 }

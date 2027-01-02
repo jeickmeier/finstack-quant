@@ -160,8 +160,15 @@ pub struct MarketScalar(MarketScalarKind);
 /// The validated value stored in a [MarketScalar].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MarketScalarKind {
-    /// A finite observation without a currency.
+    /// A dimensionless finite numeric observation.
     Unitless(f64),
+    /// A binary64 equity price on the exact listing and share-class basis of its market key.
+    EquityQuote {
+        /// Nonnegative spot per share in major currency units.
+        value: f64,
+        /// Native currency per share.
+        currency: Currency,
+    },
     /// An exact monetary value with a currency.
     Price(crate::money::Money),
 }
@@ -169,6 +176,7 @@ pub enum MarketScalarKind {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum MarketScalarWire {
+    EquityQuote { value: f64, currency: Currency },
     Unitless(f64),
     Price(crate::money::Money),
 }
@@ -211,6 +219,38 @@ impl MarketScalar {
             Err(crate::Error::Validation(
                 "MarketScalar unitless value must be finite".into(),
             ))
+        }
+    }
+
+    /// Bind a numeric quote to one share of the security identified by its market key.
+    ///
+    /// This retains binary64 storage and does not create a monetary balance.
+    /// The exact price key must identify the security, listing and share class.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Finite nonnegative spot amount per share in major currency units.
+    /// * `currency` - Native quotation currency of this listing.
+    pub fn equity_quote(value: f64, currency: Currency) -> crate::Result<Self> {
+        if !value.is_finite() || value < 0.0 {
+            return Err(crate::Error::Validation(
+                "equity quote must be finite and nonnegative".into(),
+            ));
+        }
+        Ok(Self(MarketScalarKind::EquityQuote {
+            value: if value == 0.0 { 0.0 } else { value },
+            currency,
+        }))
+    }
+
+    /// Native currency of a price or explicitly qualified binary64 equity quote.
+    /// Generic unitless observations have no price basis.
+    #[must_use]
+    pub fn get_price_currency(&self) -> Option<Currency> {
+        match self.0 {
+            MarketScalarKind::Price(price) => Some(price.currency()),
+            MarketScalarKind::EquityQuote { currency, .. } => Some(currency),
+            MarketScalarKind::Unitless(_) => None,
         }
     }
 
@@ -261,21 +301,31 @@ impl MarketScalar {
         }
     }
 
-    /// Return the underlying value when this scalar is unitless, or `None` for a monetary price.
+    /// Read the per-share binary64 quote, excluding monetary and dimensionless values.
+    /// Its currency is available from [`Self::get_price_currency`].
+    #[must_use]
+    pub fn get_equity_quote(&self) -> Option<f64> {
+        match self.0 {
+            MarketScalarKind::EquityQuote { value, .. } => Some(value),
+            MarketScalarKind::Unitless(_) | MarketScalarKind::Price(_) => None,
+        }
+    }
+
+    /// Read a dimensionless observation. Monetary and binary64 prices are excluded.
     #[must_use]
     pub fn get_unitless(&self) -> Option<f64> {
         match self.0 {
             MarketScalarKind::Unitless(v) => Some(v),
-            MarketScalarKind::Price(_) => None,
+            MarketScalarKind::Price(_) | MarketScalarKind::EquityQuote { .. } => None,
         }
     }
 
-    /// Return the underlying [`crate::money::Money`] when this scalar is a monetary price, or `None` when unitless.
+    /// Return the exact amount for a monetary price, excluding binary64 quotes and observations.
     #[must_use]
     pub fn get_price(&self) -> Option<crate::money::Money> {
         match self.0 {
             MarketScalarKind::Price(m) => Some(m),
-            MarketScalarKind::Unitless(_) => None,
+            MarketScalarKind::Unitless(_) | MarketScalarKind::EquityQuote { .. } => None,
         }
     }
 
@@ -285,10 +335,10 @@ impl MarketScalar {
         matches!(self.0, MarketScalarKind::Unitless(_))
     }
 
-    /// Return `true` if this scalar holds a monetary price with currency.
+    /// Return `true` for a currency-bearing monetary or binary64 price.
     #[must_use]
     pub fn is_price(&self) -> bool {
-        matches!(self.0, MarketScalarKind::Price(_))
+        self.get_price_currency().is_some()
     }
 }
 
@@ -297,6 +347,9 @@ impl TryFrom<MarketScalarWire> for MarketScalar {
 
     fn try_from(raw: MarketScalarWire) -> std::result::Result<Self, Self::Error> {
         match raw {
+            MarketScalarWire::EquityQuote { value, currency } => {
+                Self::equity_quote(value, currency)
+            }
             MarketScalarWire::Unitless(value) => Self::unitless(value),
             MarketScalarWire::Price(value) => Ok(Self::price(value)),
         }
@@ -306,7 +359,10 @@ impl TryFrom<MarketScalarWire> for MarketScalar {
 impl From<MarketScalar> for MarketScalarWire {
     fn from(value: MarketScalar) -> Self {
         match value.0 {
-            MarketScalarKind::Unitless(value) => Self::Unitless(value),
+            MarketScalarKind::Unitless(amount) => Self::Unitless(amount),
+            MarketScalarKind::EquityQuote { value, currency } => {
+                Self::EquityQuote { value, currency }
+            }
             MarketScalarKind::Price(value) => Self::Price(value),
         }
     }
@@ -966,7 +1022,7 @@ impl Bumpable for MarketScalar {
         spec.validate_parallel("MarketScalar")?;
 
         match &self.0 {
-            MarketScalarKind::Unitless(v) => {
+            MarketScalarKind::Unitless(v) | MarketScalarKind::EquityQuote { value: v, .. } => {
                 let new_val = match (spec.mode, spec.units) {
                     (BumpMode::Additive, BumpUnits::Fraction) => v + spec.value,
                     (BumpMode::Multiplicative, BumpUnits::Factor) => {
@@ -986,7 +1042,10 @@ impl Bumpable for MarketScalar {
                         .into());
                     }
                 };
-                Self::unitless(new_val)
+                match self.get_price_currency() {
+                    Some(currency) => Self::equity_quote(new_val, currency),
+                    None => Self::unitless(new_val),
+                }
             }
             MarketScalarKind::Price(m) => match (spec.mode, spec.units) {
                 (BumpMode::Additive, BumpUnits::Fraction) => {
@@ -1124,6 +1183,28 @@ mod tests {
             TimeSeriesStorage::new(vec![(0, 10.0), (1, 15.0), (1, 20.0)]),
             Err(crate::Error::Input(InputError::NonMonotonicKnots))
         ));
+    }
+
+    #[test]
+    fn equity_quote_cannot_supply_dimensionless_parameters() -> crate::Result<()> {
+        let quote = MarketScalar::equity_quote(0.04, Currency::EUR)?;
+        assert!(quote.is_price());
+        assert!(!quote.is_unitless());
+        assert_eq!(quote.get_price_currency(), Some(Currency::EUR));
+        assert_eq!(quote.get_equity_quote(), Some(0.04));
+        assert_eq!(quote.get_unitless(), None);
+        assert_eq!(quote.get_price(), None);
+        assert_eq!(MarketScalar::unitless(0.04)?.get_equity_quote(), None);
+        for invalid in [-1.0, f64::NEG_INFINITY, f64::NAN, f64::INFINITY] {
+            assert!(MarketScalar::equity_quote(invalid, Currency::EUR).is_err());
+        }
+        assert!(
+            serde_json::from_str::<MarketScalar>(
+                r#"{"equity_quote":{"value":-1,"currency":"EUR"}}"#
+            )
+            .is_err()
+        );
+        Ok(())
     }
 
     #[test]

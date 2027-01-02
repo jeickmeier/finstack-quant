@@ -653,6 +653,27 @@ class DiscountCurve:
         ...
 
     @property
+    def bucket_times(self) -> list[float]:
+        """
+        Locate zero-rate shock buckets on the complete original source grid.
+
+        Returns
+        -------
+        list[float]
+            Strictly increasing source year fractions minus the conditioning
+            reference's source time. Past pillars have negative coordinates.
+            A zero coordinate can shape interpolation but cannot receive an
+            exact zero-rate shock. A conditioned reporting grid may include a
+            synthetic origin or omit expired pillars.
+
+        Raises
+        ------
+        ValueError
+            If the translated source coordinates lose strict ordering.
+        """
+        ...
+
+    @property
     def knots(self) -> list[float]:
         """
         Pillar times the curve is defined on.

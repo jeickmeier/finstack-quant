@@ -1,0 +1,36 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_returns.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Holding and annualized decimal returns on positive opening capital.",
+  "examples": [
+    {
+      "annualized_return": 0.09971358593414123,
+      "total_return": 0.1
+    }
+  ],
+  "properties": {
+    "annualized_return": {
+      "description": "Annual decimal return, unavailable without positive elapsed days,\npositive opening capital or when losses exceed opening capital.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "total_return": {
+      "description": "Signed P&L divided by positive opening capital, or `None` without a positive base.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "total_return",
+    "annualized_return"
+  ],
+  "title": "HorizonReturns",
+  "type": "object"
+}

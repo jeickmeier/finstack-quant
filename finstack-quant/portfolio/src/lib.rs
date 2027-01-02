@@ -113,6 +113,7 @@ pub mod performance;
 pub mod position;
 pub mod primitive;
 pub mod replay;
+mod scenario_reconciliation;
 pub mod scenarios;
 /// JSON Schema registry for the portfolio wire contracts.
 pub mod schema;

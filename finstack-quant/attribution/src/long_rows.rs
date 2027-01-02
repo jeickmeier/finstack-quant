@@ -650,6 +650,7 @@ mod tests {
             repriced_pv: None,
             explained_pnl: usd(120.0),
             gamma_pnl: Some(usd(1.5)),
+            gamma_model_value: Some(1.5),
         }];
 
         let waterfall = pnl_attribution_waterfall_step_rows(&attribution);

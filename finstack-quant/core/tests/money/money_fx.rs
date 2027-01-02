@@ -34,6 +34,7 @@ fn eur_usd_observations(
         })
         .collect();
     FxMatrix::from_state(&finstack_quant_core::money::fx::FxMatrixState {
+        generated: Vec::new(),
         config,
         provider_pinned_quotes,
         provider_quotes: vec![],
@@ -2566,6 +2567,16 @@ fn bumped_matrix_snapshot_states_are_pinned() {
                 "pivot_currency": "USD"
             },
             "pinned_quotes": [["USD", "GBP", "2025-01-01", "cashflow_date", 0.8]],
+            // Only EUR/GBP was authored. The cross exists only on the USD/GBP
+            // pin's date and policy. CORE-CONVENTIONS-013 #12 freezes these
+            // routes at provider authority, so only its GBP/EUR opposite is
+            // a generated direction for SCENARIOS-004 diagnostics.
+            "generated": [{
+                "provider": true,
+                "from": "GBP",
+                "to": "EUR",
+                "scope": ["2025-01-01", "cashflow_date"]
+            }],
             // Both orientations are frozen from their own baseline route
             // (record 013 #12); GBP->EUR = (1 / 0.8) * (1 / 1.1) / 1.1.
             "provider_pinned_quotes": [
@@ -3110,6 +3121,7 @@ mod fx_state_and_shock_rules {
         );
 
         let state = |quotes, pinned_quotes, provider_quotes| FxMatrixState {
+            generated: Vec::new(),
             config: FxConfig::new(None),
             quotes,
             provider_quotes,
@@ -3130,4 +3142,143 @@ mod fx_state_and_shock_rules {
         FxMatrix::from_state(&state(vec![global], vec![pin], vec![global]))
             .expect("distinct stores");
     }
+}
+
+/// An independent 2 EUR/JPY quote becomes 2.5 under a +25% shock.
+/// Its 0.5 reciprocal becomes 0.4. An explicit 0.6 JPY/EUR later
+/// replaces that generated direction without changing the opposite quote.
+#[test]
+fn generated_reverse_provenance_survives_restore_until_reauthored() {
+    use Currency::{EUR, JPY};
+    let on = Date::from_calendar_date(2025, time::Month::January, 15).expect("date");
+    let policy = FxConversionPolicy::PeriodEnd;
+    let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+    fx.set_quote_on(EUR, JPY, on, policy, 2.0).expect("pin");
+    let forward = FxQuery::new(EUR, JPY, on, policy);
+    let reverse = FxQuery::new(JPY, EUR, on, policy);
+    let shocked = fx.with_bumped_rate(forward, 0.25).expect("bump");
+    let state = shocked.get_serializable_state().expect("capture");
+    let [key] = state.generated.as_slice() else {
+        panic!("one generated quote")
+    };
+    assert_eq!(
+        (key.provider, key.from, key.to, key.scope),
+        (false, JPY, EUR, Some((on, policy)))
+    );
+    let payload = serde_json::to_string(&state).expect("snapshot");
+    let mut restored =
+        serde_json::from_str::<finstack_quant_core::money::fx::FxMatrixState>(&payload)
+            .expect("read");
+    let copy = FxMatrix::from_state(&restored).expect("restore");
+    assert_eq!(copy.rate(forward).expect("forward").rate, 2.5);
+    assert_eq!(copy.rate(reverse).expect("reverse").rate, 0.4);
+    assert_eq!(
+        copy.get_serializable_state()
+            .expect("retained attribution")
+            .generated,
+        state.generated
+    );
+    copy.set_quote_on(JPY, EUR, on, policy, 0.6)
+        .expect("own reverse");
+    assert!(
+        copy.get_serializable_state()
+            .expect("explicit")
+            .generated
+            .is_empty()
+    );
+    assert_eq!(copy.rate(forward).expect("forward").rate, 2.5);
+    assert_eq!(copy.rate(reverse).expect("reverse").rate, 0.6);
+    restored.generated.push(*key);
+    assert!(FxMatrix::from_state(&restored).is_err());
+}
+
+/// USD/EUR 2 with a 10% bump gives 2.2 and its generated reverse 5/11.
+/// A later 4 outright must imply 0.25. A subsequent 25% shock from the
+/// replacement must therefore deliver 5 and 0.2, with neither original
+/// observation left in the active scope.
+#[test]
+fn global_source_replacement_retires_only_its_generated_reverse() {
+    use Currency::{EUR, JPY, USD};
+    let on = Date::from_calendar_date(2025, time::Month::January, 15).expect("date");
+    let policy = FxConversionPolicy::PeriodEnd;
+    let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+    fx.set_quotes(&[(USD, EUR, 2.0)]).expect("global");
+    let forward = FxQuery::new(USD, EUR, on, policy);
+    let reverse = FxQuery::new(EUR, USD, on, policy);
+    let shocked = fx.with_bumped_rate(forward, 0.1).expect("shock");
+    assert_eq!(shocked.rate(forward).expect("forward").rate, 2.2);
+    assert!((shocked.rate(reverse).expect("reverse").rate - 0.45454545454545453).abs() < 1e-15);
+    // An invalid second rate must leave the entire previous publication intact.
+    assert!(
+        shocked
+            .set_quotes(&[(USD, EUR, 4.0), (USD, JPY, 0.0)])
+            .is_err()
+    );
+    assert_eq!(shocked.rate(forward).expect("unchanged").rate, 2.2);
+    assert_eq!(
+        shocked
+            .get_serializable_state()
+            .expect("retained")
+            .generated
+            .len(),
+        1
+    );
+
+    shocked
+        .set_quotes(&[(USD, EUR, 4.0)])
+        .expect("replace source");
+    assert_eq!(shocked.rate(reverse).expect("new inverse").rate, 0.25);
+    let state = shocked.get_serializable_state().expect("published");
+    assert!(state.generated.is_empty());
+    assert_eq!(state.quotes, [(USD, EUR, 4.0)]);
+    let next = shocked
+        .with_bumped_rate(forward, 0.25)
+        .expect("subsequent shock");
+    assert_eq!(next.rate(forward).expect("forward").rate, 5.0);
+    assert_eq!(next.rate(reverse).expect("reverse").rate, 0.2);
+
+    // An explicit opposite in the same batch must survive both this
+    // publication and a later one-sided update to the original source.
+    next.set_quotes(&[(EUR, USD, 0.3), (USD, EUR, 4.0)])
+        .expect("both");
+    next.set_quotes(&[(USD, EUR, 8.0)]).expect("one");
+    assert_eq!(next.rate(reverse).expect("independent").rate, 0.3);
+}
+
+/// A dated 2.0 pin and global 4.0 quote generate 0.4 and 0.2
+/// respectively after +25%. Replacing the pin at 8.0 implies 0.125
+/// under the same policy and cannot alter the other policy's 0.2.
+#[test]
+fn pin_replacement_retires_generated_reverse_only_at_matching_scope() {
+    use Currency::{EUR, USD};
+    let on = Date::from_calendar_date(2025, time::Month::January, 15).expect("date");
+    let policy = FxConversionPolicy::PeriodEnd;
+    let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+    fx.set_quotes(&[(USD, EUR, 4.0)]).expect("global");
+    fx.set_quote_on(USD, EUR, on, policy, 2.0).expect("pin");
+    let forward = FxQuery::new(USD, EUR, on, policy);
+    let reverse = FxQuery::new(EUR, USD, on, policy);
+    let global = FxQuery::new(EUR, USD, on, FxConversionPolicy::CashflowDate);
+    let shocked = fx.with_bumped_rate(forward, 0.25).expect("shock");
+    assert_eq!(shocked.rate(reverse).expect("reverse pin").rate, 0.4);
+    assert!(shocked.set_quote_on(USD, EUR, on, policy, 0.0).is_err());
+    assert_eq!(shocked.rate(reverse).expect("reverse pin").rate, 0.4);
+    shocked
+        .set_quote_on(USD, EUR, on, policy, 8.0)
+        .expect("replace source");
+    assert_eq!(shocked.rate(reverse).expect("new inverse").rate, 0.125);
+    assert_eq!(shocked.rate(global).expect("global inverse").rate, 0.2);
+    let state = shocked.get_serializable_state().expect("published");
+    assert_eq!(state.pinned_quotes, [(USD, EUR, on, policy, 8.0)]);
+    let [key] = state.generated.as_slice() else {
+        panic!("only global attribution")
+    };
+    assert_eq!((key.from, key.to, key.scope), (EUR, USD, None));
+    shocked
+        .set_quote_on(EUR, USD, on, policy, 0.3)
+        .expect("independent reverse");
+    shocked
+        .set_quote_on(USD, EUR, on, policy, 4.0)
+        .expect("new direct");
+    assert_eq!(shocked.rate(reverse).expect("independent").rate, 0.3);
 }

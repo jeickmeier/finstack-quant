@@ -445,4 +445,9 @@ pub struct SensitivityStep {
     /// attribution currency. Absent when no second-order term was computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma_pnl: Option<Money>,
+    /// Native second-order model output in major currency units, before
+    /// rounding the row to Decimal. Required to replay the producer's
+    /// first-plus-second-order reduction. Absent after scaling or translation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gamma_model_value: Option<f64>,
 }

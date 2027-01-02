@@ -2,122 +2,164 @@
 
 use super::effect::ScenarioEffect;
 use crate::context::ExecutionContext;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::warning::Warning;
+use crate::{FxCrossComparison, FxCrossOutcome, FxDelivery, ShockUnit};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::MarketBump;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrixState, FxQuery};
+use finstack_quant_core::money::fx::{
+    FxConversionPolicy, FxMatrix, FxMatrixState, FxQuery, GeneratedFxQuote,
+};
 use std::collections::BTreeSet;
 
-/// Directed pairs that answer a lookup on `as_of` from their own stored quote.
-///
-/// A matrix quote in either direction outranks the provider's, so the
-/// provider's quotes for that pair are shadowed and left out.
-fn quoted_pairs(state: &FxMatrixState, as_of: Date) -> BTreeSet<(Currency, Currency)> {
-    let in_scope = |&(from, to, on, policy, _): &(_, _, Date, FxConversionPolicy, f64)| {
-        ((on, policy) == (as_of, FxConversionPolicy::CashflowDate)).then_some((from, to))
-    };
-    let global = |&(from, to, _): &(Currency, Currency, f64)| (from, to);
-    let mut pairs: BTreeSet<_> = state
-        .pinned_quotes
-        .iter()
-        .filter_map(in_scope)
-        .chain(state.quotes.iter().map(global))
-        .collect();
-    let provider: Vec<_> = state
-        .provider_pinned_quotes
-        .iter()
-        .filter_map(in_scope)
-        .chain(state.provider_quotes.iter().map(global))
-        .filter(|&(from, to)| !pairs.contains(&(from, to)) && !pairs.contains(&(to, from)))
-        .collect();
-    pairs.extend(provider);
+/// Retain both supplied directions within the winning scope. A reverse pin
+/// shadows a global direct quote even when they share the same authority.
+fn quoted_pairs(state: &FxMatrixState, reference: FxQuery) -> BTreeSet<(Currency, Currency)> {
+    let mut pairs = BTreeSet::new();
+    for (provider, globals, pins) in [
+        (false, &state.quotes, &state.pinned_quotes),
+        (true, &state.provider_quotes, &state.provider_pinned_quotes),
+    ] {
+        let scope = (reference.on, reference.policy);
+        let pinned = pins
+            .iter()
+            .filter_map(|&(from, to, on, policy, _)| ((on, policy) == scope).then_some((from, to)));
+        let global = globals.iter().map(|&(from, to, _)| (from, to));
+        for (scope, layer) in [
+            (Some(scope), pinned.collect::<Vec<_>>()),
+            (None, global.collect()),
+        ] {
+            let admitted: Vec<_> = layer
+                .into_iter()
+                .filter(|&(from, to)| {
+                    !pairs.contains(&(from, to))
+                        && !pairs.contains(&(to, from))
+                        && state
+                            .generated
+                            .binary_search(&GeneratedFxQuote {
+                                provider,
+                                from,
+                                to,
+                                scope,
+                            })
+                            .is_err()
+                })
+                .collect();
+            pairs.extend(admitted);
+        }
+    }
     pairs
 }
 
-/// Report each quoted cross the shock leaves out of line with its pivot legs.
-///
-/// The check runs on the shocked matrix, so it covers a cross that had no quote
-/// until the shock pinned it. Only a cross that is the shocked pair, or has it
-/// as a pivot leg, can move out of line. The shocked matrix stores a pinned
-/// pair in both directions, so a cross already reported is not repeated for its
-/// reverse; the shocked pair is reported as the caller named it.
-fn post_shock_triangulation_warnings(
-    bumped: &finstack_quant_core::money::fx::FxMatrix,
-    base: Currency,
-    quote: Currency,
-    as_of: Date,
-) -> Result<Vec<Warning>> {
-    let Some(pivot) = bumped.config().pivot_currency else {
-        return Ok(Vec::new());
+fn compare_cross(
+    bumped: &FxMatrix,
+    reference: FxQuery,
+    from: Currency,
+    to: Currency,
+    pivot: Currency,
+    direct: f64,
+) -> FxCrossOutcome {
+    let leg = |from, to| {
+        bumped
+            .rate(FxQuery::new(from, to, reference.on, reference.policy))
+            .map(|rate| rate.rate)
+            .map_err(|error| format!("{from}/{to}: {error}"))
     };
-    let query = |from, to| FxQuery::new(from, to, as_of, FxConversionPolicy::CashflowDate);
-    let is_shocked = |a, b| (a, b) == (base, quote) || (a, b) == (quote, base);
-    let mut pairs: Vec<_> = quoted_pairs(&bumped.get_serializable_state()?, as_of)
-        .into_iter()
-        .collect();
-    pairs.sort_by_key(|&pair| pair != (base, quote));
-    let mut reported = BTreeSet::new();
-    let mut warnings = Vec::new();
-
-    for (from, to) in pairs {
-        if from == to || from == pivot || to == pivot || reported.contains(&(to, from)) {
-            continue;
-        }
-        if !is_shocked(from, to) && !is_shocked(from, pivot) && !is_shocked(pivot, to) {
-            continue;
-        }
-
-        let direct = bumped.rate(query(from, to)).map(|r| r.rate);
-        let via_pivot = bumped
-            .rate(query(from, pivot))
-            .and_then(|lhs| bumped.rate(query(pivot, to)).map(|rhs| lhs.rate * rhs.rate));
-
-        let (Ok(direct), Ok(implied)) = (direct, via_pivot) else {
-            continue;
-        };
-
-        if (direct - implied).abs() > 1.0e-8 * direct.max(implied) {
-            reported.insert((from, to));
-            warnings.push(Warning::FxTriangulationInconsistent {
-                detail: format!(
-                    "FX shock on {base}/{quote} leaves direct quote {from}/{to} inconsistent with {pivot}-triangulated cross (direct={direct:.10}, implied={implied:.10})"
-                ),
-            });
-        }
+    match leg(from, pivot).and_then(|lhs| leg(pivot, to).map(|rhs| lhs * rhs)) {
+        Ok(implied) if implied > 0.0 && implied.is_finite() => FxCrossOutcome::Compared {
+            implied,
+            relative_difference: (direct - implied).abs() / direct.max(implied),
+        },
+        Ok(_) => FxCrossOutcome::Unavailable {
+            reason: "pivot product outside the positive finite rate domain".into(),
+        },
+        Err(reason) => FxCrossOutcome::Unavailable { reason },
     }
-
-    Ok(warnings)
 }
 
-/// Generate effects for an FX percent shock.
+/// Generate a checked frozen replacement and diagnostics from that exact candidate.
 pub(crate) fn fx_pct_effects(
     base: Currency,
     quote: Currency,
     pct: f64,
+    policy: FxConversionPolicy,
     ctx: &ExecutionContext,
 ) -> Result<Vec<ScenarioEffect>> {
-    let Some(fx) = ctx.market.fx() else {
-        return Ok(vec![ScenarioEffect::MarketBump(MarketBump::FxPct {
-            base,
-            quote,
-            pct,
-            as_of: ctx.as_of,
-            policy: FxConversionPolicy::CashflowDate,
-        })]);
-    };
-    let query = FxQuery::new(base, quote, ctx.as_of, FxConversionPolicy::CashflowDate);
-    let bumped = fx.with_bumped_rate(query, pct / 100.0)?;
-    let warnings = post_shock_triangulation_warnings(&bumped, base, quote, ctx.as_of)?;
+    let reference = FxQuery::new(base, quote, ctx.as_of, policy);
+    let (bumped, delivery, warnings) = deliver(ctx.market.fx_required()?, reference, pct)?;
     let mut effects = vec![ScenarioEffect::UpdateFx {
         fx: std::sync::Arc::new(bumped),
         base,
         quote,
-        pct,
+        delivery,
     }];
     effects.extend(warnings.into_iter().map(ScenarioEffect::Warning));
     Ok(effects)
+}
+
+pub(crate) fn deliver(
+    source: &FxMatrix,
+    reference: FxQuery,
+    pct: f64,
+) -> Result<(FxMatrix, FxDelivery, Vec<Warning>)> {
+    let FxQuery {
+        from: base,
+        to: quote,
+        on,
+        policy,
+    } = reference;
+    let bump = pct / 100.0;
+    if pct != 0.0 && bump == 0.0 {
+        return Err(Error::Validation(
+            "FX percent underflows on conversion to a fraction".into(),
+        ));
+    }
+    let (bumped, before, state) = source.with_observed_bump(reference, bump)?;
+    let after = bumped.rate(reference)?.rate;
+    let mut delivery = FxDelivery {
+        value: pct,
+        unit: ShockUnit::Percent,
+        on,
+        before_state: Box::new(state),
+        after_state: Box::new(bumped.get_serializable_state()?),
+        policy,
+        before,
+        after,
+        pivot: bumped.config().pivot_currency,
+        comparisons: Vec::new(),
+    };
+    let mut warnings = Vec::new();
+    if let Some(pivot) = delivery.pivot {
+        let is_shocked = |a, b| (a, b) == (base, quote) || (a, b) == (quote, base);
+        for (from, to) in quoted_pairs(&delivery.after_state, reference) {
+            if from == pivot
+                || to == pivot
+                || !(is_shocked(from, to) || is_shocked(from, pivot) || is_shocked(pivot, to))
+            {
+                continue;
+            }
+            let direct = bumped.rate(FxQuery::new(from, to, on, policy))?.rate;
+            let outcome = compare_cross(&bumped, reference, from, to, pivot, direct);
+            if let FxCrossOutcome::Compared {
+                implied,
+                relative_difference,
+            } = &outcome
+                && *relative_difference > 1.0e-8
+            {
+                warnings.push(Warning::FxTriangulationInconsistent {
+                    detail: format!(
+                        "FX shock on {base}/{quote} leaves direct quote {from}/{to} inconsistent with {pivot}-triangulated cross (direct={direct:.10}, implied={implied:.10})"
+                    ),
+                });
+            }
+            delivery.comparisons.push(FxCrossComparison {
+                from,
+                to,
+                direct,
+                outcome,
+            });
+        }
+    }
+    Ok((bumped, delivery, warnings))
 }
 
 #[cfg(test)]
@@ -154,8 +196,14 @@ mod tests {
             as_of,
         };
 
-        let effects = fx_pct_effects(Currency::EUR, Currency::USD, 10.0, &ctx)
-            .expect("warning generation should succeed");
+        let effects = fx_pct_effects(
+            Currency::EUR,
+            Currency::USD,
+            10.0,
+            FxConversionPolicy::CashflowDate,
+            &ctx,
+        )
+        .expect("warning generation should succeed");
 
         assert!(
             effects.iter().any(|effect| matches!(
@@ -194,8 +242,14 @@ mod tests {
             as_of,
         };
 
-        let effects = fx_pct_effects(Currency::EUR, Currency::USD, -5.0, &ctx)
-            .expect("valid -5% shock should not fail preview");
+        let effects = fx_pct_effects(
+            Currency::EUR,
+            Currency::USD,
+            -5.0,
+            FxConversionPolicy::CashflowDate,
+            &ctx,
+        )
+        .expect("valid -5% shock should not fail preview");
 
         assert!(
             effects.iter().any(|effect| matches!(

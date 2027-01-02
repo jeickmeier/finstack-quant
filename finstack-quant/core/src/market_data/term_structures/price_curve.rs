@@ -425,7 +425,16 @@ impl PriceCurve {
     }
 
     /// Map a supported date to original source time without evaluating a level.
-    pub(crate) fn source_time(&self, date: Date) -> crate::Result<f64> {
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Delivery date on or after the original base. Uses this
+    ///   curve's stored day count and calendar without adjusting the date.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for pre-base dates or failures of the source clock.
+    pub fn source_time(&self, date: Date) -> crate::Result<f64> {
         if date < self.base {
             return Err(crate::Error::Validation(format!(
                 "PriceCurve '{}' cannot evaluate {date} before its base {}",

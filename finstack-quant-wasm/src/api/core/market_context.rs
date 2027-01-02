@@ -343,6 +343,30 @@ impl JsMarketContext {
         self.context_mut().insert_fx_mut(Arc::clone(&fx.inner));
     }
 
+    /// Store a numeric equity spot with its per-share currency basis.
+    ///
+    /// @param id - Exact security, listing and share-class key replacing any prior scalar.
+    /// @param value - Finite nonnegative spot per share in major currency units, retained as binary64.
+    /// @param currency - ISO 4217 quotation currency for one share.
+    /// @returns This context, updated in place, so calls can be chained.
+    /// @throws TypeError for mismatched argument types or FinstackError for invalid keys, currencies or spots.
+    #[wasm_bindgen(js_name = insertEquityQuote)]
+    pub fn insert_equity_quote(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+    ) -> Result<(), JsValue> {
+        self.context_mut()
+            .insert_equity_quote(
+                &js_string(&id, "id")?,
+                js_f64(&value, "value")?,
+                crate::utils::input::js_currency(&currency, "currency")?,
+            )
+            .map(|_| ())
+            .map_err(to_js_err)
+    }
+
     /// Store a `Money` scalar under `id` (raw helper for the `insertPrice` facade).
     #[wasm_bindgen(skip_typescript, js_name = insertPriceMoney)]
     pub fn insert_price_money(
@@ -770,8 +794,9 @@ impl JsMarketContext {
 
     /// Look up a market scalar by id (Rust `MarketContext::get_price`).
     ///
-    /// @returns A plain `MarketScalar` object: `{ unitless: number }`, or
-    /// `{ price: { amount, currency } }` for a monetary price.
+    /// @returns A plain `MarketScalar` object. Generic levels use `{ unitless: number }`,
+    /// native equity spots use `{ equity_quote: { value, currency } }` and
+    /// monetary prices use `{ price: { amount, currency } }`.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no scalar is stored under `id`.
     /// @param id - Identifier the scalar was inserted under.
@@ -798,7 +823,7 @@ impl JsMarketContext {
 
     /// Return stored scalar inputs keyed by their market lookup identifiers.
     ///
-    /// @returns A record of monetary prices and unitless scalars in their wire forms.
+    /// @returns A record of monetary prices, qualified numeric equity quotes and unitless scalars in wire form.
     /// @throws Error if the scalar values cannot be converted to JavaScript.
     #[wasm_bindgen(unchecked_return_type = "Record<string, MarketScalar>")]
     pub fn prices(&self) -> Result<JsValue, JsValue> {

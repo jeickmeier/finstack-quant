@@ -5,6 +5,14 @@ export type {
   AblBalanceUpdate,
   AblCollateralCategory,
   AblReserve,
+  ActionPhase,
+  ActionReport,
+  ActiveBindingNamespace,
+  ActiveMarketBinding,
+  Adjustment,
+  AdjustmentBasketCap,
+  AdjustmentCap,
+  AdjustmentValue,
   AdvanceRate,
   AdvancingPolicy,
   AfcSpec,
@@ -12,6 +20,7 @@ export type {
   AgencyMbsPassthrough,
   AgencyProgram,
   AgencyTba,
+  AllNodes,
   AllocationMode,
   AmortizationEvent,
   AmortizationSpec,
@@ -34,6 +43,7 @@ export type {
   AutocallRow,
   Autocallable,
   AveragingMethod,
+  BalanceSheetArticulation,
   BalloonSpec,
   BarrierCrossing,
   BarrierDirection,
@@ -46,6 +56,7 @@ export type {
   BasketConstituent,
   BasketExpense,
   BasketPricingConfig,
+  BasketSelector,
   BermudanCallProvision,
   BermudanSchedule,
   BermudanSwaption,
@@ -55,14 +66,17 @@ export type {
   BondQuoteInput,
   BootstrapParams,
   BorrowingBaseRules,
+  BoundKind,
   BoundsParams,
   BoundsType,
   BreakevenConfig,
   BreakevenMode,
   BreakevenTarget,
+  BuiltinCheckSpec,
   BumpConfig,
   BusinessDayConvention,
   CFKind,
+  CalibrationOutcome,
   CalibrationParameter,
   CalibrationSnapshot,
   CallAssumption,
@@ -72,21 +86,34 @@ export type {
   CallRateModel,
   CallScope,
   CallableRangeAccrual,
+  CapBaseMode,
   CapFloor,
+  CapFloorHullWhiteKey,
+  CapFloorHullWhiteModel,
+  CapFloorHullWhiteVolatility,
   CapFloorVolType,
   CapitalFxPolicy,
+  CapitalStructureCashflows,
   CapitalStructureCovenantsSpec,
   CapitalStructureSpec,
+  CapitalStructureWarning,
   CardPortfolioSpec,
+  CarryCoverage,
   CarryDetail,
+  CarryPosition,
+  CarryRow,
+  CarryStage,
+  CarryStatus,
   CashFlow,
   CashFlowAccrual,
   CashFlowMeta,
   CashFlowSchedule,
+  CashReconciliation,
   CashSettlementMethod,
   CashSweepEvent,
   CashTrapSpec,
   CashTrapTrigger,
+  CashflowBreakdown,
   CashflowRepresentation,
   CashflowSpec,
   CatchUpMode,
@@ -103,6 +130,18 @@ export type {
   CdsOptionStrike,
   CdsTranche,
   CdsValuationConvention,
+  CellSource,
+  CellStatus,
+  CheckCategory,
+  CheckComparison,
+  CheckConfig,
+  CheckFinding,
+  CheckOutcome,
+  CheckReport,
+  CheckResult,
+  CheckSeverity,
+  CheckSuiteSpec,
+  CheckSummary,
   ClawbackSpec,
   ClearingStatus,
   CliquetOption,
@@ -115,7 +154,9 @@ export type {
   CmsSpreadOption,
   CmsSwap,
   CollateralAssetClass,
+  CollateralChange,
   CollateralEligibility,
+  CollateralModels,
   CollateralSpec,
   CollateralType,
   CommitmentFeeBase,
@@ -144,6 +185,9 @@ export type {
   Compounding,
   ConcentrationLimit,
   ConcentrationScope,
+  ConfigExtensions,
+  ConsequenceApplication,
+  ConsequenceApplicationOutcome,
   ConsequenceConflictPolicy,
   ConstituentReference,
   ConstituentSizing,
@@ -162,6 +206,7 @@ export type {
   CouponDeferral,
   CouponType,
   Covenant,
+  CovenantBreach,
   CovenantConsequence,
   CovenantObservationBinding,
   CovenantScope,
@@ -178,19 +223,31 @@ export type {
   CoverageTrigger,
   CreditCarryByLevel,
   CreditCarryDecomposition,
+  CreditCompositionState,
   CreditDefaultSwap,
   CreditFactorAttribution,
+  CreditIndexState,
+  CreditMemberState,
   CreditParams,
   CreditRating,
   CreditSpreadProcessSpec,
   CreditStateVariable,
   CrossFactorDetail,
   CsaSpec,
+  CureBasis,
+  CureRecord,
+  CureRule,
   Currency,
+  CurrencyPair,
+  CurrencyScalePolicy,
+  CurveAdjustmentSegment,
+  CurveDelivery,
   CurveKind,
   CurvePctParams,
+  CurveState,
   CustomCashflowSpec,
   DateWire,
+  DatedOpening,
   DayCount,
   DayCountContextState,
   DdtlSpec,
@@ -206,15 +263,19 @@ export type {
   DelinquencyModel,
   DeliverableBond,
   Deposit,
+  DetachmentChange,
   DigitalPayoutType,
   DilutionEvent,
   DilutionSecurity,
+  DiscountCurveTransform,
   DiscountObligationRule,
   DiscountedCashFlow,
+  DistressCashflow,
   DistributionGateSpec,
   DistributionParams,
   DividendAdjustment,
   DividendEvent,
+  DividendSchedule,
   DollarRoll,
   DrawEvent,
   DrawRepayEvent,
@@ -239,12 +300,14 @@ export type {
   EquityTotalReturnFuture,
   EquityTotalReturnSwap,
   EquityUnderlyingParams,
+  EvalWarning,
   ExcessSpreadObservation,
   ExcessSpreadSpec,
   ExecutionPolicy,
   ExerciseStyle,
   Expr,
   ExprNode,
+  ExtrapolationPolicy,
   FacilitySelection,
   FactorVintage,
   FadeToTargetParams,
@@ -255,6 +318,7 @@ export type {
   FinancialModelSpec,
   FinancialStatementInstrument,
   FinancingLegSpec,
+  FinstackConfig,
   FiscalConfig,
   FixedCompoundingBasis,
   FixedCouponSpec,
@@ -267,8 +331,12 @@ export type {
   ForecastBootstrapMode,
   ForecastFadeShape,
   ForecastSpec,
+  ForecastStream,
   ForecastTiming,
   ForecastTrendMethod,
+  FormulaCheckMode,
+  FormulaCheckSpec,
+  ForwardCurveTransform,
   ForwardRateAgreement,
   Function,
   FundEvent,
@@ -284,13 +352,19 @@ export type {
   FutureOptionTerms,
   FxBarrierObservation,
   FxBarrierOption,
+  FxConfig,
   FxConversionPolicy,
+  FxConversionRecord,
+  FxCrossComparison,
+  FxCrossOutcome,
   FxDeltaConvention,
+  FxDeltaVolSurface,
   FxDigitalOption,
   FxForward,
   FxFuture,
   FxFutureMarkSource,
   FxFutureOption,
+  FxMatrixState,
   FxOption,
   FxOptionDelivery,
   FxOptionPosition,
@@ -302,30 +376,50 @@ export type {
   FxSwap,
   FxTouchOption,
   FxVarianceSwap,
+  GeneratedFxQuote,
   GenericPoolAssumptions,
   GridMode,
   GrowthPctParams,
+  HazardAction,
+  HazardCalibrationInput,
+  HazardCalibrationOrigin,
+  HazardCalibrationRecipe,
+  HazardConditionSource,
+  HazardCurve,
+  HazardRoll,
+  HazardRollEvidence,
   HedgeSwap,
+  HierarchyNode,
+  HierarchyNodeEntry,
+  HierarchySelection,
+  HierarchyTarget,
   Id,
   ImMethodology,
   ImParameters,
   IncentiveFeeSpec,
   IndeterminatePolicy,
+  IndeterminateReason,
   IndexEvent,
   IndexEventCash,
   IndexPricing,
   IndexUnderlyingParams,
   IndexationMethod,
   InflationCapFloor,
+  InflationExpectedRelease,
+  InflationIndex,
   InflationLag,
   InflationLinkedBond,
+  InflationObservation,
   InflationSeries,
   InflationSwap,
   InflationVolatilityExpiry,
   InstrumentCollateral,
+  InstrumentCurves,
   InstrumentEnvelope,
   InstrumentExerciseOverride,
   InstrumentJson,
+  InstrumentOverrideEffect,
+  InstrumentParameter,
   InstrumentPricingOverrides,
   InstrumentSchema,
   InstrumentType,
@@ -334,6 +428,7 @@ export type {
   InterestRateFutureOption,
   InterestRateProcessSpec,
   InterestRateSwap,
+  InterpStyle,
   IssuePrice,
   IssuerCallState,
   IvControls,
@@ -354,6 +449,8 @@ export type {
   LoanCall,
   LoanCallSchedule,
   LoanCallType,
+  LoanPricingChange,
+  LoanPricingSource,
   LookbackOption,
   LookbackType,
   LossAllocationPolicy,
@@ -363,7 +460,13 @@ export type {
   MarginStep,
   MarginTenor,
   MarketConditions,
+  MarketContextState,
+  MarketDataHierarchy,
+  MarketDataTarget,
+  MarketDependencies,
   MarketQuoteOverrides,
+  MarketScalar,
+  Materiality,
   MaturityConflictRule,
   MaturityConstraints,
   MbsPaymentRule,
@@ -377,7 +480,9 @@ export type {
   MetricId,
   MetricPricingOverrides,
   MissingMetric,
+  MissingValueCheck,
   ModelConfig,
+  ModelKey,
   ModificationSpec,
   Money,
   Monitoring,
@@ -387,16 +492,24 @@ export type {
   Ndf,
   NdfFixingSource,
   NdfQuoteConvention,
+  NelsonSiegelModel,
+  NodeSelection,
   NodeSpec,
   NodeType,
   NodeValueType,
+  NonFiniteCheck,
+  NonFiniteF64Wire,
+  NonFiniteSentinel,
+  NormalizationConfig,
   NotionalExchange,
   NplResolutionAnchor,
+  ObservationCutoff,
   ObservedCouponFixing,
   OidEirSpec,
   OidPolicy,
   OpenUnitIntervalF64Wire,
   Opening,
+  OperationSpec,
   OptionType,
   OtcMarginSpec,
   OveradvancePolicy,
@@ -404,11 +517,13 @@ export type {
   OvernightCouponConvention,
   OvernightFixing,
   OvernightIndexConstraintApplication,
+  OvernightProjection,
   OvernightSpreadCompounding,
   OverrideParams,
   PacCollar,
   PacPayment,
   PacSchedule,
+  ParSpreadChange,
   PayReceive,
   PaymentCalculation,
   PaymentClassSpec,
@@ -426,8 +541,11 @@ export type {
   Period,
   PeriodCalendar,
   PeriodId,
+  PeriodKind,
   PeriodPlan,
+  PeriodScope,
   PiecewiseConstantCurve,
+  PiecewiseLinearAdjustment,
   PikElectionSpec,
   PikMode,
   PikSchedule,
@@ -444,10 +562,12 @@ export type {
   PrepaymentApplicationOrder,
   PrepaymentCurve,
   PrepaymentModelSpec,
+  PrepaymentOutcome,
   PrepaymentPenalty,
   PrepaymentPrice,
   PrepaymentResponseSpec,
   PrepaymentSpec,
+  PriceCurveKind,
   PriceTrigger,
   PricingGridSpec,
   PricingTier,
@@ -465,9 +585,20 @@ export type {
   QuantoSpec,
   RangeAccrual,
   RangeAccrualTerms,
+  RateBindingSpec,
+  RateCalibrationCurveRole,
+  RateCalibrationExecution,
+  RateCalibrationMethod,
+  RateCalibrationOisCompounding,
+  RateCalibrationOrigin,
+  RateCalibrationPillar,
+  RateCalibrationQuote,
+  RateCalibrationRecipe,
   RateConflictRule,
   RateNotePeriod,
   RateOptionType,
+  RateQuoteBinding,
+  RateSource,
   RateSpec,
   RatingFactorRow,
   RatingFactorTable,
@@ -486,7 +617,9 @@ export type {
   RecoverySpec,
   RefinancingGate,
   RefinancingLimit,
+  RefinancingOutcome,
   RefinancingSpec,
+  RefinancingStatus,
   RegimeInitialization,
   ReinvestmentAssumptions,
   ReinvestmentCriteria,
@@ -495,6 +628,7 @@ export type {
   ReplicationSupport,
   Repo,
   RepoDayCountWire,
+  RepriceReason,
   ReserveAccountSpec,
   ReserveInterestDestination,
   ReserveSpec,
@@ -502,25 +636,33 @@ export type {
   ReserveTargetSpec,
   ResettingSide,
   ResolvedCompositeLeg,
+  ResultCell,
   ResultsMeta,
+  RetainedEarningsReconciliation,
   ReturnFloorKind,
   ReturnFloorSpec,
   RevolverLiquiditySpec,
   RevolverTermOutSpec,
   RevolvingCredit,
   RevolvingCreditFees,
+  RollFixings,
   RollForwardReport,
+  RollVolatility,
   RollupMethod,
+  RollupProvenance,
   RoughHestonControls,
   RoundingContext,
   RoundingConvention,
   RoundingMode,
+  RoundingPolicy,
+  RunProvenance,
   SabrParameterData,
   SabrParameters,
   ScalarTimeSeries,
   ScenarioChangeManifest,
   ScenarioMarketTarget,
   ScenarioPricingOverrides,
+  ScenarioTemplateSchema,
   ScheduleParams,
   ScheduledFee,
   SchemaVersion,
@@ -528,7 +670,9 @@ export type {
   SeasonalMode,
   SeasonalParams,
   SeedWire,
+  Seniority,
   SensitivityBucket,
+  SensitivityBumps,
   SensitivityStep,
   SeriesAuthority,
   SeriesExtrapolation,
@@ -543,8 +687,12 @@ export type {
   ShockMagnitude,
   ShockNode,
   ShockUnit,
+  ShortRatePeriod,
+  ShortRateQuotes,
   ShortRateTreeModel,
   SifmaSettlementClass,
+  SignConventionCheck,
+  SignConventionPolicy,
   SimmCreditClassification,
   SimmCreditSector,
   Snowball,
@@ -554,7 +702,14 @@ export type {
   SpecialServicingSpec,
   SpringingCondition,
   StarterProfileProvenance,
+  StatementAction,
+  StatementConfig,
+  StatementEffect,
+  StatementEvalStats,
   StatementProceedsSweepSpec,
+  StatementReport,
+  StatementRequest,
+  StatementResult,
   StepDownSpec,
   StepDownTrigger,
   StepUpCouponSpec,
@@ -562,13 +717,19 @@ export type {
   StochasticPrepaySpec,
   StochasticToggle,
   StochasticUtilizationSpec,
+  StochasticVolModel,
+  StochasticVolParameters,
   StructuredCredit,
   StructuredCreditTranche,
   StubKind,
+  StudentTFit,
   SwapNotional,
   SwapPriority,
   Swaption,
+  SwaptionHullWhiteModel,
   SweepConflictRule,
+  TagFilter,
+  TagPredicate,
   TailConfidenceF64Wire,
   TargetOcSpec,
   Tarn,
@@ -578,8 +739,12 @@ export type {
   TbaDeliveryLot,
   TbaDeliveryState,
   TbaTerm,
+  TemplateClassification,
+  TemplateLineage,
   Tenor,
+  TenorMatchMode,
   TenorUnit,
+  TermBasisQuotes,
   TermLoan,
   TermLoanCovenantEvents,
   TermObservation,
@@ -589,8 +754,11 @@ export type {
   ThetaDayBasis,
   ThresholdDirection,
   ThresholdSchedule,
+  ThresholdSource,
   ThresholdTest,
   ThresholdToggle,
+  TimeRollMode,
+  TimeRollPolicy,
   TimeSeriesParams,
   ToggleExerciseModel,
   TouchType,
@@ -599,6 +767,7 @@ export type {
   TrancheClaimKind,
   TrancheClaims,
   TrancheCopula,
+  TrancheCorrelationBinding,
   TrancheCreditEvent,
   TrancheDraw,
   TrancheLimits,
@@ -615,10 +784,11 @@ export type {
   TrsDividendSettlement,
   TrsScheduleSpec,
   UnaryOp,
-  UnresolvedTargetKind,
+  UnavailableReason,
   UpfrontFee,
   UtilizationProcess,
   ValuationDiscounts,
+  ValuationProvenance,
   VarConfig,
   VarMethod,
   VariancePayment,
@@ -627,7 +797,17 @@ export type {
   VarianceSwap,
   VarianceWingPolicy,
   VmParameters,
+  VolCellChange,
+  VolConstruction,
+  VolCube,
+  VolInterpolationMode,
+  VolQuoteType,
+  VolSurface,
+  VolSurfaceAxis,
   VolSurfaceExtrapolation,
+  VolSurfaceFilter,
+  VolatilityClock,
+  VolatilityDependency,
   VolatilityIndexFuture,
   VolatilityIndexFutureOption,
   VolatilityModel,
@@ -647,6 +827,11 @@ export type {
   ZeroCouponSpec,
 } from '../_common.js';
 
+export type ReplayGuarantee = "same_build_exact_c2";
+/**
+ * Controls how shocks at multiple hierarchy levels combine for a single market target.
+ */
+export type ResolutionMode = "most_specific_wins" | "cumulative";
 /**
  * Asset class categories affected by a stress template.
  *
@@ -654,482 +839,6 @@ export type {
  * scenario so registries can expose coarse filtering and search.
  */
 export type AssetClass = "rates" | "credit" | "equity" | "fx" | "volatility" | "commodity";
-/**
- * A predicate for filtering nodes by their tags.
- */
-export type TagPredicate =
-  | {
-      equals: {
-        /**
-         * Non-blank tag key to match.
-         */
-        key: string;
-        /**
-         * Expected tag value.
-         */
-        value: string;
-      };
-    }
-  | {
-      in: {
-        /**
-         * Non-blank tag key to match.
-         */
-        key: string;
-        /**
-         * Accepted tag values.
-         */
-        values: string[];
-      };
-    }
-  | {
-      exists: {
-        /**
-         * Non-blank tag key that must be present.
-         */
-        key: string;
-      };
-    };
-/**
- * Individual operation within a scenario.
- *
- * Each variant represents a specific type of shock or adjustment that can be
- * applied to market data, instruments, statements, or the valuation horizon.
- * Units are encoded in the variant name and field docs:
- * - `Pct` fields use percentage points (`5.0 = +5%`)
- * - `Bp` fields use additive rate basis points (1 bp = 1e-4)
- * - Vol-index `Pts` are **index points** (`1.0` on 18.5 → 19.5)
- * - Correlation / base-corr `Pts` are **decimal correlation** (`0.02` = +0.02)
- *
- * Hierarchy-targeted variants are resolved into direct identifiers during
- * [`crate::ScenarioEngine::apply`] using the market hierarchy attached
- * to the execution context.
- */
-export type OperationSpec =
-  | {
-      /**
-       * Base currency in the FX pair.
-       */
-      base: _common.Currency;
-      kind: "market_fx_pct";
-      /**
-       * Percentage change (positive means base strengthens).
-       */
-      pct: number;
-      /**
-       * Quote currency in the FX pair.
-       */
-      quote: _common.Currency;
-    }
-  | {
-      /**
-       * Equity identifiers to shock, each listed once. Historical fixings
-       * (`FIXING:` identifiers) cannot be shocked.
-       */
-      ids: string[];
-      kind: "equity_price_pct";
-      /**
-       * Percentage price change.
-       */
-      pct: number;
-    }
-  | {
-      /**
-       * Attributes to match. Matching uses AND semantics with
-       * case-insensitive key/value comparison.
-       */
-      attrs: {
-        [k: string]: string;
-      };
-      kind: "instrument_price_pct_by_attr";
-      /**
-       * Percentage price change.
-       */
-      pct: number;
-    }
-  | {
-      /**
-       * Additive rate shift in basis points.
-       */
-      bp: number;
-      /**
-       * Curve identifier.
-       */
-      curve_id: _common.Id;
-      /**
-       * Rate curve family (Discount, Forward, ParCDS or Inflation).
-       */
-      curve_kind: _common.CurveKind;
-      /**
-       * Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-       * Required when `curve_kind` is `ParCDS` and rejected for every other
-       * kind; no discount curve is inferred from the market or a currency.
-       */
-      discount_curve_id?: _common.Id | null;
-      kind: "curve_parallel_bp";
-    }
-  | {
-      /**
-       * Curve identifier.
-       */
-      curve_id: _common.Id;
-      /**
-       * Rate curve family (Discount, Forward, ParCDS or Inflation).
-       */
-      curve_kind: _common.CurveKind;
-      /**
-       * Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-       * Required when `curve_kind` is `ParCDS` and rejected for every other
-       * kind; no discount curve is inferred from the market or a currency.
-       */
-      discount_curve_id?: _common.Id | null;
-      kind: "curve_node_bp";
-      /**
-       * How requested tenors map to curve pillars: one pillar per node
-       * (`Exact`), or a shock curve evaluated at every pillar
-       * (`Interpolate`, the default).
-       */
-      match_mode?: TenorMatchMode;
-      /**
-       * Vector of `(tenor, shift)` pairs where shift is in rate basis points.
-       * Two tenors resolving to the same curve time must carry the same
-       * shift (it is then applied once); different shifts are an error.
-       */
-      nodes: [string, number][];
-    }
-  | {
-      /**
-       * Identifier of the commodity price curve.
-       */
-      curve_id: _common.Id;
-      kind: "commodity_curve_parallel_pct";
-      /**
-       * Percentage change, such that `5.0` raises prices by five percent.
-       */
-      pct: number;
-    }
-  | {
-      /**
-       * Identifier of the commodity price curve.
-       */
-      curve_id: _common.Id;
-      kind: "commodity_curve_node_pct";
-      /**
-       * Policy for requested tenors between curve pillars.
-       */
-      match_mode?: TenorMatchMode;
-      /**
-       * Pairs of tenor and percentage price change; `5.0` raises price by five percent.
-       */
-      nodes: [string, number][];
-    }
-  | {
-      /**
-       * Curve identifier.
-       */
-      curve_id: _common.Id;
-      kind: "vol_index_parallel_pts";
-      /**
-       * Absolute index-point shift.
-       */
-      points: number;
-    }
-  | {
-      /**
-       * Curve identifier.
-       */
-      curve_id: _common.Id;
-      kind: "vol_index_node_pts";
-      /**
-       * How to handle tenors not in the curve.
-       */
-      match_mode?: TenorMatchMode;
-      /**
-       * Vector of (tenor, points) pairs in absolute vol-index points.
-       */
-      nodes: [string, number][];
-    }
-  | {
-      kind: "base_corr_parallel_pts";
-      /**
-       * Absolute shift in decimal correlation (`0.02` = +0.02).
-       */
-      points: number;
-      /**
-       * Surface identifier.
-       */
-      surface_id: _common.Id;
-    }
-  | {
-      /**
-       * Unique original-pool detachments in whole basis points from 0 through
-       * 10,000, e.g. 700 for 7%. Each must identify an exact curve knot.
-       * Omitting the filter selects all knots and an empty list selects none.
-       */
-      detachment_bp?: number[] | null;
-      kind: "base_corr_bucket_pts";
-      /**
-       * Absolute shift in decimal correlation (`0.02` = +0.02).
-       */
-      points: number;
-      /**
-       * Surface identifier.
-       */
-      surface_id: _common.Id;
-    }
-  | {
-      kind: "vol_surface_parallel_pct";
-      /**
-       * Percentage change in volatility.
-       */
-      pct: number;
-      /**
-       * Volatility-surface identifier.
-       */
-      vol_surface_id: _common.Id;
-    }
-  | {
-      kind: "vol_surface_bucket_pct";
-      /**
-       * Percentage change in volatility.
-       */
-      pct: number;
-      /**
-       * Optional strike levels.
-       */
-      strikes?: number[] | null;
-      /**
-       * Optional tenor strings (e.g., "1M", "3M"). Each must fall exactly on
-       * a stored expiry on the surface's clock; there is no snapping.
-       */
-      tenors?: string[] | null;
-      /**
-       * Volatility-surface identifier.
-       */
-      vol_surface_id: _common.Id;
-    }
-  | {
-      kind: "stmt_forecast_percent";
-      /**
-       * Statement node identifier.
-       */
-      node_id: _common.Id;
-      /**
-       * Percentage change to apply.
-       */
-      pct: number;
-    }
-  | {
-      kind: "stmt_forecast_assign";
-      /**
-       * Statement node identifier.
-       */
-      node_id: _common.Id;
-      /**
-       * Finite absolute value in the node's units; monetary nodes retain
-       * their currency and interpret this as major currency units.
-       */
-      value: number;
-    }
-  | {
-      /**
-       * The rate binding specification to apply.
-       */
-      binding: RateBindingSpec;
-      kind: "rate_binding";
-    }
-  | {
-      /**
-       * Attributes to match. Matching uses AND semantics with
-       * case-insensitive key/value comparison.
-       */
-      attrs: {
-        [k: string]: string;
-      };
-      /**
-       * Basis point shift to apply.
-       */
-      bp: number;
-      kind: "instrument_spread_bp_by_attr";
-    }
-  | {
-      /**
-       * Instrument types to shock; at least one.
-       */
-      instrument_types: _common.InstrumentType[];
-      kind: "instrument_price_pct_by_type";
-      /**
-       * Percentage price change.
-       */
-      pct: number;
-    }
-  | {
-      /**
-       * Basis point shift to apply.
-       */
-      bp: number;
-      /**
-       * Instrument types to shock; at least one.
-       */
-      instrument_types: _common.InstrumentType[];
-      kind: "instrument_spread_bp_by_type";
-    }
-  | {
-      /**
-       * Additive shock in decimal correlation (`0.02` = +0.02).
-       */
-      delta_pts: number;
-      kind: "asset_correlation_pts";
-    }
-  | {
-      /**
-       * Replacement default model (annual CDR or SDA curve).
-       */
-      default_spec?: _common.DefaultModelSpec | null;
-      kind: "structured_credit_assumptions";
-      /**
-       * Replacement prepayment model (annual CPR or PSA curve).
-       */
-      prepayment_spec?: _common.PrepaymentModelSpec | null;
-      /**
-       * Replacement recovery rate and recovery lag.
-       */
-      recovery_spec?: _common.RecoveryModelSpec | null;
-    }
-  | {
-      /**
-       * Additive rate shift in basis points.
-       */
-      bp: number;
-      /**
-       * Rate curve family (Discount, Forward, ParCDS or Inflation).
-       */
-      curve_kind: _common.CurveKind;
-      /**
-       * Discount curve for par-CDS hazard-curve recalibration.
-       *
-       * Required when `curve_kind` is `ParCDS` and rejected for every other
-       * kind; propagated to each expanded [`OperationSpec::CurveParallelBp`].
-       */
-      discount_curve_id?: _common.Id | null;
-      kind: "hierarchy_curve_parallel_bp";
-      /**
-       * Hierarchy target to resolve to curves.
-       */
-      target: HierarchyTarget;
-    }
-  | {
-      kind: "hierarchy_commodity_curve_parallel_pct";
-      /**
-       * Percentage change, such that `5.0` raises prices by five percent.
-       */
-      pct: number;
-      /**
-       * Predicate identifying the target commodity curves.
-       */
-      target: HierarchyTarget;
-    }
-  | {
-      kind: "hierarchy_vol_surface_parallel_pct";
-      /**
-       * Percentage change in volatility.
-       */
-      pct: number;
-      /**
-       * Hierarchy target to resolve to surfaces.
-       */
-      target: HierarchyTarget;
-    }
-  | {
-      kind: "hierarchy_equity_price_pct";
-      /**
-       * Percentage price change.
-       */
-      pct: number;
-      /**
-       * Hierarchy target to resolve to equity IDs.
-       */
-      target: HierarchyTarget;
-    }
-  | {
-      kind: "hierarchy_base_corr_parallel_pts";
-      /**
-       * Absolute shift in decimal correlation (`0.02` = +0.02).
-       */
-      points: number;
-      /**
-       * Hierarchy target to resolve to surfaces.
-       */
-      target: HierarchyTarget;
-    }
-  | {
-      /**
-       * Whether to continue applying scenario shocks after the roll.
-       *
-       * When `false`, this operation must be the sole operation in the
-       * scenario and [`crate::ScenarioEngine::apply`] returns immediately
-       * after the roll-forward step.
-       */
-      apply_shocks?: boolean;
-      kind: "time_roll_forward";
-      /**
-       * Period to roll forward (e.g., "1D", "1W", "1M", "1Y")
-       */
-      period: string;
-      /**
-       * Roll mode controlling calendar vs business-day behaviour.
-       *
-       * Defaults to `BusinessDays`, which respects calendars when provided.
-       */
-      roll_mode?: TimeRollMode;
-    };
-/**
- * Strategy for aligning requested tenor bumps with curve pillars.
- *
- * [`TenorMatchMode::Exact`] requires each requested tenor to coincide with an
- * existing pillar and moves only that pillar by the node's size.
- *
- * [`TenorMatchMode::Interpolate`] reads the nodes as a **shock curve in
- * time**: linear in time between adjacent requested tenors, flat before the
- * first and after the last. Every native pillar of the target curve moves by
- * the shock curve's value at that pillar's time, in the coordinate each kind
- * shocks (continuous zero rate for discount and forward curves, annual CPI
- * growth for inflation, par spread quotes for par-CDS, relative price for
- * commodity, absolute points for volatility index). A pillar exactly at a
- * requested tenor moves by that node's size; a pillar between two requested
- * tenors `t₁ < t < t₂` moves by `s₁ + (s₂ − s₁)(t − t₁)/(t₂ − t₁)`. A single
- * node is therefore a parallel shift, and any steepener, flattener or twist
- * applies as written. Between pillars the curve follows its own
- * interpolation of the moved pillars, so a requested tenor that is not a
- * pillar is not guaranteed to move by exactly its size where the shock
- * curve has a kink between two pillars. A requested tenor outside the
- * pillar range emits [`Warning::TenorExtrapolated`](crate::warning::Warning::TenorExtrapolated).
- * An inflation curve's base CPI and a par-CDS curve's origin have no pillar
- * to move.
- */
-export type TenorMatchMode = "exact" | "interpolate";
-/**
- * Controls how time roll-forward periods are interpreted.
- *
- * Use [`TimeRollMode::BusinessDays`] when the scenario should respect holiday
- * calendars and business-day adjustment rules. Use
- * [`TimeRollMode::CalendarDays`] when the tenor should be added without a
- * business-day adjustment.
- *
- * # Reported day counts are always calendar days
- *
- * Every mode reports `RollForwardReport::days` (and `HorizonResult::horizon_days`)
- * as the *calendar-day* span between the old and new as-of dates. `BusinessDays`
- * adjusts the **target date**, not the unit of the count: a `1M` business-day
- * roll whose target is carried from a Saturday to the following Monday reports
- * 33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F
- * annualization depends on this.
- */
-export type TimeRollMode = "business_days" | "calendar_days";
-/**
- * Controls how shocks at multiple hierarchy levels combine for a single market target.
- */
-export type ResolutionMode = "most_specific_wins" | "cumulative";
 /**
  * Severity classification for stress scenarios.
  *
@@ -1143,48 +852,105 @@ export type TemplateSeverity = "mild" | "moderate" | "severe";
  * Scenario application result: mutated market, model and instruments with the report.
  */
 export interface ApplicationEnvelope {
-  /**
-   * Mutated instruments in input order, encoded as canonical envelopes.
-   * Absent when no inventory was supplied; an empty inventory stays empty.
-   */
-  instruments?: _common.InstrumentEnvelope[] | null;
-  /**
-   * Mutated market context.
-   */
-  market: {
-    [k: string]: unknown;
-  };
-  /**
-   * Mutated financial model in declaration order, when a model was supplied.
-   */
-  model?: _common.FinancialModelSpec | null;
-  /**
-   * Canonical application counters, change manifest, warnings and policy stamp.
-   */
+  application_id: string;
+  canonical_version: "c2";
+  effective_as_of: _common.DateWire;
+  instruments?: _common.InstrumentEnvelope[];
+  market: _common.MarketContextState;
+  model?: _common.FinancialModelSpec;
+  replay?: ReplayInputs;
+  replay_id?: string;
   report: _common.ApplicationReport;
+  requested_as_of: _common.DateWire;
+  scenario: ScenarioSpec;
+  schema_version: _common.SchemaVersion;
+  specification_id: string;
+}
+export interface ReplayInputs {
+  calendar_editions: string[];
+  config: _common.FinstackConfig;
+  guarantee: ReplayGuarantee;
+  instruments?: _common.InstrumentEnvelope[];
+  market: _common.MarketContextState;
+  model?: _common.FinancialModelSpec;
+  options: ScenarioOptions;
+  package_version: string;
+  provider: string;
+  target: string;
 }
 /**
- * A target specifying a hierarchy path with an optional tag filter.
+ * Request-local elections for applying an owned scenario.
  */
-export interface HierarchyTarget {
+export interface ScenarioOptions {
   /**
-   * Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
+   * Exact calendar registry identifier when calendar adjustment is elected.
    */
-  path: string[];
+  calendar_id?: string | null;
   /**
-   * Optional tag filter applied to nodes in the subtree; an empty filter
-   * canonicalizes to `None`.
+   * Elect executable replay capture with a caller-attested immutable build ID.
+   * The ID must identify the archived executable, dependency versions,
+   * features, execution settings and data editions. A mutable label
+   * cannot identify these inputs. Replay requires independent attestation.
+   * Omit it for an applied snapshot without the opening inputs.
    */
-  tag_filter?: TagFilter | null;
+  replay_build_id?: string | null;
+  /**
+   * Required for inline statement actions or configured bindings.
+   */
+  statements?: _common.StatementConfig | null;
 }
 /**
- * A filter combining multiple tag predicates (AND semantics).
+ * A complete scenario specification with metadata and ordered operations.
+ *
+ * # Fields
+ * - `id`: Stable identifier used for persistence and reporting.
+ * - `name`: Optional display name for UI or logs.
+ * - `description`: Optional text describing the intent of the scenario.
+ * - `operations`: Ordered list of [`OperationSpec`] values to execute.
+ * - `priority`: Used by [`compose_scenarios`] to order concatenation
+ *   (lower numbers run first); it does not override operations.
+ * - `template_lineage`: Source documents and bindings for any selected template blocks.
+ * - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
+ *   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
  */
-export interface TagFilter {
+export interface ScenarioSpec {
   /**
-   * All predicates must match (AND semantics).
+   * Optional description.
    */
-  predicates: TagPredicate[];
+  description?: string | null;
+  /**
+   * Unique identifier for this scenario.
+   */
+  id: string;
+  /**
+   * Optional human-readable name.
+   */
+  name?: string | null;
+  /**
+   * List of operations to apply.
+   */
+  operations: _common.OperationSpec[];
+  /**
+   * Composition order for [`compose_scenarios`]: lower values are
+   * concatenated first (ties keep input order). It only orders operations;
+   * it does not let one scenario override another.
+   */
+  priority?: number;
+  /**
+   * Resolution mode for hierarchy-targeted operations.
+   *
+   * Only relevant when operations use hierarchy targeting.
+   * Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+   * expansion at the deepest matched depth of a target survives, so two
+   * operations that reach a curve at the same depth (e.g. two composed
+   * scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
+   */
+  resolution_mode?: ResolutionMode;
+  /**
+   * Validated event-inspired template blocks in authored operation order.
+   * Empty when the scenario makes no template provenance claim.
+   */
+  template_lineage?: _common.TemplateLineage[];
 }
 /**
  * Parallel curve move, in basis points, at which a horizon P&L is zero, with the result there.
@@ -1213,6 +979,10 @@ export interface HorizonResult {
    */
   attribution: _common.PnlAttribution;
   /**
+   * Attribution, scheduling and residual elections used for this result.
+   */
+  controls: HorizonControls;
+  /**
    * Number of calendar days in the horizon (`None` if no time-roll in spec).
    */
   horizon_days?: number | null;
@@ -1225,10 +995,64 @@ export interface HorizonResult {
    */
   scenario_report: _common.ApplicationReport;
   /**
-   * Final instrument value at (market_t1, as_of_t1).
+   * Signed product period cash including principal in native mark currency.
+   */
+  settlement_cash: _common.Money;
+  /**
+   * Closing instrument value at the simulated market and valuation date.
    */
   terminal_value: _common.Money;
-  [k: string]: unknown;
+}
+/**
+ * Financial and execution elections for a single-instrument horizon.
+ *
+ * Supply the method, scheduling policy, pairwise attribution flag and both
+ * residual limits explicitly. Only the model and calendar are optional.
+ */
+export interface HorizonControls {
+  /**
+   * Exact built-in calendar identifier for a named adjustment, absent otherwise.
+   */
+  calendar_id?: string | null;
+  /**
+   * Schedule independent factor repricings. Waterfall always executes serially.
+   */
+  execution_policy: _common.ExecutionPolicy;
+  /**
+   * Include all pairwise interactions in Parallel attribution. False for other methods.
+   */
+  full_cross_attribution: boolean;
+  /**
+   * Factor algorithm, with the ordered factors or Taylor controls when applicable.
+   */
+  method: _common.AttributionMethod;
+  /**
+   * Registered model for both endpoints and factor repricings.
+   * Omission uses the authored instrument's default pricing model.
+   */
+  model?: _common.ModelKey | null;
+  /**
+   * Inclusive nonnegative absolute residual budget in native mark currency units.
+   */
+  residual_abs: number;
+  /**
+   * Inclusive nonnegative fractional budget on absolute headline P&L (0.01 = 1%).
+   */
+  residual_fraction: number;
+}
+/**
+ * Holding and annualized decimal returns on positive opening capital.
+ */
+export interface HorizonReturns {
+  /**
+   * Annual decimal return, unavailable without positive elapsed days,
+   * positive opening capital or when losses exceed opening capital.
+   */
+  annualized_return: number | null;
+  /**
+   * Signed P&L divided by positive opening capital, or `None` without a positive base.
+   */
+  total_return: number | null;
 }
 /**
  * Derived total, annualized and per-factor returns of a horizon result.
@@ -1239,6 +1063,10 @@ export interface HorizonSummary {
    * roll or when the total return is undefined.
    */
   annualized_return?: number | null;
+  /**
+   * Cross-factor interaction P&L divided by positive opening capital.
+   */
+  cross_factor_contribution?: number | null;
   /**
    * ISO-4217 currency of the initial and terminal values.
    */
@@ -1252,87 +1080,22 @@ export interface HorizonSummary {
     [k: string]: number | null;
   };
   /**
+   * Whether a reporting currency translation was elected.
+   */
+  fx_translation_active: boolean;
+  /**
+   * Reporting FX contribution, inactive on the native horizon basis.
+   * Pricing FX exposure remains in the `fx` factor.
+   */
+  fx_translation_contribution?: number | null;
+  /**
+   * Unexplained P&L divided by positive opening capital.
+   */
+  residual_contribution?: number | null;
+  /**
    * Total return as a decimal fraction (`0.05` = +5%); `None` when undefined.
    */
   total_return?: number | null;
-}
-/**
- * Configuration for rate binding between curves and statement nodes.
- *
- * Specifies how to extract a rate from a market curve and link it to a
- * statement forecast node. This enables automatic propagation of market
- * rate shocks to financial statement projections.
- *
- * The extracted rate is written into the statement model as a decimal scalar
- * (for example `0.0525` for 5.25%). `compounding` controls the output quote
- * convention, while `day_count` optionally overrides the curve's native day
- * count when converting `tenor` into a year fraction. Monetary target nodes
- * are rejected during application because a rate is dimensionless.
- *
- * Persisted `day_count` override values are the canonical snake_case
- * [`DayCount`] labels: `act_360`, `act_365f`, `act_365l`, `nl_365`, `30_360`,
- * `30e_360`, `30e_360_isda`, `act_act`, `act_act_isma`, and `bus_252`.
- */
-export interface RateBindingSpec {
-  /**
-   * Compounding convention for rate conversion.
-   */
-  compounding?: _common.Compounding;
-  /**
-   * Curve ID to extract rate from.
-   */
-  curve_id: _common.Id;
-  /**
-   * Output quote day-count convention. If `None`, uses the curve's convention.
-   * Changes the annualized rate while preserving maturity dates and the
-   * curve-implied accumulation factor; native curve query times are unchanged.
-   */
-  day_count?: _common.DayCount | null;
-  /**
-   * Statement node ID to receive the rate.
-   */
-  node_id: _common.Id;
-  /**
-   * Tenor for rate extraction (e.g., "3M", "1Y").
-   */
-  tenor: string;
-}
-/**
- * Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.
- */
-export interface ScenarioSpec {
-  /**
-   * Optional description.
-   */
-  description?: string | null;
-  /**
-   * Unique identifier for this scenario.
-   */
-  id: string;
-  /**
-   * Optional human-readable name.
-   */
-  name?: string | null;
-  /**
-   * List of operations to apply.
-   */
-  operations: OperationSpec[];
-  /**
-   * Composition order for [`compose_scenarios`]: lower values are
-   * concatenated first (ties keep input order). It only orders operations;
-   * it does not let one scenario override another.
-   */
-  priority?: number;
-  /**
-   * Resolution mode for hierarchy-targeted operations.
-   *
-   * Only relevant when operations use hierarchy targeting.
-   * Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
-   * expansion at the deepest matched depth of a target survives, so two
-   * operations that reach a curve at the same depth (e.g. two composed
-   * scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
-   */
-  resolution_mode?: ResolutionMode;
 }
 /**
  * Structural validation diagnostics without scenario application.
@@ -1367,6 +1130,10 @@ export interface TemplateMetadata {
    * Asset classes materially affected by the scenario.
    */
   asset_classes: AssetClass[];
+  /**
+   * Evidence basis of these shock magnitudes and labels.
+   */
+  classification: _common.TemplateClassification;
   /**
    * IDs of composable sub-component templates.
    *

@@ -557,6 +557,9 @@ pub fn create_portfolio(num_positions: usize, terms: &BookTerms) -> Portfolio {
             .day_count(DayCount::Act360)
             .discount_curve_id(discount_curve_id.into())
             .fixed_rate_opt(Some(dec!(0.04)))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
         let entity_id = format!("FUND_{}", (i % 5) + 1);
@@ -1313,6 +1316,9 @@ pub fn create_portfolio(num_positions: usize, terms: &BookTerms) -> Portfolio {
             .day_count(DayCount::Act360)
             .discount_curve_id("USD-OIS".into())
             .fixed_rate_opt(Some(dec!(0.04)))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
         let entity_id = format!("FUND_{}", (i % 5) + 1);

@@ -106,16 +106,14 @@ function checkRepricedReview(facade, data) {
   close('unpaid on A', Number(senior.shortfall.amount), 800_000);
   close('unpaid on B', Number(second.shortfall.amount), 125_000);
 
-  const repricingInst =
-    typeof repricing.instrument === 'string'
-      ? JSON.parse(repricing.instrument)
-      : structuredClone(repricing.instrument);
-  delete repricingInst.instrument.spec.instrument_pricing_overrides.model_config.tree_steps;
-  repricingInst.instrument.spec.instrument_pricing_overrides.model_config.substeps_per_day = 1;
-  const repricingInstrumentJson = JSON.stringify(repricingInst);
   const horizon = (scenario) =>
-    scenarios.computeHorizonReturn(repricingInstrumentJson, repricing.market, decision, scenario)
-      .summary.total_return;
+    scenarios.computeHorizonReturn(repricing.instrument, repricing.market, decision, scenario, {
+      method: 'parallel',
+      execution_policy: 'parallel',
+      full_cross_attribution: false,
+      residual_abs: 1,
+      residual_fraction: 0.001,
+    }).summary.total_return;
   const allocation = structuredClone(data.credit_allocation);
   allocation.positions[1].return_before_loss = horizon(repricing.hold);
   allocation.positions[1].stress_loss = -horizon(repricing.stress);

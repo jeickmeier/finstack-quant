@@ -25,12 +25,14 @@ fn test_scenario_json_roundtrip() {
                 pct: -10.0,
             },
             OperationSpec::MarketFxPct {
+                policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
                 base: Currency::EUR,
                 quote: Currency::USD,
                 pct: 5.0,
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -62,6 +64,7 @@ fn test_all_operation_types_serialize() {
 
     let operations = vec![
         OperationSpec::MarketFxPct {
+            policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
             base: Currency::EUR,
             quote: Currency::USD,
             pct: 5.0,
@@ -120,8 +123,11 @@ fn test_all_operation_types_serialize() {
         },
         OperationSpec::VolSurfaceBucketPct {
             vol_surface_id: "SPX".into(),
-            tenors: Some(vec!["1M".into()]),
-            strikes: Some(vec![100.0]),
+            expiries: Some(vec!["1M".into()]),
+            secondary: Some(finstack_quant_scenarios::VolSurfaceFilter {
+                axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+                values: vec![100.0],
+            }),
             pct: 15.0,
         },
         OperationSpec::StmtForecastPercent {
@@ -130,15 +136,19 @@ fn test_all_operation_types_serialize() {
         },
         OperationSpec::StmtForecastAssign {
             node_id: "Cost".into(),
-            value: 100_000.0,
+            value: 100_000.0.into(),
         },
         OperationSpec::RateBinding {
             binding: RateBindingSpec {
                 node_id: "InterestExpense".into(),
-                curve_id: "USD_SOFR".into(),
-                tenor: "1Y".into(),
+                source: finstack_quant_scenarios::RateSource::Discount {
+                    curve_id: "USD_SOFR".into(),
+                },
+                start: time::macros::date!(2025 - 01 - 01),
+                end: time::macros::date!(2026 - 01 - 01),
                 compounding: Compounding::Continuous,
-                day_count: None,
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                context: Default::default(),
             },
         },
         OperationSpec::InstrumentSpreadBpByAttr { attrs, bp: 50.0 },
@@ -150,11 +160,21 @@ fn test_all_operation_types_serialize() {
             instrument_types: vec![InstrumentType::TermLoan],
             bp: 75.0,
         },
-        OperationSpec::AssetCorrelationPts { delta_pts: 0.02 },
+        OperationSpec::AssetCorrelationPts {
+            instrument_ids: vec!["CLO-EXAMPLE".into()],
+            delta_pts: 0.02,
+        },
         OperationSpec::StructuredCreditAssumptions {
             prepayment_spec: Some(PrepaymentModelSpec::constant_cpr(0.1).unwrap()),
             default_spec: Some(DefaultModelSpec::constant_cdr(0.05).unwrap()),
             recovery_spec: Some(RecoveryModelSpec::constant(0.4, 6).unwrap()),
+        },
+        OperationSpec::HazardReplay {
+            curve_id: "ACME-HZD".into(),
+            action: finstack_quant_scenarios::HazardAction::RecoveryReplay {
+                discount_curve_id: "USD-OIS".into(),
+                recovery_rate: 0.4,
+            },
         },
         OperationSpec::HierarchyCurveParallelBp {
             curve_kind: CurveKind::Discount,
@@ -181,10 +201,24 @@ fn test_all_operation_types_serialize() {
         OperationSpec::TimeRollForward {
             period: "1M".into(),
             apply_shocks: true,
-            roll_mode: TimeRollMode::BusinessDays,
+            roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         },
     ];
-    assert_eq!(operations.len(), 27);
+    assert_eq!(operations.len(), 28);
+    assert_eq!(
+        operations
+            .iter()
+            .map(OperationSpec::kind)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        28
+    );
 
     let scenario = ScenarioSpec {
         id: "all_ops".into(),
@@ -192,6 +226,7 @@ fn test_all_operation_types_serialize() {
         description: None,
         operations,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -229,6 +264,7 @@ fn test_attribute_selector_serde() {
         description: None,
         operations: vec![op],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -246,11 +282,22 @@ fn test_attribute_selector_serde() {
 }
 
 #[test]
-fn test_time_roll_forward_default_apply_shocks() {
+fn test_time_roll_forward_requires_explicit_apply_shocks() {
     let json = r#"{
         "kind": "time_roll_forward",
-        "period": "1M"
+        "period": "1M",
+        "apply_shocks": true,
+        "roll_mode": "weekends_only_modified_following",
+        "policy":{"fixings":"project","volatility":"preserve","carry":false,"hazard_rolls":[]}
     }"#;
+    for omitted in ["roll_mode", "apply_shocks", "policy"] {
+        let mut incomplete: serde_json::Value = serde_json::from_str(json).unwrap();
+        incomplete.as_object_mut().unwrap().remove(omitted);
+        assert!(
+            serde_json::from_value::<OperationSpec>(incomplete).is_err(),
+            "{omitted}"
+        );
+    }
     let deserialized: OperationSpec = serde_json::from_str(json).unwrap();
 
     match deserialized {
@@ -258,10 +305,20 @@ fn test_time_roll_forward_default_apply_shocks() {
             period,
             apply_shocks,
             roll_mode,
+            policy,
         } => {
+            assert_eq!(
+                policy,
+                finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![]
+                }
+            );
             assert_eq!(period, "1M");
             assert!(apply_shocks);
-            assert_eq!(roll_mode, TimeRollMode::BusinessDays);
+            assert_eq!(roll_mode, TimeRollMode::WeekendsOnlyModifiedFollowing);
         }
         _ => panic!("Wrong operation type"),
     }
@@ -272,7 +329,13 @@ fn test_time_roll_forward_apply_shocks_false() {
     let op = OperationSpec::TimeRollForward {
         period: "1W".into(),
         apply_shocks: false,
-        roll_mode: TimeRollMode::BusinessDays,
+        roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+        policy: finstack_quant_scenarios::TimeRollPolicy {
+            fixings: finstack_quant_scenarios::RollFixings::Project,
+            volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+            carry: false,
+            hazard_rolls: vec![],
+        },
     };
 
     let json = serde_json::to_string(&op).unwrap();
@@ -283,10 +346,20 @@ fn test_time_roll_forward_apply_shocks_false() {
             period,
             apply_shocks,
             roll_mode,
+            policy,
         } => {
+            assert_eq!(
+                policy,
+                finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![]
+                }
+            );
             assert_eq!(period, "1W");
             assert!(!apply_shocks);
-            assert_eq!(roll_mode, TimeRollMode::BusinessDays);
+            assert_eq!(roll_mode, TimeRollMode::WeekendsOnlyModifiedFollowing);
         }
         _ => panic!("Wrong operation type"),
     }
@@ -313,6 +386,7 @@ fn test_instrument_type_operations_serde() {
         description: None,
         operations: ops,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -323,12 +397,21 @@ fn test_instrument_type_operations_serde() {
 }
 
 #[test]
-fn test_tenor_match_mode_default() {
+fn test_tenor_match_mode_must_be_explicit() {
     let json = r#"{
         "kind": "curve_node_bp",
         "curve_kind": "discount",
         "curve_id": "USD_SOFR",
         "nodes": [["5Y", 50.0]]
+    }"#;
+    let error = serde_json::from_str::<OperationSpec>(json).expect_err("missing match_mode");
+    assert!(error.to_string().contains("match_mode"));
+    let json = r#"{
+        "kind": "curve_node_bp",
+        "curve_kind": "discount",
+        "curve_id": "USD_SOFR",
+        "nodes": [["5Y", 50.0]],
+        "match_mode": "interpolate"
     }"#;
     let deserialized: OperationSpec = serde_json::from_str(json).unwrap();
 
@@ -364,12 +447,16 @@ fn test_optional_fields_serialize() {
             },
             OperationSpec::VolSurfaceBucketPct {
                 vol_surface_id: "SPX".into(),
-                tenors: None,
-                strikes: Some(vec![100.0, 110.0]),
+                expiries: None,
+                secondary: Some(finstack_quant_scenarios::VolSurfaceFilter {
+                    axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+                    values: vec![100.0, 110.0],
+                }),
                 pct: 10.0,
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -385,10 +472,18 @@ fn test_optional_fields_serialize() {
     }
     match &deserialized.operations[1] {
         OperationSpec::VolSurfaceBucketPct {
-            tenors, strikes, ..
+            expiries,
+            secondary,
+            ..
         } => {
-            assert_eq!(*tenors, None);
-            assert_eq!(*strikes, Some(vec![100.0, 110.0]));
+            assert_eq!(*expiries, None);
+            assert_eq!(
+                *secondary,
+                Some(finstack_quant_scenarios::VolSurfaceFilter {
+                    axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+                    values: vec![100.0, 110.0],
+                })
+            );
         }
         _ => panic!("Wrong operation type"),
     }
@@ -420,8 +515,8 @@ fn vol_surface_contracts_reject_removed_surface_kind() {
             "kind": "vol_surface_bucket_pct",
             "surface_kind": "credit",
             "vol_surface_id": "CDX-VOL",
-            "tenors": ["5Y"],
-            "strikes": null,
+            "expiries": ["5Y"],
+            "secondary": null,
             "pct": 10.0,
         }),
         serde_json::json!({
@@ -467,6 +562,7 @@ fn test_scenario_with_metadata() {
             pct: -10.0,
         }],
         priority: 5,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -480,4 +576,18 @@ fn test_scenario_with_metadata() {
         Some("This is a comprehensive test scenario".into())
     );
     assert_eq!(deserialized.priority, 5);
+}
+
+#[test]
+fn correlation_wire_rejects_targetless_and_withdrawn_operations() {
+    for wire in [
+        r#"{"kind":"asset_correlation_pts","delta_pts":0.05}"#,
+        r#"{"kind":"prepay_default_correlation_pts","delta_pts":0.05}"#,
+        r#"{"kind":"prepay_default_correlation_pts","instrument_ids":["DEAL"],"delta_pts":0.05}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<OperationSpec>(wire).is_err(),
+            "{wire}"
+        );
+    }
 }

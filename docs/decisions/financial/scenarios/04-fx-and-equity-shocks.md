@@ -1,8 +1,8 @@
 # SCENARIOS-004: FX percentage shocks, cross-rate diagnostics and price scalars
 
 - Decision status: **Accepted 2026-11-15 — complete frozen FX pair shock, cross-rate advisory and checked equity scalar package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent directional FX, cross-rate, equity compounding and multiplier boundary checks completed.** Production execution, restoration and host qualification remain pending.
+- Implementation status: **Implemented in the scenario adapters, core quote state and host entry points.** See the reconciliation evidence below.
+- Validation status: **Scoped controls and independent review completed.** Directional and cross FX controls, exact equity target admission, currency checks and signed boundary cases passed. A 20% reduction on 100 shares priced at USD 100 gives USD 8,000, checked through both hosts.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -77,7 +77,7 @@
 
 Observed choice: explicit FX pair and price-scalar operations scale the selected quote by `1+pct/100`. They do not translate a currency-wide macro shock into a globally consistent FX system or generate factor covariance. Consecutive percentages compound, for example two -60% price changes retain 16% of the original level.
 
-## Domain and ordered algorithm
+## Historical domain and ordered algorithm at the audit revision
 
 FX pairs require distinct currencies and finite `pct>-100`. When the context carries an `FxMatrix`, the adapter builds the bumped matrix once, runs `post_shock_triangulation_warnings(&FxMatrix)` on it (iterating explicit quotes touching either shocked currency, excluding identity and pivot-leg pairs, comparing direct vs `rate(from,pivot)*rate(pivot,to)` with relative tolerance `1e-8*max(1,|direct|,|implied|)`), and emits `ScenarioEffect::UpdateFx` so the bump is not computed twice; when `fx()` is `None`, it falls back to `MarketBump::FxPct` so core emits the missing-data error.
 
@@ -91,8 +91,8 @@ FX snapshot/quote resolution, reciprocal handling and checked scaling are shared
 
 Owning source: [adapters/fx.rs](../../../../finstack-quant/scenarios/src/adapters/fx.rs), [adapters/equity.rs](../../../../finstack-quant/scenarios/src/adapters/equity.rs), [effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs). Inspected FX tests construct EUR/USD, USD/JPY and EUR/JPY and assert warnings at implied 198 after +10% and 171 after -5%; these are arithmetic/diagnostic fixtures. [Namespace regressions](../../../../finstack-quant/scenarios/tests/scenarios/market_shock_targets.rs) locate colliding-ID protection. No independent market scenario calibration is established.
 
-The live adapter still previews its FX diagnostic on a separate capture
-from the applied shock. Since 2026-12-22 it follows clauses 2 and 3: it reads
+The December 2026 implementation previewed its FX diagnostic on a separate capture
+from the applied shock. The 2026-12-22 review reported progress on clauses 2 and 3. It read
 matrix and provider quotes and their in-scope pins from the shocked matrix,
 skips shadowed quotes, checks only crosses the shock can affect and uses the
 relative tolerance. It reports a cross once when both directions are off. The
@@ -106,7 +106,65 @@ owns checked generic transforms. The scenario adapter converts its relative
 price intent to a literal factor and retains the price source's financial
 domain and accepted Money Decimal arithmetic.
 
+## Implementation reconciliation
+
+The [FX adapter](../../../../finstack-quant/scenarios/src/adapters/fx.rs)
+passes the authored point-date policy and effective date into
+[`FxMatrix::with_observed_bump`](../../../../finstack-quant/core/src/money/fx/matrix.rs).
+The reference rate and replacement share one frozen input. The engine publishes
+that replacement. Matrix and provider scopes preserve both independent rates.
+Generated opposite directions carry provenance through capture and restore.
+An explicit shock can pin a previously implied pair in the requested direction.
+An unshocked fallback and the generated opposite are excluded from direct
+diagnostics. At a given date and policy, a higher-priority quote in either
+orientation excludes lower scopes. The winning scope contributes each
+independently supplied direction. A failed leg or invalid product produces an
+unavailable outcome.
+
+The [equity adapter](../../../../finstack-quant/scenarios/src/adapters/equity.rs)
+uses the exact listing and share-class key for both direct and hierarchy
+actions. Monetary prices carry their own currency. A binary64 per-share price
+must be associated with its currency by
+[`insert_equity_quote`](../../../../finstack-quant/core/src/market_data/context/insert.rs)
+or the corresponding typed scalar. Both representations use a
+`PriceScalar` target. The numeric price has its own accessor and cannot
+supply a dimensionless dividend yield, volatility or model parameter.
+Generic numeric observations lack the required price association. A missing selected identifier aborts the scenario. The
+[typed deliveries](../../../../finstack-quant/scenarios/src/report/changes.rs)
+retain both price states, or the two frozen FX states, the policy, date,
+rates and directed comparisons. [Report admission](../../../../finstack-quant/scenarios/src/report/prices.rs)
+checks the transitions, warning sequence, authored percentages and target order.
+
+[Production-path controls](../../../../finstack-quant/scenarios/tests/scenarios/market_shock_targets.rs)
+exercise the independent reverse at 6/11, separate policies, unchanged unrelated
+quotes, missing and overflowing pivot legs, exact zero and a lost subnormal
+request. Scaling the 180 and 198 rates by `1e-12` preserves the discrepancy
+`1/11`. Its reverse independently quoted at `5e9` differs from the pivot
+product `1/(1.98e-10)` by `1/100` in relative terms. The smallest represented
+percentage above −100 leaves `2^-46` on an initial spot of 100. Further
+controls cover Decimal precision, wipeout, protected fixings, invalid price
+bindings, rollback and restoration of altered quotes.
+[Core FX tests](../../../../finstack-quant/core/tests/money/money_fx.rs)
+exercise quote provenance after restoration and replacement. Replacing a
+source in one store and scope retires the dependent generated reverse under
+the same write lock. For USD/EUR at 2 shocked up 10%, replacing 2.2 with
+4 produces an inverse of 0.25. An independently supplied reverse is retained.
+[Python](../../../../finstack-quant-py/tests/test_scenarios_engine_parity.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/scenario_admission.test.mjs)
+use an explicit period-end pin and the 198 cross, 1/11 discrepancy, 100 → 40 → 16
+and exact CAD 135.80237 controls.
+
+The new equity quote also needs explicit dispatch in the existing
+[scalar reader](../../../../finstack-quant/valuations/core/src/instruments/pricing/market_inputs.rs),
+[basket reader](../../../../finstack-quant/valuations/src/instruments/basket/pricer.rs)
+and [cash equity](../../../../finstack-quant/valuations/equity/src/spot/types.rs).
+The [consumer check](../../../../finstack-quant/scenarios/tests/scenarios/market_shock_targets.rs)
+uses one EUR 100 share after a 20% loss. Its EUR 80 price requires an FX
+source for USD reporting. At USD 1.25 per EUR it is USD 100. Valuation
+methodologies and product qualification remain with the valuation PR.
+
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

@@ -232,6 +232,7 @@ serde_repr!(PyDiscountCurve, "DiscountCurve", arc);
 py_getters!(PyDiscountCurve("DiscountCurve", module = "finstack_quant.core.market_data._curves.discount") |s| {
     id -> &str = s.inner.id().as_str();
     knots -> Vec<f64> = s.inner.knots().to_vec();
+    bucket_times -> PyResult<Vec<f64>> = s.inner.bucket_times().map_err(core_to_py);
     dfs -> Vec<f64> = s.inner.dfs().to_vec();
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count());
     calendar_id -> Option<&str> = s.inner.calendar_id();

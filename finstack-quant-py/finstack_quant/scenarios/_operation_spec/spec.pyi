@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.scenarios import HazardAction, TimeRollPolicy, VolSurfaceFilter
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.currency import Currency
+from finstack_quant.core.money import Money
+from finstack_quant.core.market_data import FxConversionPolicy
 from finstack_quant.scenarios._operation_spec.hierarchy import HierarchyTarget
 from finstack_quant.scenarios._operation_spec.kinds import CurveKind, TenorMatchMode, TimeRollMode
 from finstack_quant.scenarios._operation_spec.rate_binding import RateBindingSpec
@@ -14,9 +17,9 @@ class OperationSpec(_FactoryOnly):
     """
     One shock, time roll, or binding inside a ``ScenarioSpec``.
 
-    Each classmethod corresponds to one Rust ``OperationSpec`` variant;
-    ``to_json()`` produces the canonical wire form. Units follow the
-    constructor name:
+    Each classmethod corresponds to one Rust ``OperationSpec`` variant.
+    ``to_json()`` validates the pending operation before producing the canonical
+    wire form. Constructor names identify the shock units.
 
     - ``*_pct`` fields are percentage points (``5.0`` = +5%).
     - ``*_bp`` fields are additive rate basis points (1 bp = 1e-4).
@@ -38,12 +41,14 @@ class OperationSpec(_FactoryOnly):
     """
 
     @classmethod
-    def market_fx_pct(cls, base: Currency | str, quote: Currency | str, pct: float) -> OperationSpec:
+    def market_fx_pct(
+        cls, base: Currency | str, quote: Currency | str, pct: float, policy: FxConversionPolicy | str
+    ) -> OperationSpec:
         """
         FX rate percent shift (``pct = 5.0`` strengthens ``base`` by 5%).
 
-        Only this pair moves. When the matrix has a pivot currency, a cross that
-        the shift leaves out of line with its two pivot legs is reported by an
+        Both directions move from their own baseline at all retained dates and
+        policies. An affected direct cross out of line with its pivot legs gives an
         ``fx_triangulation_inconsistent`` warning; that includes a pair with no
         quote of its own, which the shift fixes at the shocked level.
 
@@ -54,7 +59,10 @@ class OperationSpec(_FactoryOnly):
         quote : Currency | str
             Quote currency or ISO 4217 code.
         pct : float
-            Percent shift applied to the FX rate.
+            Finite relative shift above -100 percent, with zero validating the frozen baseline.
+        policy : FxConversionPolicy | str
+            Reference lookup purpose at the effective scenario date, either
+            ``cashflow_date`` or ``period_end``.
 
         Returns
         -------
@@ -64,14 +72,14 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``base`` or ``quote`` is not a recognized ISO currency code.
+            If ``base`` or ``quote`` is not a recognized ISO currency code, or the policy label is unknown.
         TypeError
-            If ``base`` or ``quote`` is neither a ``Currency`` nor a ``str``.
+            If currency or policy arguments have unsupported types or the shift is a boolean or non-real value.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.market_fx_pct("USD", "EUR", -5.0).kind
+        >>> OperationSpec.market_fx_pct("USD", "EUR", -5.0, "cashflow_date").kind
         'market_fx_pct'
         """
         ...
@@ -85,9 +93,10 @@ class OperationSpec(_FactoryOnly):
         ----------
         ids : list[str]
             Equity identifier strings, each listed once and with no leading or
-            trailing whitespace. A ``FIXING:`` id cannot be shocked. An id
-            absent from the market is reported as an
-            ``unresolved_target`` warning and not counted.
+            trailing whitespace. Each key identifies the security, listing and
+            share class. Execution requires a nonnegative Money price or an
+            explicitly qualified numeric quote (insert_equity_quote). Missing
+            targets, fixing keys and generic unitless scalars fail atomically.
         pct : float
             Percent shock applied to each price; ``-100`` wipes it to zero.
 
@@ -96,9 +105,14 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``equity_price_pct`` operation.
 
+        Raises
+        ------
+        TypeError
+            If the shift is a boolean or non-real value.
+
         Notes
         -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        The operation is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -118,8 +132,8 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         attrs : Mapping[str, str] | Sequence[tuple[str, str]]
-            Attribute key-value pairs that must all match; insertion order is
-            preserved. Must be non-empty (validated when the ``ScenarioSpec`` is built).
+            Nonempty set of case-sensitive metadata predicates. Every key
+            must be nonblank and unique. An empty value differs from absence. Must be non-empty (validated when the ``ScenarioSpec`` is built).
         pct : float
             Percent shock applied to matched instruments (``-5.0`` = -5%).
 
@@ -128,9 +142,12 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``instrument_price_pct_by_attr`` operation.
 
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Raises
+        ------
+        ValueError
+            If predicate keys repeat or the input cannot be read as pairs.
+        TypeError
+            If mapping keys or values are not strings or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -155,7 +172,8 @@ class OperationSpec(_FactoryOnly):
         ----------
         curve_kind : CurveKind | str
             Curve family: ``"discount"``, ``"forward"``, ``"par_cds"``,
-            or ``"inflation"``.
+            ``"hazard_intensity"`` or ``"inflation"``. Native hazard moves
+            use annual intensity bp and leave recovery unchanged.
         curve_id : str
             Identifier of the one curve to shock, as registered in the
             market context (for example ``"USD-OIS"``).
@@ -177,7 +195,7 @@ class OperationSpec(_FactoryOnly):
         ValueError
             If ``curve_kind`` is not an accepted label.
         TypeError
-            If ``curve_id`` is not a single string identifier.
+            If ``curve_id`` is not a string or ``bp`` is a boolean or non-real value.
 
         Examples
         --------
@@ -187,12 +205,45 @@ class OperationSpec(_FactoryOnly):
         """
         ...
     @classmethod
+    def hazard_replay(cls, curve_id: str, action: HazardAction) -> OperationSpec:
+        """Request an explicit original-quote refit or recovery change.
+
+        Parameters
+        ----------
+        curve_id : str
+            Exact hazard curve in the candidate market.
+        action : HazardAction
+            Set ``kind`` to ``refit_original`` or ``recovery_replay`` with the
+            exact ``discount_curve_id`` for a refit. The latter also requires
+            a fractional ``recovery_rate`` in [0, 1). Use ``frozen_recovery``
+            with fractional recovery in [0, 1] and no discount dependency
+            to leave the intensity evaluator unchanged.
+
+        Returns
+        -------
+        OperationSpec
+            A hazard replay instruction for checked scenario construction.
+
+        Raises
+        ------
+        ValueError
+            If the action does not match a supported wire shape.
+
+        Examples
+        --------
+        >>> from finstack_quant.scenarios import OperationSpec
+        >>> action = {"kind": "frozen_recovery", "recovery_rate": 0.3}
+        >>> OperationSpec.hazard_replay("ACME-HZD", action).kind
+        'hazard_replay'
+        """
+        ...
+    @classmethod
     def curve_node_bp(
         cls,
         curve_kind: CurveKind | str,
         curve_id: str,
         nodes: list[tuple[str, float]],
-        match_mode: TenorMatchMode | str | None = None,
+        match_mode: TenorMatchMode | str,
         discount_curve_id: str | None = None,
     ) -> OperationSpec:
         """
@@ -205,10 +256,20 @@ class OperationSpec(_FactoryOnly):
         curve_id : str
             Curve identifier in ``MarketContext``.
         nodes : list[tuple[str, float]]
-            List of tenor and additive rate-basis-point pairs.
-        match_mode : TenorMatchMode | str, optional
+            Ordered selector and signed basis-point pairs. Use native
+            ``time:0.25``, a literal ISO date, ``YYYY-MM-DD+TENOR`` or a
+            positive unadjusted tenor from the selected curve base. Factor
+            times use the retained source clock relative to the valuation
+            reference. Only discount and forward factors admit negative
+            coordinates (such as ``time:-0.25`` for a retained earlier knot).
+            CPI times use the original clock. Exact Par CDS nodes must
+            identify a contractual maturity by ``quote:<ID>``, zero-based
+            ``index:<recipe position>``, literal ISO date or tenor resolved
+            under the original quote convention. Numeric credit coordinates
+            are eligible for interpolation and direct intensity shocks only.
+        match_mode : TenorMatchMode | str
             Tenor alignment strategy (``"exact"`` or ``"interpolate"``).
-            Defaults to ``"interpolate"``: the nodes form a shock curve,
+            With ``"interpolate"`` the nodes form a shock curve,
             linear in time between requested tenors and flat beyond the
             first and last, and every curve pillar moves by its value at
             the pillar's time (one node is a parallel shift). ``"exact"``
@@ -228,11 +289,13 @@ class OperationSpec(_FactoryOnly):
         ------
         ValueError
             If ``curve_kind`` or ``match_mode`` is not an accepted label.
+        TypeError
+            If a node label is not a string or a shift is a boolean or non-real value.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import CurveKind, OperationSpec
-        >>> OperationSpec.curve_node_bp(CurveKind.DISCOUNT, "USD-OIS", [("5Y", 10.0)]).kind
+        >>> OperationSpec.curve_node_bp(CurveKind.DISCOUNT, "USD-OIS", [("5Y", 10.0)], "exact").kind
         'curve_node_bp'
         """
         ...
@@ -254,9 +317,10 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``commodity_curve_parallel_pct`` operation.
 
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Raises
+        ------
+        TypeError
+            If ``curve_id`` is not a string or ``pct`` is a boolean or non-real value.
 
         Examples
         --------
@@ -271,7 +335,7 @@ class OperationSpec(_FactoryOnly):
         cls,
         curve_id: str,
         nodes: list[tuple[str, float]],
-        match_mode: TenorMatchMode | str | None = None,
+        match_mode: TenorMatchMode | str,
     ) -> OperationSpec:
         """
         Shift commodity curve prices by relative percentages at selected tenors.
@@ -281,10 +345,14 @@ class OperationSpec(_FactoryOnly):
         curve_id : str
             Commodity price-curve identifier.
         nodes : list[tuple[str, float]]
-            List of ``(tenor, pct)`` pairs.
-        match_mode : TenorMatchMode | str, optional
+            Ordered ``(selector, pct)`` pairs. Select a native coordinate
+            (``time:0.25``), an ISO date, an explicit origin plus tenor
+            (``YYYY-MM-DD+TENOR``) or a positive unadjusted tenor from the
+            curve base. Coordinates must be nonnegative and use the
+            original source clock.
+        match_mode : TenorMatchMode | str
             Tenor alignment strategy (``"exact"`` or ``"interpolate"``).
-            Defaults to ``"interpolate"``: the nodes form a shock curve,
+            With ``"interpolate"`` the nodes form a shock curve,
             linear in time between requested tenors and flat beyond the
             first and last, and every curve pillar moves by its value at
             the pillar's time (one node is a parallel shift). ``"exact"``
@@ -299,11 +367,13 @@ class OperationSpec(_FactoryOnly):
         ------
         ValueError
             If ``match_mode`` is not an accepted label.
+        TypeError
+            If a node label is not a string or a shift is a boolean or non-real value.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.commodity_curve_node_pct("WTI", [("1M", 2.0)]).kind
+        >>> OperationSpec.commodity_curve_node_pct("WTI", [("1M", 2.0)], "interpolate").kind
         'commodity_curve_node_pct'
         """
         ...
@@ -325,9 +395,15 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``vol_index_parallel_pts`` operation.
 
+        Raises
+        ------
+        TypeError
+            If the identifier is not a string or the shift is a boolean or non-real value.
+
         Notes
         -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Call ``validate()`` or construct a ``ScenarioSpec`` to check the identifier
+        and numeric bounds.
 
         Examples
         --------
@@ -342,7 +418,7 @@ class OperationSpec(_FactoryOnly):
         cls,
         curve_id: str,
         nodes: list[tuple[str, float]],
-        match_mode: TenorMatchMode | str | None = None,
+        match_mode: TenorMatchMode | str,
     ) -> OperationSpec:
         """
         Node-level shocks to a volatility-index curve in absolute index points.
@@ -352,10 +428,14 @@ class OperationSpec(_FactoryOnly):
         curve_id : str
             Volatility-index curve identifier.
         nodes : list[tuple[str, float]]
-            List of ``(tenor, points)`` pairs.
-        match_mode : TenorMatchMode | str, optional
+            Ordered ``(selector, points)`` pairs. Select a native coordinate
+            (``time:0.25``), an ISO date, an explicit origin plus tenor
+            (``YYYY-MM-DD+TENOR``) or a positive unadjusted tenor from the
+            curve base. Coordinates must be nonnegative and use the
+            original source clock.
+        match_mode : TenorMatchMode | str
             Tenor alignment strategy (``"exact"`` or ``"interpolate"``).
-            Defaults to ``"interpolate"``: the nodes form a shock curve,
+            With ``"interpolate"`` the nodes form a shock curve,
             linear in time between requested tenors and flat beyond the
             first and last, and every curve pillar moves by its value at
             the pillar's time (one node is a parallel shift). ``"exact"``
@@ -370,11 +450,13 @@ class OperationSpec(_FactoryOnly):
         ------
         ValueError
             If ``match_mode`` is not an accepted label.
+        TypeError
+            If a node label is not a string or a shift is a boolean or non-real value.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.vol_index_node_pts("VIX", [("1M", 2.0)]).kind
+        >>> OperationSpec.vol_index_node_pts("VIX", [("1M", 2.0)], "interpolate").kind
         'vol_index_node_pts'
         """
         ...
@@ -387,19 +469,26 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         surface_id : str
-            Base-correlation surface identifier.
+            Exact curve ID bound by a credit index to dated contracts and
+            their loss models. The binding is required even for a zero shift.
         points : float
-            Additive decimal correlation shift (``0.02`` = +0.02, not
-            percentage points).
+            Additive decimal correlation shift. A shift of ``0.02`` adds
+            two correlation percentage points.
 
         Returns
         -------
         OperationSpec
             The ``base_corr_parallel_pts`` operation.
 
+        Raises
+        ------
+        TypeError
+            If the identifier is not a string or the shift is a boolean or non-real value.
+
         Notes
         -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Call ``validate()`` or construct a ``ScenarioSpec`` to check the identifier
+        and numeric bounds.
 
         Examples
         --------
@@ -422,22 +511,32 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         surface_id : str
-            Base-correlation surface identifier.
+            Exact curve ID bound by a credit index to dated contracts and
+            their loss models. The binding is required even for a zero shift.
         points : float
             Additive decimal correlation shift (``0.02`` = +0.02).
         detachment_bp : list[int], optional
             Unique whole basis points in [0, 10000]. Each must select an exact
             detachment knot, e.g. 700 targets 7%. ``None`` selects all knots
-            and ``[]`` selects none.
+            and ``[]`` selects none. Boolean values cannot select a knot.
 
         Returns
         -------
         OperationSpec
             The ``base_corr_bucket_pts`` operation.
 
+        Raises
+        ------
+        TypeError
+            If a selector is a Boolean or another non-integer, the selector
+            list is malformed, or ``points`` is Boolean or nonnumeric.
+        OverflowError
+            If a selector cannot fit in a signed 32-bit integer.
+
         Notes
         -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        ``validate()`` and ``ScenarioSpec`` check the range and uniqueness of
+        the selectors. Execution checks them against the bound curve.
 
         Examples
         --------
@@ -464,9 +563,15 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``vol_surface_parallel_pct`` operation.
 
+        Raises
+        ------
+        TypeError
+            If the identifier is not a string or the shift is a boolean or non-real value.
+
         Notes
         -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Call ``validate()`` or construct a ``ScenarioSpec`` to check the identifier
+        and numeric bounds.
 
         Examples
         --------
@@ -481,39 +586,47 @@ class OperationSpec(_FactoryOnly):
         cls,
         vol_surface_id: str,
         pct: float,
-        tenors: list[str] | None = None,
-        strikes: list[float] | None = None,
+        expiries: list[str] | None = None,
+        secondary: VolSurfaceFilter | None = None,
     ) -> OperationSpec:
         """
-        Bucketed volatility surface percent shock.
+        Scale annual sigma quotes on the Cartesian product of two exact selectors.
 
         Parameters
         ----------
         vol_surface_id : str
-            Volatility-surface identifier.
+            Exact volatility surface identifier.
         pct : float
-            Percent shift applied to matched vol quotes.
-        tenors : list[str], optional
-            Tenor labels to target, such as ``"6M"``. ``None`` targets all.
-            Each label must fall exactly on a stored expiry on the surface's
-            clock; there is no snapping, so a tenor that matches today can stop
-            matching after a time roll, and applying the scenario then fails.
-        strikes : list[float], optional
-            Strike levels to target. ``None`` targets all.
+            Relative percentage change. The minimum of -100 sets selected quotes to zero.
+        expiries : list[str], optional
+            Exact source years (``"time:0.25"``), ISO dates, or unadjusted calendar
+            tenors from execution (``"3M"``) or a stated origin (``"2025-01-31+3M"``).
+            Dates and tenors require an expiry clock. For a bare tenor the clock
+            must start at execution. ``None`` selects all rows, ``[]`` selects none.
+        secondary : VolSurfaceFilter, optional
+            Set ``axis`` to ``"strike"`` or ``"tenor"`` and ``values`` to distinct
+            absolute strikes or underlying tenor years. The axis must match the source.
+            ``None`` selects all columns, an empty values list selects none.
 
         Returns
         -------
         OperationSpec
-            The ``vol_surface_bucket_pct`` operation.
+            The ``vol_surface_bucket_pct`` operation. Application checks all
+            coordinates for exact grid membership, even for an empty selection.
 
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Raises
+        ------
+        ValueError
+            If the secondary filter has malformed fields, an unknown axis or nonfinite numbers.
+        TypeError
+            If ``pct`` is a boolean or non-real value or an argument has an unsupported type.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
         >>> OperationSpec.vol_surface_bucket_pct("SPX", 10.0).kind
+        'vol_surface_bucket_pct'
+        >>> OperationSpec.vol_surface_bucket_pct("SWPN", -100.0, ["time:0.25"], {"axis": "tenor", "values": [5.0]}).kind
         'vol_surface_bucket_pct'
         """
         ...
@@ -523,12 +636,9 @@ class OperationSpec(_FactoryOnly):
         """
         Statement forecast percent change.
 
-        Scales every forecast period of the node: explicit forecast values in
-        place and, for a node with a forecast spec, each spec-driven period's
-        evaluated value, written back as an explicit value. Actual periods are
-        never changed. Applying a scenario raises ``ValueError`` when the node
-        has neither explicit forecast values nor a forecast spec, and
-        ``KeyError`` when the node does not exist.
+        Scale only stored nonactual cells. A missing node raises ``KeyError``
+        on application. An empty selection raises ``ValueError``. Actual
+        observations, missing inputs and forecast methods are preserved.
 
         Parameters
         ----------
@@ -542,9 +652,15 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``stmt_forecast_percent`` operation.
 
+        Raises
+        ------
+        TypeError
+            If the identifier is not a string or the shift is a boolean or non-real value.
+
         Notes
         -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Call ``validate()`` or construct a ``ScenarioSpec`` to check the identifier
+        and numeric bounds.
 
         Examples
         --------
@@ -555,32 +671,32 @@ class OperationSpec(_FactoryOnly):
         ...
 
     @classmethod
-    def stmt_forecast_assign(cls, node_id: str, value: float) -> OperationSpec:
+    def stmt_forecast_assign(cls, node_id: str, value: float | Money) -> OperationSpec:
         """
         Statement forecast value assignment.
 
-        Assigns the value to every forecast period of the node, including the
-        spec-driven periods of a node with a forecast spec. Applying a scenario
-        raises ``ValueError`` when the node has neither explicit forecast values
-        nor a forecast spec, and ``KeyError`` when the node does not exist.
+        Update only existing nonactual inputs. A missing node raises
+        ``KeyError`` on application. An empty selection or inconsistent units
+        raise ``ValueError``.
 
         Parameters
         ----------
         node_id : str
             Statement forecast node identifier.
-        value : float
-            Finite absolute value in the node's units. Monetary forecasts retain
-            their currency and interpret this as major currency units; actuals
-            are preserved.
+        value : float or Money
+            Finite scalar or exact monetary amount matching the stored currency.
 
         Returns
         -------
         OperationSpec
             The ``stmt_forecast_assign`` operation.
 
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Raises
+        ------
+        TypeError
+            If the input is neither a real number nor Money.
+        ValueError
+            If scalar conversion fails.
 
         Examples
         --------
@@ -600,21 +716,24 @@ class OperationSpec(_FactoryOnly):
         binding : RateBindingSpec
             Rate binding configuration. Applying a scenario raises
             ``KeyError`` when its node is missing from the model or its curve
-            from both the discount and forward collections.
+            from its elected collection.
 
         Returns
         -------
         OperationSpec
             The ``rate_binding`` operation.
 
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Raises
+        ------
+        TypeError
+            If ``binding`` is not a ``RateBindingSpec``.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec, RateBindingSpec
-        >>> binding = RateBindingSpec("revenue", "USD-OIS", "5Y")
+        >>> from finstack_quant.core.dates import DayCount
+        >>> source = {"kind": "discount", "curve_id": "USD-OIS"}
+        >>> binding = RateBindingSpec("r", source, "2025-01-01", "2030-01-01", "simple", DayCount.ACT_360)
         >>> OperationSpec.rate_binding(binding).kind
         'rate_binding'
         """
@@ -627,17 +746,16 @@ class OperationSpec(_FactoryOnly):
         """
         Instrument spread shock (additive basis points) by exact attribute match.
 
-        Only instruments whose pricer reads a scenario spread take the shock
-        (today a bond with no options, no credit curve and no price-pinning
-        quote). Any other matched instrument is left unchanged, is not counted
-        in ``operations_applied`` and is reported by an
-        ``instrument_shock_not_applied`` warning.
+        Applying this operation requires at least one match. Every match must
+        select bond Discounting with an explicit settlement Z-spread and no
+        conflicting price driver. An unsupported route raises ``ValueError``
+        even when the requested shift is zero.
 
         Parameters
         ----------
         attrs : Mapping[str, str] | Sequence[tuple[str, str]]
-            Attribute key-value pairs that must all match; insertion order is
-            preserved.
+            Nonempty set of case-sensitive metadata predicates. Every key
+            must be nonblank and unique. An empty value differs from absence.
         bp : float
             Additive basis-point shift applied to matched instruments.
 
@@ -646,9 +764,12 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``instrument_spread_bp_by_attr`` operation.
 
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Raises
+        ------
+        ValueError
+            If predicate keys repeat or the input cannot be read as pairs.
+        TypeError
+            If mapping keys or values are not strings or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -679,6 +800,8 @@ class OperationSpec(_FactoryOnly):
         ------
         ValueError
             If any entry in ``instrument_types`` is not a recognized instrument type.
+        TypeError
+            If the instrument types are not strings or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -693,11 +816,10 @@ class OperationSpec(_FactoryOnly):
         """
         Instrument spread shock by ``InstrumentType`` (snake_case strings).
 
-        Only instruments whose pricer reads a scenario spread take the shock
-        (today a bond with no options, no credit curve and no price-pinning
-        quote). Any other matched instrument is left unchanged, is not counted
-        in ``operations_applied`` and is reported by an
-        ``instrument_shock_not_applied`` warning.
+        Applying this operation requires at least one match. Every match must
+        select bond Discounting with an explicit settlement Z-spread and no
+        conflicting price driver. An unsupported route raises ``ValueError``
+        even when the requested shift is zero.
 
         Parameters
         ----------
@@ -715,6 +837,8 @@ class OperationSpec(_FactoryOnly):
         ------
         ValueError
             If any entry in ``instrument_types`` is not a recognized instrument type.
+        TypeError
+            If the instrument types are not strings or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -725,12 +849,16 @@ class OperationSpec(_FactoryOnly):
         ...
 
     @classmethod
-    def asset_correlation_pts(cls, delta_pts: float) -> OperationSpec:
+    def asset_correlation_pts(cls, instrument_ids: list[str], delta_pts: float) -> OperationSpec:
         """
-        Structured-credit asset-correlation shock in decimal correlation.
+        Shift the default copula coefficient on selected stochastic deals.
 
         Parameters
         ----------
+        instrument_ids : list[str]
+            Ordered, nonempty list of unique top-level deal IDs. Each deal
+            must have an active default copula and explicit pool granularity.
+            Discounting-only portfolio revaluation rejects this operation.
         delta_pts : float
             Additive decimal correlation shift (``0.05`` adds 0.05 to the
             correlation). Requires instruments in the execution context.
@@ -740,14 +868,21 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``asset_correlation_pts`` operation.
 
+        Raises
+        ------
+        TypeError
+            If the targets cannot be read as strings or the delta is a boolean or non-real value.
+
         Notes
         -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
+        Scenario validation rejects repeated or blank IDs, an empty selection
+        and nonfinite or out-of-range shifts. Each selected deal must consume
+        the parameter on its stochastic default route, even for a zero shift.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.asset_correlation_pts(0.05).kind
+        >>> OperationSpec.asset_correlation_pts(["CLO-EXAMPLE"], 0.05).kind
         'asset_correlation_pts'
         """
         ...
@@ -766,7 +901,8 @@ class OperationSpec(_FactoryOnly):
 
         Each supplied spec replaces the deal's own; an omitted one is left as
         it is. A note is repriced on its deal with the new assumptions and
-        keeps its id and tranche. Requires instruments in the execution
+        keeps its id and tranche. Application requires at least one
+        structured-credit deal or note in the execution
         context (``scenario_pnl`` and ``apply_scenario_and_revalue`` supply the
         book's).
 
@@ -787,11 +923,12 @@ class OperationSpec(_FactoryOnly):
         OperationSpec
             The ``structured_credit_assumptions`` operation.
 
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is
-        validated when a ``ScenarioSpec`` is built from it (or by
-        ``validate()``), which rejects an operation with no spec.
+        Raises
+        ------
+        ValueError
+            If all three models are omitted or a supplied model fails validation.
+        TypeError
+            If a replacement has the wrong model type.
 
         Examples
         --------
@@ -842,7 +979,7 @@ class OperationSpec(_FactoryOnly):
         ValueError
             If ``curve_kind`` is not an accepted label.
         TypeError
-            If ``target`` is not a ``HierarchyTarget``.
+            If ``target`` is not a ``HierarchyTarget`` or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -873,7 +1010,7 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``target`` is not a ``HierarchyTarget``.
+            If ``target`` is not a ``HierarchyTarget`` or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -904,7 +1041,7 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``target`` is not a ``HierarchyTarget``.
+            If ``target`` is not a ``HierarchyTarget`` or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -935,7 +1072,7 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``target`` is not a ``HierarchyTarget``.
+            If ``target`` is not a ``HierarchyTarget`` or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -966,7 +1103,7 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``target`` is not a ``HierarchyTarget``.
+            If ``target`` is not a ``HierarchyTarget`` or the shift is a boolean or non-real value.
 
         Examples
         --------
@@ -980,24 +1117,29 @@ class OperationSpec(_FactoryOnly):
     def time_roll_forward(
         cls,
         period: str,
-        apply_shocks: bool | None = None,
-        roll_mode: TimeRollMode | str | None = None,
+        apply_shocks: bool,
+        roll_mode: TimeRollMode | str,
+        policy: TimeRollPolicy,
     ) -> OperationSpec:
-        """
-        Roll the valuation horizon forward (e.g. ``"1M"``).
+        """Roll the valuation horizon with explicit date and information elections.
 
         Parameters
         ----------
         period : str
-            Tenor string for the roll period (e.g. ``"1M"``, ``"3M"``,
-            ``"1Y"``); rejected by :meth:`validate` / ``ScenarioSpec`` when
-            it does not parse as a tenor.
-        apply_shocks : bool | None
-            Whether to apply scenario shocks after the time roll. ``None`` uses
-            the Rust default and applies shocks.
-        roll_mode : TimeRollMode | str, optional
-            Calendar-vs-business-day roll mode (``"business_days"`` or
-            ``"calendar_days"``). Defaults to business days.
+            Positive calendar tenor such as ``1M`` or an ISO date for ``exact_date``.
+        apply_shocks : bool
+            Continue with other shocks after the roll. False requires a sole roll.
+        roll_mode : TimeRollMode | str
+            Exact date, calendar tenor, weekends-only Modified Following
+            or a convention requiring a holiday calendar at application.
+        policy : TimeRollPolicy
+            Supply ``fixings`` (``preserve`` or ``project``), ``volatility``
+            (``preserve`` keeps the original expiry clocks, ``constant_tenor``
+            reanchors unchanged quotes at the same remaining tenors), boolean ``carry``
+            and ordered ``hazard_rolls``. Each requote requires ``hazard_id``,
+            ``discount_curve_id``, ISO ``end_date``, cumulative hazard
+            tolerance ``max_abs_error`` and work bound ``max_days``.
+            An empty list conditions hazards without a refit.
 
         Returns
         -------
@@ -1007,12 +1149,13 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``roll_mode`` is not an accepted label.
+            If the roll mode or policy has an invalid wire shape.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.time_roll_forward("1M").kind
+        >>> policy = {"fixings": "preserve", "volatility": "preserve", "carry": False, "hazard_rolls": []}
+        >>> OperationSpec.time_roll_forward("1M", True, "calendar_days", policy).kind
         'time_roll_forward'
         """
         ...
@@ -1031,7 +1174,8 @@ class OperationSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.time_roll_forward("3M").validate() is None
+        >>> policy = {"fixings": "preserve", "volatility": "preserve", "carry": False, "hazard_rolls": []}
+        >>> OperationSpec.time_roll_forward("3M", True, "calendar_days", policy).validate() is None
         True
         """
         ...
@@ -1053,7 +1197,7 @@ class OperationSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.market_fx_pct("USD", "EUR", 1.0).requires_instruments()
+        >>> OperationSpec.market_fx_pct("USD", "EUR", 1.0, "cashflow_date").requires_instruments()
         False
         """
         ...
@@ -1076,7 +1220,7 @@ class OperationSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.asset_correlation_pts(0.05).mutates_instruments()
+        >>> OperationSpec.asset_correlation_pts(["CLO-EXAMPLE"], 0.05).mutates_instruments()
         True
         """
         ...
@@ -1104,7 +1248,7 @@ class OperationSpec(_FactoryOnly):
 
     def to_json(self) -> str:
         """
-        Serialize to the canonical JSON wire format.
+        Validate the standalone operation and serialize it to canonical JSON.
 
         Returns
         -------
@@ -1114,14 +1258,15 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the value cannot be serialized to JSON.
+            If the operation fails validation, including nonfinite shock sizes,
+            or cannot be serialized to JSON.
         """
         ...
 
     @staticmethod
     def from_json(json: str) -> OperationSpec:
         """
-        Deserialize an ``OperationSpec`` from JSON.
+        Load a standalone operation from strict JSON and validate its fields.
 
         Parameters
         ----------
@@ -1136,12 +1281,15 @@ class OperationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed or the operation kind is unknown.
+            If the JSON is malformed, has duplicate or unknown fields,
+            names an unknown operation, or fails operation validation.
 
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.from_json('{"kind":"market_fx_pct","base":"USD","quote":"EUR","pct":-5.0}').kind
+        >>> OperationSpec.from_json(
+        ...     '{"kind":"market_fx_pct","policy":"cashflow_date","base":"USD","quote":"EUR","pct":-5.0}'
+        ... ).kind
         'market_fx_pct'
         """
         ...
@@ -1169,5 +1317,10 @@ class OperationSpec(_FactoryOnly):
         -------
         tuple[object, tuple[str]]
             The ``from_json`` callable and its single canonical JSON string argument.
+
+        Raises
+        ------
+        ValueError
+            If the operation cannot be validated and serialized.
         """
         ...

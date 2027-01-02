@@ -80,6 +80,7 @@ fn test_forecast_curve_parallel_shock() {
             bp: 25.0, // +25bp
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -141,6 +142,7 @@ fn test_par_cds_parallel_shock() {
             bp: 50.0, // +50bp credit spread widening
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -204,6 +206,7 @@ fn test_inflation_curve_parallel_shock() {
             bp: 100.0, // +100bp = +1% inflation
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -250,6 +253,7 @@ fn test_forecast_curve_node_shock() {
             match_mode: TenorMatchMode::Exact,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -310,6 +314,7 @@ fn test_par_cds_node_shock() {
             match_mode: TenorMatchMode::Exact,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -373,6 +378,7 @@ fn test_inflation_curve_node_shock() {
             match_mode: TenorMatchMode::Exact,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -422,6 +428,7 @@ fn test_discount_curve_id_preservation() {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -541,6 +548,7 @@ fn test_all_curve_types_in_one_scenario() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -735,7 +743,14 @@ fn roll_then_inflation_node_shock_resolves_on_the_curve_axis() {
                     OperationSpec::TimeRollForward {
                         period: "1M".into(),
                         apply_shocks: true,
-                        roll_mode: Default::default(),
+                        roll_mode:
+                            finstack_quant_scenarios::TimeRollMode::WeekendsOnlyModifiedFollowing,
+                        policy: finstack_quant_scenarios::TimeRollPolicy {
+                            fixings: finstack_quant_scenarios::RollFixings::Project,
+                            volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                            carry: false,
+                            hazard_rolls: vec![],
+                        },
                     },
                     OperationSpec::CurveNodeBp {
                         curve_kind: CurveKind::Inflation,

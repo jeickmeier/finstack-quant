@@ -215,7 +215,7 @@ class TestRoundTrips:
             CurveKind.COMMODITY,
             TenorMatchMode.EXACT,
             TenorMatchMode.INTERPOLATE,
-            TimeRollMode.BUSINESS_DAYS,
+            TimeRollMode.WEEKENDS_ONLY_MODIFIED_FOLLOWING,
             TimeRollMode.CALENDAR_DAYS,
             WeightingScheme.VALUE_WEIGHT,
             WeightingScheme.NOTIONAL_WEIGHT,

@@ -35,11 +35,13 @@ fn test_fx_shock() {
         name: Some("FX Shock".into()),
         description: None,
         operations: vec![OperationSpec::MarketFxPct {
+            policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
             base: Currency::EUR,
             quote: Currency::USD,
             pct: 10.0, // EUR strengthens by 10%
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -92,11 +94,13 @@ fn test_fx_shock_preserves_other_quotes() {
         name: Some("FX Shock".into()),
         description: None,
         operations: vec![OperationSpec::MarketFxPct {
+            policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
             base: Currency::EUR,
             quote: Currency::USD,
             pct: 5.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -194,19 +198,25 @@ fn test_rate_binding() {
             OperationSpec::RateBinding {
                 binding: RateBindingSpec {
                     node_id: "InterestRate".into(),
-                    curve_id: "USD_SOFR".into(),
-                    tenor: "1Y".to_string(),
+                    source: finstack_quant_scenarios::RateSource::Discount {
+                        curve_id: "USD_SOFR".into(),
+                    },
+                    start: time::macros::date!(2025 - 01 - 01),
+                    end: time::macros::date!(2026 - 01 - 01),
                     compounding: Compounding::Continuous,
-                    day_count: None,
+                    day_count: finstack_quant_core::dates::DayCount::Act365F,
+                    context: Default::default(),
                 },
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
     // Apply scenario with rate binding
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
@@ -260,7 +270,12 @@ fn triangulation_warnings(
         id: "fx_cross".into(),
         operations: pairs
             .iter()
-            .map(|&(base, quote, pct)| OperationSpec::MarketFxPct { base, quote, pct })
+            .map(|&(base, quote, pct)| OperationSpec::MarketFxPct {
+                base,
+                quote,
+                pct,
+                policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+            })
             .collect(),
         ..Default::default()
     };

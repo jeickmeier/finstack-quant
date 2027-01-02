@@ -31,6 +31,7 @@ label_enum!(
         DISCOUNT => Discount,
         FORWARD => Forward,
         PAR_CDS => ParCDS,
+        HAZARD_INTENSITY => HazardIntensity,
         INFLATION => Inflation,
         COMMODITY => Commodity,
     }
@@ -85,7 +86,12 @@ label_enum!(
     serde_label,
     from_name(name) => parse_label(name, "time_roll_mode"),
     {
-        BUSINESS_DAYS => BusinessDays,
+        EXACT_DATE => ExactDate,
+        FOLLOWING => Following,
+        MODIFIED_FOLLOWING => ModifiedFollowing,
+        PRECEDING => Preceding,
+        MODIFIED_PRECEDING => ModifiedPreceding,
+        WEEKENDS_ONLY_MODIFIED_FOLLOWING => WeekendsOnlyModifiedFollowing,
         CALENDAR_DAYS => CalendarDays,
     }
 );

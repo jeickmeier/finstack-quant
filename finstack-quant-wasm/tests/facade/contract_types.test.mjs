@@ -733,14 +733,26 @@ test('namespace results match their published result types', () => {
   const hold = scenarios.parseScenarioSpec({
     id: 'hold_1m_up25',
     operations: [
-      { kind: 'time_roll_forward', period: '1M', apply_shocks: true, roll_mode: 'calendar_days' },
+      {
+        kind: 'time_roll_forward',
+        period: '1M',
+        apply_shocks: true,
+        roll_mode: 'calendar_days',
+        policy: { fixings: 'project', volatility: 'preserve', carry: false, hazard_rolls: [] },
+      },
       up25,
     ],
   });
   declarations.push([
     'horizon',
     'ReturnType<typeof fq.scenarios.computeHorizonReturn>',
-    scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, hold),
+    scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, hold, {
+      method: 'parallel',
+      execution_policy: 'parallel',
+      full_cross_attribution: false,
+      residual_abs: 1,
+      residual_fraction: 0.001,
+    }),
   ]);
 
   // statements: a cell without a value states its status and reason.

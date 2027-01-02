@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
-      "bytes": 1466423,
+      "bytes": 1828688,
       "kind": "output",
       "path": "schemas/scenarios/1/application_envelope.schema.json",
       "summary": "Scenario application result: mutated market, model and instruments with the report.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_breakeven.schema.json",
-      "bytes": 127886,
+      "bytes": 527204,
       "kind": "output",
       "path": "schemas/scenarios/1/horizon_breakeven.schema.json",
       "summary": "Parallel curve move, in basis points, at which a horizon P&L is zero, with the result there.",
@@ -19,8 +19,17 @@
       "type_name": "HorizonBreakeven"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_controls.schema.json",
+      "bytes": 20188,
+      "kind": "input",
+      "path": "schemas/scenarios/1/horizon_controls.schema.json",
+      "summary": "Explicit attribution method, scheduling, cross effects and native and fractional residual limits.",
+      "title": "HorizonControls",
+      "type_name": "HorizonControls"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
-      "bytes": 126678,
+      "bytes": 525456,
       "kind": "output",
       "path": "schemas/scenarios/1/horizon_result.schema.json",
       "summary": "Horizon total return: factor-decomposed P&L with scenario context.",
@@ -28,8 +37,17 @@
       "type_name": "HorizonResult"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_returns.schema.json",
+      "bytes": 1006,
+      "kind": "output",
+      "path": "schemas/scenarios/1/horizon_returns.schema.json",
+      "summary": "Holding and annualized decimal returns on positive opening capital.",
+      "title": "HorizonReturns",
+      "type_name": "HorizonReturns"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_summary.schema.json",
-      "bytes": 21370,
+      "bytes": 22423,
       "kind": "output",
       "path": "schemas/scenarios/1/horizon_summary.schema.json",
       "summary": "Derived total, annualized and per-factor returns of a horizon result.",
@@ -38,12 +56,21 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
-      "bytes": 118110,
+      "bytes": 138820,
       "kind": "input",
       "path": "schemas/scenarios/1/scenario.schema.json",
       "summary": "Ordered shock and roll operations over market, statement and valuation targets.",
       "title": "Finstack Quant Scenario Specification",
       "type_name": "ScenarioSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_options.schema.json",
+      "bytes": 79856,
+      "kind": "input",
+      "path": "schemas/scenarios/1/scenario_options.schema.json",
+      "summary": "Statement evaluation, ordered bindings, check suite, roll calendar and optional replay capture.",
+      "title": "ScenarioOptions",
+      "type_name": "ScenarioOptions"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -56,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/template_metadata.schema.json",
-      "bytes": 5256,
+      "bytes": 5813,
       "kind": "output",
       "path": "schemas/scenarios/1/template_metadata.schema.json",
       "summary": "Descriptive metadata of a built-in scenario template.",

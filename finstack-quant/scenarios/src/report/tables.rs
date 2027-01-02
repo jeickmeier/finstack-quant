@@ -27,7 +27,8 @@ impl ApplicationReport {
     ///
     /// Counts are signed 64-bit integers, capped at `i64::MAX`. The row
     /// records applied effects, user and expanded operations, warnings,
-    /// the as-of and all-dirty flags, and the number of applied shocks.
+    /// as-of and all-dirty flags, shock count, changed and unchanged actions,
+    /// and the individual changed effects, including canceled effects.
     ///
     /// # Errors
     ///
@@ -48,6 +49,9 @@ impl ApplicationReport {
             boolean("as_of_changed", self.changes.as_of_changed),
             boolean("all_dirty", self.changes.all_dirty),
             count("shock_count", self.applied_shocks.len()),
+            count("changed_actions", self.changed_actions),
+            count("unchanged_actions", self.unchanged_actions),
+            count("changed_effects", self.changed_effects),
         ];
         TableEnvelope::new(columns, Default::default())
     }
@@ -95,12 +99,16 @@ impl ApplicationReport {
     /// - `instrument_index` - zero-based inventory index for an instrument
     ///   shock, null for a market shock;
     /// - `shape` - the [`ShockMagnitude`] kind (`uniform`, `key_rate`, `nodes`,
-    ///   `vol_bucket`, `detachment_bucket`);
+    ///   `equity`, `fx`, `vol_bucket`, `detachment_bucket`, `collateral_assumptions`)
+    ///   or the hazard basis
+    ///   (`refit_original` denotes zero spread shock to original observations,
+    ///   `frozen_recovery` and `recovery_replay` assign absolute recoveries);
     /// - `time_years` - knot time of a key-rate bump on the curve's own time
     ///   axis, null otherwise;
     /// - `tenor` - requested node tenor of a `nodes` shock, null otherwise;
     /// - `value` and `unit` - the delivered size and its unit (`bp`,
-    ///   `percent`, `absolute`);
+    ///   `percent`, `absolute`), or the number of `selected_models` for
+    ///   `collateral_assumptions` (the report preserves both specifications);
     /// - `level_before`, `level_after` - stored scalar level around a scalar
     ///   price shock, null otherwise.
     ///
@@ -110,6 +118,12 @@ impl ApplicationReport {
     /// exceeds `u32::MAX`, or the projected columns fail table-envelope
     /// validation.
     pub fn to_shocks_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        Self::shocks_table(&self.applied_shocks)
+    }
+
+    pub(crate) fn shocks_table(
+        shocks: &[crate::AppliedShock],
+    ) -> finstack_quant_core::Result<TableEnvelope> {
         let label = finstack_quant_core::wire::serde_label;
         let index = |value: usize| {
             u32::try_from(value).map_err(|_| {
@@ -147,8 +161,37 @@ impl ApplicationReport {
             tenor,
             value,
         };
-        for (position, shock) in self.applied_shocks.iter().enumerate() {
+        for (position, shock) in shocks.iter().enumerate() {
             let (shock_shape, sizes) = match &shock.shock {
+                ShockMagnitude::Equity(delivery) => {
+                    ("equity", vec![size(None, None, delivery.value)])
+                }
+                ShockMagnitude::Fx(delivery) => ("fx", vec![size(None, None, delivery.value)]),
+                ShockMagnitude::HazardReplay { action } => match action {
+                    crate::HazardAction::RefitOriginal { .. } => {
+                        ("refit_original", vec![size(None, None, 0.0)])
+                    }
+                    crate::HazardAction::RecoveryReplay { recovery_rate, .. } => {
+                        ("recovery_replay", vec![size(None, None, *recovery_rate)])
+                    }
+                    crate::HazardAction::FrozenRecovery { recovery_rate } => {
+                        ("frozen_recovery", vec![size(None, None, *recovery_rate)])
+                    }
+                },
+                ShockMagnitude::CollateralAssumptions { changes } => {
+                    let sizes = changes
+                        .first()
+                        .map(|change| {
+                            let models = &change.after;
+                            let count = u32::from(models.prepayment.is_some())
+                                + u32::from(models.default.is_some())
+                                + u32::from(models.recovery.is_some());
+                            size(None, None, f64::from(count))
+                        })
+                        .into_iter()
+                        .collect();
+                    ("collateral_assumptions", sizes)
+                }
                 ShockMagnitude::Uniform { value, .. } => {
                     ("uniform", vec![size(None, None, *value)])
                 }
@@ -165,16 +208,34 @@ impl ApplicationReport {
                 ShockMagnitude::VolBucket { value, .. } => {
                     ("vol_bucket", vec![size(None, None, *value)])
                 }
-                ShockMagnitude::DetachmentBucket { value, .. } => {
-                    ("detachment_bucket", vec![size(None, None, *value)])
+                ShockMagnitude::BaseCorrelation {
+                    value,
+                    detachments_bp,
+                    ..
+                } => {
+                    let shape = if detachments_bp.is_some() {
+                        "detachment_bucket"
+                    } else {
+                        "uniform"
+                    };
+                    (shape, vec![size(None, None, *value)])
                 }
             };
             let shock_unit = match &shock.shock {
+                ShockMagnitude::Equity(delivery) => label(&delivery.unit)?,
+                ShockMagnitude::Fx(delivery) => label(&delivery.unit)?,
+                ShockMagnitude::HazardReplay { action } => if action.recovery().is_some() {
+                    "absolute"
+                } else {
+                    "bp"
+                }
+                .to_owned(),
+                ShockMagnitude::CollateralAssumptions { .. } => "selected_models".to_owned(),
                 ShockMagnitude::Uniform { unit, .. }
                 | ShockMagnitude::KeyRate { unit, .. }
                 | ShockMagnitude::Nodes { unit, .. }
                 | ShockMagnitude::VolBucket { unit, .. }
-                | ShockMagnitude::DetachmentBucket { unit, .. } => label(unit)?,
+                | ShockMagnitude::BaseCorrelation { unit, .. } => label(unit)?,
             };
             let (id, targets) = match &shock.applies_to {
                 AppliedShockTarget::Market { target } => {
@@ -189,7 +250,7 @@ impl ApplicationReport {
                         }],
                     )
                 }
-                AppliedShockTarget::Instruments { indices } => (
+                AppliedShockTarget::Instruments { indices, .. } => (
                     None,
                     indices
                         .iter()
@@ -246,11 +307,11 @@ impl ApplicationReport {
         TableEnvelope::new(columns, Default::default())
     }
 
-    /// Project time-roll carry, one row per instrument.
+    /// Project time-roll carry, one row per admitted slot and native currency.
     ///
-    /// Rows follow the stored instrument order. The `amount` column contains
-    /// the instrument's carry in its PV currency, named by `currency`.
-    /// A report without a time roll has no rows and retains its schema.
+    /// Rows follow inventory order. The `amount` column contains native carry
+    /// without FX translation. Consult `time_roll.coverage` for lot identity,
+    /// failed slots and exact decimal values. Empty results retain the schema.
     ///
     /// # Errors
     ///

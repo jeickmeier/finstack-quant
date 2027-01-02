@@ -943,6 +943,8 @@ pub enum ObservationCutoff {
     /// Read an observation only when its availability date is on or before
     /// this date, inclusive through the end of the day.
     Through(
-        #[schemars(with = "finstack_quant_core::wire::DateWire")] finstack_quant_core::dates::Date,
+        #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
+        finstack_quant_core::dates::Date,
     ),
 }

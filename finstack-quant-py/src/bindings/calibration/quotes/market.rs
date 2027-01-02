@@ -300,14 +300,14 @@ impl PyPriceDatum {
 
 py_getters!(PyPriceDatum("PriceDatum", module = "finstack_quant.calibration._quotes.market") |s| {
     id -> String = s.inner.id.clone();
-    currency -> Option<String> = s.inner.scalar.get_price().map(|money| money.currency().to_string());
+    currency -> Option<String> = s.inner.scalar.get_price_currency().map(|currency| currency.to_string());
 });
 
 py_py_getters!(PyPriceDatum("PriceDatum", module = "finstack_quant.calibration._quotes.market") |s, py, 'py| {
     value -> PyResult<Py<PyAny>> = {
         use finstack_quant_core::market_data::scalars::MarketScalarKind;
         match s.inner.scalar.get_kind() {
-            MarketScalarKind::Unitless(value) => value.into_py_any(py),
+            MarketScalarKind::Unitless(value) | MarketScalarKind::EquityQuote { value, .. } => value.into_py_any(py),
             MarketScalarKind::Price(money) => Ok(decimal_to_py(py, money.amount_decimal())?.unbind()),
         }
     };

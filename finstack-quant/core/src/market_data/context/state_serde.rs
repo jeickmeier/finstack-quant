@@ -66,16 +66,15 @@ macro_rules! define_curve_state {
             /// Convert to serializable state.
             ///
             /// This conversion is infallible - all curve types can be converted to their state representation.
-            pub(crate) fn to_state(&self) -> CurveState {
+            pub fn to_state(&self) -> CurveState {
                 match self {
                     $( Self::$variant(curve) => CurveState::$variant((**curve).clone()), )*
                 }
             }
+        }
 
-            /// Reconstruct from serializable state.
-            ///
-            /// This conversion is infallible - all state variants map directly to storage variants.
-            pub(crate) fn from_state(state: CurveState) -> Self {
+        impl From<CurveState> for CurveStorage {
+            fn from(state: CurveState) -> Self {
                 match state {
                     $( CurveState::$variant(curve) => Self::$variant(Arc::new(curve)), )*
                 }
@@ -180,6 +179,12 @@ where
     "hierarchy",
 ]))]
 pub struct MarketContextState {
+    /// Selected fixing information cutoff retained across scenario rolls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixing_cutoff: Option<crate::wire::DateWire>,
+    /// Explicitly supplied complete fixing vintage for realized-cash schedules.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixings_known_through: Option<crate::wire::DateWire>,
     /// Exact benchmark IDs whose scheduled publication was available on the recorded date.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     #[schemars(with = "std::collections::BTreeMap<String, crate::wire::DateWire>")]
@@ -544,6 +549,8 @@ impl TryFrom<&MarketContext> for MarketContextState {
         let vol_cubes = sorted_by_id(ctx.vol_cubes.as_ref(), |_, cube| (**cube).clone());
 
         Ok(MarketContextState {
+            fixing_cutoff: ctx.fixing_cutoff.map(crate::wire::DateWire),
+            fixings_known_through: ctx.fixings_known_through.map(crate::wire::DateWire),
             published_fixings: (*ctx.published_fixings).clone(),
             schema_version: SchemaVersion::CURRENT,
             curves,
@@ -583,7 +590,7 @@ fn restore_market_context(
         )));
     }
     for curve_state in state.curves {
-        ctx.insert_mut(CurveStorage::from_state(curve_state))?;
+        ctx.insert_mut(curve_state)?;
     }
 
     for (source, link) in state.overnight_projections {
@@ -670,6 +677,8 @@ fn restore_market_context(
     for id in state.published_fixings.keys() {
         crate::market_data::fixings::validate_fixing_index_id(id)?;
     }
+    ctx.fixing_cutoff = state.fixing_cutoff.map(|date| date.0);
+    ctx.fixings_known_through = state.fixings_known_through.map(|date| date.0);
     ctx.published_fixings = Arc::new(state.published_fixings);
     ctx.hierarchy = state.hierarchy;
 

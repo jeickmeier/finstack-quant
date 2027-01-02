@@ -4,12 +4,17 @@ use crate::build::CreditBuildCtx;
 use crate::quotes::Pillar;
 use crate::quotes::{CdsQuote, CdsUpfrontBasis};
 use finstack_quant_core::Result;
+use finstack_quant_core::dates::{Date, DateExt, adjust, calendar_by_id_strict};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-use finstack_quant_valuations_credit::cds::{CdsDateTerms, CdsMaturity, CreditDefaultSwap};
+use finstack_quant_valuations_core::market::conventions::{
+    CdsConventionSpec, CdsValuationConvention, ConventionRegistry,
+};
+use finstack_quant_valuations_credit::cds::{
+    CdsContractDates, CdsDateTerms, CdsMaturity, CreditDefaultSwap,
+};
 use finstack_quant_valuations_credit::{CdsDateRegime, PremiumLegSpec, ProtectionLegSpec};
 
 /// Quoted CDS maturity of a quote pillar.
@@ -18,6 +23,43 @@ pub(crate) fn cds_maturity(pillar: &Pillar) -> CdsMaturity {
         Pillar::Tenor(tenor) => CdsMaturity::Tenor(*tenor),
         Pillar::Date(date) => CdsMaturity::Date(*date),
     }
+}
+
+fn contract_dates(
+    trade_date: Date,
+    pillar: &Pillar,
+    conv: &CdsConventionSpec,
+    valuation_convention: CdsValuationConvention,
+) -> Result<CdsContractDates> {
+    CdsDateRegime::Standard.resolve(&CdsDateTerms {
+        trade_date,
+        maturity: cds_maturity(pillar),
+        accrual_start: None,
+        calendar_id: &conv.calendar_id,
+        business_day_convention: conv.business_day_convention,
+        settlement_days: conv.settlement_days,
+        valuation_convention,
+    })
+}
+
+/// Last date needed by the rebuilt premium, protection and settlement legs.
+pub(crate) fn last_pricing_date(
+    trade_date: Date,
+    quote: &CdsQuote,
+    valuation_convention: CdsValuationConvention,
+) -> Result<Date> {
+    let conv = ConventionRegistry::try_global()?.resolve_cds(quote.convention())?;
+    let dates = contract_dates(trade_date, quote.pillar(), conv, valuation_convention)?;
+    let calendar = calendar_by_id_strict(&conv.calendar_id)?;
+    let coupon = adjust(dates.maturity, conv.business_day_convention, calendar)?;
+    let default_payment = if dates.default_payment_delay == 0 {
+        dates.maturity
+    } else {
+        dates
+            .maturity
+            .add_business_days(i32::from(dates.default_payment_delay), calendar)?
+    };
+    Ok(coupon.max(default_payment).max(dates.upfront_settlement))
 }
 
 /// Build a Credit Default Swap instrument from a [`CdsQuote`].
@@ -75,15 +117,7 @@ pub(crate) fn build_cds_instrument(
     let conv = registry.resolve_cds(convention_key)?;
     let valuation_convention = ctx.cds_valuation_convention.unwrap_or_default();
     let clean = valuation_convention.uses_clean_price();
-    let dates = CdsDateRegime::Standard.resolve(&CdsDateTerms {
-        trade_date: ctx.as_of,
-        maturity: cds_maturity(pillar),
-        accrual_start: None,
-        calendar_id: &conv.calendar_id,
-        business_day_convention: conv.business_day_convention,
-        settlement_days: conv.settlement_days,
-        valuation_convention,
-    })?;
+    let dates = contract_dates(ctx.as_of, pillar, conv, valuation_convention)?;
 
     let mut cds = CreditDefaultSwap {
         include_valuation_date_cashflows: false,

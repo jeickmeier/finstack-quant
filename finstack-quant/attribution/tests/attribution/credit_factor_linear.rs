@@ -276,6 +276,8 @@ fn taylor_credit_detail_reconciles_to_credit_curves_pnl() {
     let make_market_state =
         |disc: DiscountCurve, haz: HazardCurve, prices: BTreeMap<String, MarketScalar>| {
             MarketContextState {
+                fixing_cutoff: None,
+                fixings_known_through: None,
                 published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![CurveState::Discount(disc), CurveState::Hazard(haz)],
@@ -507,6 +509,8 @@ fn twisted_hazard_curve_does_not_omit_or_explode_credit_detail() {
     let make_market_state =
         |disc: DiscountCurve, haz: HazardCurve, prices: BTreeMap<String, MarketScalar>| {
             MarketContextState {
+                fixing_cutoff: None,
+                fixings_known_through: None,
                 published_fixings: Default::default(),
                 schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
                 curves: vec![CurveState::Discount(disc), CurveState::Hazard(haz)],

@@ -33,8 +33,8 @@ const EMBEDDED_TEMPLATE_JSONS: [(&str, &str); 5] = [
 ];
 
 /// Exact persistence marker for scenario-template documents.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
-pub(crate) enum ScenarioTemplateSchema {
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum ScenarioTemplateSchema {
     /// The sole supported scenario-template contract.
     #[serde(rename = "finstack_quant.scenario_template/1")]
     ScenarioTemplate,
@@ -87,9 +87,29 @@ pub(crate) struct JsonTemplateDocument {
     /// Template metadata: identity, discovery fields and component order.
     pub(crate) metadata: TemplateMetadata,
     /// Component scenarios, in `metadata.components` order.
+    #[serde(deserialize_with = "decode_components")]
     pub(crate) components: Vec<ScenarioSpec>,
     /// Composite-scenario fields that are not carried by `metadata`.
     pub(crate) composite: JsonCompositeTemplate,
+}
+
+// A source document cannot refer back to its registry during initialization.
+// Reject such references before any component can trigger registry lookup.
+fn decode_components<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Vec<ScenarioSpec>, D::Error> {
+    let blocks = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    blocks
+        .iter()
+        .map(|value| {
+            if value.get("template_lineage").is_some() {
+                return Err(serde::de::Error::custom(
+                    "template component cannot contain template_lineage",
+                ));
+            }
+            ScenarioSpec::inspect(value).map_err(serde::de::Error::custom)
+        })
+        .collect()
 }
 
 impl JsonTemplateDocument {
@@ -97,9 +117,9 @@ impl JsonTemplateDocument {
     /// names, in that order, without duplicates, and that each one is valid.
     pub(crate) fn validate(&self) -> Result<()> {
         let id = &self.metadata.id;
-        if id.trim().is_empty() {
+        if id.trim().is_empty() || id.trim() != id {
             return Err(Error::Validation(
-                "template metadata.id cannot be empty".to_string(),
+                "template metadata.id cannot be blank or padded".to_string(),
             ));
         }
         if self.components.is_empty() {
@@ -121,15 +141,31 @@ impl JsonTemplateDocument {
             )));
         }
 
+        if !self.components.is_sorted_by_key(|spec| spec.priority) {
+            return Err(Error::Validation(format!(
+                "template '{id}' component order conflicts with ascending priority"
+            )));
+        }
         let mut seen = FxHashSet::default();
         for spec in &self.components {
+            // No registry references are allowed while initializing the catalogue.
+            if !spec.template_lineage.is_empty() {
+                return Err(Error::Validation(format!(
+                    "template '{id}' contains a nested template reference"
+                )));
+            }
+            if spec.id.trim() != spec.id {
+                return Err(Error::Validation(format!(
+                    "template '{id}' has a padded component ID"
+                )));
+            }
             if !seen.insert(spec.id.as_str()) {
                 return Err(Error::Validation(format!(
                     "template '{id}' has duplicate component '{}'",
                     spec.id
                 )));
             }
-            spec.validate().map_err(|error| {
+            spec.validate_authored().map_err(|error| {
                 Error::Validation(format!(
                     "component '{}' failed validation: {error}",
                     spec.id
@@ -148,9 +184,6 @@ pub(crate) struct JsonCompositeTemplate {
     /// Description of the composite scenario.
     #[serde(default)]
     pub(crate) description: Option<String>,
-    /// Composition priority of the composite scenario.
-    #[serde(default)]
-    pub(crate) priority: i32,
 }
 
 #[cfg(test)]
@@ -242,7 +275,7 @@ mod loader_tests {
         assert!(ltcm_fx.operations.iter().any(|operation| {
             matches!(
                 operation,
-                OperationSpec::MarketFxPct { base, quote, pct }
+                OperationSpec::MarketFxPct { base, quote, pct, policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate }
                     if *base == Currency::BRL
                         && *quote == Currency::USD
                         && (*pct - -30.0).abs() < f64::EPSILON
@@ -251,7 +284,7 @@ mod loader_tests {
         assert!(ltcm_fx.operations.iter().any(|operation| {
             matches!(
                 operation,
-                OperationSpec::MarketFxPct { base, quote, pct }
+                OperationSpec::MarketFxPct { base, quote, pct, policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate }
                     if *base == Currency::RUB
                         && *quote == Currency::USD
                         && (*pct - -50.0).abs() < f64::EPSILON
@@ -278,6 +311,7 @@ mod tests {
                 bp: 25.0,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         }
     }
@@ -286,6 +320,7 @@ mod tests {
         JsonTemplateDocument {
             schema: ScenarioTemplateSchema::ScenarioTemplate,
             metadata: TemplateMetadata {
+                classification: crate::TemplateClassification::StylizedEventInspired,
                 id: "gfc_2008".into(),
                 name: "Global Financial Crisis 2008".into(),
                 description: "Lehman collapse scenario".into(),
@@ -298,7 +333,6 @@ mod tests {
             components,
             composite: JsonCompositeTemplate {
                 description: Some("Composite scenario".into()),
-                priority: 10,
             },
         }
     }
@@ -372,5 +406,42 @@ mod tests {
             message.contains("component 'rates' failed validation"),
             "{message}"
         );
+    }
+}
+
+#[cfg(test)]
+mod strict_ingress_tests {
+    use super::{EMBEDDED_TEMPLATE_JSONS, parse_embedded_document};
+
+    #[test]
+    fn embedded_document_cannot_reenter_registry_with_nested_lineage() {
+        let (file, json) = EMBEDDED_TEMPLATE_JSONS[0];
+        let nested = json.replacen(
+            "\"id\": \"gfc_2008_rates\"",
+            r#""id": "gfc_2008_rates", "template_lineage": [{"schema":"finstack_quant.scenario_template/1","classification":"stylized_event_inspired","template_id":"gfc_2008","components":["gfc_2008_rates"],"canonical_version":"c2","content_hash":"forged","operation_start":0,"bindings":{"USD-SOFR":"USD-SOFR"}}]"#,
+            1,
+        );
+        let error = parse_embedded_document(file, &nested).expect_err("nested reference");
+        assert!(
+            error
+                .to_string()
+                .contains("cannot contain template_lineage")
+        );
+    }
+
+    #[test]
+    fn reject_unsupported_versions_unknown_fields_and_duplicate_keys() {
+        let (file, json) = EMBEDDED_TEMPLATE_JSONS[0];
+        for invalid in [
+            json.replace(
+                "finstack_quant.scenario_template/1",
+                "finstack_quant.scenario_template/2",
+            ),
+            json.replacen("\"composite\": {", "\"composite\": {\"priority\": 0,", 1),
+            json.replacen("\"name\":", "\"unknown\": 0, \"name\":", 1),
+            json.replacen("\"bp\":", "\"bp\": -200.0, \"bp\":", 1),
+        ] {
+            assert!(parse_embedded_document(file, &invalid).is_err());
+        }
     }
 }

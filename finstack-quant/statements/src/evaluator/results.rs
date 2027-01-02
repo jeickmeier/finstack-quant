@@ -573,11 +573,22 @@ impl StatementResult {
         Self::default()
     }
 
-    /// The provenance of these results once they are confirmed to be what an
-    /// evaluation of `model` produces: the same model content, source
-    /// snapshot, period plan and run identity under their recorded cutoff and
-    /// valuation date, and under `requested` when a cutoff is given.
-    pub(crate) fn verified_run_of(
+    /// Verify the result's provenance against the model, source snapshot,
+    /// period plan, recorded run identity and any requested cutoff.
+    ///
+    /// This check does not reproduce the evaluated cells, market content or
+    /// check outcomes. An external archive that claims those outputs needs
+    /// verification against the actual market and the evaluator as well.
+    ///
+    /// # Arguments
+    ///
+    /// * `model` - Exact model and source observations claimed by this result.
+    /// * `requested` - Expected information cutoff, or `None` to check the recorded cutoff alone.
+    ///
+    /// # Errors
+    ///
+    /// Rejects results with missing or inconsistent provenance, periods or model identity.
+    pub fn verified_run_of(
         &self,
         model: &crate::types::FinancialModelSpec,
         requested: Option<&super::ObservationCutoff>,

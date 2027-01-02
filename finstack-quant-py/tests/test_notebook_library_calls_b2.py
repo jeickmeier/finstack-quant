@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
 from finstack_quant.core.money import Money
 from finstack_quant.models.factor.risk import PositionRiskRequest, PositionRiskSource, position_risk_report
 from finstack_quant.models.liquidity import LiquidationHorizon, days_to_liquidate, trading_liquidity
@@ -23,6 +23,14 @@ from finstack_quant.portfolio import (
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario, horizon_breakeven
 from finstack_quant.valuations.instruments import Equity
 from tests._bond_factory import make_fixed_bond
+
+_PARALLEL_HORIZON = {
+    "method": "parallel",
+    "execution_policy": "parallel",
+    "full_cross_attribution": False,
+    "residual_abs": 1,
+    "residual_fraction": 0.001,
+}
 
 AS_OF = datetime.date(2025, 1, 15)
 
@@ -48,25 +56,41 @@ def _equity_book() -> tuple[Portfolio, MarketContext]:
     return book, market
 
 
-def test_warnings_table_names_the_unresolved_target() -> None:
+def _rty_surface() -> VolSurface:
+    return VolSurface(
+        "RTY",
+        [0.5, 1.0],
+        [100.0],
+        [[0.2], [0.2]],
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+    )
+
+
+def test_warnings_table_names_the_empty_target() -> None:
     spec = ScenarioSpec("s", [OperationSpec.equity_price_pct(["RTY"], -10.0)])
-    table = apply_scenario(spec, MarketContext(), AS_OF).report.to_warnings_table().to_pandas()
+    with pytest.raises(KeyError, match="RTY"):
+        apply_scenario(spec, MarketContext(), AS_OF)
+    empty = ScenarioSpec("s", [OperationSpec.vol_surface_bucket_pct("RTY", -10.0, [])])
+    table = apply_scenario(empty, MarketContext().insert(_rty_surface()), AS_OF).report.to_warnings_table().to_pandas()
     assert list(table.columns) == ["kind", "target", "message"]
-    assert table[["kind", "target"]].values.tolist() == [["unresolved_target", "RTY"]]
-    assert table["message"].tolist() == ["Equity 'RTY' not found in market data; shock not applied"]
+    assert table[["kind", "target"]].values.tolist() == [["vol_surface_bucket_empty_selection", "RTY"]]
+    assert table["message"].tolist() == ["Vol surface 'RTY': bucket shock matched zero grid points (empty selector)"]
 
 
 def test_scenario_batch_table_has_one_row_per_scenario_with_the_book_total() -> None:
     book, market = _equity_book()
-    # A 10% fall on 10 shares at 100 loses 100; the RTY move resolves to nothing.
-    batch = scenario_pnl(
-        book,
-        [
-            ScenarioSpec("down", [OperationSpec.equity_price_pct(["ACME-SPOT"], -10.0)]),
-            ScenarioSpec("rty", [OperationSpec.equity_price_pct(["RTY"], -10.0)]),
-        ],
-        market,
-    )
+    down = ScenarioSpec("down", [OperationSpec.equity_price_pct(["ACME-SPOT"], -10.0)])
+    rty = OperationSpec.equity_price_pct(["RTY"], -10.0)
+    with pytest.raises(KeyError, match="RTY"):
+        scenario_pnl(book, [down, ScenarioSpec("rty", [rty])], market)
+
+    # Fully bound: ten shares at 100 lose 100, while RTY is not in the
+    # book. An explicit empty volatility bucket retains the warning row.
+    market.insert_price("RTY", 80.0, "USD").insert(_rty_surface())
+    empty = OperationSpec.vol_surface_bucket_pct("RTY", -10.0, [])
+    batch = scenario_pnl(book, [down, ScenarioSpec("rty", [rty, empty])], market)
     table = ScenarioPnlBatchItem.concat(batch).to_pandas()
     assert list(table.columns) == ["scenario_id", "scenario_name", "total", "warning_count", "acme"]
     assert table["scenario_id"].tolist() == ["down", "rty"]
@@ -75,7 +99,9 @@ def test_scenario_batch_table_has_one_row_per_scenario_with_the_book_total() -> 
     assert table["warning_count"].tolist() == [0, 1]
     assert table["acme"].tolist() == pytest.approx([-100.0, 0.0])
     warnings = ScenarioPnlBatchItem.concat_warnings(batch).to_pandas()
-    assert warnings[["scenario_id", "kind", "target"]].values.tolist() == [["rty", "unresolved_target", "RTY"]]
+    assert warnings[["scenario_id", "kind", "target"]].values.tolist() == [
+        ["rty", "vol_surface_bucket_empty_selection", "RTY"]
+    ]
 
 
 def test_historical_source_labels_the_stress_tail_scenarios() -> None:
@@ -159,16 +185,56 @@ def test_trading_liquidity_reads_the_history() -> None:
 def test_horizon_breakeven_zeroes_the_pnl_on_a_rate_move() -> None:
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
     bond = make_fixed_bond("NOTE", Money(1_000_000, "USD"), 0.05, AS_OF, datetime.date(2030, 1, 15), "none", "USD-OIS")
-    hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
+    hold = ScenarioSpec(
+        "hold",
+        [
+            OperationSpec.time_roll_forward(
+                "3M",
+                True,
+                "weekends_only_modified_following",
+                {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+            )
+        ],
+    )
     breakeven = horizon_breakeven(
-        bond, market, AS_OF, hold, shift=OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
+        bond,
+        market,
+        AS_OF,
+        hold,
+        shift=OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0),
+        controls=_PARALLEL_HORIZON,
     )
     assert 0.0 < breakeven.shift_bp < 200.0
+    # Independent 70-digit Decimal bisection. Semiannual 30/360 coupons of USD 25,000
+    # (final USD 1,025,000) have US Modified Following payment offsets from Jan 15, 2025
+    # of 181, 365, 546, 730, 911, 1098, 1279, 1462, 1643 and 1826 days. The opening PV
+    # is USD 1,042,961.98103159624. Discount each payment n days out at the rolled
+    # factor exp(-(.04 + b/10000) * (n-90)/365) and equate the sum to the opening PV.
+    assert breakeven.shift_bp == pytest.approx(23.193614962108767, rel=0.0, abs=1e-6)
     # The solver stops within 1e-6 bp; on USD 1m of a five-year note (about USD 450 per bp) the
     # P&L there is within USD 5e-4 of zero.
     assert breakeven.result.attribution.total_pnl == pytest.approx(0.0, abs=1e-3)
     with pytest.raises(ValueError, match="curve_parallel_bp"):
-        horizon_breakeven(bond, market, AS_OF, hold, OperationSpec.time_roll_forward("1M"))
+        horizon_breakeven(
+            bond,
+            market,
+            AS_OF,
+            hold,
+            OperationSpec.time_roll_forward(
+                "1M",
+                True,
+                "weekends_only_modified_following",
+                {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+            ),
+            controls=_PARALLEL_HORIZON,
+        )
     # A falling rate only adds to the carry, so there is no breakeven below zero.
     with pytest.raises(RuntimeError, match="same sign"):
-        horizon_breakeven(bond, market, AS_OF, hold, OperationSpec.curve_parallel_bp("discount", "USD-OIS", -200.0))
+        horizon_breakeven(
+            bond,
+            market,
+            AS_OF,
+            hold,
+            OperationSpec.curve_parallel_bp("discount", "USD-OIS", -200.0),
+            controls=_PARALLEL_HORIZON,
+        )

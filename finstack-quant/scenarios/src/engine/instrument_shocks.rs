@@ -1,7 +1,7 @@
 //! Dispatch of instrument-scoped operations to their adapters.
 
 use crate::adapters::instruments::{
-    InstrumentFilter, InstrumentShockOutcome, ShockKind, apply_instrument_shock,
+    InstrumentShockOutcome, apply_instrument_shock, override_request,
 };
 use crate::adapters::structured_credit::{
     CreditAssumptions, apply_asset_correlation_shock, apply_credit_assumptions,
@@ -16,41 +16,22 @@ use finstack_quant_valuations::instruments::Instrument;
 pub(super) fn apply_instrument_operation(
     op: &OperationSpec,
     instruments: &mut Option<&mut Vec<Box<dyn Instrument>>>,
+    as_of: finstack_quant_core::dates::Date,
 ) -> Result<Option<InstrumentShockOutcome>> {
+    if let Some((filter, kind, value)) = override_request(op) {
+        return apply_instrument_shock(inventory(instruments)?, as_of, filter, kind, value)
+            .map(Some);
+    }
     let outcome = match op {
-        OperationSpec::InstrumentPricePctByType {
-            instrument_types,
-            pct,
-        } => apply_instrument_shock(
+        OperationSpec::AssetCorrelationPts {
+            instrument_ids,
+            delta_pts,
+        } => apply_asset_correlation_shock(
+            instrument_ids,
+            *delta_pts,
             inventory(instruments)?,
-            InstrumentFilter::Types(instrument_types),
-            ShockKind::Price,
-            *pct,
+            as_of,
         )?,
-        OperationSpec::InstrumentPricePctByAttr { attrs, pct } => apply_instrument_shock(
-            inventory(instruments)?,
-            InstrumentFilter::Attrs(attrs),
-            ShockKind::Price,
-            *pct,
-        )?,
-        OperationSpec::InstrumentSpreadBpByType {
-            instrument_types,
-            bp,
-        } => apply_instrument_shock(
-            inventory(instruments)?,
-            InstrumentFilter::Types(instrument_types),
-            ShockKind::Spread,
-            *bp,
-        )?,
-        OperationSpec::InstrumentSpreadBpByAttr { attrs, bp } => apply_instrument_shock(
-            inventory(instruments)?,
-            InstrumentFilter::Attrs(attrs),
-            ShockKind::Spread,
-            *bp,
-        )?,
-        OperationSpec::AssetCorrelationPts { delta_pts } => {
-            apply_asset_correlation_shock(*delta_pts, inventory(instruments)?)?
-        }
         OperationSpec::StructuredCreditAssumptions {
             prepayment_spec,
             default_spec,

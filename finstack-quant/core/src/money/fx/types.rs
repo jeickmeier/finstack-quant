@@ -12,7 +12,19 @@ use serde::{Deserialize, Serialize};
 /// every query names its policy. Period averages are not point queries; an
 /// owner that needs one computes the oriented aggregate itself.
 ///
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FxConversionPolicy {
@@ -292,14 +304,45 @@ impl TryFrom<FxRateResultRepr> for FxRateResult {
     }
 }
 
+/// Generated reverse direction materialized to preserve ordered shocked-rate bits.
+/// Such a quote answers a lookup but is not an independently supplied cross.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedFxQuote {
+    /// Whether this key belongs to the frozen provider or the matrix itself.
+    pub provider: bool,
+    /// Currency of one unit being converted.
+    pub from: Currency,
+    /// Currency in which that unit is priced.
+    pub to: Currency,
+    /// Exact pinned date and purpose, absent for a global quote.
+    #[schemars(with = "Option<(crate::wire::DateWire, FxConversionPolicy)>")]
+    #[serde(default, deserialize_with = "deserialize_fx_scope")]
+    pub scope: Option<(Date, FxConversionPolicy)>,
+}
+
+fn deserialize_fx_scope<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<(Date, FxConversionPolicy)>, D::Error> {
+    Ok(
+        Option::<(crate::wire::DateWire, FxConversionPolicy)>::deserialize(deserializer)?
+            .map(|(date, policy)| (date.0, policy)),
+    )
+}
+
 /// Serializable state of an FxMatrix.
 /// Contains the configuration and cached quotes that can be persisted and restored.
 /// Serialization fails with an ordinary serializer error if any captured
 /// explicit or provider rate is non-finite or non-positive, including rates
 /// that overflow after a mutable underlying provider changes under a shock.
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxMatrixState {
+    /// Generated reverse directions in key order. Empty for ordinary quote feeds.
+    #[serde(default)]
+    pub generated: Vec<GeneratedFxQuote>,
     /// Matrix configuration, including pivot and cache capacity.
     pub config: FxConfig,
     /// Pair-global quotes as source, target, rate tuples.
@@ -354,7 +397,13 @@ impl Serialize for FxMatrixState {
         {
             super::provider::validate_fx_rate(from, to, rate).map_err(S::Error::custom)?;
         }
-        let mut state = serializer.serialize_struct("FxMatrixState", 5)?;
+        let mut state = serializer.serialize_struct(
+            "FxMatrixState",
+            if self.generated.is_empty() { 5 } else { 6 },
+        )?;
+        if !self.generated.is_empty() {
+            state.serialize_field("generated", &self.generated)?;
+        }
         state.serialize_field("config", &self.config)?;
         state.serialize_field("quotes", &self.quotes)?;
         state.serialize_field("provider_quotes", &self.provider_quotes)?;

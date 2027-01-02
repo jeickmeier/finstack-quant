@@ -6,10 +6,54 @@ use super::validation::{check_finite, check_rate_curve_kind};
 use crate::ScenarioSpec;
 use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_statements::types::NodeId;
+use finstack_quant_statements::types::{AmountOrScalar, NodeId};
 use finstack_quant_valuations::pricer::InstrumentType;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+
+/// Hazard-curve changes that do not shock a CDS spread.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HazardAction {
+    /// Refit unchanged original observations against the current discount curve.
+    RefitOriginal {
+        /// Exact discount dependency in the recorded calibration.
+        discount_curve_id: CurveId,
+    },
+    /// Replace recovery and refit original observations with discounting held fixed.
+    RecoveryReplay {
+        /// Exact discount dependency in the recorded calibration.
+        discount_curve_id: CurveId,
+        /// Replacement fractional recovery in [0, 1).
+        recovery_rate: f64,
+    },
+    /// Replace recovery while holding the entire intensity evaluator fixed.
+    FrozenRecovery {
+        /// Replacement fractional recovery in [0, 1].
+        recovery_rate: f64,
+    },
+}
+
+impl HazardAction {
+    pub(crate) fn discount_id(&self) -> Option<&CurveId> {
+        match self {
+            Self::RefitOriginal { discount_curve_id }
+            | Self::RecoveryReplay {
+                discount_curve_id, ..
+            } => Some(discount_curve_id),
+            Self::FrozenRecovery { .. } => None,
+        }
+    }
+
+    pub(crate) fn recovery(&self) -> Option<f64> {
+        match self {
+            Self::RefitOriginal { .. } => None,
+            Self::RecoveryReplay { recovery_rate, .. } | Self::FrozenRecovery { recovery_rate } => {
+                Some(*recovery_rate)
+            }
+        }
+    }
+}
 
 /// Individual operation within a scenario.
 ///
@@ -27,6 +71,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OperationSpec {
+    /// Refit original CDS observations or change recovery on the selected basis.
+    HazardReplay {
+        /// Exact identifier of the hazard curve to replace.
+        curve_id: CurveId,
+        /// Elected original-quote or frozen-intensity action.
+        action: HazardAction,
+    },
     /// FX rate percent shift.
     ///
     /// # Example
@@ -35,6 +86,7 @@ pub enum OperationSpec {
     /// use finstack_quant_core::currency::Currency;
     ///
     /// let op = OperationSpec::MarketFxPct {
+    ///     policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
     ///     base: Currency::USD,
     ///     quote: Currency::EUR,
     ///     pct: 5.0, // +5% means USD strengthens
@@ -45,6 +97,9 @@ pub enum OperationSpec {
         base: finstack_quant_core::currency::Currency,
         /// Quote currency in the FX pair.
         quote: finstack_quant_core::currency::Currency,
+        /// Required reference lookup purpose at the scenario's effective date.
+        /// The frozen shock still covers every retained date and policy.
+        policy: finstack_quant_core::money::fx::FxConversionPolicy,
         /// Percentage change (positive means base strengthens).
         pct: f64,
     },
@@ -64,8 +119,9 @@ pub enum OperationSpec {
     /// };
     /// ```
     EquityPricePct {
-        /// Equity identifiers to shock, each listed once. Historical fixings
-        /// (`FIXING:` identifiers) cannot be shocked.
+        /// Exact listing and share-class identifiers, each listed once. Every
+        /// key must bind a nonnegative monetary price or numeric equity quote
+        /// with a currency. Historical fixings (`FIXING:` keys) are protected.
         ids: Vec<String>,
         /// Percentage price change.
         pct: f64,
@@ -94,26 +150,28 @@ pub enum OperationSpec {
     /// Matching semantics:
     /// - Only instrument metadata key/value pairs are considered (the `meta` map on
     ///   `Attributes`); tag sets are ignored.
-    /// - Attribute keys/values compared case-insensitively
+    /// - Attribute keys and values match case-sensitively. Keys must be nonblank.
     /// - AND semantics (all provided pairs must match metadata)
     /// - An empty attribute map is rejected at validation time. Use
     ///   [`OperationSpec::InstrumentPricePctByType`] with an explicit list of
     ///   instrument types to apply a broad shock.
     InstrumentPricePctByAttr {
         /// Attributes to match. Matching uses AND semantics with
-        /// case-insensitive key/value comparison.
+        /// case-sensitive key/value comparison. Empty strings differ from absent values.
+        #[serde(deserialize_with = "deserialize_unique_strings")]
         attrs: IndexMap<String, String>,
         /// Percentage price change.
         pct: f64,
     },
 
     /// Parallel additive shift in rate basis points for a discount, forward,
-    /// par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
+    /// hazard intensity, par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
     ///
     /// The rate shifted depends on the curve kind: the continuous zero rate
     /// for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
     /// shock moves a 12M simple forward at 10% by about 110.6bp), the
-    /// annual-compounded CPI growth rate for inflation curves, and the par
+    /// annual-compounded CPI growth rate for inflation curves, native ending
+    /// intensity parameters for hazard intensity curves, and the par
     /// CDS spread quotes (re-solved to par) for par CDS curves.
     /// Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
     /// Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
@@ -130,7 +188,7 @@ pub enum OperationSpec {
     /// };
     /// ```
     CurveParallelBp {
-        /// Rate curve family (Discount, Forward, ParCDS or Inflation).
+        /// Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation).
         curve_kind: CurveKind,
         /// Curve identifier.
         curve_id: CurveId,
@@ -171,7 +229,7 @@ pub enum OperationSpec {
     /// };
     /// ```
     CurveNodeBp {
-        /// Rate curve family (Discount, Forward, ParCDS or Inflation).
+        /// Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation).
         curve_kind: CurveKind,
         /// Curve identifier.
         curve_id: CurveId,
@@ -180,14 +238,17 @@ pub enum OperationSpec {
         /// kind; no discount curve is inferred from the market or a currency.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
-        /// Vector of `(tenor, shift)` pairs where shift is in rate basis points.
+        /// Pairs of node label (see [`TenorMatchMode`]) and shift in basis points.
+        /// Exact par-CDS nodes bind a contractual maturity, `quote:<ID>` or
+        /// `index:<zero-based recipe index>`. Each named quote must be unique.
+        /// Numeric times may shape an interpolated shock but cannot name an
+        /// exact CDS observation.
         /// Two tenors resolving to the same curve time must carry the same
         /// shift (it is then applied once); different shifts are an error.
         nodes: Vec<(String, f64)>,
         /// How requested tenors map to curve pillars: one pillar per node
         /// (`Exact`), or a shock curve evaluated at every pillar
-        /// (`Interpolate`, the default).
-        #[serde(default)]
+        /// (`Interpolate`).
         match_mode: TenorMatchMode,
     },
 
@@ -203,10 +264,9 @@ pub enum OperationSpec {
     CommodityCurveNodePct {
         /// Identifier of the commodity price curve.
         curve_id: CurveId,
-        /// Pairs of tenor and percentage price change; `5.0` raises price by five percent.
+        /// Pairs of node label (see [`TenorMatchMode`]) and percentage price change, e.g. `5.0` for +5%.
         nodes: Vec<(String, f64)>,
         /// Policy for requested tenors between curve pillars.
-        #[serde(default)]
         match_mode: TenorMatchMode,
     },
 
@@ -239,10 +299,9 @@ pub enum OperationSpec {
     VolIndexNodePts {
         /// Curve identifier.
         curve_id: CurveId,
-        /// Vector of (tenor, points) pairs in absolute vol-index points.
+        /// Pairs of node label (see [`TenorMatchMode`]) and absolute index points.
         nodes: Vec<(String, f64)>,
         /// How to handle tenors not in the curve.
-        #[serde(default)]
         match_mode: TenorMatchMode,
     },
 
@@ -258,7 +317,8 @@ pub enum OperationSpec {
     /// };
     /// ```
     BaseCorrParallelPts {
-        /// Surface identifier.
+        /// Exact source ID with credit-index, maturity and model bindings.
+        /// The same qualification applies to a zero shift or empty selection.
         surface_id: CurveId,
         /// Absolute shift in decimal correlation (`0.02` = +0.02).
         points: f64,
@@ -277,7 +337,8 @@ pub enum OperationSpec {
     /// };
     /// ```
     BaseCorrBucketPts {
-        /// Surface identifier.
+        /// Exact source ID with credit-index, maturity and model bindings.
+        /// The same qualification applies to a zero shift or empty selection.
         surface_id: CurveId,
         /// Unique original-pool detachments in whole basis points from 0 through
         /// 10,000, e.g. 700 for 7%. Each must identify an exact curve knot.
@@ -289,11 +350,8 @@ pub enum OperationSpec {
 
     /// Parallel percent shift to a volatility surface.
     ///
-    /// Shocks are **sticky-strike** multiplicative grid moves: each stored
-    /// `(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.
-    /// Each calendar-arbitrage violation on the shocked grid (total variance
-    /// falling with expiry in a column) is reported as a
-    /// `VolSurfaceCalendarArbitrage` warning; the shock still applies.
+    /// Scale each stored annual sigma on its native grid by `(100 + pct) / 100`.
+    /// Elect arbitrage diagnostics separately on the delivered surface.
     ///
     /// `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
     /// vols to `0.0`; `pct < -100` fails validation).
@@ -314,43 +372,46 @@ pub enum OperationSpec {
         pct: f64,
     },
 
-    /// Bucketed volatility surface shock.
+    /// Scale the Cartesian product of exact expiry and secondary coordinates.
     ///
-    /// Same sticky-strike multiplicative convention as
-    /// [`OperationSpec::VolSurfaceParallelPct`], restricted to the selected
-    /// expiry/strike buckets (`pct >= -100`). Tenor selection requires an
-    /// explicit `expiry_clock` on the target surface anchored at the execution
-    /// date; strike filtering requires a `Strike` secondary axis.
+    /// The native sigma multiplier is the same as for
+    /// [`OperationSpec::VolSurfaceParallelPct`]. Omitting a filter selects
+    /// its whole axis. An empty list selects no cells. Every supplied
+    /// coordinate must resolve uniquely and exactly, even for zero shocks.
     ///
     /// # Example
     /// ```rust
-    /// use finstack_quant_scenarios::OperationSpec;
+    /// use finstack_quant_core::market_data::surfaces::VolSurfaceAxis;
+    /// use finstack_quant_scenarios::{OperationSpec, VolSurfaceFilter};
     ///
     /// let op = OperationSpec::VolSurfaceBucketPct {
     ///     vol_surface_id: "SPX".into(),
-    ///     tenors: Some(vec!["1M".into(), "3M".into()]),
-    ///     strikes: Some(vec![90.0, 95.0, 100.0]),
+    ///     expiries: Some(vec!["1M".into(), "3M".into()]),
+    ///     secondary: Some(VolSurfaceFilter {
+    ///         axis: VolSurfaceAxis::Strike,
+    ///         values: vec![90.0, 95.0, 100.0],
+    ///     }),
     ///     pct: 15.0,
     /// };
     /// ```
     VolSurfaceBucketPct {
-        /// Volatility-surface identifier.
+        /// Exact volatility-surface identifier.
         vol_surface_id: CurveId,
-        /// Optional tenor strings (e.g., "1M", "3M"). Each must fall exactly on
-        /// a stored expiry on the surface's clock; there is no snapping.
-        tenors: Option<Vec<String>>,
-        /// Optional strike levels.
-        strikes: Option<Vec<f64>>,
-        /// Percentage change in volatility.
+        /// Native source years (`time:0.25`), ISO date, or unadjusted calendar tenor
+        /// from the execution date (`3M`) or explicit origin (`2025-01-31+3M`).
+        /// Dated selectors require the surface expiry clock. A bare tenor also
+        /// requires the execution date to equal the clock's calibration date.
+        expiries: Option<Vec<String>>,
+        /// Exact strike or underlying tenor filter in native grid units.
+        secondary: Option<VolSurfaceFilter>,
+        /// Relative percentage of each selected annual sigma, at least -100.
         pct: f64,
     },
 
     /// Statement forecast percent change.
     ///
-    /// Scales every forecast period of the node: explicit forecast values in
-    /// place and, for a node with a forecast spec, each spec-driven period's
-    /// evaluated value, written back as an explicit value. A node with neither
-    /// is a validation error; actual periods are never changed.
+    /// Scale existing nonactual observations. The node must have at least
+    /// one such input. Actuals, missing cells and forecast methods are preserved.
     ///
     /// # Example
     /// ```rust
@@ -370,9 +431,8 @@ pub enum OperationSpec {
 
     /// Statement forecast value assignment.
     ///
-    /// Assigns the value to every forecast period of the node, including the
-    /// spec-driven periods of a node with a forecast spec. A node with neither
-    /// explicit forecast values nor a forecast spec is a validation error.
+    /// Assign existing nonactual observations using the exact node unit.
+    /// Missing and generated cells stay absent from the input series.
     ///
     /// # Example
     /// ```rust
@@ -380,20 +440,19 @@ pub enum OperationSpec {
     ///
     /// let op = OperationSpec::StmtForecastAssign {
     ///     node_id: "Revenue".into(),
-    ///     value: 1_000_000.0,
+    ///     value: 1_000_000.0.into(),
     /// };
     /// ```
     StmtForecastAssign {
         /// Statement node identifier.
         node_id: NodeId,
-        /// Finite absolute value in the node's units; monetary nodes retain
-        /// their currency and interpret this as major currency units.
-        value: f64,
+        /// Finite scalar or exact Money in the node's currency.
+        value: AmountOrScalar,
     },
 
     /// Bind a statement rate node to a market curve for this scenario.
     ///
-    /// The rate at the specified tenor is extracted from the curve after the
+    /// The rate over the resolved interval is extracted from the curve after the
     /// scenario's market operations and applied to the node, overriding any
     /// static value. The update is one-shot: the binding is not persisted, so a
     /// later scenario that should resynchronize the node carries its own
@@ -407,10 +466,12 @@ pub enum OperationSpec {
     /// let op = OperationSpec::RateBinding {
     ///     binding: RateBindingSpec {
     ///         node_id: "InterestExpense".into(),
-    ///         curve_id: "USD-OIS".into(),
-    ///         tenor: "1Y".into(),
+    ///         source: finstack_quant_scenarios::RateSource::Discount { curve_id: "USD-OIS".into() },
+    ///         start: time::macros::date!(2025 - 01 - 01),
+    ///         end: time::macros::date!(2026 - 01 - 01),
     ///         compounding: Compounding::Periodic(std::num::NonZeroU32::MIN),
-    ///         day_count: None,
+    ///         day_count: finstack_quant_core::dates::DayCount::Act365F,
+    ///         context: Default::default(),
     ///     },
     /// };
     /// ```
@@ -421,8 +482,7 @@ pub enum OperationSpec {
 
     /// Instrument spread shock by exact attribute match (FI only).
     ///
-    /// Matches whose pricer cannot read the scenario spread are left unchanged
-    /// and reported, as for [`OperationSpec::InstrumentSpreadBpByType`].
+    /// Requires a qualified settlement Z-spread as for [`OperationSpec::InstrumentSpreadBpByType`].
     ///
     /// # Example
     /// ```rust
@@ -441,14 +501,15 @@ pub enum OperationSpec {
     /// Matching semantics:
     /// - Only instrument metadata key/value pairs are considered (the `meta` map on
     ///   `Attributes`); tag sets are ignored.
-    /// - Attribute keys/values compared case-insensitively
+    /// - Attribute keys and values match case-sensitively. Keys must be nonblank.
     /// - AND semantics (all provided pairs must match metadata)
     /// - An empty attribute map is rejected at validation time. Use
     ///   [`OperationSpec::InstrumentSpreadBpByType`] with an explicit list of
     ///   instrument types to apply a broad shock.
     InstrumentSpreadBpByAttr {
         /// Attributes to match. Matching uses AND semantics with
-        /// case-insensitive key/value comparison.
+        /// case-sensitive key/value comparison. Empty strings differ from absent values.
+        #[serde(deserialize_with = "deserialize_unique_strings")]
         attrs: IndexMap<String, String>,
         /// Basis point shift to apply.
         bp: f64,
@@ -478,10 +539,9 @@ pub enum OperationSpec {
 
     /// Instrument spread shock by type.
     ///
-    /// Only instruments whose pricer reads the scenario spread take the shock
-    /// (today bonds with no options, no credit curve and no price-pinning
-    /// quote). Any other match is left unchanged, is not counted as applied and
-    /// raises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).
+    /// Each selected occurrence must be a Discounting bond carrying an explicit
+    /// settlement Z-spread and no conflicting price driver. A missing target or
+    /// unsupported selected route fails the application, even at zero bp.
     ///
     /// # Example
     /// ```rust
@@ -500,35 +560,28 @@ pub enum OperationSpec {
         bp: f64,
     },
 
-    // Structured Credit Correlation Operations
-    /// Shock asset correlation for structured credit instruments.
+    /// Shift stochastic default copula correlation on exact top-level deals.
     ///
-    /// Applies a parallel shift to asset correlation parameters without
-    /// clamping. For flat correlation structures, shifts `asset_correlation`
-    /// within `[0, 0.99]`. For sectored structures, shifts both `intra_sector`
-    /// and `inter_sector` by the full `delta_pts` (preserving their spread and
-    /// enforcing `0 <= inter_sector <= intra_sector <= 0.99`). For matrix
-    /// structures, shifts all off-diagonal entries by `delta_pts` within
-    /// `[-0.99, 0.99]` and validates positive semidefiniteness. A `delta_pts`
-    /// of `0.0` validates the existing structure and leaves it unchanged.
-    ///
-    /// # Arguments
-    /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02).
-    ///
-    /// # Errors
-    /// Out-of-range, non-finite, inverted sectored (`inter_sector > intra_sector`),
-    /// or non-PSD results are rejected with a validation error rather than clamped.
+    /// This operation elects the structured-credit stochastic model. A
+    /// deterministic revaluation cannot consume it. Each selected deal must
+    /// use the selected scalar default copula, even for zero. Sector and matrix
+    /// structures cannot feed a scalar model. The complete candidate must
+    /// remain in the closed unit interval.
     ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
     ///
     /// let op = OperationSpec::AssetCorrelationPts {
-    ///     delta_pts: 0.02, // +0.02 decimal correlation
+    ///     instrument_ids: vec!["CLO-A".into()],
+    ///     delta_pts: 0.02,
     /// };
     /// ```
     AssetCorrelationPts {
-        /// Additive shock in decimal correlation (`0.02` = +0.02).
+        /// Ordered, nonempty list of distinct top-level deal IDs.
+        #[schemars(length(min = 1), extend("uniqueItems" = true))]
+        instrument_ids: Vec<String>,
+        /// Additive decimal correlation change. A value of 0.01 adds one point.
         delta_pts: f64,
     },
 
@@ -537,7 +590,8 @@ pub enum OperationSpec {
     /// instrument inventory.
     ///
     /// Each supplied spec replaces the deal's own; an omitted one is left as
-    /// it is. At least one spec is required. A note is repriced on its deal
+    /// it is. At least one spec and one deal or note are required.
+    /// A note is repriced on its deal
     /// with the new assumptions; its identifier and tranche are kept.
     ///
     /// # Example
@@ -573,7 +627,7 @@ pub enum OperationSpec {
     /// hierarchy operations reach the same curve, [`ScenarioSpec::resolution_mode`]
     /// determines whether they accumulate or only the most specific match survives.
     HierarchyCurveParallelBp {
-        /// Rate curve family (Discount, Forward, ParCDS or Inflation).
+        /// Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation).
         curve_kind: CurveKind,
         /// Hierarchy target to resolve to curves.
         target: HierarchyTarget,
@@ -629,87 +683,63 @@ pub enum OperationSpec {
         points: f64,
     },
 
-    /// Roll the valuation horizon forward before any later scenario operations run.
-    ///
-    /// `period` uses tenor-style strings such as `"1D"`, `"1W"`, `"1M"`, and
-    /// `"1Y"`. [`TimeRollMode`] controls whether the roll uses business-day-aware
-    /// date arithmetic or pure calendar arithmetic.
-    ///
-    /// This operation is handled in phase 0 of
-    /// [`crate::ScenarioEngine::apply`], before market or statement
-    /// shocks. If `apply_shocks` is `false`, this must be the sole operation in
-    /// the scenario; the engine returns an [`crate::ApplicationReport`]
-    /// immediately after the time roll.
-    ///
-    /// # Example
-    /// ```rust
-    /// use finstack_quant_scenarios::{OperationSpec, TimeRollMode};
-    ///
-    /// let op = OperationSpec::TimeRollForward {
-    ///     period: "1M".into(),
-    ///     apply_shocks: true,
-    ///     roll_mode: TimeRollMode::BusinessDays,
-    /// };
-    /// ```
+    /// Resolve the horizon before market, instrument and statement actions.
     TimeRollForward {
-        /// Period to roll forward (e.g., "1D", "1W", "1M", "1Y")
+        /// YYYY-MM-DD for exact dates or a positive tenor such as 1M for all other modes.
         period: String,
-        /// Whether to continue applying scenario shocks after the roll.
-        ///
-        /// When `false`, this operation must be the sole operation in the
-        /// scenario and [`crate::ScenarioEngine::apply`] returns immediately
-        /// after the roll-forward step.
-        #[serde(default = "finstack_quant_core::wire::default_true")]
+        /// Continue with shocks after the roll. False requires a sole operation.
         apply_shocks: bool,
-        /// Roll mode controlling calendar vs business-day behaviour.
-        ///
-        /// Defaults to `BusinessDays`, which respects calendars when provided.
-        #[serde(default)]
+        /// Explicit date interpretation and business-day convention.
         roll_mode: TimeRollMode,
+        /// Observation, volatility, carry and hazard elections for this roll.
+        policy: TimeRollPolicy,
     },
 }
 
 impl OperationSpec {
-    /// Build a [`OperationSpec::TimeRollForward`] with the wire defaults for
-    /// omitted fields.
-    ///
-    /// The host bindings call this so an omitted `apply_shocks` / `roll_mode`
-    /// resolves exactly as it does when the field is absent from JSON.
+    /// Build one time roll. Validate the request before use with [`Self::validate`].
     ///
     /// # Arguments
     ///
-    /// * `period` - Tenor-style roll period such as `"1D"`, `"1W"`, `"1M"` or
-    ///   `"1Y"`. Stored verbatim; [`OperationSpec::validate`] parses it.
-    /// * `apply_shocks` - Whether the engine applies the scenario's remaining
-    ///   operations after the roll. `None` uses the serde default, `true`.
-    /// * `roll_mode` - Calendar-vs-business-day semantics of the roll. `None`
-    ///   uses [`TimeRollMode::default`] ([`TimeRollMode::BusinessDays`]).
+    /// * `period` - Exact YYYY-MM-DD for `exact_date` or a positive calendar tenor such as `1M`.
+    /// * `apply_shocks` - Continue to later actions after rolling. False requires a sole operation.
+    /// * `roll_mode` - Civil endpoint or tenor adjustment using the selected calendar.
+    /// * `policy` - Required fixing, volatility, carry and ordered CDS horizon elections.
     ///
     /// # Examples
     ///
-    /// ```rust
-    /// use finstack_quant_scenarios::{OperationSpec, TimeRollMode};
-    ///
-    /// let op = OperationSpec::time_roll_forward("1M", None, None);
-    /// assert_eq!(
-    ///     op,
-    ///     OperationSpec::TimeRollForward {
-    ///         period: "1M".into(),
-    ///         apply_shocks: true,
-    ///         roll_mode: TimeRollMode::BusinessDays,
-    ///     }
+    /// ```
+    /// use finstack_quant_scenarios::{
+    ///     OperationSpec, RollFixings, RollVolatility, TimeRollMode, TimeRollPolicy,
+    /// };
+    /// let policy = TimeRollPolicy {
+    ///     fixings: RollFixings::Preserve,
+    ///     volatility: RollVolatility::Preserve,
+    ///     carry: false,
+    ///     hazard_rolls: vec![],
+    /// };
+    /// let op = OperationSpec::time_roll_forward(
+    ///     "1M", true, TimeRollMode::WeekendsOnlyModifiedFollowing, policy.clone(),
     /// );
+    /// assert_eq!(op, OperationSpec::TimeRollForward {
+    ///     period: "1M".into(),
+    ///     apply_shocks: true,
+    ///     roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+    ///     policy,
+    /// });
     /// ```
     #[must_use]
     pub fn time_roll_forward(
         period: impl Into<String>,
-        apply_shocks: Option<bool>,
-        roll_mode: Option<TimeRollMode>,
+        apply_shocks: bool,
+        roll_mode: TimeRollMode,
+        policy: TimeRollPolicy,
     ) -> Self {
         Self::TimeRollForward {
             period: period.into(),
-            apply_shocks: apply_shocks.unwrap_or_else(finstack_quant_core::wire::default_true),
-            roll_mode: roll_mode.unwrap_or_default(),
+            apply_shocks,
+            roll_mode,
+            policy,
         }
     }
 
@@ -725,7 +755,13 @@ impl OperationSpec {
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
     ///
-    /// let op = OperationSpec::time_roll_forward("1M", None, None);
+    /// use finstack_quant_scenarios::{TimeRollMode, TimeRollPolicy, RollFixings, RollVolatility};
+    /// let op = OperationSpec::time_roll_forward("1M", true, TimeRollMode::CalendarDays, TimeRollPolicy {
+    ///     fixings: RollFixings::Preserve,
+    ///     volatility: RollVolatility::Preserve,
+    ///     carry: false,
+    ///     hazard_rolls: vec![],
+    /// });
     /// assert_eq!(op.kind(), "time_roll_forward");
     /// ```
     #[must_use]
@@ -734,6 +770,7 @@ impl OperationSpec {
             Self::MarketFxPct { .. } => "market_fx_pct",
             Self::EquityPricePct { .. } => "equity_price_pct",
             Self::InstrumentPricePctByAttr { .. } => "instrument_price_pct_by_attr",
+            Self::HazardReplay { .. } => "hazard_replay",
             Self::CurveParallelBp { .. } => "curve_parallel_bp",
             Self::CurveNodeBp { .. } => "curve_node_bp",
             Self::CommodityCurveParallelPct { .. } => "commodity_curve_parallel_pct",
@@ -826,6 +863,16 @@ impl OperationSpec {
             }
         };
         match self {
+            Self::HazardReplay { curve_id, action } => {
+                bind(curve_id);
+                match action {
+                    HazardAction::RefitOriginal { discount_curve_id }
+                    | HazardAction::RecoveryReplay {
+                        discount_curve_id, ..
+                    } => bind(discount_curve_id),
+                    HazardAction::FrozenRecovery { .. } => {}
+                }
+            }
             Self::CurveParallelBp {
                 curve_id,
                 discount_curve_id,
@@ -863,7 +910,11 @@ impl OperationSpec {
                     }
                 }
             }
-            Self::RateBinding { binding } => bind(&mut binding.curve_id),
+            Self::RateBinding { binding } => match &mut binding.source {
+                RateSource::Discount { curve_id } | RateSource::Projection { curve_id, .. } => {
+                    bind(curve_id)
+                }
+            },
             Self::MarketFxPct { .. }
             | Self::InstrumentPricePctByAttr { .. }
             | Self::StmtForecastPercent { .. }
@@ -876,8 +927,13 @@ impl OperationSpec {
             | Self::HierarchyCommodityCurveParallelPct { .. }
             | Self::HierarchyVolSurfaceParallelPct { .. }
             | Self::HierarchyEquityPricePct { .. }
-            | Self::HierarchyBaseCorrParallelPts { .. }
-            | Self::TimeRollForward { .. } => {}
+            | Self::HierarchyBaseCorrParallelPts { .. } => {}
+            Self::TimeRollForward { policy, .. } => {
+                for election in &mut policy.hazard_rolls {
+                    bind(&mut election.hazard_id);
+                    bind(&mut election.discount_curve_id);
+                }
+            }
         }
     }
 }
@@ -921,4 +977,32 @@ where
             Ok(op)
         })
         .collect()
+}
+
+/// Retain duplicate detection for predicates and template role bindings
+/// directly, outside the strict application JSON document loader.
+pub(crate) fn deserialize_unique_strings<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<IndexMap<String, String>, D::Error> {
+    struct UniqueStrings;
+    impl<'de> serde::de::Visitor<'de> for UniqueStrings {
+        type Value = IndexMap<String, String>;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("unique string keys")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut input: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut attrs = IndexMap::new();
+            while let Some((key, value)) = input.next_entry::<String, String>()? {
+                if attrs.contains_key(&key) {
+                    return Err(serde::de::Error::custom(format!("duplicate key '{key}'")));
+                }
+                attrs.insert(key, value);
+            }
+            Ok(attrs)
+        }
+    }
+    deserializer.deserialize_map(UniqueStrings)
 }

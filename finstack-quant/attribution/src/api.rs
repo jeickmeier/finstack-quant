@@ -12,7 +12,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::metrics::{MetricId, PeriodCash, collect_period_cash};
 use finstack_quant_valuations::results::ValuationResult;
 use std::sync::Arc;
 
@@ -86,9 +86,10 @@ pub struct AttributionRequest<'a> {
     /// Unscaled instrument values at `(T₀, T₁)` already priced by a portfolio
     /// engine; when `Some`, the two ordinary endpoint repricings are skipped.
     pub prepared_endpoints: Option<(Money, Money)>,
-    /// Metrics-based only: the unscaled `(T₀, T₁)` valuations already priced
-    /// by a portfolio engine, the first with its metrics. When `Some`, neither
-    /// date is priced again, and `metrics` and `pricing_options` are not read.
+    /// Unscaled `(T₀, T₁)` valuations, the first with its requested metrics.
+    /// The preparing portfolio owns the instrument and market identity.
+    /// Simulated attribution checks the available registry stamps but cannot
+    /// independently identify the priced market from a valuation result.
     pub prepared_measures: Option<(&'a ValuationResult, &'a ValuationResult)>,
     /// The closing market is a simulated horizon rather than a recorded close.
     /// A scenario roll publishes no closing prices, so a level the instrument
@@ -97,6 +98,13 @@ pub struct AttributionRequest<'a> {
     /// the opening projection. Defaults to `false`: observed levels come from
     /// the closing market and the instrument's own record.
     pub simulated_closing: bool,
+    /// Admitted market at the end of an explicit scenario roll, before
+    /// any shocks. Recorded closes and same-day shocks leave this absent.
+    pub pre_shock: Option<&'a MarketContext>,
+    /// Shared settlement evidence for scenario repricings. Leave unset:
+    /// the simulated path prepares this once from the opening contract.
+    #[doc(hidden)]
+    pub settlement: Option<PeriodCash>,
     /// Reporting currency. When it differs from the instrument's pricing
     /// currency the result is translated with
     /// [`translate_to_target_currency`]; `None` reports in the pricing
@@ -115,16 +123,16 @@ pub struct AttributionRequest<'a> {
     /// hazard curve that has no calibration recipe; a named metric is not
     /// narrowed and errors if it is inapplicable or fails.
     pub metrics: Option<&'a [MetricId]>,
-    /// Metrics-based only: pricing options for the T₀ metrics and the T₁
-    /// value, with `config` attached. `None` uses the calibration crate's
-    /// cached recalibration provider.
+    /// Options for both simulated endpoints, their factor repricings, and
+    /// MetricsBased sensitivity requests. The request's `config` is attached.
+    /// `None` selects the calibration crate's cached recalibration provider.
     pub pricing_options: Option<&'a PricingOptions>,
     /// Quote-replay cache shared by the repricing and Taylor methods. A
     /// batch over the same two markets passes one so its instruments reuse
     /// each other's curve recalibrations; `None` gives this attribution its
     /// own cache.
     pub recalibration:
-        Option<&'a finstack_quant_calibration::recalibration::CachedRecalibrationProvider>,
+        Option<&'a dyn finstack_quant_valuations::recalibration::RecalibrationProvider>,
 }
 
 impl<'a> AttributionRequest<'a> {
@@ -171,6 +179,8 @@ impl<'a> AttributionRequest<'a> {
             prepared_endpoints: None,
             prepared_measures: None,
             simulated_closing: false,
+            pre_shock: None,
+            settlement: None,
             target_currency: None,
             tolerance_abs: None,
             tolerance_pct: None,
@@ -206,6 +216,212 @@ impl<'a> AttributionRequest<'a> {
 /// FX-translation errors, and an error when the residual cannot be
 /// computed (factor amounts in mixed currencies).
 pub fn attribute_pnl(
+    method: &AttributionMethod,
+    request: &AttributionRequest<'_>,
+) -> finstack_quant_core::Result<PnlAttribution> {
+    if request.simulated_closing {
+        return attribute_horizon(method, request).map(|result| result.attribution);
+    }
+    if request.settlement.is_some() || request.pre_shock.is_some() {
+        return Err(finstack_quant_core::Error::Validation(
+            "a recorded attribution cannot consume hypothetical settlements".into(),
+        ));
+    }
+    attribute_request(method, request)
+}
+
+/// Native attribution and the product's signed period cash.
+#[derive(Debug)]
+pub struct HorizonAttribution {
+    /// Full attribution with both instrument marks and their registry provenance.
+    pub attribution: PnlAttribution,
+    /// Signed period cash under the instrument's entitlement and cutoff rules.
+    pub settlement_cash: Money,
+}
+
+/// Price a native scenario endpoint through the instrument's registered
+/// valuation path. Verify the product's own date, model and override stamps.
+///
+/// # Arguments
+///
+/// * `instrument` - Contract at its embedded size and selected lifecycle state.
+/// * `market` - Market snapshot at the effective valuation date.
+/// * `as_of` - Required requested and effective civil date.
+/// * `metrics` - Exact risk measures, empty for PV only.
+/// * `options` - Elected model, configuration, registries and pricing services.
+///
+/// # Errors
+///
+/// Rejects valuation failures, incomplete metrics or inconsistent provenance.
+pub fn price_horizon_endpoint(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: Date,
+    metrics: &[MetricId],
+    mut options: PricingOptions,
+) -> finstack_quant_core::Result<ValuationResult> {
+    options.retain_base_on_metric_failure = false;
+    let model = options.model.unwrap_or_else(|| instrument.default_model());
+    let result = instrument.price_with_metrics(market, as_of, metrics, options)?;
+    validate_endpoint(&result, instrument, as_of, model)?;
+    Ok(result)
+}
+
+fn validate_endpoint(
+    result: &ValuationResult,
+    instrument: &dyn Instrument,
+    as_of: Date,
+    model: finstack_quant_valuations::pricer::ModelKey,
+) -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::Error;
+    let overrides = instrument.get_scenario_pricing_overrides();
+    if let Some(overrides) = overrides {
+        overrides.validate()?;
+    }
+    let shock = overrides.and_then(|value| value.scenario_price_shock_decimal);
+    if shock.is_some_and(|value| value < -1.0)
+        || result.instrument_id != instrument.id()
+        || result.as_of != as_of
+        || !result.provenance.as_ref().is_some_and(|stamp| {
+            stamp.model == model
+                && stamp.requested_as_of == as_of
+                && stamp.scenario_price_shock_decimal == shock
+        })
+    {
+        return Err(Error::Validation(format!(
+            "missing or mismatched endpoint provenance for {} under {model} on {as_of}",
+            instrument.id()
+        )));
+    }
+    if let Some(failure) = &result.metric_failure {
+        return Err(Error::Validation(failure.message.clone()));
+    }
+    Ok(())
+}
+
+/// Price one fixed instrument under a simulated close, retaining settlement cash.
+///
+/// # Arguments
+///
+/// * `method` - Elected factor decomposition, including the Waterfall order
+///   or Taylor sensitivity controls where applicable.
+/// * `request` - Simulated opening and closing states on the native basis.
+///   The executor prepares both endpoints and signed period cash.
+///
+/// # Errors
+///
+/// Rejects inconsistent request modes, missing prices, incomplete settlements,
+/// mixed currencies, invalid decompositions and unreconciled endpoints.
+pub fn attribute_horizon(
+    method: &AttributionMethod,
+    request: &AttributionRequest<'_>,
+) -> finstack_quant_core::Result<HorizonAttribution> {
+    use crate::factors::MarketRestoreFlags;
+    use finstack_quant_core::Error;
+    if !request.simulated_closing
+        || request.settlement.is_some()
+        || request.prepared_endpoints.is_some() != request.prepared_measures.is_some()
+        || request.target_currency.is_some()
+        || request.model_params_t0.is_some()
+    {
+        return Err(Error::Validation(
+            "simulated attribution requires one native instrument and a consistent pair of endpoint stamps"
+                .into(),
+        ));
+    }
+    let (start, end) = (request.as_of_t0, request.as_of_t1);
+    pnl_support::validate_attribution_period(start, end)?;
+    let (opening, closing) = (request.market_t0, request.market_t1);
+    let instrument = pnl_support::recorded_instrument(request.instrument, start);
+    let deps = pnl_support::attribution_dependencies(instrument.as_ref(), opening)?;
+    let pricing = metrics_based::engine::pricing_options(request);
+    use std::borrow::Cow;
+    let model = pricing.model.unwrap_or_else(|| instrument.default_model());
+    let (before, note) = match request.prepared_measures {
+        Some((before, after)) => {
+            if request.prepared_endpoints != Some((before.value, after.value)) {
+                return Err(Error::Validation(
+                    "simulated endpoint values differ from prepared marks".into(),
+                ));
+            }
+            validate_endpoint(before, instrument.as_ref(), start, model)?;
+            (Cow::Borrowed(before), None)
+        }
+        None if matches!(method, AttributionMethod::MetricsBased) => {
+            let (value, note) =
+                metrics_based::engine::price_measures(request, instrument.as_ref(), &deps)?;
+            (Cow::Owned(value), note)
+        }
+        None => (
+            Cow::Owned(price_horizon_endpoint(
+                instrument.as_ref(),
+                opening,
+                start,
+                &[],
+                pricing.clone(),
+            )?),
+            None,
+        ),
+    };
+    let currency = before.value.currency();
+    let cash = collect_period_cash(instrument.as_ref(), opening, start, end, currency)?;
+    let after = match request.prepared_measures {
+        Some((_, after)) => {
+            validate_endpoint(after, instrument.as_ref(), end, model)?;
+            Cow::Borrowed(after)
+        }
+        None => {
+            let window =
+                pnl_support::HorizonWindow::for_request(request, instrument.as_ref(), &deps);
+            let state = window.closing_state(instrument.as_ref(), MarketRestoreFlags::empty())?;
+            Cow::Owned(price_horizon_endpoint(
+                state.as_deref().unwrap_or(instrument.as_ref()),
+                closing,
+                end,
+                &[],
+                pricing.clone(),
+            )?)
+        }
+    };
+    let mtm = after.value.checked_sub(before.value)?;
+    // Only a simulated close holds the opening lifecycle state throughout.
+    // Recorded attribution resolves both dates from the original contract.
+    let prepared = AttributionRequest {
+        instrument: &instrument,
+        pricing_options: Some(&pricing),
+        recalibration: request
+            .recalibration
+            .or(pricing.recalibration_provider.as_deref()),
+        settlement: Some(cash),
+        prepared_endpoints: Some((before.value, after.value)),
+        prepared_measures: Some((&before, &after)),
+        ..*request
+    };
+    let mut result = attribute_request(method, &prepared)?;
+    if request.prepared_measures.is_none() && matches!(method, AttributionMethod::MetricsBased) {
+        result.meta.num_repricings += 2;
+    }
+    if let Some(note) = note {
+        result.meta.notes.push(note);
+    }
+    if result.pv_t0 != Some(before.value)
+        || result.pv_t1 != Some(after.value)
+        || result.mark_to_market_pnl != Some(mtm)
+        || result.total_pnl != mtm.checked_add(cash.total)?
+    {
+        return Err(Error::Validation(
+            "simulated attribution does not reconcile to instrument marks and period cash".into(),
+        ));
+    }
+    result.meta.opening_provenance = before.provenance.clone().map(Box::new);
+    result.meta.closing_provenance = after.provenance.clone().map(Box::new);
+    Ok(HorizonAttribution {
+        attribution: result,
+        settlement_cash: cash.total,
+    })
+}
+
+fn attribute_request(
     method: &AttributionMethod,
     request: &AttributionRequest<'_>,
 ) -> finstack_quant_core::Result<PnlAttribution> {

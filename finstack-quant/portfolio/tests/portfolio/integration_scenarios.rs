@@ -29,6 +29,89 @@ fn one_scenario_pnl(
 }
 
 #[test]
+fn reporting_fx_shock_preserves_exact_signed_native_lots() {
+    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
+    let deposit = Deposit::builder()
+        .id("PRINCIPAL".into())
+        .notional(Money::from((10_000_000_000_000_001_i64, Currency::USD)))
+        .start_date(base_date())
+        .maturity(date!(2024 - 02 - 01))
+        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .discount_curve_id("USD".into())
+        .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .build()
+        .expect("zero-rate deposit");
+    let position = Position::new(
+        "SHORT",
+        "FUND",
+        "PRINCIPAL",
+        Arc::new(deposit),
+        -50.0,
+        PositionUnit::Percentage,
+    )
+    .expect("half short");
+    let portfolio = Portfolio::builder("FX")
+        .base_currency(Currency::EUR)
+        .as_of(base_date())
+        .entity(Entity::new("FUND"))
+        .position(position)
+        .build()
+        .expect("one position");
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[(Currency::USD, Currency::EUR, 0.5)])
+        .expect("EUR per USD");
+    let market = market_with_usd().insert_fx(FxMatrix::new(provider, None));
+    let scenario = scenario_with(vec![OperationSpec::MarketFxPct {
+        base: Currency::USD,
+        quote: Currency::EUR,
+        policy: FxConversionPolicy::CashflowDate,
+        pct: -25.0,
+    }]);
+    let item = one_scenario_pnl(&portfolio, &scenario, &market, &FinstackConfig::default())
+        .expect("reporting-currency move");
+
+    // The zero-rate par redemption stays fixed in USD. The short half
+    // lot converts first at 1/2 then at 3/8 EUR per USD. The EUR gain is
+    // exactly one sixteenth of par. A binary64 sizing step loses USD 0.50.
+    let par = Money::from((10_000_000_000_000_001_i64, Currency::USD));
+    let native = Money::from_decimal_str("-5000000000000000.5", Currency::USD).unwrap();
+    let opening = Money::from_decimal_str("-2500000000000000.25", Currency::EUR).unwrap();
+    let closing = Money::from_decimal_str("-1875000000000000.1875", Currency::EUR).unwrap();
+    let gain = Money::from_decimal_str("625000000000000.0625", Currency::EUR).unwrap();
+    let evidence = &item.reconciliation;
+    let lot = &evidence.holdings[0];
+    assert_eq!(lot.opening.unit_value, par);
+    assert_eq!(lot.stressed.unit_value, par);
+    assert_eq!(lot.opening.value_native, native);
+    assert_eq!(lot.stressed.value_native, native);
+    assert_eq!(lot.opening.fx_rate, Some(0.5));
+    assert_eq!(lot.stressed.fx_rate, Some(0.375));
+    assert_eq!(lot.opening.value_base, opening);
+    assert_eq!(lot.stressed.value_base, closing);
+    assert_eq!(item.pnl.base_value, opening);
+    assert_eq!(evidence.stressed_value, closing);
+    assert_eq!(item.pnl.total, gain);
+    assert_eq!(item.pnl.by_position["SHORT"], gain);
+    assert_eq!(evidence.holding_subtotal, gain);
+    assert_eq!(evidence.difference, Money::zero(Currency::EUR));
+
+    let doc = serde_json::to_value(&item).expect("signed FX item");
+    for path in [
+        "/reconciliation/holdings/0/opening/fx_rate",
+        "/reconciliation/holdings/0/stressed/fx_rate",
+    ] {
+        let mut bad = doc.clone();
+        *bad.pointer_mut(path).expect("reported FX quote") = serde_json::json!(2.0);
+        serde_json::from_value::<ScenarioPnlBatchItem>(bad)
+            .expect_err("inconsistent FX must not reconcile");
+    }
+}
+
+#[test]
 fn apply_scenario_and_revalue_succeeds() {
     let as_of = base_date();
     let end_date = as_of + Duration::days(30);
@@ -81,6 +164,7 @@ fn apply_scenario_and_revalue_succeeds() {
             bp: 10.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -172,6 +256,7 @@ fn scenario_pnl_reconciles_end_to_end() {
             bp: 100.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -238,6 +323,7 @@ fn scenario_pnl_no_op_scenario_is_flat() {
         description: None,
         operations: vec![],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -269,6 +355,7 @@ fn scenario_pnl_no_op_scenario_is_flat() {
             bp: 25.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let market = market_with_usd();
@@ -325,6 +412,7 @@ fn scenario_batch_reports_earliest_error_across_application_and_valuation_phases
                 pct: -100.0,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         },
         ScenarioSpec {
@@ -338,6 +426,7 @@ fn scenario_batch_reports_earliest_error_across_application_and_valuation_phases
                 bp: 10.0,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         },
     ];
@@ -386,6 +475,7 @@ fn linked_overnight_pnl_matches_independent_revaluation_and_preserves_clean_cash
             bp: 10.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let item = one_scenario_pnl(&portfolio, &scenario, &opening, &cfg).expect("scenario");
@@ -449,6 +539,7 @@ fn scenario_with(operations: Vec<OperationSpec>) -> ScenarioSpec {
         description: None,
         operations,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     }
 }
@@ -517,6 +608,7 @@ fn scenario_batch_values_the_base_once_and_reuses_no_op_children() {
             description: None,
             operations: Vec::new(),
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         })
         .collect();
@@ -638,6 +730,7 @@ fn scenario_pnl_batch_feeds_a_historical_risk_source() {
             bp,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let batch = scenario_pnl(
@@ -672,4 +765,57 @@ fn scenario_pnl_batch_feeds_a_historical_risk_source() {
         .expect_err("a position outside the batch is an error, not zero");
     assert!(missing.to_string().contains("NOT-HELD"), "{missing}");
     assert!(historical_risk_source(&[], &[PositionId::new("P")]).is_err());
+}
+
+#[test]
+fn deterministic_portfolio_rejects_a_stochastic_default_correlation_action() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_models::credit::pool::{PoolGranularity, StochasticDefaultSpec};
+    use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit;
+
+    let as_of = date!(2025 - 01 - 15);
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
+        .unwrap();
+    let mut deal = StructuredCredit::example().unwrap();
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity = Some(PoolGranularity::PerName);
+    deal.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.20));
+    let position = Position::new(
+        "LOT",
+        "E",
+        "CLO-EXAMPLE",
+        Arc::new(deal),
+        1.0,
+        PositionUnit::Units,
+    )
+    .unwrap();
+    let portfolio = Portfolio::builder("PF")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("E"))
+        .position(position)
+        .build()
+        .unwrap();
+    let scenario = scenario_with(vec![OperationSpec::AssetCorrelationPts {
+        instrument_ids: vec!["CLO-EXAMPLE".into()],
+        delta_pts: 0.05,
+    }]);
+    let error = apply_scenario_and_revalue(
+        &portfolio,
+        &scenario,
+        &market,
+        &FinstackConfig::default(),
+        None,
+    )
+    .expect_err("the portfolio route discounts deterministic waterfall cash flows");
+    assert!(
+        error
+            .to_string()
+            .contains("requires structured_credit_stochastic revaluation"),
+        "{error}"
+    );
 }

@@ -1,8 +1,8 @@
 # SCENARIOS-012: Forecast mutation and economic rate-binding conversion
 
 - Decision status: **Accepted 2026-11-15 — complete typed forecast inputs, dated rate conversion, evaluation and atomic reporting package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent signed and Decimal forecast, rate conversion, operation-order and cutoff calculations verified.** Runtime mutation, evaluation, rollback and host qualification remain pending.
+- Implementation status: **Implemented in the scenario worktree.** The historical observations below describe the original implementation.
+- Validation status: **Scoped controls and independent review completed.** All 18 statement integration cases passed, including parametric discount binding and late check failure. Both hosts exercise dated zero rates and rollback with missing tenor. Independent controls cover signed and Decimal amounts.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -89,6 +89,71 @@
   operations gives `7.5%`. An inclusive April 25 cutoff admits
   an April 25 observation and excludes a May 15 revision.
 
+## Implementation evidence
+
+[Statement staging](../../../../finstack-quant/scenarios/src/engine/statements.rs)
+validates the opening model privately. The active phase receives the final
+market, ordered configured assumptions and original inline requests. It
+runs the Statements evaluator once with the supplied information cutoff
+and optional check suite. [The scenario runner](../../../../finstack-quant/scenarios/src/engine/runner.rs)
+commits only after validation of the complete report.
+
+[Input edits](../../../../finstack-quant/scenarios/src/adapters/statements.rs)
+visit existing nonactual values in period order. Money assignments require
+the same currency, and Money scaling delegates to the Decimal owner.
+[The binding specification](../../../../finstack-quant/scenarios/src/spec/types.rs)
+carries the exact source, both endpoint dates and the annual quote basis.
+The discounting owner admits both pillar-based and
+[analytic NS/NSS discount sources](../core-market/parametric-discount.md).
+A discount binding reports its elected role as `Discount` on a
+`WrongCurveType` error, preserving the requested identifier and the
+actual stored kind. Core's `Discount or Parametric` diagnostic names the
+two concrete evaluators that supply that one role.
+An overnight alias resolves through its registered projection relationship.
+Controls require the registered index, a zero from two unit factors and
+a 3% continuous quote from a flat 3% Nelson–Siegel source.
+The adapter uses both dated factor evaluations, the stable log ratio and
+checked core compounding conversion. Numerical range errors abort the run,
+including an unrepresentable intermediate in checked Simple conversion.
+[Statement evidence](../../../../finstack-quant/scenarios/src/report/statements.rs)
+keeps the ordered typed inputs separate from the evaluated cells, checks
+and provenance. Fresh publication uses that single owner evaluation.
+[External restoration](../../../../finstack-quant/scenarios/src/report/envelope/snapshot.rs)
+runs a new evaluation against the admitted final inputs. It requires
+canonical equality of the original and reproduced results, including
+derived and untouched cells, check outcomes and diagnostic details.
+Only host execution time is excluded. The restoration controls replace
+an actual, a formula result or a check's evaluated count and recompute
+the application digest to test this distinction.
+
+[Integration controls](../../../../finstack-quant/scenarios/tests/integration/statement_test.rs)
+cover the worked examples, a missing cell, an actual hidden by the cutoff,
+a check execution failure after a market change and the February 29
+interval with equal NL/365 source coordinates. The same interval has
+positive ACT/360 output accrual and zero NL/365 output accrual.
+
+The approved control updates preserve the original numerical comparisons
+for stored forecast values. For generated-only cells, the rejected
+operation leaves Q1 at 100 and quarterly 5% growth at 105, 110.25 and
+115.7625, or the forward-filled rate at 5%. With those inputs explicitly
+stored, the 10% shock still yields 115.5, 121.275 and 127.33875. The
+one-year continuous binding still yields .04082199452025517. For the
+binary64 input nearest .96, a 90-digit Decimal calculation of the negative
+logarithm starts .040821994520255166562. For exact decimal .96 it starts
+.040821994520255129555.
+Both controls keep their previous absolute tolerances of 1e−9 and
+1e−12 respectively.
+
+The dated projection controls run without tenor metadata. The original
+flat 4% ACT/365F projection over January 1 to April 1, 2026 has log
+growth .04 × 90/365. Annualizing on ACT/360 gives .03945205479452055.
+[Python](../../../../finstack-quant-py/tests/test_risk_horizon.py),
+[WASM](../../../../finstack-quant-wasm/tests/facade/risk_horizon.test.mjs)
+and Rust also exercise equal unit endpoints. The retired undated input
+is rejected with the caller's 200 intact. The dated binding sets the
+forecast to exactly zero. The three hosts check the exact USD 1,000
+increase in the Decimal example above.
+
 ## Observed choice and rationale at the audit revision
 
 Observed choice: adjust only stored values belonging to periods marked non-actual, preserving actual historical values and money currencies. Rate bindings calculate one dimensionless scalar from a curve and assign it to every forecast period of the selected node: each explicit forecast entry and, for a node with a forecast spec, each spec-driven forecast period (as an explicit value, which outranks the spec). They do not derive period-specific forward rates for each forecast period.
@@ -119,5 +184,6 @@ Period-specific binding, creating forecast cells, changing forecast assumptions 
 
 ## Follow-up tracking
 
-Implementation reconciliation and production qualification are tracked
-in the [scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

@@ -358,6 +358,33 @@ CUC (931), HRK (191), SLL (694) and ZWL (932). The current List Three only
 establishes historical identity. Currency precision governs presentation.
 The producing contract chooses whether and when to round cash.
 
+## Sub-cent carry into portfolio NAV, 2027-01-01
+
+[Portfolio execution 014](../portfolio-execution/14-scenario-application-and-pnl.md#independent-calculation-and-order-checks)
+exposed an incomplete application of D7. At USD 10²⁸, the integer
+coefficient fits 96 bits but representing it in cents requires 10³⁰.
+The old sum rejected even a USD 0.001 addition because it attempted
+to drop zeros from the exact mills before rounding to cents.
+
+The [sum owner](../../../../finstack-quant/core/src/money/rounding.rs)
+rounds the exact total once. If the rounded minor-unit coefficient
+is still too large, it may remove only exact trailing zeros. A separate
+75-digit decimal evaluation gives zero additional cents for 0.001,
+0.002 and the 0.005 half-even tie. A 0.006 addition would require one
+cent above 10²⁸, which cannot be represented. The corresponding negative
+amounts follow the same rule. [Money controls](../../../../finstack-quant/core/src/money/tests/mod.rs)
+cover both signs, many-term rounding and strict exact summation. The
+existing full-cent rejection remains in force.
+
+The owner approved two changes to the [346-row arithmetic reference](../../../../finstack-quant/core/src/money/tests/decimal_arithmetic.csv)
+on 2027-01-01. Row 13 (including the header) previously specified
+`overflow` for both `add2` and `sub2`. Independent 110-digit Decimal
+evaluation identified just these two overflow discrepancies. For
+10²⁸ ± 0.005, the neighboring whole cent at 10²⁸ is even, so both
+references are exactly 10000000000000000000000000000. The independent
+75-digit check agreed. No inputs, other reference cells or tolerances
+changed.
+
 ## Observed algorithm and selection
 
 `parse_decimal` trims and parses exact decimal text. Scientific notation parses the mantissa exactly, subtracts exponent from scale, removes trailing zero coefficients only when needed to fit maximum scale, and multiplies the coefficient when exponent implies negative scale. It rejects inexact/unrepresentable scale or magnitude; a zero coefficient yields zero even with an extreme representable exponent.

@@ -125,6 +125,7 @@ fn scenario_on_the_discount_source_reprices_the_projection_alias() {
             bp: 10.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let item = finstack_quant_portfolio::scenarios::scenario_pnl(

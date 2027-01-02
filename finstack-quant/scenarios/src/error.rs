@@ -50,9 +50,44 @@ pub enum Error {
     #[error(transparent)]
     Core(#[from] finstack_quant_core::Error),
 
+    /// An endpoint accumulation cannot be represented on the requested quote basis.
+    #[error("Rate binding {node_id} on {curve_id}: {source}")]
+    RateBinding {
+        /// Exact statement node receiving the quote.
+        node_id: String,
+        /// Elected discount or projection evaluator.
+        curve_id: String,
+        /// Core conversion error preserving validation versus computation.
+        source: finstack_quant_core::Error,
+    },
+
     /// Statements library error.
     #[error(transparent)]
     Statements(#[from] finstack_quant_statements::Error),
+
+    /// A type or metadata selector matched no inventory occurrence.
+    #[error("No instruments matched {selector}")]
+    NoInstrumentMatch {
+        /// Exact type set or metadata predicates.
+        selector: String,
+    },
+
+    /// An occurrence matched but cannot consume the requested override.
+    #[error(
+        "Instrument '{instrument_id}' ({inst_type}) does not support a {shock_kind} shock on its selected pricing route"
+    )]
+    UnsupportedInstrumentShock {
+        /// Canonical instrument type.
+        inst_type: finstack_quant_valuations::pricer::InstrumentType,
+        /// Exact selected instrument identifier.
+        instrument_id: String,
+        /// Price or spread operation.
+        shock_kind: String,
+    },
+
+    /// Missing, mismatched or non-reproducible immutable scenario inputs.
+    #[error("Scenario replay failed: {0}")]
+    Replay(String),
 
     /// General validation error.
     #[error("Validation error: {0}")]
@@ -109,7 +144,7 @@ impl Error {
     pub fn kind(&self) -> finstack_quant_core::ErrorKind {
         use finstack_quant_core::ErrorKind;
         match self {
-            Error::Core(error) => error.kind(),
+            Error::Core(error) | Error::RateBinding { source: error, .. } => error.kind(),
             Error::Statements(error) => error.kind(),
             Error::MarketDataNotFound { .. }
             | Error::NodeNotFound { .. }
@@ -118,6 +153,9 @@ impl Error {
             | Error::TemplateComponentNotFound { .. } => ErrorKind::NotFound,
             Error::Internal(_) => ErrorKind::Computation,
             Error::MissingStatementModel { .. }
+            | Error::NoInstrumentMatch { .. }
+            | Error::UnsupportedInstrumentShock { .. }
+            | Error::Replay(_)
             | Error::Validation(_)
             | Error::InvalidTenor(_)
             | Error::InvalidPeriod(_) => ErrorKind::Validation,
@@ -134,7 +172,7 @@ impl From<Error> for finstack_quant_core::Error {
     fn from(err: Error) -> Self {
         use finstack_quant_core::InputError;
         match err {
-            Error::Core(core) => core,
+            Error::Core(core) | Error::RateBinding { source: core, .. } => core,
             Error::Statements(statements) => statements.into(),
             Error::Internal(message) => finstack_quant_core::Error::Internal(message),
             Error::MarketDataNotFound { id } => {

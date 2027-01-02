@@ -67,6 +67,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "compute_horizon_return",
             "horizon_breakeven",
             "list_builtin_template_metadata",
+            "normalize_horizon_return",
             "parallel_bp_many",
             "schema",
             "validate_scenario_spec_json",

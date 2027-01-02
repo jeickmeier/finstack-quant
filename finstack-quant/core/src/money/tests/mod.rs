@@ -595,6 +595,39 @@ fn addition_never_discards_a_cent() {
 }
 
 #[test]
+fn a_large_sum_may_drop_only_sub_cent_residue_after_half_even_rounding() {
+    // CORE-CONVENTIONS-012 D7 and PORTFOLIO-EXECUTION-014 §5.
+    // At 10^28 the 96-bit coefficient fits only at scale zero. Half
+    // a cent ties to even zero cents. Six mills rounds to one cent,
+    // which cannot be stored. Sum the mills before testing this limit.
+    let usd = |s| Money::from_decimal_str(s, Currency::USD).expect("exact USD");
+    let big = usd("1e28");
+    let short = usd("-1e28");
+    assert_eq!(big.checked_add(usd("0.001")).expect("one mill"), big);
+    assert_eq!(big.checked_sub(usd("0.005")).expect("tie"), big);
+    assert_eq!(
+        short.checked_sub(usd("0.005")).expect("negative tie"),
+        short
+    );
+    assert_eq!(
+        big.checked_sum([usd("0.002"), usd("0.003")]).expect("tie"),
+        big
+    );
+    assert!(matches!(
+        big.checked_sum([usd("0.003"), usd("0.003")]),
+        Err(Error::Input(InputError::ConversionOverflow))
+    ));
+    assert!(matches!(
+        short.checked_sub(usd("0.006")),
+        Err(Error::Input(InputError::ConversionOverflow))
+    ));
+    assert!(matches!(
+        big.checked_sum_exact([usd("0.001")]),
+        Err(Error::Input(InputError::ConversionOverflow))
+    ));
+}
+
+#[test]
 fn a_model_value_rounds_to_decimal_scale_and_keeps_its_currency() {
     assert!(Money::new(1e-30, Currency::EUR).is_err());
     assert_eq!(

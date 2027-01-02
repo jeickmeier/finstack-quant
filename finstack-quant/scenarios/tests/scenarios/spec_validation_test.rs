@@ -10,6 +10,43 @@ use finstack_quant_scenarios::{
 use finstack_quant_valuations::pricer::InstrumentType;
 
 #[test]
+fn standalone_operation_wire_validates_before_publication_and_after_loading() {
+    let equity = OperationSpec::EquityPricePct {
+        ids: vec!["A".into()],
+        pct: f64::NAN,
+    };
+    let nodes = OperationSpec::CurveNodeBp {
+        curve_kind: CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        discount_curve_id: None,
+        nodes: vec![("1Y".into(), f64::INFINITY)],
+        match_mode: TenorMatchMode::Exact,
+    };
+    for operation in [equity, nodes] {
+        let error = operation.to_json().expect_err("nonfinite size");
+        assert!(error.to_string().contains("finite"), "{error}");
+    }
+    for wire in [
+        r#"{"kind":"equity_price_pct","ids":[],"pct":1.0}"#,
+        r#"{"kind":"equity_price_pct","ids":["A"],"pct":-125.0}"#,
+        r#"{"kind":"equity_price_pct","ids":["A"],"pct":0,"pct":1}"#,
+        r#"{"kind":"equity_price_pct","ids":["A"],"pct":1,"bp":1}"#,
+    ] {
+        assert!(OperationSpec::from_json(wire).is_err(), "{wire}");
+    }
+    let wipeout =
+        OperationSpec::from_json(r#"{"kind":"equity_price_pct","ids":["A"],"pct":-100.0}"#)
+            .expect("equity prices can reach zero");
+    assert_eq!(
+        wipeout,
+        OperationSpec::EquityPricePct {
+            ids: vec!["A".into()],
+            pct: -100.0,
+        }
+    );
+}
+
+#[test]
 fn base_correlation_bucket_coordinates_are_unique_and_bounded_even_for_zero_shocks() {
     let operation = |bp| OperationSpec::BaseCorrBucketPts {
         surface_id: "CDX".into(),
@@ -32,6 +69,7 @@ fn scenario_validate_rejects_empty_id() {
         description: None,
         operations: vec![],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::default(),
     };
 
@@ -53,15 +91,28 @@ fn scenario_validate_rejects_multiple_time_rolls() {
             OperationSpec::TimeRollForward {
                 period: "1D".into(),
                 apply_shocks: true,
-                roll_mode: TimeRollMode::BusinessDays,
+                roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
             OperationSpec::TimeRollForward {
                 period: "1W".into(),
                 apply_shocks: false,
                 roll_mode: TimeRollMode::CalendarDays,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::default(),
     };
 
@@ -93,6 +144,7 @@ fn scenario_validate_prefixes_invalid_operation_index() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::default(),
     };
 
@@ -108,6 +160,7 @@ fn scenario_validate_prefixes_invalid_operation_index() {
 #[test]
 fn operation_validate_rejects_invalid_inputs() {
     let same_currency = OperationSpec::MarketFxPct {
+        policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         base: Currency::USD,
         quote: Currency::USD,
         pct: 5.0,
@@ -115,6 +168,7 @@ fn operation_validate_rejects_invalid_inputs() {
     // FX rejects -100% because spot must remain positive. Equity and instrument
     // price shocks accept an exact wipeout but reject negative post-shock prices.
     let pct_floor = OperationSpec::MarketFxPct {
+        policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         base: Currency::EUR,
         quote: Currency::USD,
         pct: -100.0,
@@ -183,8 +237,14 @@ fn operation_validate_rejects_invalid_inputs() {
 /// and is almost certainly a unit mistake (e.g. 25 meaning "0.25").
 #[test]
 fn operation_validate_rejects_out_of_range_correlation_deltas() {
-    let asset_corr_large = OperationSpec::AssetCorrelationPts { delta_pts: 25.0 };
-    let asset_corr_negative = OperationSpec::AssetCorrelationPts { delta_pts: -3.5 };
+    let asset_corr_large = OperationSpec::AssetCorrelationPts {
+        instrument_ids: vec!["CLO-EXAMPLE".into()],
+        delta_pts: 25.0,
+    };
+    let asset_corr_negative = OperationSpec::AssetCorrelationPts {
+        instrument_ids: vec!["CLO-EXAMPLE".into()],
+        delta_pts: -3.5,
+    };
     let base_corr_parallel = OperationSpec::BaseCorrParallelPts {
         surface_id: "CDX.IG".into(),
         points: 5.0,
@@ -201,15 +261,44 @@ fn operation_validate_rejects_out_of_range_correlation_deltas() {
     }
 
     // In-range values still pass.
-    OperationSpec::AssetCorrelationPts { delta_pts: 0.15 }
-        .validate()
-        .expect("0.15 is a sane correlation delta");
+    OperationSpec::AssetCorrelationPts {
+        instrument_ids: vec!["CLO-EXAMPLE".into()],
+        delta_pts: 0.15,
+    }
+    .validate()
+    .expect("0.15 is a sane correlation delta");
     OperationSpec::BaseCorrParallelPts {
         surface_id: "CDX.IG".into(),
         points: -0.05,
     }
     .validate()
     .expect("-0.05 is a sane base-correlation point shock");
+}
+
+#[test]
+fn checked_spec_rejects_repeated_exact_targets_and_conflicting_interpolated_points() {
+    let request = |a, b, size, mode| {
+        serde_json::json!({
+            "id": "duplicate-target",
+            "operations": [{
+                "kind": "curve_node_bp",
+                "curve_kind": "discount",
+                "curve_id": "USD-OIS",
+                "nodes": [[a, 10.0], [b, size]],
+                "match_mode": mode
+            }]
+        })
+        .to_string()
+    };
+    for (a, b) in [("5Y", "5Y"), ("2M", "2m"), ("time:1", "time:1.0")] {
+        for (size, mode) in [(10.0, "exact"), (11.0, "exact"), (11.0, "interpolate")] {
+            let err =
+                ScenarioSpec::from_json(&request(a, b, size, mode)).expect_err("duplicate target");
+            assert!(err.to_string().contains("Duplicate"), "{err}");
+        }
+        ScenarioSpec::from_json(&request(a, b, 10.0, "interpolate"))
+            .expect("equal-size points may coalesce under the amended shock curve");
+    }
 }
 
 #[test]
@@ -231,16 +320,26 @@ fn operation_validate_rejects_curve_node_and_binding_shape_errors() {
     let bad_binding = OperationSpec::RateBinding {
         binding: RateBindingSpec {
             node_id: "InterestRate".into(),
-            curve_id: "USD_SOFR".into(),
-            tenor: " ".into(),
+            source: finstack_quant_scenarios::RateSource::Discount {
+                curve_id: "USD_SOFR".into(),
+            },
+            start: time::macros::date!(2025 - 01 - 01),
+            end: time::macros::date!(2025 - 01 - 01),
             compounding: Compounding::Continuous,
-            day_count: None,
+            day_count: finstack_quant_core::dates::DayCount::Act365F,
+            context: Default::default(),
         },
     };
     let blank_roll = OperationSpec::TimeRollForward {
         period: " ".into(),
         apply_shocks: true,
-        roll_mode: TimeRollMode::BusinessDays,
+        roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+        policy: finstack_quant_scenarios::TimeRollPolicy {
+            fixings: finstack_quant_scenarios::RollFixings::Project,
+            volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+            carry: false,
+            hazard_rolls: vec![],
+        },
     };
 
     assert!(
@@ -260,9 +359,9 @@ fn operation_validate_rejects_curve_node_and_binding_shape_errors() {
     assert!(
         bad_binding
             .validate()
-            .expect_err("blank rate binding tenor should fail")
+            .expect_err("zero rate binding interval should fail")
             .to_string()
-            .contains("RateBinding tenor: must not be blank")
+            .contains("RateBinding start must precede end")
     );
     assert!(
         blank_roll
@@ -276,11 +375,13 @@ fn operation_validate_rejects_curve_node_and_binding_shape_errors() {
 #[test]
 fn operation_validate_rejects_non_finite_and_fx_floor_violation() {
     let non_finite_fx = OperationSpec::MarketFxPct {
+        policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         base: Currency::EUR,
         quote: Currency::USD,
         pct: f64::NAN,
     };
     let fx_floor = OperationSpec::MarketFxPct {
+        policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         base: Currency::EUR,
         quote: Currency::USD,
         pct: -100.0,
@@ -290,8 +391,11 @@ fn operation_validate_rejects_non_finite_and_fx_floor_violation() {
     // matching instrument price shock floors.
     let vol_floor_admitted = OperationSpec::VolSurfaceBucketPct {
         vol_surface_id: "SPX".into(),
-        tenors: None,
-        strikes: Some(vec![100.0]),
+        expiries: None,
+        secondary: Some(finstack_quant_scenarios::VolSurfaceFilter {
+            axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+            values: vec![100.0],
+        }),
         pct: -100.0,
     };
     let vol_below_floor = OperationSpec::VolSurfaceParallelPct {
@@ -300,8 +404,11 @@ fn operation_validate_rejects_non_finite_and_fx_floor_violation() {
     };
     let vol_bucket_below_floor = OperationSpec::VolSurfaceBucketPct {
         vol_surface_id: "SPX".into(),
-        tenors: None,
-        strikes: Some(vec![100.0]),
+        expiries: None,
+        secondary: Some(finstack_quant_scenarios::VolSurfaceFilter {
+            axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+            values: vec![100.0],
+        }),
         pct: -100.1,
     };
     let hier_vol_below_floor = OperationSpec::HierarchyVolSurfaceParallelPct {
@@ -363,6 +470,7 @@ fn scenario_validate_accepts_mixed_valid_operations() {
         description: None,
         operations: vec![
             OperationSpec::MarketFxPct {
+                policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
                 base: Currency::EUR,
                 quote: Currency::USD,
                 pct: 5.0,
@@ -381,17 +489,24 @@ fn scenario_validate_accepts_mixed_valid_operations() {
             },
             OperationSpec::VolSurfaceBucketPct {
                 vol_surface_id: "SPX".into(),
-                tenors: Some(vec!["1Y".into()]),
-                strikes: Some(vec![95.0, 105.0]),
+                expiries: Some(vec!["1Y".into()]),
+                secondary: Some(finstack_quant_scenarios::VolSurfaceFilter {
+                    axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+                    values: vec![95.0, 105.0],
+                }),
                 pct: 10.0,
             },
             OperationSpec::RateBinding {
                 binding: RateBindingSpec {
                     node_id: "InterestRate".into(),
-                    curve_id: "USD_SOFR".into(),
-                    tenor: "1Y".to_string(),
+                    source: finstack_quant_scenarios::RateSource::Discount {
+                        curve_id: "USD_SOFR".into(),
+                    },
+                    start: time::macros::date!(2025 - 01 - 01),
+                    end: time::macros::date!(2026 - 01 - 01),
                     compounding: Compounding::Continuous,
-                    day_count: None,
+                    day_count: finstack_quant_core::dates::DayCount::Act365F,
+                    context: Default::default(),
                 },
             },
             OperationSpec::InstrumentSpreadBpByType {
@@ -416,9 +531,16 @@ fn scenario_validate_accepts_mixed_valid_operations() {
                 period: "1W".into(),
                 apply_shocks: true,
                 roll_mode: TimeRollMode::CalendarDays,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
         ],
         priority: 1,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::default(),
     };
 
@@ -441,6 +563,7 @@ fn engine_apply_rejects_invalid_spec() {
         description: None,
         operations: vec![],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: ResolutionMode::default(),
     };
 
@@ -464,6 +587,7 @@ fn engine_apply_rejects_invalid_spec() {
 fn operation_spec_rejects_unknown_variant_fields() {
     let value = serde_json::json!({
         "kind": "market_fx_pct",
+        "policy": "cashflow_date",
         "base": "USD",
         "quote": "EUR",
         "pct": 5.0,
@@ -476,20 +600,28 @@ fn operation_spec_rejects_unknown_variant_fields() {
 }
 
 #[test]
-fn rate_binding_validate_eagerly_parses_tenor() {
-    let invalid_tenor = RateBindingSpec {
+fn rate_binding_requires_resolved_dates_and_rejects_legacy_tenors() {
+    for tenor in ["tomorrow-ish", " 1Y", " "] {
+        let retired = serde_json::json!({"node_id": "InterestExpense", "curve_id": "USD-SOFR", "tenor": tenor});
+        assert!(serde_json::from_value::<RateBindingSpec>(retired).is_err());
+    }
+    let reversed = RateBindingSpec {
         node_id: "InterestExpense".into(),
-        curve_id: "USD-SOFR".into(),
-        tenor: "tomorrow-ish".into(),
+        source: finstack_quant_scenarios::RateSource::Discount {
+            curve_id: "USD-SOFR".into(),
+        },
+        start: time::macros::date!(2027 - 01 - 01),
+        end: time::macros::date!(2026 - 01 - 01),
         compounding: Compounding::Continuous,
-        day_count: None,
+        day_count: finstack_quant_core::dates::DayCount::Act365F,
+        context: Default::default(),
     };
-    assert!(invalid_tenor.validate().is_err());
+    assert!(reversed.validate().is_err());
 
     let invalid_day_count = r#"{
         "node_id": "InterestExpense",
-        "curve_id": "USD-SOFR",
-        "tenor": "1Y",
+        "source": {"kind":"discount","curve_id": "USD-SOFR"},
+        "start": "2025-01-01", "end":"2026-01-01",
         "compounding": "continuous",
         "day_count": "actual/made-up"
     }"#;
@@ -500,8 +632,8 @@ fn rate_binding_validate_eagerly_parses_tenor() {
 fn rate_binding_compounding_uses_core_wire_form() {
     let base = serde_json::json!({
         "node_id": "rate",
-        "curve_id": "USD-OIS",
-        "tenor": "1Y",
+        "source": {"kind":"discount", "curve_id": "USD-OIS"},
+        "start": "2025-01-01", "end":"2026-01-01", "day_count":"act_365f",
     });
     let mut retired = base.clone();
     // schema-rejection-test: the scenarios-only `semi_annual` label is core `{"periodic": 2}`.
@@ -514,20 +646,53 @@ fn rate_binding_compounding_uses_core_wire_form() {
 }
 
 #[test]
-fn time_roll_forward_constructor_matches_the_serde_defaults() {
+fn time_roll_forward_constructor_matches_explicit_wire_elections() {
+    // SCENARIOS-001 requires explicit continuation and adjustment.
+    assert!(
+        serde_json::from_value::<OperationSpec>(
+            serde_json::json!({ "kind": "time_roll_forward", "period": "3M" })
+        )
+        .is_err()
+    );
     let from_wire: OperationSpec =
-        serde_json::from_value(serde_json::json!({ "kind": "time_roll_forward", "period": "3M" }))
-            .expect("minimal time roll");
+        serde_json::from_value(serde_json::json!({ "kind": "time_roll_forward", "period": "3M", "apply_shocks":true, "roll_mode":"weekends_only_modified_following", "policy":{"fixings":"project","volatility":"preserve","carry":false,"hazard_rolls":[]} }))
+            .expect("explicit time roll");
     assert_eq!(
-        OperationSpec::time_roll_forward("3M", None, None),
+        OperationSpec::time_roll_forward(
+            "3M",
+            true,
+            TimeRollMode::WeekendsOnlyModifiedFollowing,
+            finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![]
+            }
+        ),
         from_wire
     );
     assert_eq!(
-        OperationSpec::time_roll_forward("3M", Some(false), Some(TimeRollMode::CalendarDays)),
+        OperationSpec::time_roll_forward(
+            "3M",
+            false,
+            TimeRollMode::CalendarDays,
+            finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![]
+            }
+        ),
         OperationSpec::TimeRollForward {
             period: "3M".into(),
             apply_shocks: false,
             roll_mode: TimeRollMode::CalendarDays,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![]
+            },
         }
     );
 }
@@ -639,8 +804,8 @@ fn operation_validate_rejects_malformed_target_lists() {
     };
     let vol_bucket = |tenor: &str| OperationSpec::VolSurfaceBucketPct {
         vol_surface_id: "SPX".into(),
-        tenors: Some(vec![tenor.into()]),
-        strikes: None,
+        expiries: Some(vec![tenor.into()]),
+        secondary: None,
         pct: 10.0,
     };
     let equity = |ids: &[&str]| OperationSpec::EquityPricePct {
@@ -649,6 +814,11 @@ fn operation_validate_rejects_malformed_target_lists() {
     };
     let rejected = [
         (node("banana"), "banana"),
+        (node("time:NaN"), "time:NaN"),
+        (node("time:inf"), "time:inf"),
+        (node("time:1e-9999"), "time:1e-9999"),
+        (node("2025-02-29"), "2025-02-29"),
+        (node("2025-02-28+0Y"), "2025-02-28+0Y"),
         (vol_bucket("banana"), "banana"),
         (equity(&["SPX", "NDX", "SPX"]), "duplicate equity id 'SPX'"),
         (
@@ -674,15 +844,16 @@ fn operation_validate_rejects_malformed_target_lists() {
         assert!(error.contains(expected), "{error}");
     }
 
-    // `0Y` addresses the curve origin; an empty bucket list shocks no bucket.
+    // Only an explicit native zero can address an eligible origin pillar.
+    node("0Y").validate().expect_err("zero is not a tenor");
     let no_bucket = OperationSpec::VolSurfaceBucketPct {
         vol_surface_id: "SPX".into(),
-        tenors: Some(vec![]),
-        strikes: None,
+        expiries: Some(vec![]),
+        secondary: None,
         pct: 10.0,
     };
     for operation in [
-        node("0Y"),
+        node("time:0"),
         node("18m"),
         vol_bucket("6M"),
         no_bucket,
@@ -699,7 +870,13 @@ fn compose_rejects_roll_only_combined_with_other_operations() {
         operations: vec![OperationSpec::TimeRollForward {
             period: "1M".into(),
             apply_shocks: false,
-            roll_mode: TimeRollMode::BusinessDays,
+            roll_mode: TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         ..Default::default()
     };
@@ -711,7 +888,7 @@ fn compose_rejects_roll_only_combined_with_other_operations() {
         }],
         ..Default::default()
     };
-    let err = finstack_quant_scenarios::compose_scenarios(vec![roll_only, shock])
+    let err = finstack_quant_scenarios::compose_scenarios("composed", vec![roll_only, shock])
         .expect_err("combining roll-only with shock must fail");
     assert!(err.to_string().contains("sole operation"), "{err}");
 }

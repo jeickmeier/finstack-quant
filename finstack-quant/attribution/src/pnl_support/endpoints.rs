@@ -169,9 +169,33 @@ impl InstrumentFactorUse {
     ) -> Self {
         let rate_count = rate_forwards(deps, market).count();
         let price_forwards = deps.curves.forward_curves.len() > rate_count;
+        Self::declared_families(
+            deps,
+            rate_count > 0,
+            price_forwards,
+            instrument.fx_exposure().is_some(),
+        )
+    }
+
+    /// Families that can have been active given an opening valuation stamp.
+    /// The stamp doesn't identify a forward's storage (rates or prices), or
+    /// report the instrument's optional FX exposure. Neither can be ruled out
+    /// here. An entirely undeclared instrument keeps the live selection rule.
+    pub(crate) fn from_provenance(deps: &MarketDependencies) -> Self {
+        let forwards = !deps.curves.forward_curves.is_empty();
+        let declared = Self::declared_families(deps, forwards, forwards, false);
+        Self(declared.0 | MarketRestoreFlags::FX)
+    }
+
+    fn declared_families(
+        deps: &MarketDependencies,
+        rate_forwards: bool,
+        price_forwards: bool,
+        fx_exposure: bool,
+    ) -> Self {
         let families = [
             (
-                !deps.curves.discount_curves.is_empty() || rate_count > 0,
+                !deps.curves.discount_curves.is_empty() || rate_forwards,
                 MarketRestoreFlags::RATES,
             ),
             (
@@ -183,7 +207,7 @@ impl InstrumentFactorUse {
                 MarketRestoreFlags::INFLATION,
             ),
             (
-                !deps.fx_pairs.is_empty() || instrument.fx_exposure().is_some(),
+                !deps.fx_pairs.is_empty() || fx_exposure,
                 MarketRestoreFlags::FX,
             ),
             (
@@ -563,15 +587,16 @@ pub(crate) enum FactorWorking {
 
 /// Build the public [`SensitivityStep`] row for one factor.
 ///
-/// `explained_pnl` and `gamma_pnl` are the amounts already accumulated into
-/// the factor bucket. If any sensitivity or move is non-finite (the factor
+/// `explained_pnl` is the rounded first-order effect. The second-order
+/// `gamma_model_value` retains the producer's unrounded term as well as
+/// the corresponding Money. If any sensitivity or move is non-finite (the factor
 /// P&L is then already flagged invalid by its caller), the working is omitted
 /// and a note records why.
 pub(crate) fn sensitivity_step(
     factor: &str,
     working: FactorWorking,
     explained_pnl: Money,
-    gamma_pnl: Option<Money>,
+    gamma_model_value: Option<f64>,
     notes: &mut Vec<String>,
 ) -> SensitivityStep {
     let currency = explained_pnl.currency();
@@ -583,7 +608,8 @@ pub(crate) fn sensitivity_step(
         buckets: Vec::new(),
         repriced_pv: None,
         explained_pnl,
-        gamma_pnl,
+        gamma_pnl: gamma_model_value.map(|gamma| money_or_zero(gamma, currency)),
+        gamma_model_value: gamma_model_value.filter(|value| value.is_finite()),
     };
     match working {
         FactorWorking::Scalar {

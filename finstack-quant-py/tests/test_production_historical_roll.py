@@ -130,7 +130,13 @@ def test_frn_time_roll_preserves_raw_index_excluding_coupon_spread() -> None:
     scenario = {
         "id": "roll",
         "operations": [
-            {"kind": "time_roll_forward", "period": "4D", "apply_shocks": False, "roll_mode": "calendar_days"}
+            {
+                "kind": "time_roll_forward",
+                "period": "4D",
+                "apply_shocks": False,
+                "roll_mode": "calendar_days",
+                "policy": {"fixings": "project", "volatility": "preserve", "carry": True, "hazard_rolls": []},
+            }
         ],
     }
     result = apply_scenario(

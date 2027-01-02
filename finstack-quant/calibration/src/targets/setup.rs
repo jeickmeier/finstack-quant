@@ -136,10 +136,11 @@ pub(crate) fn resolve_equity_spot(
         });
     }
     scalar
-        .get_unitless()
+        .get_equity_quote()
+        .or_else(|| scalar.get_unitless())
         .map(|amount| EquitySpot {
             amount,
-            currency: None,
+            currency: scalar.get_price_currency(),
         })
         .ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(

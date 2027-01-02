@@ -1,8 +1,8 @@
 # SCENARIOS-006: Tenor matching and linear shock-curve node delivery
 
 - Decision status: **Accepted 2026-11-15 — complete exact tenor matching and checked simultaneous node delivery package; evaluated delivery (items 3 and 4, the inverse solve of item 5, item 6's per-row delivery residuals and item 2's rejection of extrapolated evaluated delivery) superseded by the owner decision of 2026-12-20 ([amendment](#amendment-2026-12-20-linear-shock-curve)).**
-- Implementation status: **Evaluated delivery reconciled to the 2026-12-20 amendment** (`resolve_bump_targets` in [adapters/curves.rs](../../../../finstack-quant/scenarios/src/adapters/curves.rs)); exact coordinate resolution (item 1) and the exact-mode items remain observed, with reconciliation pending.
-- Validation status: **Independent date mapping, exact-width geometry and simultaneous linear and log-linear delivery calculations verified.** Production execution, conditioning and host qualification remain pending.
+- Implementation status: **Exact coordinates and the amended linear shock curve implemented.** See [implementation evidence](#implementation-evidence).
+- Validation status: **Scoped controls and independent review completed.** Source-clock dates, exact native coordinates, narrow brackets and cancellation passed. The duplicate Exact and coalesced Interpolate controls cover five curve families and par CDS. The amendment supersedes the inverse solve.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -137,6 +137,79 @@ and warn for 30Y.
   Fixing the right pillar and setting the left to `2.25` gives midpoint
   `3`. Fixing the left and setting the right to `9` also gives `3`.
 
+## Implementation evidence
+
+[Node selectors](../../../../finstack-quant/scenarios/src/spec/coordinates.rs)
+support ISO dates, an unadjusted tenor from a named origin
+(`2025-01-15+2Y`) and finite native coordinates (`time:0.25`). A bare
+positive tenor designates the selected curve reference and unadjusted
+anniversary, except for a calibrated par-CDS quote tenor. The source
+calendar participates in day counting. Rate-factor time is signed and
+relative to the conditioning reference. The full source grid is exposed
+as `bucket_times` in Rust and Python and `bucketTimes` in WASM.
+
+[Production resolution](../../../../finstack-quant/scenarios/src/adapters/curves.rs)
+uses exact equality. The factor reference and CPI origin cannot receive
+direct zero-rate or annual-growth requests. Exact requests reject repeated
+targets even for equal sizes, including aliases. Only interpolation admits
+equal-size points at the same time and uses flat outer shock sizes. The
+[three-ulp bracket](../../../../finstack-quant/scenarios/tests/shocks/curve_invariants_test.rs)
+starts at 1 and ends three binary64 steps beyond 1. A pillar one
+step into a three-step interval receives exactly one point of a three-point
+ramp. Missing exact targets fail even for a zero size.
+The [checked linear segment](../../../../finstack-quant/core/src/math/interp/strategies/linear.rs)
+also preserves the zero at year one on the line from −1 point at year zero
+to +2 points at year three. Separate rounded weights used to leave a
+negative remainder of `−2⁻⁵³`, causing an otherwise eligible zero index
+level to fail source admission.
+
+On 2027-01-01 the owner approved correcting the
+[repeated-pillar control](../../../../finstack-quant/scenarios/tests/shocks/curve_invariants_test.rs).
+Both `12M` and `1Y` from 2025-01-01 target 2026-01-01. Exact accepts
+either alone and rejects the pair even at equal sizes. Interpolate
+coalesces that equal-size pair. Both modes reject unequal sizes.
+The original absolute `1e-11` bound and all five references remain.
+Independent 65-digit decimal evaluation gives discount
+`0.96 exp(−0.001) ≈ 0.9590404798400400`, forward factor
+`exp(−0.043) ≈ 0.9579113900670307`, CPI growth `0.02 + 0.001 = 0.021`,
+commodity `3010 × 1.10 = 3311` and volatility index `20 + 10 = 30`.
+The second pillar distinguishes local delivery from a parallel move.
+At two years Exact retains `0.92`, `exp(−0.088)`,
+`sqrt(312.5/300) − 1`, `3065` and `21.5`. Interpolate extends the
+single distinct size flat to two years, yielding `0.92 exp(−0.002)`,
+`exp(−0.090)`, `sqrt(312.5/300) − 1 + 0.001`, `3371.5` and `31.5`.
+
+[Action evidence](../../../../finstack-quant/scenarios/src/report/curves.rs)
+retains the selected mode and original node labels even when every
+interpolated size is zero. Standalone verification checks extrapolated-tenor
+warnings against resolved requests. Snapshot admission additionally checks
+the labels against the authored operation, including equivalent aliases.
+The [off-grid regressions](../../../../finstack-quant/scenarios/src/adapters/tests/curves.rs)
+pin both opening and final continuous zeros to independent 65-digit decimal
+evaluations of `−365 log(D)/days` and the published day-weighted shifts.
+The separate original `1e-12` change bound still applies at all six
+positive knots and the 10-day interior point. Input times and decimal
+changes are frozen at the original binary64 values.
+
+The owner approved the following coordinate corrections on 2027-01-01.
+The original selectors remain rejection cases. No independent amount or
+tolerance changed.
+
+- From 2025-01-01, [3M](../../../../finstack-quant/scenarios/src/adapters/tests/curves.rs)
+  spans 90 days. ACT/365F uses `time:0.25` for the exact quarter-year
+  projection knot. ACT/360 still accepts 3M at 0.25. A supplied index
+  origin uses `time:0`, and `0Y` fails.
+- From the same base, [5Y](../../../../finstack-quant/scenarios/tests/shocks/tenor_shocks_test.rs)
+  spans 1826 days. The 1825-day ACT/365F knot uses `time:5`. The original
+  25 bp result `0.90 exp(−0.0025 × 5) = 0.8888200204444933` retains
+  its absolute `1e-12` bound.
+- [Python](../../../../finstack-quant-py/tests/test_scenario_curve_coordinates.py)
+  and [WASM](../../../../finstack-quant-wasm/tests/facade/scenarios.test.mjs)
+  also exercise a 181-day anniversary, a half-year native coordinate and
+  the two-year anniversary from a named origin. Fifty-digit decimal
+  controls for the two affected factors are 0.97755305994951092
+  and 0.91541148085726773.
+
 ## Observed choice and rationale at the audit revision
 
 At the audit revision a request between native pillars specified the desired
@@ -171,5 +244,6 @@ residual gates.
 
 ## Follow-up tracking
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

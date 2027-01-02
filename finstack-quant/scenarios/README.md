@@ -25,19 +25,18 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 | Item | Role |
 |------|------|
 | `ScenarioSpec` | `id`, optional `name`/`description`, ordered `operations`, `priority`, `resolution_mode` |
-| `OperationSpec` | One shock or roll; 27 variants across market, instrument, statement, and time families |
+| `OperationSpec` | One shock or roll; 28 variants across market, instrument, statement, and time families |
 | `ScenarioEngine` | `default` / `with_config`, `apply` |
 | `ExecutionContext<'a>` | `&mut MarketContext`, optional `&mut FinancialModelSpec`, optional instruments, optional calendar, `as_of` |
 | `ApplicationReport` | Operation counters, `ScenarioChangeManifest`, `Warning`s, `ResultsMeta` stamp, optional `RollForwardReport` |
-| `ApplicationEnvelope` | JSON envelope of the mutated market/model plus the report (used by bindings) |
-| `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
+| `ApplicationEnvelope` | Validated output snapshot, with optional executable opening inputs |
+| `RateBindingSpec` | Links stored nonactual scalar inputs to a resolved discount or index-projection interval and explicit annual quote convention |
 | `compute_horizon_return` / `HorizonResult` / `horizon_breakeven` / `HorizonBreakeven` | Scenario + attribution for one instrument's decomposed total return and parallel-shift breakeven |
 | `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 
 Supporting types at the crate root: `CurveKind` (`Discount`, `Forward`,
-`ParCDS`, `Inflation`, `Commodity`), `TimeRollMode` (`BusinessDays`,
-`CalendarDays`) and `TenorMatchMode` (`Exact`, `Interpolate`).
+`ParCDS`, `Inflation`, `Commodity`), `TimeRollMode`, `TimeRollPolicy` and `TenorMatchMode` (`Exact`, `Interpolate`).
 Operation fields also use types this crate does not re-export; import them from
 their owning crate: `Compounding` from `finstack_quant_core::math`,
 `HierarchyTarget` from `finstack_quant_core::market_data::hierarchy`,
@@ -49,6 +48,16 @@ their owning crate: `Compounding` from `finstack_quant_core::math`,
 (`MostSpecificWins` by default, `Cumulative` the other variant). It is *not*
 re-exported here — import it from `finstack-quant-core`.
 
+Every hierarchy selector resolves once on the opening tree. A filter matches
+the tags of one node and includes its subtree. The deepest matching ancestor
+determines a candidate's specificity. `MostSpecificWins` keeps every tie at
+the maximum depth per exact typed source, while `Cumulative` keeps one action
+per compatible source per selector. Direct actions keep their slots.
+`ApplicationReport::hierarchy_selections` records the zero-based authored
+position, selector, exact source, matched path and depth, and whether the
+engine retained the candidate. Only retained targets bind to the market at
+execution, after any roll and previous effects.
+
 The `adapters`, `engine`, `spec`, `horizon`, and `templates` modules are
 private; public items are re-exported at the crate root, and scenario
 application goes through `ScenarioEngine::apply` (or `apply_scenario`).
@@ -59,18 +68,30 @@ application goes through `ScenarioEngine::apply` (or `apply_scenario`).
   `CurveNodeBp`, `CommodityCurveParallelPct`, `CommodityCurveNodePct`,
   `VolIndexParallelPts`, `VolIndexNodePts`, `VolSurfaceParallelPct`,
   `VolSurfaceBucketPct`, `BaseCorrParallelPts`, `BaseCorrBucketPts`.
+  A base-correlation shock requires a dated, model-qualified credit index
+  binding. Integer 700 bp selects 7 percent of pool notional. The report
+  retains each selected knot, its native levels and the affected bindings.
 + **Instruments.** `InstrumentPricePctByType` / `ByAttr`,
   `InstrumentSpreadBpByType` / `ByAttr`, `AssetCorrelationPts`, and
-  `StructuredCreditAssumptions`. The `ByAttr` variants match against the
+  `StructuredCreditAssumptions`. `AssetCorrelationPts` takes an ordered,
+  nonempty list of unique top-level deal IDs. It shifts the active stochastic
+  default copula coefficient. Missing deals, deterministic-only notes and
+  unsupported dependence structures fail, including on zero shifts. The `ByAttr` variants match against the
   instrument's own metadata map (`Attributes::meta`; tag sets are ignored) with
-  AND semantics over case-insensitive key/value pairs. There is no glob or
+  AND semantics over exact, case-sensitive keys and values. There is no glob or
   pattern syntax, and an empty attribute map is rejected at validation — use the
   `ByType` variant with an explicit instrument-type list for a broad shock.
 + **Statements.** `StmtForecastPercent`, `StmtForecastAssign`, `RateBinding`.
 + **Hierarchy-targeted.** `HierarchyCurveParallelBp`,
   `HierarchyCommodityCurveParallelPct`, `HierarchyVolSurfaceParallelPct`, `HierarchyEquityPricePct`,
   `HierarchyBaseCorrParallelPts`.
-+ **Time.** `TimeRollForward` (period, `apply_shocks`, `roll_mode`).
++ **Time.** `TimeRollForward` requires a period, `apply_shocks`, `roll_mode` and
+  `policy`. Use `exact_date` with YYYY-MM-DD or a positive calendar tenor
+  such as `1M` with `calendar_days`, `weekends_only_modified_following`,
+  `following`, `modified_following`, `preceding` or `modified_preceding`.
+  The last four require a calendar. A same-date roll requires preserved
+  information and no hazard requotes. An advancing roll measures elapsed
+  calendar days and captures FX quotes before projecting or pricing.
 
 ## Units
 
@@ -80,9 +101,18 @@ application goes through `ScenarioEngine::apply` (or `apply_scenario`).
   `CommodityCurveParallelPct` or `CommodityCurveNodePct`.
 + Vol-index `Pts` are index points (`1.0` on 18.5 → 19.5).
 + Correlation / base-corr `Pts` are decimal correlation (`0.02` = +0.02).
-+ Vol-surface shocks are sticky-strike multiplicative grid moves. The
-  calendar-spread check is fixed-strike and is not a no-arbitrage
-  certificate.
++ Vol-surface shocks multiply selected annual sigma quotes by
+  `(100 + pct) / 100`. A bucket's `expiries` are exact native years
+  (`time:0.25`), ISO dates or unadjusted tenors (`3M`, `2025-01-31+3M`).
+  Dates and tenors require the source clock. A bare tenor starts at the
+  execution date, which must match that clock's origin. Supply `secondary`
+  as `{"axis":"tenor","values":[5.0]}` for underlying tenor years or
+  `{"axis":"strike","values":[100.0]}` for absolute strikes. Omit either
+  filter to select that whole axis. An empty list selects no cells.
+  The report gives each selected sigma before and after the shock. To
+  check the delivered Black strike grid at matched forward moneyness,
+  call `finstack_quant_models::volatility::arbitrage::check_surface`
+  separately with matching forwards and a total variance tolerance.
 
 ## Execution order
 
@@ -93,67 +123,109 @@ application goes through `ScenarioEngine::apply` (or `apply_scenario`).
 | −1 | Expand hierarchy-targeted operations into exact typed market identifiers using the opening hierarchy snapshot. Missing paths, zero matching targets, and missing or wrong-kind active targets return `Err` without partial market mutation. |
 | 0 | `TimeRollForward`, if present. With `apply_shocks = false` (must be the sole operation in the scenario), the engine returns immediately after this phase. |
 | 1 | Market data. `MarketBump` effects are queued in a `Vec<MarketBump>` per operation and flushed before the next operation. |
-| 2 | Statement operations in operation order: forecast adjustments and `RateBinding` updates. The engine does not re-evaluate the statement model. |
+| 2 | Apply configured rate bindings to the shocked market, then inline bindings and forecast edits in authored order. Evaluate the candidate once and retain its typed result and checks. |
 
-Phase 1 queues bumps in a `Vec<MarketBump>` (`pending_bumps`) and flushes them
-unconditionally before every Phase 1 operation's effects are generated and once
-more at the end of Phase 1, so every adapter reads a fully applied prior state
-— which is what sequential cross-curve calibration and compounding
-(`pre × (1+a) × (1+b)`) depend on. Each flush rebuilds `MarketContext` through
-`bump`, so a scenario with N market operations performs up to N rebuilds, not
-one.
+Each market action reads the completed state of its predecessors.
+The engine flushes each action's pending bumps before it binds the next
+target. Instrument and market actions share this serial order across hosts.
 
-`validate()` enforces a non-empty `id`, at most one `TimeRollForward`, the
+`validate()` enforces a nonblank `id`, at most one `TimeRollForward`, the
 sole-operation rule for `apply_shocks = false`, and each operation's own
-invariants (including unique `instrument_types` and equity IDs). Statement
-operations against a `None` model return a typed error rather than silently
-no-op'ing.
+invariants. Node instructions require an explicit `match_mode`. The engine
+checks all selected targets, including for zero shocks. Statement operations
+require a model.
 
-**A failed application changes nothing.** Phases −1 to 1 run on private copies
-of the market, the date and, when an operation shocks instruments, the
-instrument inventory; `ctx` receives all three together once phase 1 succeeds.
-Phase 2 cannot fail the application: a statement operation without a model, or
-naming a missing node, is rejected before phase −1, and one whose calculation
-fails leaves its node unchanged and is reported as a warning.
+**A failed application changes nothing.** All required phases run against
+private candidates. Publication includes the admitted market, date, affected
+inventory and model together.
+
+An active statement phase requires an explicit observation cutoff. In Rust
+use `ScenarioEngine::with_statements`. The owned API takes
+`ScenarioOptions.statements`. A full snapshot reads all observations.
+A dated cutoff includes observations released on the cutoff day. Bindings
+require resolved start and end dates. Each source supplies its native factors
+on those dates. The output day count and compounding preserve accumulation.
+Only existing nonactual observations are eligible. Assignments must match
+the series' scalar or exact monetary unit. A missing target, empty selection,
+unrepresentable edit or failed evaluation aborts the transaction.
+`ApplicationReport.statements` separates per-period stored input effects
+from evaluated cells, provenance and completed check outcomes.
 
 ## Composition
 
-`compose_scenarios` merges specs with a stable sort on `priority`
-(lower runs first), concatenates their operations, joins ids with `+`, and
-returns a validation error if the merge would produce more than one
-`TimeRollForward` or combine `apply_shocks = false` with any other operation.
-`resolution_mode` is preserved when all inputs agree and returns
-`Err(Error::Validation(...))` when they disagree.
+`compose_scenarios(result_id, scenarios)` uses the exact caller-supplied
+nonblank ID. The stable sort places lower priorities first and keeps each
+input block intact. A previously composed block retains its lowest priority.
+An empty composition has priority zero. All inputs must have the same
+effective `resolution_mode`. The combined instructions must also pass roll
+and template validation.
 
 ## Change manifest and invalidation
 
-`ApplicationReport::changes` is a `ScenarioChangeManifest` (re-exported at the
-crate root) recording exactly what moved:
+`ApplicationReport.actions` keeps execution order and each authored operation
+index. `user_operations` counts authored instructions. `expanded_operations`
+counts active actions after hierarchy resolution. The latter equals
+`changed_actions` plus `unchanged_actions`. `changed_effects` counts the
+individual native changes. `operations_applied` counts emitted effects,
+which may include an identity. Configured bindings have a separate ledger.
 
-+ `market_targets` — resolved `ScenarioMarketTarget` values (curve, vol index,
-  base correlation, vol surface, equity price, FX pair). These are post-expansion
-  identifiers, never unresolved hierarchy paths.
-+ `changed_instrument_indices` — zero-based indices of mutated instruments.
-+ `as_of_changed`, `all_dirty`.
+`ApplicationReport.changes` records net market targets, inventory indices,
+statement nodes and any change of effective date. A canceled change can
+disappear here while both actions remain in the report. An effective date
+change, uncertain FX routing or unindexed volatility-index exposure requires
+full repricing. `full_reprice_reason` explains the scope and
+`refresh_reporting_fx` identifies reporting conversion work.
 
-`all_dirty` is set for an effective time roll, because date-sensitive values can
-move without any explicit market target changing. Downstream selective
-repricing (`finstack_quant_portfolio::valuation::revalue_affected`) reads this
-manifest rather than guessing.
+## Application snapshots and replay
 
-Counters distinguish `user_operations` (what the caller wrote),
-`expanded_operations` (direct operations remaining after hierarchy expansion
-and resolution-mode dedup), and `operations_applied` (low-level effects that
-landed). These counts are not directly comparable: one operation may produce
-zero, one, or many effects. Inspect `changes` and `warnings` for coverage.
+The owned `apply_scenario` entry point admits a complete versioned snapshot
+before returning. Archive `result.to_envelope()` as JSON in Rust, call
+`result.to_json()` in Python or save the object returned by WASM
+`scenarios.applyScenario`. Pass the original JSON text to
+`ApplicationResult::from_json`, Python `ApplicationResult.from_json` or WASM
+`scenarios.parseApplicationResult` to retain duplicate-key diagnostics.
+In Rust, changes to the working market or inventory leave the archived
+snapshot unchanged. An omitted inventory and an empty array are distinct.
+
+The c2 `specification_id` identifies the authored instructions. Read it
+with `spec.specification_id()` in Rust or Python, or
+`scenarios.scenarioSpecSpecificationIdText(spec)` in WASM. The
+`application_id` also binds the dates, final market, statement model, ordered
+inventory and report. To retain the separate `replay_id` and opening inputs,
+set `ScenarioOptions.replay_build_id` to the immutable deployment identity
+provided by your build system. Include the binary, dependencies, features
+execution settings and data editions in that identity. A mutable release
+label cannot identify a specific build. Store the archive under appropriate
+access controls for its market data, positions and statements.
+
+Pass the current deployment identity from that same trusted source to
+`result.replay(build_id)` in Rust or Python, or
+`scenarios.applicationResultReplay(snapshot, buildId)` in WASM. A content
+digest cannot authenticate a claimed build. Replay requires the same
+package version, target architecture and operating system, built-in
+recalibration provider and applicable calendar editions. It compares the
+financial output exactly using c2, excluding only statement evaluation
+time. Missing opening inputs or a build mismatch prevent replay. The
+admitted snapshot remains available for inspection.
 
 ## Templates
 
-Five historical stress templates are embedded as JSON from
+Five stylized event-inspired stresses are embedded as JSON from
 [`data/templates/`](data/templates): `gfc_2008`, `covid_2020`,
 `rate_shock_2022`, `svb_2023`, `ltcm_1998`. Each carries `TemplateMetadata`
 (event date, asset classes, tags, `TemplateSeverity`) and named components, so a caller
-can take the whole scenario or just one leg.
+can take the whole scenario or select components by exact ID. Each has
+classification `stylized_event_inspired`. Event dates and severity aid
+discovery. The shocks express hypothetical scenarios without an empirical
+frequency estimate or historical observation window.
+
+`ScenarioSpec.template_lineage` records the source document digest,
+canonical version, ordered component IDs, original operation offset and
+effective target bindings for each selected block. Compose components
+with a distinct scenario ID. A bound block must match the catalogue after
+applying its identifier substitutions. Changing a shock amount invalidates
+that provenance. To author different magnitudes, construct a new scenario
+under its own ID.
 
 ```rust
 use finstack_quant_scenarios::{build_template_component, list_builtin_template_metadata};
@@ -212,6 +284,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             bp: 50.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -257,14 +330,28 @@ instrument-envelope dicts in input order. WASM accepts the optional
 input objects remain unchanged. JSON and Python pickle round trips retain the
 returned inventory.
 
-Sequential percentage price shocks compound; spread shocks add in basis points.
+Sequential percentage price shocks compound on signed marks. Spread shocks
+add in basis points to an explicit settlement Z-spread on Discounting bonds.
+An empty match or an unsupported selected occurrence fails the application.
+A matched composite stops descent on that branch. The report records each
+selected root index, root ID, leg path and override before and after the action,
+including valid zero requests. The inventory invalidation list counts roots once.
 Forecast operations and rate bindings preserve actual periods. Rate-binding day
 count changes the output quote basis while retaining the curve-implied
-accumulation factor at the same dates. Returns on zero or negative initial value
-are undefined (`NaN`); annualized return is absent.
+accumulation factor at the same dates.
 
-A combined time-roll and solve-to-par credit scenario derives new horizon-date
-par quotes from conditional survival and calibrates a fresh replay recipe using
+Horizon P&L includes settlement cash. Zero or negative opening capital leaves
+total, annualized and factor returns unavailable. Python accessors return
+`None`. WASM accessors, JSON and Arrow use `null`. An
+ACT/365F annual equivalent requires positive elapsed days and a loss of at
+most 100%. Larger losses retain their full signed total return on positive
+opening capital. Both hosts verify the underlying dates, marks, cash and
+attribution when restoring reports, then recompute the displayed summary.
+
+An ordinary roll conditions intensity on the original source clock. Each
+explicit `policy.hazard_rolls` entry names the hazard and discount curves,
+inclusive end date, integrated-hazard error tolerance and civil-date work
+limit. Only elected hazards derive new horizon-date par quotes from conditional survival and calibrate a fresh replay recipe using
 surviving contractual maturities. Later rate and credit shocks validate against
 the appropriate source dependency snapshot. Carry excludes instruments whose
 endpoint valuation or period cash fails and reports the reason.
@@ -316,12 +403,30 @@ dependency market. Valuations does not parse calibration-owned recipe schemas.
 hand-built hazard curve without a calibration recipe is rejected rather than
 shifted by a spread-to-intensity approximation.
 
-Time rolls materialize index observations whose publication date is not yet
+`policy.carry` elects native inventory measurement before subsequent shocks.
+An advancing measured roll needs explicit inventory. An empty array requests
+zero measurements. In `time_roll.coverage`, check `status`, `requested`,
+`successful` and `failed` before using `total_carry`. Only `complete` covers
+all requested slots. `incomplete` gives subtotals that exclude each failed
+slot from every currency. `identity` and `skipped` run no carry pricing.
+Each row gives the slot and instrument ID, signed opening and closing
+holder marks, detached claims included in closing value, nominal settlement
+cash by currency and the first failure stage. Portfolio carry also retains
+the position ID and signed multiplier. The amount in each currency combines
+its nominal settlements with the mark change if it is the mark currency.
+The report makes no funding, reinvestment or currency-conversion assumption.
+
+The volatility election
+`preserve` retains calibration origins. The alternative `constant_tenor`
+moves clocks anchored at the opening date to the horizon before carry and
+later pricing. It keeps quotes, numeric axes, day count and context fixed. `policy.fixings = "preserve"` retains
+the selected opening information cutoff, release markers and series. With `"project"`, time rolls
+materialize index observations whose publication date is not yet
 published at `old_date` and becomes released by `new_date`
 (`publication < old_date || (publication == old_date && published)` false on
 opening, true at `new_date`; see `cashflows/src/fixings.rs`) from the pre-roll
-canonical cashflow schedules before moving curve dates. Rate fixings exclude
+instrument observation dependencies before moving curve dates. Rate fixings exclude
 coupon spread, gearing, caps and floors; overnight coupons retain each raw daily
-observation, and FX resets retain their contractual orientation. Existing
-exact-date observations take precedence. Missing or conflicting required
+observation, and FX resets retain their contractual orientation. A crossing key with unpublished actual data fails.
+Prior model observations retain their provenance. Missing or conflicting required
 projections fail before market/date mutation. Repeated rolls preserve fixings.

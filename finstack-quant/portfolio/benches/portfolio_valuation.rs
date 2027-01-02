@@ -768,6 +768,9 @@ fn linked_book() -> Portfolio {
         .day_count(DayCount::Act360)
         .discount_curve_id(LINKED_COLLATERAL.into())
         .fixed_rate_opt(Some(dec!(0.04)))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit");
     let swap_id = swap.id.to_string();

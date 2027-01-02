@@ -4,7 +4,10 @@ use crate::builder::index_conventions::{index, rate_publication_date};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 pub use finstack_quant_core::market_data::fixings::ProjectedFixing;
-use finstack_quant_core::market_data::fixings::{get_fixing_series, validate_fixing_index_id};
+use finstack_quant_core::market_data::fixings::{
+    fixing_series_id, get_fixing_series, validate_fixing_index_id,
+};
+use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::{Error, InputError, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,6 +15,19 @@ fn admit(index_id: &str, date: Date) -> Result<()> {
     validate_fixing_index_id(index_id)?;
     if let Some(convention) = index(index_id)? {
         convention.validate_term_fixing_key(index_id, date)?;
+    }
+    Ok(())
+}
+
+fn qualify_currency(id: &str, series: &ScalarTimeSeries) -> Result<()> {
+    if let Some(currency) = series.currency()
+        && let Some(benchmark) = index(id)?
+        && benchmark.currency != currency
+    {
+        return Err(Error::Validation(format!(
+            "fixing currency mismatch for '{id}': expected {}, got {currency}",
+            benchmark.currency
+        )));
     }
     Ok(())
 }
@@ -67,15 +83,7 @@ pub fn materialize_fixings(
     let mut additions: BTreeMap<&str, Vec<ProjectedFixing>> = BTreeMap::new();
     for (id, date) in keys {
         let series = get_fixing_series(market, id)?;
-        if let Some(currency) = series.currency()
-            && let Some(benchmark) = index(id)?
-            && benchmark.currency != currency
-        {
-            return Err(Error::Validation(format!(
-                "fixing currency mismatch for '{id}': expected {}, got {currency}",
-                benchmark.currency
-            )));
-        }
+        qualify_currency(id, series)?;
         match series.get_value_exact(date) {
             Ok(value) => {
                 if id.starts_with("FX-") && value <= 0.0 {
@@ -106,6 +114,53 @@ pub fn materialize_fixings(
         result.insert_series_mut(get_fixing_series(market, id)?.with_model_fixings(rows)?);
     }
     Ok(result)
+}
+
+/// Whether a live benchmark key needs an exact observation by a projected roll.
+///
+/// Includes published history and newly required model quotes. The release
+/// calendar and benchmark phase determine eligibility independently of prices.
+///
+/// # Arguments
+///
+/// * `market` - Opening snapshot with the selected fixing cutoff and publication phases.
+/// * `index_id` - Exact contractual index identifier, without the fixing-series prefix.
+/// * `date` - Contractual observation date, which may precede the opening valuation.
+/// * `as_of` - Opening valuation date of the projection.
+/// * `horizon` - Closing valuation date, on or after `as_of`.
+pub fn required_by(
+    market: &MarketContext,
+    index_id: &str,
+    date: Date,
+    as_of: Date,
+    horizon: Date,
+) -> Result<bool> {
+    if horizon < as_of {
+        return Err(Error::Validation(
+            "fixing discovery requires a forward date window".into(),
+        ));
+    }
+    let release = rate_publication_date(index_id, date)?;
+    let closing = market
+        .get_fixings_known_through()
+        .map_or(horizon, |known| known.max(horizon));
+    let required = release < closing
+        || (release == closing
+            && market
+                .roll_fixing_publications(market.get_information_date(as_of), horizon)
+                .get_fixing_published(index_id, closing));
+    if required {
+        admit(index_id, date)?;
+        // A contract can own a published observation directly (for example
+        // an explicit FRA reset). Its owner checks that authority when no
+        // series exists. Every supplied series still has to match the index.
+        match market.get_series(fixing_series_id(index_id)) {
+            Ok(series) => qualify_currency(index_id, series)?,
+            Err(Error::Input(InputError::NotFound { .. })) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(required)
 }
 
 /// Roll an explicitly selected scenario dataset without revising exact history.
@@ -170,7 +225,12 @@ fn roll<'a>(
             "fixing realization requires a forward date window".into(),
         ));
     }
-    let mut closing = market.roll_fixing_publications(old_date, new_date);
+    // A prior preserve roll can leave an older publication cutoff. Crossings
+    // follow the selected information dates, while model provenance must
+    // always match the fresh opening valuation date checked below.
+    let opening_cutoff = market.get_information_date(old_date);
+    let mut closing = market.roll_fixing_publications(opening_cutoff, new_date);
+    let closing_cutoff = closing.get_information_date(new_date);
     let mut hidden = BTreeMap::<&str, BTreeSet<Date>>::new();
     let mut required = Vec::new();
     let mut selected = Vec::new();
@@ -183,10 +243,10 @@ fn roll<'a>(
             )));
         }
         let release = rate_publication_date(id, date)?;
-        let known = release < old_date
-            || (release == old_date && market.get_fixing_published(id, old_date));
-        let released = release < new_date
-            || (release == new_date && closing.get_fixing_published(id, new_date));
+        let known = release < opening_cutoff
+            || (release == opening_cutoff && market.get_fixing_published(id, opening_cutoff));
+        let released = release < closing_cutoff
+            || (release == closing_cutoff && closing.get_fixing_published(id, closing_cutoff));
         if !known && released {
             let series = get_fixing_series(market, id)?;
             match series.get_value_exact(date) {

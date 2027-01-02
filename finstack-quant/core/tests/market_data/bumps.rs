@@ -172,6 +172,31 @@ fn inflation_curve_supports_percent_shifts() {
 }
 
 #[test]
+fn cpi_pillar_batch_admits_distinct_original_annual_parameters_only() {
+    let curve = sample_inflation_curve("USD-CPI");
+    let shifted = curve
+        .with_pillar_bumps_bp(&[(2.0, -50.0), (1.0, 100.0)])
+        .expect("annual growth changes");
+    // A 100 base with annual growth 2% + 100 bp at year one. Year two
+    // remains independently anchored to 100. Decimal to 60 places gives
+    // 100 (sqrt(1.04) - 0.005)^2 = 102.98269609728144303399...
+    // Allow a few binary64 ulps for the annualization and reconstruction.
+    assert_eq!(&shifted.cpi_levels()[..2], &[100.0, 103.0]);
+    assert!((shifted.cpi_levels()[2] - 102.98269609728144).abs() < 1e-13);
+    for invalid in [
+        (0.0, 0.0),
+        (1.0, 25.0),
+        (2.0000000000000004, 0.0),
+        (2.0, 5e-324),
+        (2.0, f64::INFINITY),
+        (2.0, -11_000.0),
+    ] {
+        assert!(curve.with_pillar_bumps_bp(&[(1.0, 25.0), invalid]).is_err());
+    }
+    assert_eq!(curve.cpi_levels(), &[100.0, 102.0, 104.0]);
+}
+
+#[test]
 fn inflation_curve_parallel_shift_is_tenor_consistent_in_zero_rate_space() {
     let curve = sample_inflation_curve("USD-CPI");
     let bumped = curve

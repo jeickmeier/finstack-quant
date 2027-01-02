@@ -2,6 +2,8 @@
   "scope": "scenarios",
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
+  "inventory_date": "2027-01-01",
+  "inventory_base_revision": "54cce58c9851d1eb25a100d695e210ac7b4084ae",
   "records": [
     {
       "id": "SCENARIOS-001",
@@ -94,10 +96,20 @@
       "path": "finstack-quant/scenarios/src/adapters/basecorr.rs",
       "classification": "algorithm",
       "records": [
-        "SCENARIOS-010"
+        "SCENARIOS-010",
+        "SCENARIOS-017"
       ],
-      "reason": "Converts detachment units, emits additive correlation bucket effects, and previews clipping/no-match warnings.",
-      "sha256": "e330296ec84af27cc42950848cc6b4710c82521176fa6f8f65e1dc27d7cf7f98"
+      "reason": "Converts detachment basis points to percent, binds credit-index dependencies and checks the complete correlation replacement.",
+      "sha256": "ff3687779b97b0a9ddc16ae3b55e4d473ccc970afc07a3dd3bd8f18b5203cd00"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/adapters/carry.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-014"
+      ],
+      "reason": "Prices the opening and rolled inventory, sizes native settlement rows and admits atomic currency totals and coverage.",
+      "sha256": "ad39e022e3e7fc10f447f9fdf3db8f1f7862d2484329818efa9326a43b40b4cb"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/curves.rs",
@@ -108,8 +120,8 @@
         "SCENARIOS-007",
         "SCENARIOS-008"
       ],
-      "reason": "Dispatches curve kinds, resolves tenors and discounting, solves native node delivery, and constructs direct/replayed rate, commodity and index shocks.",
-      "sha256": "36992ed4215cd3ee38b20e63a552dc814f1fafea2a40f8fe4591971cf6053ae8"
+      "reason": "Resolves source coordinates, constructs the linear shock curve and dispatches native rate, CPI, price, hazard and calibrated CDS actions.",
+      "sha256": "79647c3c2764b60cb5f151d9b692df21107368c8524eea7f444d09cc92f28a13"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/effect.rs",
@@ -118,7 +130,7 @@
         "SCENARIOS-002"
       ],
       "reason": "Market change or warning an adapter hands to the engine; contains no calculation.",
-      "sha256": "2a7aa6c859fa4dafb17d0e7ab9a5a21d2715ed91f2c486e2ab78132d342377c9"
+      "sha256": "793a48e9c450cd9b5c71c0822b44260b2099dee252756cd407f4357a1b4c5b26"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/equity.rs",
@@ -126,8 +138,8 @@
       "records": [
         "SCENARIOS-004"
       ],
-      "reason": "Resolves exact price-scalar IDs and chooses applied effects versus missing-equity warnings.",
-      "sha256": "f8a109c1820be9bb28e472ca21ddef5c5e5d4e2ac84720f76b661f8d3ffa0382"
+      "reason": "Requires every selected equity price and qualifies its signed percentage change and quote currency.",
+      "sha256": "a83748aa2a28a5cc6b56c2e9e9f069004bd7f6cc2e7cfa610bf2a7695d20e60c"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/fx.rs",
@@ -135,8 +147,8 @@
       "records": [
         "SCENARIOS-004"
       ],
-      "reason": "Creates pair/date percentage shocks and previews stored-cross consistency against the configured pivot.",
-      "sha256": "c36fbe880acdb8ac0254b3b65f1d8752e3835f1d8ae039d29e2f396f43bfdcc4"
+      "reason": "Applies the ordered pair change to the frozen market and checks eligible direct crosses under the reference policy.",
+      "sha256": "0c978221dd2b1c6ce18cb924a699e760d8f9c6c23cafbd27e148e675684df2e8"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/instruments.rs",
@@ -144,8 +156,8 @@
       "records": [
         "SCENARIOS-011"
       ],
-      "reason": "Matches types/attributes, compounds price and adds spread overrides, traverses composites, and chooses metadata fallback.",
-      "sha256": "3ec44572ef733a98c5139cab4a4b8e3aca1a11232e641a5e333007a69d74e9c0"
+      "reason": "Selects exact types or attributes, visits first matching composite branches and records price multipliers or settlement spread overrides.",
+      "sha256": "6218d21dacde74232d32bfe38bc2407e0ad4a01da4b6e893aaab2c5f90501f32"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/mod.rs",
@@ -154,7 +166,7 @@
         "SCENARIOS-002"
       ],
       "reason": "Declares internal adapter modules; contains no financial calculation.",
-      "sha256": "d09ea42823144b933fd622beae4f97dea642952dc7db0e4567ddb1e88938d647"
+      "sha256": "6188dcd802f539116793a65857bf18e1431f3b2b2aeb5213138d922d8cdd9044"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/statements.rs",
@@ -163,7 +175,7 @@
         "SCENARIOS-012"
       ],
       "reason": "Updates existing forecast cells, preserves money representation, and converts discount/forward log growth to bound rate conventions.",
-      "sha256": "f7550eca3201d6b39e78ab121bfe91f58018c2f190793a34ae4205a7bd0a0b90"
+      "sha256": "e4250ee13a76105d097a993ac42c3d93110f4caf1624d58ea4d5cd65a52abfd5"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/structured_credit.rs",
@@ -172,8 +184,8 @@
         "SCENARIOS-010",
         "SCENARIOS-011"
       ],
-      "reason": "Applies model correlation shocks and collateral prepayment, default and recovery assumptions to structured-credit deals.",
-      "sha256": "595789cdb777083d2d35cf9e6c0784b350ff4c1fb80cda13be46859da5f1e1f3"
+      "reason": "Binds selected top-level default copulas and records changes to credit and collateral model parameters.",
+      "sha256": "191c8ce1603f79ff046fde3ecad3b6ef224cd8481bcf57054e06838f79b226c8"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/tests/curves.rs",
@@ -185,7 +197,7 @@
         "SCENARIOS-008"
       ],
       "reason": "Dedicated test module for curve shock resolution, node delivery, par-CDS replay, and error preservation.",
-      "sha256": "9f260de3bebd57a26036ceaee049ec6067f8add39a749dfd5ce1f2f479981ad3"
+      "sha256": "4f3b56118b460168434c603b04e2cb0903d3d6159eb1d4b480b1e81a981fad3c"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/tests/time_roll.rs",
@@ -195,17 +207,18 @@
         "SCENARIOS-014"
       ],
       "reason": "Dedicated test module for time-roll dates, fixing projection errors, and carry aggregation including unregistered custom instruments.",
-      "sha256": "fc17920d72ce71a19b5b93ddbd7ed6dc962511c040218588d5f257d025cbaf77"
+      "sha256": "5cbee9d9b6f9f732b49b4646114b4e7b566b79cbb395c5b6e1776cd2fc392ca1"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/time_roll.rs",
       "classification": "algorithm",
       "records": [
+        "SCENARIOS-007",
         "SCENARIOS-013",
         "SCENARIOS-014"
       ],
-      "reason": "Resolves roll dates, projects fixings and replays calibrated hazards before commit; values carry and folds failure-isolated currency totals.",
-      "sha256": "39bc564ed43592e491fe99410928284d02c0a22d52a8a1a2b5091a1c2f3661d7"
+      "reason": "Resolves the endpoint, applies fixing and surface policies, conditions the market and coordinates hazard replay and optional carry.",
+      "sha256": "e1c4d184dc30f0170112fc6830475cde423d6e32e36e22fe957df5258b881a64"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/vol.rs",
@@ -213,8 +226,8 @@
       "records": [
         "SCENARIOS-009"
       ],
-      "reason": "Resolves/snap-selects volatility buckets, previews quoted-vol bumps, rejects zero vols and diagnoses calendar total variance.",
-      "sha256": "023daa75f3f33aa43f4680e47b85d0dba4a7dfda85bea89427932311d463be10"
+      "reason": "Matches exact native expiry and axis coordinates and admits relative changes in stored annual sigma.",
+      "sha256": "ecc555ef999657f3b310bc4ea7dc8e961b1bf3f02e18d0346f97cd3d5bbcd486"
     },
     {
       "path": "finstack-quant/scenarios/src/bin/gen_schemas.rs",
@@ -241,17 +254,18 @@
         "SCENARIOS-002",
         "SCENARIOS-017"
       ],
-      "reason": "Dispatches operations, selects independent native replacement batches, commits ordered effects and records shock units/dirty targets.",
-      "sha256": "bb9809c4d4713499cfabaa7ffcc0d98f3d0ae57749b561023e3d41b2adbd3bfb"
+      "reason": "Dispatches each market action and publishes its typed effects in execution order.",
+      "sha256": "66614ddc0da611094cd397a1ac7211c19f0be397cc7cdf22516109d275e26f1a"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/hierarchy.rs",
       "classification": "algorithm",
       "records": [
-        "SCENARIOS-003"
+        "SCENARIOS-003",
+        "SCENARIOS-017"
       ],
-      "reason": "Expands hierarchy selectors with typed collection checks, deepest-match precedence and cumulative overlap rules.",
-      "sha256": "497b271cba37f269722b5dda797cfb029a6f85d7faf3a73ee01aabcd9abbadbd"
+      "reason": "Expands typed opening membership, resolves overlap and records ordered selection and suppression evidence.",
+      "sha256": "ce7bf24ccc05e396c53870631dbe094509e2e9920c988346b592bece224672ae"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/instrument_shocks.rs",
@@ -261,7 +275,7 @@
         "SCENARIOS-011"
       ],
       "reason": "Dispatches inventory price, spread, correlation and collateral shocks to their adapters and requires an inventory for each.",
-      "sha256": "e99beeee339cfe8711308732e690839d1b3fd4250d6fbcfebdbc554826c1fe16"
+      "sha256": "7635a6e2993c991ab2a87c8138f8cc18b6b2707b0823e6d6bddbf5277b4c1b40"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/mod.rs",
@@ -270,7 +284,7 @@
         "SCENARIOS-002"
       ],
       "reason": "Engine module declarations and crate-internal reexports only.",
-      "sha256": "bd3eb25dcb05f111803f7337178f991e575710185e7bdadda90e563de41c0c68"
+      "sha256": "fb8823f38f069a830fc6892daadf063e27a56e7ef177259b5fa94e261e0c849d"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/runner.rs",
@@ -279,10 +293,12 @@
         "SCENARIOS-002",
         "SCENARIOS-007",
         "SCENARIOS-012",
-        "SCENARIOS-013"
+        "SCENARIOS-013",
+        "SCENARIOS-014",
+        "SCENARIOS-017"
       ],
-      "reason": "Defines execution phases, preflights inventory, retains hazard source markets, hands the statement phase over and chooses warning-versus-error/early-return paths.",
-      "sha256": "19954c063a33d8d7ad8ec67bbe7d5ca809f994c0f1a7773b7175c4853a9eb899"
+      "reason": "Stages all phases, scopes provider and calibration sources to execution, and checks the report before publishing the candidate.",
+      "sha256": "6ef948fadd9cbe120e1acd9547f08197464a8a70842a8b114f75b75022c31f7d"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/statements.rs",
@@ -291,8 +307,8 @@
         "SCENARIOS-002",
         "SCENARIOS-012"
       ],
-      "reason": "Preflights statement targets, runs ordered forecast edits and rate bindings, and turns recoverable binding failures into warnings.",
-      "sha256": "b6eb339d31a68d79c78c0dc7cb855de3bb154490639f7d5c7bc0b42e5194805e"
+      "reason": "Prepares private statement inputs, applies configured then inline actions and evaluates the resulting model.",
+      "sha256": "45b5086f573099ac58a50593ac45f062cb4757e7b51ee652fc94367a6a027be4"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/tests.rs",
@@ -301,11 +317,12 @@
         "SCENARIOS-001",
         "SCENARIOS-002",
         "SCENARIOS-003",
+        "SCENARIOS-004",
         "SCENARIOS-010",
         "SCENARIOS-017"
       ],
-      "reason": "Dedicated test module for composition, hierarchy, inventory validation, report units and model correlation routing.",
-      "sha256": "d78d824b43d815ac251f7845f24b3f6dba9cbe36b1b8f0024da67fe146015e15"
+      "reason": "Exercises composition, application, active selections, price boundaries, credit routing and report consistency.",
+      "sha256": "dda81ebdd524eae161c43896b10fd676acc3291329015d380b7db14d5efaef4d"
     },
     {
       "path": "finstack-quant/scenarios/src/error.rs",
@@ -314,7 +331,7 @@
         "SCENARIOS-017"
       ],
       "reason": "Structured error constructors and public category mapping; no financial calculation or fallback choice.",
-      "sha256": "d4ecfe2c4105e0b61f0ade317f369d410d0e4062df4386445643f6f80cac4ff7"
+      "sha256": "b501ecaf39467cc60c241ea50e59fdfae41163d783eece95c1d2b971bfa9e6d0"
     },
     {
       "path": "finstack-quant/scenarios/src/horizon.rs",
@@ -323,8 +340,8 @@
         "SCENARIOS-013",
         "SCENARIOS-015"
       ],
-      "reason": "Builds projected horizon market, selects attribution request policy and computes guarded total/annualized/factor return ratios.",
-      "sha256": "91b4b1f1883d6c2865d1b1f67505e7d74df6da61bff13e093f9b52739cd26ddc"
+      "reason": "Prepares the horizon market and checks elected attribution, residuals, settlement, normalized returns and restored evidence.",
+      "sha256": "4c0e97aaf8a62e951602cfa568bbb454c158d70381c1b845181b52d09aa4bfaf"
     },
     {
       "path": "finstack-quant/scenarios/src/lib.rs",
@@ -333,35 +350,129 @@
         "SCENARIOS-017"
       ],
       "reason": "Crate lint attributes, module visibility and public reexports only.",
-      "sha256": "607d80dffd8586cc3b8361e77a018f547faf592dbd1f9f3ded52d9d98825dcbf"
+      "sha256": "2b23b4d5ac80c8ae0741d44d6335fa7c80889741988bbe7103c83a2fd64617a4"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/actions.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-002",
+        "SCENARIOS-017"
+      ],
+      "reason": "Links authored indices to ordered action phases, counts actual changes and checks evidence against the specification.",
+      "sha256": "90d4f2364ca054ca1219d5bea16a15da615a3999f2fffce302fa579d82a8557c"
     },
     {
       "path": "finstack-quant/scenarios/src/report/application.rs",
       "classification": "algorithm",
       "records": [
+        "SCENARIOS-003",
+        "SCENARIOS-013",
         "SCENARIOS-014",
         "SCENARIOS-017"
       ],
-      "reason": "Defines the application and time-roll reports and resolves the effective date after a roll.",
-      "sha256": "ad86e37ad5777499dafd2fdd6ddd99b7353de0d77d1e77bee0abd1a4627da811"
+      "reason": "Admits report data and resolves the effective application date.",
+      "sha256": "aafcf28285073722ecb257d1b2501d8c8ac1c8b6c4b23f36e8029fa3b3464693"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/carry.rs",
+      "classification": "support",
+      "records": [
+        "SCENARIOS-014",
+        "SCENARIOS-017"
+      ],
+      "reason": "Carries native amounts, position sizing, stage failures and coverage state.",
+      "sha256": "1e139ad0b242d6246615a517e6b4d99e63959ccc682d7edaf9f0af6988203ea3"
     },
     {
       "path": "finstack-quant/scenarios/src/report/changes.rs",
       "classification": "algorithm",
       "records": [
+        "SCENARIOS-004",
+        "SCENARIOS-009",
+        "SCENARIOS-010",
+        "SCENARIOS-011",
         "SCENARIOS-017"
       ],
-      "reason": "Defines market targets, shock units and magnitudes, and records dirty targets and instruments deterministically.",
-      "sha256": "f6d65d6ea1c87bb30ed05c1509e474dc43979e56b1ab082211ee03aad80a3356"
+      "reason": "Records ordered typed shocks, before and after values, model changes and candidate invalidations.",
+      "sha256": "1c32c64161f524401aa86b36475f36543919af3d81faafd3c0fae109c15ff144"
     },
     {
-      "path": "finstack-quant/scenarios/src/report/envelope.rs",
+      "path": "finstack-quant/scenarios/src/report/credit.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-010",
+        "SCENARIOS-017"
+      ],
+      "reason": "Reconciles selected correlation and collateral changes against the authored actions.",
+      "sha256": "cab9291347741be0469849fc0183729952d26122c03100b9dd842c7a4e1e31cb"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/curves.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-005",
+        "SCENARIOS-006",
+        "SCENARIOS-007",
+        "SCENARIOS-008",
+        "SCENARIOS-013",
+        "SCENARIOS-017"
+      ],
+      "reason": "Captures and reconciles curve deliveries, native parameter differences, calibration evidence and rolled states.",
+      "sha256": "d7d87ca32f43ca6ba5d9e529e260d8419d65552ec847e43f7c896dd8f99d30bb"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/envelope/mod.rs",
+      "classification": "support",
+      "records": [
+        "SCENARIOS-017"
+      ],
+      "reason": "Wires snapshot admission, restoration and replay checks.",
+      "sha256": "3eea0affa273acf56558f087b845e9a1c8f5e58af23ef8a452161d8f7d52a4fe"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/envelope/snapshot.rs",
       "classification": "algorithm",
       "records": [
         "SCENARIOS-017"
       ],
-      "reason": "Builds and strictly decodes the application envelope and its typed result.",
-      "sha256": "e20170c72193e552f71e7f1a0eec8addbe4799d69d784c70a94e2448ac428581"
+      "reason": "Binds distinct specification, application and replay identities and restores bounded envelopes and immutable inputs.",
+      "sha256": "595c5ab2a2f487c6b8d4fef223a0f7c509252af9b54872c8c56fc61ea587e1a8"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/envelope/transitions.rs",
+      "classification": "test",
+      "records": [
+        "SCENARIOS-002",
+        "SCENARIOS-005",
+        "SCENARIOS-007",
+        "SCENARIOS-009",
+        "SCENARIOS-012",
+        "SCENARIOS-017"
+      ],
+      "reason": "Exercises restoration of conflicting frozen market, hazard fit and statement states with recomputed archive identities.",
+      "sha256": "0d58f9c3f5f6efc0c6f61ed58a179c0f81a0956a6d6359d23d4fc6bf54e5575d"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/envelope/verification.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-002",
+        "SCENARIOS-011",
+        "SCENARIOS-012",
+        "SCENARIOS-017"
+      ],
+      "reason": "Checks delivered state, instrument inventory, statement provenance and replay invalidation evidence.",
+      "sha256": "d93748078c7fc704917c9dadbb7cc9b8368e4d5a50bb71bb66965d11659e96ca"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/invalidation.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-017"
+      ],
+      "reason": "Compares opening and closing authorities, retaining net changes and reasons for full repricing.",
+      "sha256": "0f19e8b005abba161767d04f7e90b22a3adfec2b83a6e6deed2a6958bb276133"
     },
     {
       "path": "finstack-quant/scenarios/src/report/mod.rs",
@@ -370,7 +481,36 @@
         "SCENARIOS-017"
       ],
       "reason": "Report module declarations only.",
-      "sha256": "4f0aec2a45726caa2f71ea592537e0cbdfe4a8205839607c0a85b2c4191572bd"
+      "sha256": "46d9ad34f3171a6b0481d25f34f7f4d6af75c72cb8ffed102e78195ccd226ada"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/prices.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-004",
+        "SCENARIOS-017"
+      ],
+      "reason": "Checks FX and equity transitions in sequence and binds diagnostics to their supporting observations.",
+      "sha256": "f89e9ebb7452b72fd4d93c72bece10842655a098e0e0da6a7f1be7613c4f9c8e"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/standalone.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-017"
+      ],
+      "reason": "Verifies counts, spans, phase order, roll and statement evidence on report admission.",
+      "sha256": "872f894118f06b1809680bbd587d980dd96d38f9b39cce4e1942f969c5de5fae"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/statements.rs",
+      "classification": "support",
+      "records": [
+        "SCENARIOS-012",
+        "SCENARIOS-017"
+      ],
+      "reason": "Stores configured and inline actions, cell effects, cutoff and checked evaluation.",
+      "sha256": "fcc52c94a6c1a4c226fd42a65ef643d86ed50caeb7b1a2c2cc51580bf7926e7c"
     },
     {
       "path": "finstack-quant/scenarios/src/report/tables.rs",
@@ -379,7 +519,17 @@
         "SCENARIOS-017"
       ],
       "reason": "Projects scenario reports, shock manifests, and warnings into canonical TableEnvelope views.",
-      "sha256": "8ccb8f9e1a07aacd47c489c9c89bb798f72f239398862c974ea3c446b3ec0d1b"
+      "sha256": "70ac0cac993d77bbd57782fee2b1468baf241420f25d4c42dc1b6bebfde06291"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/report/volatility.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-009",
+        "SCENARIOS-017"
+      ],
+      "reason": "Reconciles axis selections and stored volatility cell changes with the delivered market.",
+      "sha256": "cfa3e1c08242abd178594846430d9264f50b9f64d21bca596e4d9a180c676371"
     },
     {
       "path": "finstack-quant/scenarios/src/schema.rs",
@@ -388,7 +538,18 @@
         "SCENARIOS-017"
       ],
       "reason": "Publishes schema descriptors and illustrative examples, delegating schema mechanics to core; no scenario execution algorithm.",
-      "sha256": "49dd0aa4afdeaf122fed7327e95d74577b0d49b9d411b6afaa37899b3d900600"
+      "sha256": "c05c1fa32880bffb69d520f13bb082840eab4c008b1c81da483f11ebfddb7585"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/spec/coordinates.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-006",
+        "SCENARIOS-007",
+        "SCENARIOS-009"
+      ],
+      "reason": "Parses exact native times, civil dates, anchored tenors and calibration quote selectors.",
+      "sha256": "bd8304123977a49f14e2c31a04b354ccd2369360d868f30e6611114ca695ce12"
     },
     {
       "path": "finstack-quant/scenarios/src/spec/mod.rs",
@@ -397,26 +558,29 @@
         "SCENARIOS-001"
       ],
       "reason": "Specification module declarations, conventions prose, and crate-internal reexports only.",
-      "sha256": "026506f376778256e5c3881af969db5b6ba4db408fd77f6f2f51d4218e171a83"
+      "sha256": "e9e834eebbabd7c347156f4628260346a7e833a6d1a60c0396437cfa9fad5b8b"
     },
     {
       "path": "finstack-quant/scenarios/src/spec/operations.rs",
       "classification": "algorithm",
       "records": [
-        "SCENARIOS-001"
+        "SCENARIOS-001",
+        "SCENARIOS-007",
+        "SCENARIOS-013"
       ],
-      "reason": "Defines typed OperationSpec variants, units, defaults, instrument-mutation flags, and canonical constructors.",
-      "sha256": "93edb55b54a09fc7e7eb297c423a87e4d4dff13c78ba903b9ebc50ca36ac17bc"
+      "reason": "Defines typed operations and classifies application prerequisites and mutations.",
+      "sha256": "baba1f0c81dcd6aed0ab3ac03b90482c6a4af5d30f6655d6419c88c5c9c1fe12"
     },
     {
       "path": "finstack-quant/scenarios/src/spec/scenario.rs",
       "classification": "algorithm",
       "records": [
         "SCENARIOS-001",
+        "SCENARIOS-016",
         "SCENARIOS-017"
       ],
-      "reason": "Defines ScenarioSpec, strict JSON parsing, content hashing, stable-priority composition, and target retargeting.",
-      "sha256": "d66d8abb1216dcb4f45d797f1317ddff0933ef5e53188eb69b26d967f5fe2fdf"
+      "reason": "Composes validated priority blocks under an explicit identifier, retargets operations and projects the operation table.",
+      "sha256": "ef530cd51641525ff143de543e7cbe401a39dfd4d7aa20c9781414bbb2b3943f"
     },
     {
       "path": "finstack-quant/scenarios/src/spec/tests.rs",
@@ -425,25 +589,28 @@
         "SCENARIOS-001"
       ],
       "reason": "Dedicated unit test module for specification parsing, constructors, and serialization.",
-      "sha256": "a5cd930b9668c59d99737b82ad4c4c272d6e9c411c08c92e62c7f17cf785d6d8"
+      "sha256": "2d92fd8f053fe7658e2b819607ab89df92c134724761ea2ea63d3d84943f535b"
     },
     {
       "path": "finstack-quant/scenarios/src/spec/types.rs",
-      "classification": "support",
+      "classification": "algorithm",
       "records": [
-        "SCENARIOS-001"
+        "SCENARIOS-001",
+        "SCENARIOS-012",
+        "SCENARIOS-013"
       ],
-      "reason": "Defines CurveKind, TenorMatchMode, TimeRollMode, and RateBindingSpec transport enums/structs.",
-      "sha256": "791bdd7e9861eb0ab9323bccee5a536f8d448d6a0187553c37bbbbea17f575cc"
+      "reason": "Defines source and roll elections and validates dated binding conventions and accrual.",
+      "sha256": "1935efc19390056e108563c25d463da835506fcb00de4c6d716d15a9633810f4"
     },
     {
       "path": "finstack-quant/scenarios/src/spec/validation.rs",
       "classification": "algorithm",
       "records": [
-        "SCENARIOS-001"
+        "SCENARIOS-001",
+        "SCENARIOS-017"
       ],
-      "reason": "Enforces semantic input gates including duplicate checks, finite/floor bounds, sole-op roll_only, and curve-kind requirements.",
-      "sha256": "4fde9a505f889acd0c9dcde2a19486fce35c5c5367488535482f00894e965d1c"
+      "reason": "Checks JSON ingress, typed operations, active target syntax, unit domains and roll-only intent.",
+      "sha256": "7c4c0c1c6a69f380b2666aca7cdb75a6674e40489acf6e9691297abdbeefaf8f"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/json.rs",
@@ -452,7 +619,7 @@
         "SCENARIOS-016"
       ],
       "reason": "Selects embedded stress documents and validates component identity/order, duplicate IDs and semantic scenario content.",
-      "sha256": "115272dc1e284e64ea45e8847d798c16af05673a2dde448d3e27e556f30d9cff"
+      "sha256": "9e9594e4fa9dca23b13b30d6944eaacf0c3dee46ecc627b5128bb676832ba5f5"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/metadata.rs",
@@ -461,7 +628,7 @@
         "SCENARIOS-016"
       ],
       "reason": "Descriptive template metadata/enums and transport tests; no fitting or severity-calculation rule.",
-      "sha256": "fb34eea3b33eaed464b422ef65681da0e26aa51465b11c14472e495a9601e372"
+      "sha256": "2d4097373f1cfdedebaeacffd6ca76bbf2daea177a71b9068e9c0cee782eda75"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/mod.rs",
@@ -470,7 +637,7 @@
         "SCENARIOS-016"
       ],
       "reason": "Template module declarations/reexports only.",
-      "sha256": "39a0bfc976d4cf8b75b86e47c4eb90ef515e699f304b33d827e8f9a0c9c02f2c"
+      "sha256": "3b9823b69db924165b95cf91d944c9c357c17bdfbbe0f246a7b0a8ea68e4340e"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/registry.rs",
@@ -478,8 +645,8 @@
       "records": [
         "SCENARIOS-016"
       ],
-      "reason": "Assembles fixed component-order composites with default policies, caches the registry result and resolves exact template/component selections.",
-      "sha256": "cef24cd05d07759ccd48857c8268bcfb96f5d65844ff00384eef8658c8c62b21"
+      "reason": "Validates and composes event-inspired blocks and checks typed bindings and retained template lineage.",
+      "sha256": "3c50f2a7a1055552d80376c02629a3285b554f63b78494a3ed6cd416b198ff00"
     },
     {
       "path": "finstack-quant/scenarios/src/warning.rs",
@@ -488,7 +655,435 @@
         "SCENARIOS-017"
       ],
       "reason": "Structured warning transport/display; financial warning conditions are owned by adapters and engine.",
-      "sha256": "e50f1b7eb105cf4c06ef2a6a1e3d616e3b56768606a57ba490ed6c90599c49ff"
+      "sha256": "3a9c4c582b877a92bb84a488f3d7fad567350a049b9c38503812031e6899be1b"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/wire.rs",
+      "classification": "support",
+      "records": [
+        "SCENARIOS-001",
+        "SCENARIOS-017"
+      ],
+      "reason": "Rejects duplicate object members before decoding specifications and reports.",
+      "sha256": "976526588ca016cb63cc19dedced97c07385d2bc5d2dd8d0bea18e4010e06999"
     }
-  ]
+  ],
+  "shared_sources": [
+    {
+      "path": "finstack-quant/attribution/src/api.rs",
+      "ledger_scope": null,
+      "sha256": "3d809566150e6f771081c79210744f007c2e0337e68a7b59befd4625282d05b5"
+    },
+    {
+      "path": "finstack-quant/attribution/src/detail.rs",
+      "ledger_scope": "attribution",
+      "sha256": "21c06085f2211574584f735873a7bfcfd26ac0f310d8b6ca6a291abf18836b11"
+    },
+    {
+      "path": "finstack-quant/attribution/src/execution.rs",
+      "ledger_scope": "attribution",
+      "sha256": "f9b1e69116364c15f49a92c8cd25720e8fff2d6232a384d5587431c2d0144e4c"
+    },
+    {
+      "path": "finstack-quant/attribution/src/lib.rs",
+      "ledger_scope": "attribution",
+      "sha256": "78dea75410b25c7cea79ade93ed88c6578e166b49cd2150afd656819b8010008"
+    },
+    {
+      "path": "finstack-quant/attribution/src/long_rows.rs",
+      "ledger_scope": "attribution",
+      "sha256": "f1e3c30719edcdca3de2cab669121ef5692d17238120990907bf9a49a92b9032"
+    },
+    {
+      "path": "finstack-quant/attribution/src/metrics_based/context.rs",
+      "ledger_scope": "attribution",
+      "sha256": "77b22dc91ea96b23e429d5c38ac097ef5b0f70111ef4d0c0795fcfbc7dc1855a"
+    },
+    {
+      "path": "finstack-quant/attribution/src/metrics_based/credit.rs",
+      "ledger_scope": "attribution",
+      "sha256": "e840ede803fd2836a055e0ca5e32125e02fcb129392eb8ad1f23969d4587df75"
+    },
+    {
+      "path": "finstack-quant/attribution/src/metrics_based/cross_factor.rs",
+      "ledger_scope": "attribution",
+      "sha256": "953b6a608993964d6ce1b9428393b393ee2781261ddc6719317a4cc6aaf40b19"
+    },
+    {
+      "path": "finstack-quant/attribution/src/metrics_based/engine.rs",
+      "ledger_scope": null,
+      "sha256": "f323d70db82c693bf5bbb1c90c3fb290db54495d104debf92a6ce50ce7d22e6a"
+    },
+    {
+      "path": "finstack-quant/attribution/src/metrics_based/mod.rs",
+      "ledger_scope": "attribution",
+      "sha256": "379db4373c55743a302a30361873ef853d3b8c4c0a0dae42ffd1a4329fe92da1"
+    },
+    {
+      "path": "finstack-quant/attribution/src/metrics_based/rates.rs",
+      "ledger_scope": "attribution",
+      "sha256": "945a6b0214b904b260e756fb276ab3ff29bd3249571e80ab8b1b9549c4c6d63a"
+    },
+    {
+      "path": "finstack-quant/attribution/src/metrics_based/shifts.rs",
+      "ledger_scope": "attribution",
+      "sha256": "00dedb1e25fcf89d472716bb5db703f4a0f4f70c4d0a8be08ac5e127acdca497"
+    },
+    {
+      "path": "finstack-quant/attribution/src/parallel.rs",
+      "ledger_scope": "attribution",
+      "sha256": "32a3e83665ff0c76d52232e8bba144a548760705f0f991b94371439d29d27578"
+    },
+    {
+      "path": "finstack-quant/attribution/src/pnl_support/carry.rs",
+      "ledger_scope": null,
+      "sha256": "fb34784631714350a228343558b908230734c8da768665f664509cd13d4bcb81"
+    },
+    {
+      "path": "finstack-quant/attribution/src/pnl_support/endpoints.rs",
+      "ledger_scope": null,
+      "sha256": "1575b8ddcf40224c8eb3d5f202da91aec231e0af7ab327d20a5eb7c3a522835c"
+    },
+    {
+      "path": "finstack-quant/attribution/src/pnl_support/horizon.rs",
+      "ledger_scope": null,
+      "sha256": "8df32151385323f6134c160f052473d67123447bac91f00277b09f3b3347b515"
+    },
+    {
+      "path": "finstack-quant/attribution/src/pnl_support/mod.rs",
+      "ledger_scope": null,
+      "sha256": "63961292774760561f2e379850c4fcfa7e28b8ae64ca4917ba6ddfd5946c9026"
+    },
+    {
+      "path": "finstack-quant/attribution/src/result/analysis.rs",
+      "ledger_scope": null,
+      "sha256": "566f8eb4bcbea32f4a7fceb6f6503c2b94152011fedb265c69ee7c5619ea606a"
+    },
+    {
+      "path": "finstack-quant/attribution/src/result/mod.rs",
+      "ledger_scope": null,
+      "sha256": "ce90797bce0e1c46e2ee3ad1be025ae41c898271a450e00c59041f49738fa5d0"
+    },
+    {
+      "path": "finstack-quant/attribution/src/result/pnl.rs",
+      "ledger_scope": null,
+      "sha256": "dca5b46d0a4062b7e59a68ce26efe556b7ddf375b23bab0481e7ec7c0099577e"
+    },
+    {
+      "path": "finstack-quant/attribution/src/result/sensitivity.rs",
+      "ledger_scope": null,
+      "sha256": "1dc79d75f499cc5e607b2b403495b825bd588ce0b4485f0584330f559414576f"
+    },
+    {
+      "path": "finstack-quant/attribution/src/result/types.rs",
+      "ledger_scope": null,
+      "sha256": "81892917d258e3e6dd7fb70a62fc794fd8208f6936f2491228a44ea0714486f1"
+    },
+    {
+      "path": "finstack-quant/attribution/src/return_contribution.rs",
+      "ledger_scope": "attribution",
+      "sha256": "1137226d49c7c021d474fccf5d5a1dd765b75fd2ee229c7d1e73508df4f07561"
+    },
+    {
+      "path": "finstack-quant/attribution/src/spec.rs",
+      "ledger_scope": "attribution",
+      "sha256": "6923a4821b6592878e9a8a8a4c06aaddf9decd24c2d3cc863c33638e716613a0"
+    },
+    {
+      "path": "finstack-quant/attribution/src/taylor/engine.rs",
+      "ledger_scope": null,
+      "sha256": "b25d3a641b8761cb54d4ddbed0ae313181d790160ec2403286eb8885e37910f9"
+    },
+    {
+      "path": "finstack-quant/attribution/src/taylor/factors.rs",
+      "ledger_scope": null,
+      "sha256": "2d66e14951238ef091926f17d5fc51e54bccb8b005d393171e10e5f0d8613848"
+    },
+    {
+      "path": "finstack-quant/attribution/src/waterfall.rs",
+      "ledger_scope": "attribution",
+      "sha256": "164d741d887f7921f37434cc560da9c5971f06c4d61b0bb1e140e8feb21cddc2"
+    },
+    {
+      "path": "finstack-quant/calibration/src/build/cds.rs",
+      "ledger_scope": "calibration-framework",
+      "sha256": "7b002633247f955880bab14bdb0aee53e60ccfe050449b2ce0ddeb92bc973a6c"
+    },
+    {
+      "path": "finstack-quant/calibration/src/quotes/cds.rs",
+      "ledger_scope": "calibration-targets",
+      "sha256": "483ab1076d1af7838bce9d90219186d052c3b8fdba9943c1f727166d50c8d382"
+    },
+    {
+      "path": "finstack-quant/calibration/src/recalibration/hazard.rs",
+      "ledger_scope": "calibration-framework",
+      "sha256": "d2af1816c0a73dcc9ee1ee9597919214c64f48400934dc851a07ff401c4c5e4d"
+    },
+    {
+      "path": "finstack-quant/calibration/src/recalibration/mod.rs",
+      "ledger_scope": "calibration-framework",
+      "sha256": "f7be8278ec25c98f3479784ba01f0626de1db68c3f1967a42f82a69a8d73273d"
+    },
+    {
+      "path": "finstack-quant/calibration/src/recalibration/tests/hazard.rs",
+      "ledger_scope": null,
+      "sha256": "e5ed4263838d917747e13162ad63d87257244c130beecabd5fbde6b04572975b"
+    },
+    {
+      "path": "finstack-quant/calibration/src/step_runtime.rs",
+      "ledger_scope": "calibration-framework",
+      "sha256": "16d2c5363f2b6ea5a787fca768a62b11780bdfd84a08bdd83fef17230f53da6b"
+    },
+    {
+      "path": "finstack-quant/calibration/src/targets/curve_record.rs",
+      "ledger_scope": null,
+      "sha256": "fb882a44537213a351b179745f759eb2bced0d3ee2971444fd9e6f70ed3f49cf"
+    },
+    {
+      "path": "finstack-quant/calibration/src/targets/hazard.rs",
+      "ledger_scope": "calibration-targets",
+      "sha256": "c008825ecabc1a6577a47d3acbb68165cc16df6a8b1f4ce73e57c1b1e32a50d4"
+    },
+    {
+      "path": "finstack-quant/calibration/src/targets/setup.rs",
+      "ledger_scope": "calibration-targets",
+      "sha256": "a128fbe74601c9d44d88951354d92535c239e82f7f44f6f7141a4b6ab6897279"
+    },
+    {
+      "path": "finstack-quant/calibration/src/tests/hazard_curve.rs",
+      "ledger_scope": "calibration-targets",
+      "sha256": "cae23ba66cb2b92cf4893f195abf963d93f9e27daed688a66c9cc858c07af88b"
+    },
+    {
+      "path": "finstack-quant/cashflows/src/fixings.rs",
+      "ledger_scope": "cashflows",
+      "sha256": "f2816d4c275ebb696a8a1416c16ee41efe1943bd306c205650ab12eb1417686a"
+    },
+    {
+      "path": "finstack-quant/core/src/decimal.rs",
+      "ledger_scope": "core-conventions",
+      "sha256": "7a0a943cbf69f519a931b8aab7b808adf4ace3df4430ff53eb420ff93b52c79c"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/bumps.rs",
+      "ledger_scope": "core-market",
+      "sha256": "c5a871d4d5804ed3148ebe00e4250b28cf59eca4faa7bdf0b8d8e24c02a046ab"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/context/getters.rs",
+      "ledger_scope": "core-market",
+      "sha256": "e6ef2e6bb0642d9c10c1da92862da12dfc5620a20cd27011312286d27bbc8ff3"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/context/insert.rs",
+      "ledger_scope": "core-market",
+      "sha256": "8b5ceec431f945377a72982fe1667a6e302439cd61269d287b613c9ccae03552"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/context/market_context.rs",
+      "ledger_scope": null,
+      "sha256": "e170ee28cda4a71a0f8b6abe3435eb0080b8ad3a5ac92fd48d7f9843972b68f3"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/context/state_serde.rs",
+      "ledger_scope": "core-market",
+      "sha256": "4284cbb04f53ba7d09b231ba7e60b69ee3cc005c76758bc5b2547a9a7290e8dd"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/context/stats.rs",
+      "ledger_scope": "core-market",
+      "sha256": "e6db69423d67fca9a39064762ea40282feffe5119b02ca65227d1b6822ca9541"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/diff.rs",
+      "ledger_scope": "core-market",
+      "sha256": "ea320af23ae20ae1b4b489d36510f22e475ea96fa8bc47f4abbccdebd0b6b0ac"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/hierarchy/resolution.rs",
+      "ledger_scope": "core-market",
+      "sha256": "5115570345bc82330a4139880f38a309cea73c27aab316de100e167050d4be0b"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/hierarchy/tree.rs",
+      "ledger_scope": null,
+      "sha256": "b8d6b195340c9032dc3ae2f430869365eed7b715cd1e7b1ca36c481f4f7498f2"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/scalars/primitives.rs",
+      "ledger_scope": "core-market",
+      "sha256": "173cc73c6b71bdb00faa47ff0a394808efa2a2f69feeb6589f7264c7aa40f895"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/term_structures/base_correlation.rs",
+      "ledger_scope": "core-market",
+      "sha256": "73125d6ad318089dba16bca6d5b8a71dd3a579fcfa24b89ce8275be138805562"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/term_structures/common/factor.rs",
+      "ledger_scope": null,
+      "sha256": "2d9d53a1f80c20a86f14b4ff7add7a86d6237878a2c14ad6607803fae5d44d27"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/term_structures/discount_curve/curve.rs",
+      "ledger_scope": "core-market",
+      "sha256": "df373cd2705552aa1eb8f3c99f8e9304aa71ccd9113708be55c298dc6da05600"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/term_structures/forward_curve/curve.rs",
+      "ledger_scope": "core-market",
+      "sha256": "c72196607b6bbc53fb3a5a2792f1917f05102b73d19c6ae96f2d902f0c8efe89"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/term_structures/inflation.rs",
+      "ledger_scope": "core-market",
+      "sha256": "304e5abc117b74f46ce895a59ac91715222091ac9f4384605fd82be3caeb1d38"
+    },
+    {
+      "path": "finstack-quant/core/src/market_data/term_structures/price_curve.rs",
+      "ledger_scope": "core-market",
+      "sha256": "3743ff26340c92149a70d4a68ef16f8b62d0c882e1fb2709539b196cada08692"
+    },
+    {
+      "path": "finstack-quant/core/src/money/fx/matrix.rs",
+      "ledger_scope": "core-conventions",
+      "sha256": "e9c7f38e93115cd194a5a6d70bf0b490a6c0b7358a0886d5fabfb7ac4d8d40af"
+    },
+    {
+      "path": "finstack-quant/core/src/money/fx/mod.rs",
+      "ledger_scope": "core-conventions",
+      "sha256": "5cb2b8bd4689049334d3c4f18f572752d557a27a51822dde84e6bc43419764a7"
+    },
+    {
+      "path": "finstack-quant/core/src/money/fx/providers.rs",
+      "ledger_scope": "core-conventions",
+      "sha256": "69c1156b6e0055278cb2192e4c024339d2fc37ed736404f070df725d8273f031"
+    },
+    {
+      "path": "finstack-quant/core/src/money/fx/store.rs",
+      "ledger_scope": null,
+      "sha256": "f2c75214cd418c8362b329a421bfc8eb326b6f36e1e2a132ccd4c3fdc6565c63"
+    },
+    {
+      "path": "finstack-quant/core/src/money/fx/types.rs",
+      "ledger_scope": "core-conventions",
+      "sha256": "6ef7a952f37895b341ab5ad7caaeab5c3af169e2681086615a5fd6324a434424"
+    },
+    {
+      "path": "finstack-quant/core/src/money/rounding.rs",
+      "ledger_scope": "core-conventions",
+      "sha256": "f4a4cc928fd3bdb9075932e0f786c0a8b790098e8dda13e8b206eb92b3bab0c8"
+    },
+    {
+      "path": "finstack-quant/core/src/money/tests/mod.rs",
+      "ledger_scope": null,
+      "sha256": "70e6d9c6350f7fa03f64a5cd79f7338750576935b968c51f92c957c85da4fbab"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/attribution/engine.rs",
+      "ledger_scope": null,
+      "sha256": "2d4b26a0812aa6019e94c3306f7c3293af2ea39ceb8db6a2b0cd28731ec1d552"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/attribution/mod.rs",
+      "ledger_scope": null,
+      "sha256": "be89c2118c503e68b63c58fa0ed1317bc8233c37f9b904b42b7320a25d5d463c"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/attribution/tests.rs",
+      "ledger_scope": null,
+      "sha256": "eda0b8abd409243480dffe57d9957ed87346edabfc6ea405643137c5867ef686"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/dataframe/report_tables.rs",
+      "ledger_scope": null,
+      "sha256": "7d896af2d7607593ae96d8fb408acab3dd0a2578b1c84c065331fa1d7dbf4e9e"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/evaluation/executor.rs",
+      "ledger_scope": "portfolio-execution",
+      "sha256": "5585cb51dc4a9028431ef71aa65259cfb8f39d15095c42453bbdb4eae7c7291e"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/exposure.rs",
+      "ledger_scope": null,
+      "sha256": "e49233f2471dbc7d0260ee44e519056fc5aa7608d2b65dc5db6bbc0d9d72ce5e"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/fx.rs",
+      "ledger_scope": "portfolio-execution",
+      "sha256": "36f149d63e97ba14a21eb61377e50a522e3bb351e1814768b30fb5d5fe445a80"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/lib.rs",
+      "ledger_scope": "portfolio-execution",
+      "sha256": "c6f41bef18c579d46d6b4b499dce72cd1b285f90ea9b9b49b0b669e78e8ef439"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/position.rs",
+      "ledger_scope": "portfolio-execution",
+      "sha256": "680bdb45c7bb62b281d7489a809ae73662522eee11f5e431a6460d3ce2e61bdf"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/replay.rs",
+      "ledger_scope": "portfolio-execution",
+      "sha256": "517499e6d9aad1c12f8f24c34200c79d6e3c3ff816e8faa6735b6ea732576870"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/scenario_reconciliation.rs",
+      "ledger_scope": null,
+      "sha256": "56bc9e8798845b5eebb99588b948eb90312ce772eac82462ec3bcf23a395ff5a"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/scenarios.rs",
+      "ledger_scope": "portfolio-execution",
+      "sha256": "89bb1b7dacc33cfad6dba4d37e9a01bce2abeaacea117f32e71ef777ef4bd8d2"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/schema/artifacts.rs",
+      "ledger_scope": null,
+      "sha256": "9e1f58c9d8505e2594aff01089aefb65143a1d65b1be7574dfc088da104cc772"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/schema/examples.rs",
+      "ledger_scope": "portfolio-execution",
+      "sha256": "0e444dae7fbb3c4a3b0a95de42772a1b292e6b2b2c8b72949bccf42740212f26"
+    },
+    {
+      "path": "finstack-quant/portfolio/src/tests/scenarios.rs",
+      "ledger_scope": null,
+      "sha256": "e485bd831d8c7b0a2989063c643b531234946c15c7a076d4e6c16c522cc8726a"
+    },
+    {
+      "path": "finstack-quant/statements/src/evaluator/engine/runner.rs",
+      "ledger_scope": null,
+      "sha256": "42623c630e629b599f070b2cf3b10cec4329754ecbc6b2f6a72a6ea18688ad7b"
+    },
+    {
+      "path": "finstack-quant/statements/src/evaluator/results.rs",
+      "ledger_scope": "statements-evaluation",
+      "sha256": "05651b04e77fc8b9a048f339ad4932d3426ec7a0de9a22fe71ccb61965158b38"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/market_inputs.rs",
+      "ledger_scope": "valuations-framework",
+      "sha256": "6033c3da80cfca1c3ac46d451bcffa6ff977e32c9448a5e891d9a6f83fc47df7"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/pricer/registry/dispatch.rs",
+      "ledger_scope": "valuations-framework",
+      "sha256": "100e3b7776ae88052f46a6a3ed667800edbda4b3689f01618673470e50972722"
+    },
+    {
+      "path": "finstack-quant/valuations/equity/src/spot/types.rs",
+      "ledger_scope": "valuations-equity-and-composition",
+      "sha256": "0d0f831d78b2168be39eb65157287f27e51be0404425cf7ed5a4ed5534c5cab7"
+    },
+    {
+      "path": "finstack-quant/valuations/src/instruments/basket/pricer.rs",
+      "ledger_scope": "valuations-equity-and-composition",
+      "sha256": "2ce3f2ab329361e59fe140ac9c2c316ddec97c16823da1deecb07d81c2af9110"
+    }
+  ],
+  "integration_base_revision": "91fc5882d1e7da861ccf7a814a3a478274c5de0f"
 }

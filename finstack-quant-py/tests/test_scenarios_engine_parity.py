@@ -18,6 +18,7 @@ import pytest
 
 from finstack_quant.attribution import default_waterfall_order
 from finstack_quant.core.config import FinstackConfig
+from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext, ScalarTimeSeries
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
@@ -42,6 +43,14 @@ from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.valuations.instruments import Bond, price_instrument
 from tests._bond_factory import make_fixed_bond
 from tests.tests_typed_helpers import projection_curve
+
+_PARALLEL_HORIZON = {
+    "method": "parallel",
+    "execution_policy": "parallel",
+    "full_cross_attribution": False,
+    "residual_abs": 1,
+    "residual_fraction": 0.001,
+}
 
 AS_OF = "2025-01-15"
 
@@ -199,14 +208,43 @@ def test_bare_instrument_payloads_use_the_shared_envelope_loader() -> None:
     with pytest.raises(ValueError, match="invalid instrument envelope JSON"):
         apply_scenario(_up_25(), _market(), AS_OF, instruments=[bare])
     with pytest.raises(ValueError, match="invalid instrument envelope JSON"):
-        compute_horizon_return(bare, _market(), AS_OF, _up_25())
+        compute_horizon_return(
+            bare,
+            _market(),
+            AS_OF,
+            _up_25(),
+            controls=_PARALLEL_HORIZON,
+        )
 
 
 def test_time_roll_without_instruments_still_rolls_market() -> None:
-    operation = OperationSpec.time_roll_forward("1M", roll_mode="calendar_days")
+    operation = OperationSpec.time_roll_forward(
+        "1M",
+        True,
+        "calendar_days",
+        {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+    )
     assert json.loads(operation.to_json())["apply_shocks"] is True
-    assert operation.to_json() == OperationSpec.time_roll_forward("1M", None, "calendar_days").to_json()
-    assert json.loads(OperationSpec.time_roll_forward("1M", False).to_json())["apply_shocks"] is False
+    assert (
+        operation.to_json()
+        == OperationSpec.time_roll_forward(
+            "1M",
+            True,
+            TimeRollMode.CALENDAR_DAYS,
+            {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+        ).to_json()
+    )
+    assert (
+        json.loads(
+            OperationSpec.time_roll_forward(
+                "1M",
+                False,
+                "weekends_only_modified_following",
+                {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+            ).to_json()
+        )["apply_shocks"]
+        is False
+    )
     spec = ScenarioSpec("roll", [operation])
     assert spec.requires_instruments()
     assert not spec.mutates_instruments()
@@ -218,7 +256,17 @@ def test_time_roll_without_instruments_still_rolls_market() -> None:
 
 
 def test_instruments_are_accepted_as_json_envelopes_for_carry() -> None:
-    spec = ScenarioSpec("roll", [OperationSpec.time_roll_forward("1M", roll_mode="calendar_days")])
+    spec = ScenarioSpec(
+        "roll",
+        [
+            OperationSpec.time_roll_forward(
+                "1M",
+                True,
+                "calendar_days",
+                {"fixings": "project", "volatility": "preserve", "carry": True, "hazard_rolls": []},
+            )
+        ],
+    )
     result = apply_scenario(spec, _market(), AS_OF, instruments=[_deposit_json()])
     carry_tbl = result.report.to_carry_table()
     carry = carry_tbl.to_pandas()
@@ -237,15 +285,30 @@ def test_instruments_are_accepted_as_json_envelopes_for_carry() -> None:
 
 def test_report_exposes_structured_warnings_and_counters() -> None:
     spec = ScenarioSpec("eq", [OperationSpec.equity_price_pct(["MISSING"], -10.0)])
-    result = apply_scenario(spec, _market(), AS_OF)
+    with pytest.raises(KeyError, match="MISSING"):
+        apply_scenario(spec, _market(), AS_OF)
+
+    # Missing equity is a required failure under SCENARIOS-004. An explicit
+    # empty selection under 009 remains a successful warning with a named target.
+    from finstack_quant.core.market_data import VolSurface
+
+    market = _market().insert(
+        VolSurface(
+            "RTY",
+            [0.5, 1.0],
+            [100.0],
+            [[0.2], [0.2]],
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+        )
+    )
+    empty = ScenarioSpec("empty", [OperationSpec.vol_surface_bucket_pct("RTY", -10.0, [])])
+    result = apply_scenario(empty, market, AS_OF)
     report = result.report
     assert isinstance(report, ApplicationReport)
     assert report.warning_count == len(report.warnings) == 1
-    assert report.warnings[0] == {
-        "kind": "unresolved_target",
-        "target_kind": "equity",
-        "target": "MISSING",
-    }
+    assert report.warnings[0] == {"kind": "vol_surface_bucket_empty_selection", "vol_surface_id": "RTY"}
     assert "warnings=1" in repr(result)
     assert "operations_applied=" in repr(report)
 
@@ -258,9 +321,16 @@ def test_report_exposes_structured_warnings_and_counters() -> None:
         "as_of_changed",
         "all_dirty",
         "shock_count",
+        "changed_actions",
+        "unchanged_actions",
+        "changed_effects",
     ]
+    assert int(frame.loc[0, "changed_actions"]) == 0
+    assert int(frame.loc[0, "unchanged_actions"]) == 1
+    assert int(frame.loc[0, "changed_effects"]) == 0
     assert int(frame.loc[0, "warning_count"]) == 1
-    assert int(frame.loc[0, "shock_count"]) == len(report.applied_shocks) == 0
+    assert int(frame.loc[0, "shock_count"]) == len(report.applied_shocks) == 1
+    assert report.applied_shocks[0]["shock"]["cells"] == []
     assert list(result.to_pandas().columns) == list(frame.columns)
     assert report.to_polars().columns == list(frame.columns)
     assert result.to_arrow().column_names() == list(frame.columns)
@@ -289,7 +359,11 @@ def test_applied_shocks_report_the_size_of_each_change() -> None:
 
     # Nothing applied -> nothing listed.
     missing = ScenarioSpec("eq", [OperationSpec.equity_price_pct(["MISSING"], -10.0)])
-    assert apply_scenario(missing, _market(), AS_OF).report.applied_shocks == []
+    with pytest.raises(KeyError, match="MISSING"):
+        apply_scenario(missing, _market(), AS_OF)
+    noop = apply_scenario(ScenarioSpec("noop", []), _market(), AS_OF)
+    assert noop.report.applied_shocks == []
+    assert int(noop.report.to_pandas().loc[0, "shock_count"]) == 0
 
 
 def test_application_result_json_roundtrip_and_pickle() -> None:
@@ -340,13 +414,28 @@ def test_compute_horizon_return_typed_inputs_and_result_surface() -> None:
     spec = ScenarioSpec(
         "hold_1m_up25",
         [
-            OperationSpec.time_roll_forward("1M", roll_mode="calendar_days"),
+            OperationSpec.time_roll_forward(
+                "1M",
+                True,
+                "calendar_days",
+                {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+            ),
             OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0),
         ],
     )
-    result = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
+    result = compute_horizon_return(
+        _deposit_json(),
+        _market(),
+        AS_OF,
+        spec,
+        controls=_PARALLEL_HORIZON,
+    )
     from_json = compute_horizon_return(
-        _deposit_json(), _market(), date(2025, 1, 15), ScenarioSpec.from_json(spec.to_json())
+        _deposit_json(),
+        _market(),
+        date(2025, 1, 15),
+        ScenarioSpec.from_json(spec.to_json()),
+        controls=_PARALLEL_HORIZON,
     )
     assert isinstance(result, HorizonResult)
     assert result.to_json() == from_json.to_json()
@@ -385,9 +474,29 @@ def test_compute_horizon_return_typed_inputs_and_result_surface() -> None:
 
 
 def test_horizon_json_uses_null_for_undefined_derived_returns() -> None:
-    result = compute_horizon_return(_deposit_json(), _market(), "2025-08-15", ScenarioSpec("matured", []))
+    result = compute_horizon_return(
+        _deposit_json(),
+        _market(),
+        "2025-08-15",
+        ScenarioSpec("matured", []),
+        controls=_PARALLEL_HORIZON,
+    )
     payload = json.loads(result.to_json())
     assert result.initial_value == 0
+    assert result.total_return is None
+    assert result.annualized_return is None
+    assert result.factor_contribution("carry") is None
+    assert result.explain().startswith("Horizon Total Return: unavailable")
+    assert repr(result).startswith("HorizonResult(total_return=None,")
+    for table in (result.to_pyarrow(), HorizonResult.compare([result]).to_pyarrow()):
+        assert table["total_pnl"].to_pylist() == [0.0]
+        assert table["total_return"].to_pylist() == [None]
+        assert table["annualized_return"].to_pylist() == [None]
+        assert table["carry_contribution"].to_pylist() == [None]
+        assert table["cross_factor_contribution"].to_pylist() == [None]
+        assert table["residual_contribution"].to_pylist() == [None]
+        assert table["fx_translation_contribution"].to_pylist() == [None]
+        assert table["fx_translation_active"].to_pylist() == [False]
     assert payload["summary"]["total_return"] is None
     assert payload["summary"]["annualized_return"] is None
     assert all(value is None for value in payload["summary"]["factor_contributions"].values())
@@ -396,22 +505,40 @@ def test_horizon_json_uses_null_for_undefined_derived_returns() -> None:
 
 # Every attribution method in its AttributionMethod wire form.
 HORIZON_METHODS = [
-    "parallel",
-    {"waterfall": default_waterfall_order()},
-    "metrics_based",
-    {"taylor": {}},
+    ("parallel", 1.0, 0.001),
+    ({"waterfall": default_waterfall_order()}, 0.01, 0.00001),
+    ("metrics_based", 10.0, 0.01),
+    ({"taylor": {}}, 10.0, 0.05),
 ]
 
 
-@pytest.mark.parametrize("method", HORIZON_METHODS, ids=["parallel", "waterfall", "metrics_based", "taylor"])
+@pytest.mark.parametrize(
+    ("method", "residual_abs", "residual_fraction"),
+    HORIZON_METHODS,
+    ids=["parallel", "waterfall", "metrics_based", "taylor"],
+)
 @pytest.mark.parametrize("instrument_kind", ["deposit", "bond"])
-def test_horizon_methods_support_standard_fixed_income_instruments(method: str, instrument_kind: str) -> None:
+def test_horizon_methods_support_standard_fixed_income_instruments(
+    method: str, residual_abs: float, residual_fraction: float, instrument_kind: str
+) -> None:
     instrument = (
         make_fixed_bond("HORIZON-BOND", Money(100.0, "USD"), 0.05, "2024-01-01", "2034-01-01", "none", "USD-OIS")
         if instrument_kind == "bond"
         else _deposit_json()
     )
-    result = compute_horizon_return(instrument, _market(), AS_OF, _up_25(), method=method)
+    result = compute_horizon_return(
+        instrument,
+        _market(),
+        AS_OF,
+        _up_25(),
+        controls={
+            "method": method,
+            "execution_policy": "parallel",
+            "full_cross_attribution": False,
+            "residual_abs": residual_abs,
+            "residual_fraction": residual_fraction,
+        },
+    )
     # Independent USD Hagan-West worksheet, ACT/365F, parallel +25 bp.
     # Deposit redemption is 1,020,111.111111. The bond has 18 remaining
     # coupons of 2.50 with USNY-adjusted payment dates and par on January 3, 2034 (observed holiday).
@@ -432,13 +559,17 @@ def test_horizon_methods_support_standard_fixed_income_instruments(method: str, 
     )
 
 
-@pytest.mark.parametrize("method", HORIZON_METHODS, ids=["parallel", "waterfall", "metrics_based", "taylor"])
+@pytest.mark.parametrize(
+    ("method", "residual_abs", "residual_fraction"),
+    HORIZON_METHODS,
+    ids=["parallel", "waterfall", "metrics_based", "taylor"],
+)
 @pytest.mark.parametrize(
     ("issue_date", "after_release"),
     [("2025-01-02", False), ("2025-01-03", False), ("2025-01-02", True), ("2025-01-06", False), ("2025-01-06", True)],
 )
 def test_floating_horizons_preserve_opening_and_crossed_fixings(
-    method: str, issue_date: str, after_release: bool
+    method: str, residual_abs: float, residual_fraction: float, issue_date: str, after_release: bool
 ) -> None:
     origin = "2025-01-02"
     market = MarketContext()
@@ -505,7 +636,17 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
     )
     instrument_before = instrument.to_json()
     market_before = market.to_json()
-    scenario = ScenarioSpec("crossed-reset", [OperationSpec.time_roll_forward("4D", False, "calendar_days")])
+    scenario = ScenarioSpec(
+        "crossed-reset",
+        [
+            OperationSpec.time_roll_forward(
+                "4D",
+                False,
+                "calendar_days",
+                {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+            )
+        ],
+    )
     opening = price_instrument(instrument, market, origin).value
     rolled = apply_scenario(scenario, market, origin, instruments=[instrument])
     assert rolled.instruments is not None
@@ -554,7 +695,19 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
     assert observations == pytest.approx(expected_fixings, abs=1e-14)
     closing = price_instrument(rolled.instruments[0], rolled.market, rolled.report.time_roll["new_date"]).value
 
-    result = compute_horizon_return(instrument, market, origin, scenario, method=method)
+    result = compute_horizon_return(
+        instrument,
+        market,
+        origin,
+        scenario,
+        controls={
+            "method": method,
+            "execution_policy": "parallel",
+            "full_cross_attribution": False,
+            "residual_abs": residual_abs,
+            "residual_fraction": residual_fraction,
+        },
+    )
     payload = json.loads(result.to_json())
     assert payload["initial_value"] == json.loads(opening.to_json())
     assert payload["terminal_value"] == json.loads(closing.to_json())
@@ -596,21 +749,110 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
 
 def test_compute_horizon_return_config_and_method_handling() -> None:
     spec = _up_25()
-    default = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
-    with_config = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, config=FinstackConfig())
+    default = compute_horizon_return(
+        _deposit_json(),
+        _market(),
+        AS_OF,
+        spec,
+        controls=_PARALLEL_HORIZON,
+    )
+    with_config = compute_horizon_return(
+        _deposit_json(),
+        _market(),
+        AS_OF,
+        spec,
+        controls=_PARALLEL_HORIZON,
+        config=FinstackConfig(),
+    )
     with_json_config = compute_horizon_return(
-        _deposit_json(), _market(), AS_OF, spec, config=FinstackConfig.from_json(FinstackConfig().to_json())
+        _deposit_json(),
+        _market(),
+        AS_OF,
+        spec,
+        controls=_PARALLEL_HORIZON,
+        config=FinstackConfig.from_json(FinstackConfig().to_json()),
     )
     # A 25 bp continuous rate move on the 181-day ACT/365F claim.
     for result in (default, with_config, with_json_config):
         assert result.total_return == pytest.approx(-0.001238957884547443, abs=1e-12)
-    explicit = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, method="parallel")
-    omitted = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, method=None)
-    assert explicit.to_json() == default.to_json() == omitted.to_json()
+    explicit = compute_horizon_return(
+        _deposit_json(),
+        _market(),
+        AS_OF,
+        spec,
+        controls=_PARALLEL_HORIZON,
+    )
+    optional_nulls = compute_horizon_return(
+        _deposit_json(),
+        _market(),
+        AS_OF,
+        spec,
+        controls={**_PARALLEL_HORIZON, "model": None, "calendar_id": None},
+    )
+    assert explicit.to_json() == default.to_json() == optional_nulls.to_json()
+    for elected in (explicit, optional_nulls):
+        assert elected.total_return == pytest.approx(-0.001238957884547443, abs=1e-12)
+        assert elected.controls["method"] == "parallel"
+        assert elected.controls["execution_policy"] == "parallel"
+        assert elected.controls["full_cross_attribution"] is False
+        assert elected.controls["residual_abs"] == 1.0
+        assert elected.controls["residual_fraction"] == 0.001
+    # SCENARIOS-015 §3 requires the caller to elect the method and limits.
+    # Only the model and calendar overrides above are optional.
+    with pytest.raises(TypeError, match="controls"):
+        compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
+    with pytest.raises(TypeError):
+        compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, controls=None)
+    for field in ("method", "execution_policy", "full_cross_attribution", "residual_abs", "residual_fraction"):
+        absent = _PARALLEL_HORIZON.copy()
+        del absent[field]
+        with pytest.raises(ValueError, match=field):
+            compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, controls=absent)
+        with pytest.raises(ValueError, match="invalid HorizonControls"):
+            compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, controls={**absent, field: None})
     with pytest.raises(ValueError, match="bogus"):
-        compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, method="bogus")
+        compute_horizon_return(
+            _deposit_json(),
+            _market(),
+            AS_OF,
+            spec,
+            controls={
+                "method": "bogus",
+                "execution_policy": "parallel",
+                "full_cross_attribution": False,
+                "residual_abs": 1,
+                "residual_fraction": 0.001,
+            },
+        )
     with pytest.raises(KeyError, match="not-a-calendar"):
-        compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, calendar_id="not-a-calendar")
+        compute_horizon_return(
+            _deposit_json(),
+            _market(),
+            AS_OF,
+            spec,
+            controls={
+                "method": "parallel",
+                "execution_policy": "parallel",
+                "full_cross_attribution": False,
+                "residual_abs": 1,
+                "residual_fraction": 0.001,
+                "calendar_id": "not-a-calendar",
+            },
+        )
+
+
+def test_equity_quote_shock_reaches_the_share_position() -> None:
+    from finstack_quant.valuations.instruments import Equity
+
+    instrument = Equity.example()
+    market = MarketContext().insert_equity_quote("AAPL-SPOT", 100.0, "USD")
+    scenario = ScenarioSpec("selloff", [OperationSpec.equity_price_pct(["AAPL-SPOT"], -20.0)])
+    result = apply_scenario(scenario, market, AS_OF)
+
+    # The example holds 100 AAPL shares at USD 100 before the selloff and USD 80 after.
+    assert result.market.get_price("AAPL-SPOT") == 80.0
+    assert price_instrument(instrument, market, AS_OF).value == Money(10_000, "USD")
+    assert price_instrument(instrument, result.market, AS_OF).value == Money(8_000, "USD")
 
 
 def test_scenario_attribution_accepts_method_labels_without_json() -> None:
@@ -624,7 +866,13 @@ def test_scenario_attribution_accepts_method_labels_without_json() -> None:
     portfolio = Portfolio.builder("base", "USD", AS_OF).build()
 
     with Profile() as calls:
-        horizon = compute_horizon_return(instrument, market, AS_OF, scenario, method="parallel")
+        horizon = compute_horizon_return(
+            instrument,
+            market,
+            AS_OF,
+            scenario,
+            controls=_PARALLEL_HORIZON,
+        )
         pnl = attribute_scenario_pnl(portfolio, scenario, market, method="parallel")
 
     assert json.dumps.__code__ not in {entry.code for entry in calls.getstats()}
@@ -668,11 +916,22 @@ def test_horizon_annualization_preserves_losses_beyond_initial_capital(
     scenario = ScenarioSpec(
         "fall",
         [
-            OperationSpec.time_roll_forward("1Y", roll_mode="calendar_days"),
-            OperationSpec.market_fx_pct("EUR", "USD", fx_change),
+            OperationSpec.time_roll_forward(
+                "1Y",
+                True,
+                "calendar_days",
+                {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+            ),
+            OperationSpec.market_fx_pct("EUR", "USD", fx_change, "cashflow_date"),
         ],
     )
-    loss = compute_horizon_return(forward, market, AS_OF, scenario)
+    loss = compute_horizon_return(
+        forward,
+        market,
+        AS_OF,
+        scenario,
+        controls=_PARALLEL_HORIZON,
+    )
     assert loss.horizon_days == 365
     assert loss.initial_value == 100.0
     assert loss.terminal_value == pytest.approx(close, abs=1e-12)
@@ -680,34 +939,59 @@ def test_horizon_annualization_preserves_losses_beyond_initial_capital(
     assert loss.total_return == pytest.approx(total, abs=1e-12)
     assert loss.annualized_return == annualized
 
-    # Input from a host with a stale summary. Rust must calculate returns
-    # from the actual economics on deserialization and reserialization.
-    incoming = {
-        "initial_value": {"amount": "100", "currency": "USD"},
-        "terminal_value": {"amount": str(close), "currency": "USD"},
-        "attribution": json.loads(loss.attribution.to_json()),
-        "scenario_report": json.loads(loss.scenario_report.to_json()),
-        "horizon_days": 365,
-        "summary": {"total_return": 0.0, "annualized_return": 0.0},
-    }
+    # The displayed USD -120 is the independent price control above. Replacing
+    # the exact FX mark with that rounded amount breaks ledger reconciliation.
+    incoming = json.loads(loss.to_json())
+    if fx_change == -22.0:
+        rounded = {"amount": "-120.0", "currency": "USD"}
+        forged = {**incoming, "terminal_value": rounded}
+        with pytest.raises(ValueError, match="horizon holder marks and cash do not reconcile"):
+            HorizonResult.from_json(json.dumps(forged))
+    forged = {**incoming, "initial_value": {"amount": "0", "currency": "USD"}}
+    with pytest.raises(ValueError, match="horizon holder marks and cash do not reconcile"):
+        HorizonResult.from_json(json.dumps(forged))
+
+    # A stale display projection cannot override a fully reconciled report.
+    incoming["summary"] = {"total_return": 0.0, "annualized_return": 0.0}
     restored = HorizonResult.from_json(json.dumps(incoming))
     assert restored.total_return == pytest.approx(total, abs=1e-12)
     assert restored.annualized_return == annualized
     summary = json.loads(restored.to_json())["summary"]
     assert summary["total_return"] == pytest.approx(total, abs=1e-12)
     assert summary["annualized_return"] == annualized
+    assert restored.terminal_value == pytest.approx(close, abs=1e-12)
+    assert restored.attribution.total_pnl == pytest.approx(pnl, abs=1e-12)
+    assert restored.factor_contribution("fx") == pytest.approx(total, abs=1e-12)
+    assert summary["factor_contributions"]["fx"] == pytest.approx(total, abs=1e-12)
+    table = restored.to_pyarrow()
+    assert table["total_pnl"][0].as_py() == pytest.approx(pnl, abs=1e-12)
+    assert table["total_return"][0].as_py() == pytest.approx(total, abs=1e-12)
+    assert table["annualized_return"][0].as_py() == annualized
+    assert table["fx_contribution"][0].as_py() == pytest.approx(total, abs=1e-12)
 
 
 def test_compute_horizon_return_rejects_instrument_scoped_operations() -> None:
     spec = ScenarioSpec("px", [OperationSpec.instrument_price_pct_by_type(["bond"], -5.0)])
     with pytest.raises(ValueError, match="HorizonAnalysis"):
-        compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
+        compute_horizon_return(
+            _deposit_json(),
+            _market(),
+            AS_OF,
+            spec,
+            controls=_PARALLEL_HORIZON,
+        )
 
 
 def test_compute_horizon_return_missing_curve_is_key_error() -> None:
     spec = ScenarioSpec("missing", [OperationSpec.curve_parallel_bp("discount", "NOPE", 1.0)])
     with pytest.raises(KeyError):
-        compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
+        compute_horizon_return(
+            _deposit_json(),
+            _market(),
+            AS_OF,
+            spec,
+            controls=_PARALLEL_HORIZON,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -724,7 +1008,9 @@ def test_enum_wrappers_construct_from_labels_and_hash() -> None:
     with pytest.raises(ValueError, match="zero"):
         CurveKind.from_name("zero")
     with pytest.raises(ValueError, match="whenever"):
-        OperationSpec.time_roll_forward("1M", roll_mode="whenever")
+        OperationSpec.time_roll_forward(
+            "1M", True, "whenever", {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []}
+        )
 
 
 def test_operation_spec_equality_repr_and_validation() -> None:
@@ -741,8 +1027,18 @@ def test_operation_spec_equality_repr_and_validation() -> None:
     with pytest.raises(ValueError, match="curve_id"):
         OperationSpec.curve_parallel_bp("discount", "", 25.0).validate()
     assert not op.requires_instruments()
-    assert OperationSpec.time_roll_forward("1M").requires_instruments()
-    assert not OperationSpec.time_roll_forward("1M").mutates_instruments()
+    assert OperationSpec.time_roll_forward(
+        "1M",
+        True,
+        "weekends_only_modified_following",
+        {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+    ).requires_instruments()
+    assert not OperationSpec.time_roll_forward(
+        "1M",
+        True,
+        "weekends_only_modified_following",
+        {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+    ).mutates_instruments()
 
 
 def test_parallel_bp_many_expands_curve_ids() -> None:
@@ -846,14 +1142,39 @@ def test_one_tag_filter_shocks_every_matching_curve_of_an_existing_market() -> N
 
 
 def test_rate_binding_spec_equality_and_validation() -> None:
-    binding = RateBindingSpec("rate", "USD-OIS", "1Y", compounding="periodic(1)")
-    assert binding == RateBindingSpec("rate", "USD-OIS", "1Y", compounding=Compounding("periodic(1)"))
+    binding = RateBindingSpec(
+        "rate",
+        {"kind": "discount", "curve_id": "USD-OIS"},
+        "2025-01-01",
+        "2026-01-01",
+        day_count=DayCount.ACT_365F,
+        compounding="periodic(1)",
+    )
+    assert binding == RateBindingSpec(
+        "rate",
+        {"kind": "discount", "curve_id": "USD-OIS"},
+        "2025-01-01",
+        "2026-01-01",
+        day_count=DayCount.ACT_365F,
+        compounding=Compounding("periodic(1)"),
+    )
     assert binding == RateBindingSpec.from_json(binding.to_json())
     binding.validate()
-    with pytest.raises(ValueError, match=r"Invalid tenor string"):
-        RateBindingSpec("rate", "USD-OIS", "soon").validate()
+    with pytest.raises(ValueError, match="unknown field"):
+        RateBindingSpec.from_json('{"node_id":"rate","tenor":"soon"}')
+    with pytest.raises(ValueError, match="start must precede end"):
+        RateBindingSpec(
+            "rate", {"kind": "discount", "curve_id": "USD-OIS"}, "2026-01-01", "2025-01-01", "simple", DayCount.ACT_365F
+        ).validate()
     with pytest.raises(ValueError, match="unknown compounding"):
-        RateBindingSpec("rate", "USD-OIS", "1Y", compounding="hourly")
+        RateBindingSpec(
+            "rate",
+            {"kind": "discount", "curve_id": "USD-OIS"},
+            "2025-01-01",
+            "2026-01-01",
+            day_count=DayCount.ACT_365F,
+            compounding="hourly",
+        )
 
 
 @pytest.mark.parametrize("with_model", [False, True])
@@ -889,6 +1210,18 @@ def test_shocked_instrument_copies_survive_result_round_trips(with_model: bool) 
         assert isinstance(payload, dict)
         shock = payload["instrument"]["spec"]["scenario_pricing_overrides"]["scenario_price_shock_decimal"]
         assert shock == pytest.approx(-0.84, abs=1e-14)
+        # Two -60% actions leave 40% and then 16% of the original mark.
+        # Compare decimal overrides within the existing binary64 budget.
+        first, second = restored.report.applied_shocks
+        (first_row,) = first["applies_to"]["overrides"]
+        (second_row,) = second["applies_to"]["overrides"]
+        assert first_row["parameter"] == "price_decimal"
+        assert first_row["root_index"] == 0
+        assert first_row["leg_path"] == []
+        assert first_row["before"] is None
+        assert first_row["after"] == pytest.approx(-0.60, abs=1e-14)
+        assert second_row["before"] == pytest.approx(-0.60, abs=1e-14)
+        assert second_row["after"] == pytest.approx(-0.84, abs=1e-14)
         next_result = apply_scenario(
             ScenarioSpec("half", [OperationSpec.instrument_price_pct_by_type(["bond"], -50.0)]),
             _market(),
@@ -900,6 +1233,13 @@ def test_shocked_instrument_copies_survive_result_round_trips(with_model: bool) 
             "scenario_price_shock_decimal"
         ]
         assert next_shock == pytest.approx(-0.92, abs=1e-14)
+    # Merging two losses into one action forges a second replacement of the same root.
+    merged = json.loads(result.report.to_json())
+    merged["actions"].pop()
+    merged["actions"][0].update(shock_count=2, changed_effects=2)
+    merged.update(user_operations=1, expanded_operations=1, changed_actions=1)
+    with pytest.raises(ValueError, match="action or effect evidence"):
+        ApplicationReport.from_json(json.dumps(merged))
     # The getter returns what `to_json()` writes for the field.
     assert json.loads(result.to_json())["instruments"] == result.instruments
 
@@ -917,22 +1257,49 @@ def test_annual_compounding_requires_periodic_one() -> None:
     with pytest.raises(ValueError, match="unknown compounding"):
         Compounding("annual")
     with pytest.raises(ValueError, match="unknown variant"):
-        RateBindingSpec.from_json('{"node_id":"rate","curve_id":"USD-OIS","tenor":"1Y","compounding":"annual"}')
-    binding = RateBindingSpec("rate", "USD-OIS", "1Y", compounding=Compounding("periodic(1)"))
+        RateBindingSpec.from_json(
+            '{"node_id":"rate","source":{"kind":"discount","curve_id":"USD-OIS"},"start":"2025-01-01","end":"2026-01-01","day_count":"act_365f","compounding":"annual"}'
+        )
+    binding = RateBindingSpec(
+        "rate",
+        {"kind": "discount", "curve_id": "USD-OIS"},
+        "2025-01-01",
+        "2026-01-01",
+        day_count=DayCount.ACT_365F,
+        compounding=Compounding("periodic(1)"),
+    )
     assert json.loads(binding.to_json())["compounding"] == {"periodic": 1}
 
 
 def test_base_correlation_bucket_uses_percent_coordinates_and_preserves_failed_market() -> None:
-    from finstack_quant.core.market_data import BaseCorrelationCurve
+    from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
 
     market = MarketContext()
-    market.insert(BaseCorrelationCurve("CDX", [(0.07, 0.20), (3, 0.25), (7, 0.45), (10, 0.98)]))
+    curve = BaseCorrelationCurve("CDX", [(0.07, 0.20), (3, 0.25), (7, 0.45), (10, 0.98)])
+    market.insert(curve)
 
     def shock(buckets: list[int], points: float) -> ApplicationResult:
         return apply_scenario(
             ScenarioSpec("shock", [OperationSpec.base_corr_bucket_pts("CDX", points, buckets)]), market, AS_OF
         )
 
+    with pytest.raises(ValueError, match="no qualified tranche binding"):
+        shock([700], 0.05)
+    hazard = HazardCurve.flat("CDX-HZ", AS_OF, 0.01, 0.4, "act_365f")
+    binding = {
+        "series": 42,
+        "index_version": 1,
+        "maturity": "2029-12-20",
+        "market_origin": AS_OF,
+        "curve_id": "CDX",
+        "quote_ids": [],
+        "copula_fingerprint": "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f",
+    }
+    market.insert(hazard).insert_credit_index("CDX-42", CreditIndexData(125, 0.4, hazard, curve, [binding]))
+    delivered = shock([700], 0.05).report.applied_shocks[0]["shock"]
+    assert delivered["levels"] == [{"detachment_pct": 7.0, "before": 0.45, "after": 0.50}]
+    assert delivered["bindings"] == [binding]
+    assert shock([], 0.05).report.operations_applied == 0
     assert shock([700], 0.05).market.get_base_correlation("CDX").correlations == [0.20, 0.25, 0.50, 0.98]
     assert shock([], 0.05).market.get_base_correlation("CDX").correlations == [0.20, 0.25, 0.45, 0.98]
     for buckets, change in [([700, 800], 0.01), ([1000], 0.10), ([700, 700], 0.0), ([10_001], 0.0)]:
@@ -941,16 +1308,21 @@ def test_base_correlation_bucket_uses_percent_coordinates_and_preserves_failed_m
     assert market.get_base_correlation("CDX").correlations == [0.20, 0.25, 0.45, 0.98]
 
 
-def test_scenario_add_uses_existing_priority_and_leaves_specs_unchanged() -> None:
+def test_explicit_composition_uses_existing_priority_and_leaves_specs_unchanged() -> None:
     from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec, compose_scenarios
 
     later = ScenarioSpec("rates", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 11.0)])
     earlier = ScenarioSpec("vol", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", -7.0)], priority=-1)
     snapshot = (later.to_json(), earlier.to_json())
-    composed = compose_scenarios([later, earlier])
+    composed = compose_scenarios("vol+rates", [later, earlier])
     assert isinstance(composed, ScenarioSpec)
     assert composed.id == "vol+rates"
-    assert later + earlier == composed
+    assert composed.priority == -1
+    assert [json.loads(op.to_json())["bp"] for op in composed.operations] == [-7.0, 11.0]
+    with pytest.raises(TypeError):
+        _ = later + earlier
+    with pytest.raises(TypeError, match="result_id"):
+        compose_scenarios(specs=[later, earlier])
     assert (later.to_json(), earlier.to_json()) == snapshot
 
 
@@ -959,7 +1331,7 @@ def test_rate_shocks_reject_the_commodity_curve_kind() -> None:
     with pytest.raises(ValueError, match="commodity_curve_parallel_pct"):
         OperationSpec.curve_parallel_bp(commodity, "WTI", 15).validate()
     with pytest.raises(ValueError, match="commodity_curve_node_pct"):
-        OperationSpec.curve_node_bp(commodity, "WTI", [("2Y", 15)]).validate()
+        OperationSpec.curve_node_bp(commodity, "WTI", [("2Y", 15)], "interpolate").validate()
     with pytest.raises(ValueError, match="commodity_curve_parallel_pct"):
         parallel_bp_many(commodity, [], 15)
 
@@ -992,14 +1364,29 @@ def test_scenario_attribution_keeps_contract_effects_separate_from_market_moves(
 # ---------------------------------------------------------------------------
 
 
-def test_commodity_curve_node_pct_defaults_to_interpolate() -> None:
-    op = OperationSpec.commodity_curve_node_pct("WTI", [("1Y", 5.0)])
+def test_commodity_curve_node_pct_requires_explicit_match_mode() -> None:
+    with pytest.raises(TypeError, match="match_mode"):
+        OperationSpec.commodity_curve_node_pct("WTI", [("1Y", 5.0)])
+    op = OperationSpec.commodity_curve_node_pct("WTI", [("1Y", 5.0)], "interpolate")
     assert json.loads(op.to_json())["match_mode"] == "interpolate"
 
 
 def test_compute_horizon_return_unknown_calendar_raises_key_error() -> None:
     with pytest.raises(KeyError):
-        compute_horizon_return(_deposit_json(), _market(), AS_OF, _up_25(), calendar_id="NOT-A-CALENDAR")
+        compute_horizon_return(
+            _deposit_json(),
+            _market(),
+            AS_OF,
+            _up_25(),
+            controls={
+                "method": "parallel",
+                "execution_policy": "parallel",
+                "full_cross_attribution": False,
+                "residual_abs": 1,
+                "residual_fraction": 0.001,
+                "calendar_id": "NOT-A-CALENDAR",
+            },
+        )
 
 
 def test_scenario_spec_omitted_options_take_the_rust_defaults() -> None:
@@ -1007,3 +1394,188 @@ def test_scenario_spec_omitted_options_take_the_rust_defaults() -> None:
     assert (spec.priority, spec.resolution_mode) == (0, "most_specific_wins")
     explicit = ScenarioSpec("explicit", [], priority=None, resolution_mode=None)
     assert (explicit.priority, explicit.resolution_mode) == (0, "most_specific_wins")
+
+
+def test_vol_surface_bucket_selects_native_tenor_and_publishes_sigma_evidence() -> None:
+    from finstack_quant.core.market_data import VolSurface
+
+    surface = VolSurface(
+        "SWPN",
+        [0.25, 0.5],
+        [2.0, 5.0],
+        [0.2, 0.3, 0.0, 0.4],
+        secondary_axis="tenor",
+        quote_type="normal",
+        interpolation_mode="total_variance",
+    )
+    market = MarketContext().insert(surface)
+    op = OperationSpec.vol_surface_bucket_pct("SWPN", -100.0, ["time:0.25"], {"axis": "tenor", "values": [5.0]})
+    result = apply_scenario(ScenarioSpec("wipe", [op]), market, AS_OF)
+    # SCENARIOS-009 selects only row 1, column 2 and leaves the existing zero intact.
+    assert result.report.warnings == []
+    assert result.market.get_surface("SWPN").vols == [[0.2, 0.0], [0.0, 0.4]]
+    assert result.report.applied_shocks[0]["shock"]["cells"] == [
+        {"expiry_years": 0.25, "secondary_value": 5.0, "before": 0.3, "after": 0.0}
+    ]
+    restored = ApplicationResult.from_json(result.to_json())
+    assert restored.market.get_surface("SWPN").vols == [[0.2, 0.0], [0.0, 0.4]]
+
+    wrong_axis = OperationSpec.vol_surface_bucket_pct("SWPN", 0.0, [], {"axis": "strike", "values": []})
+    with pytest.raises(ValueError, match="secondary axis"):
+        apply_scenario(ScenarioSpec("reject", [op, wrong_axis]), market, AS_OF)
+    assert market.get_surface("SWPN").vols == [[0.2, 0.3], [0.0, 0.4]]
+
+
+def test_application_result_replays_verified_market_and_build() -> None:
+    """Use the fixed c2 preimage and exact USD 110 mark in report/envelope/snapshot.rs."""
+    market = MarketContext()
+    market.insert_price("SPX", 100.0, "USD")
+    spec = ScenarioSpec("replay", [OperationSpec.equity_price_pct(["SPX"], 10.0)])
+    assert spec.specification_id() == "sha256:5893189ed7a449a2ba2fa319fc5233816bb1e77ed94c0959165e47485be3df41"
+    result = apply_scenario(spec, market, AS_OF, options={"replay_build_id": "release-a"})
+    saved = ApplicationResult.from_json(result.to_json())
+    assert saved.replay("release-a").market.get_price("SPX") == Money(110, "USD")
+    with pytest.raises(ValueError, match="build"):
+        saved.replay("release-b")
+    with pytest.raises(ValueError, match="opening inputs"):
+        apply_scenario(spec, market, AS_OF).replay("release-a")
+    changed = json.loads(result.to_json())
+    changed["replay"]["market"]["prices"]["SPX"]["price"]["amount"] = "101"
+    with pytest.raises(ValueError, match="opening inputs"):
+        ApplicationResult.from_json(json.dumps(changed))
+
+
+def test_time_roll_preserves_exact_date_and_requires_explicit_calendar() -> None:
+    policy = {"fixings": "preserve", "volatility": "preserve", "carry": False, "hazard_rolls": []}
+    exact = ScenarioSpec("absolute", [OperationSpec.time_roll_forward("2025-07-05", False, "exact_date", policy)])
+    following = ScenarioSpec("holiday", [OperationSpec.time_roll_forward("1D", False, "following", policy)])
+    # 4 July 2025 was a Friday NYSE holiday. An exact Saturday is never adjusted.
+    market = _market("2025-07-03")
+    with pytest.raises(ValueError, match="calendar"):
+        apply_scenario(following, market, "2025-07-03")
+    adjusted = apply_scenario(following, market, "2025-07-03", options={"calendar_id": "nyse"})
+    assert adjusted.report.time_roll is not None
+    assert adjusted.report.time_roll["calendar_id"] == "nyse"
+    assert adjusted.report.time_roll["new_date"] == "2025-07-07"
+    assert adjusted.report.time_roll["days"] == 4
+    assert adjusted.report.time_roll["coverage"]["status"] == "skipped"
+    assert adjusted.report.time_roll["hazard_replays"] == []
+    absolute = apply_scenario(exact, market, "2025-07-03", options={"calendar_id": "nyse"})
+    assert absolute.report.time_roll is not None
+    assert "calendar_id" not in absolute.report.time_roll
+    assert absolute.report.time_roll["new_date"] == "2025-07-05"
+    assert absolute.report.time_roll["days"] == 2
+    with pytest.raises(ValueError, match="backward"):
+        apply_scenario(exact, market, "2025-07-07")
+
+
+def test_asset_correlation_reaches_only_the_selected_default_copula() -> None:
+    from finstack_quant.valuations.instruments import StructuredCredit
+
+    passive = StructuredCredit.example()
+    active = (
+        passive
+        .to_builder()
+        .instrument_pricing_overrides({"model_config": {"structured_credit_pool_granularity": "per_name"}})
+        .stochastic_default_spec({
+            "model": "copula",
+            "copula_spec": {"type": "gaussian"},
+            "base_cdr": 0.02,
+            "correlation": 0.20,
+        })
+        .build()
+    )
+    op = OperationSpec.asset_correlation_pts(["CLO-EXAMPLE"], 0.05)
+    scenario = ScenarioSpec("copula", [op])
+    result = apply_scenario(scenario, _market(), AS_OF, instruments=[active])
+    assert result.instruments is not None
+    assert result.instruments[0]["instrument"]["spec"]["stochastic_default_spec"]["correlation"] == 0.25
+    assert result.report.applied_shocks[0]["applies_to"]["overrides"] == [
+        {
+            "root_index": 0,
+            "root_id": "CLO-EXAMPLE",
+            "leg_path": [],
+            "parameter": "default_copula",
+            "before": 0.20,
+            "after": 0.25,
+        }
+    ]
+    with pytest.raises(ValueError, match="asset correlation shock"):
+        apply_scenario(scenario, _market(), AS_OF, instruments=[passive])
+    with pytest.raises(ValueError, match="duplicate asset correlation"):
+        ScenarioSpec("twice", [OperationSpec.asset_correlation_pts(["CLO-EXAMPLE", "CLO-EXAMPLE"], 0.0)])
+
+
+def test_point_date_fx_and_equity_delivery() -> None:
+    """SCENARIOS-004 reference examples. The period-end pin overrides the 1.0 global."""
+    from finstack_quant.core.market_data import FxConversionPolicy, FxMatrix
+
+    fx = FxMatrix("USD")
+    fx.set_quotes([("EUR", "USD", 1.0), ("USD", "JPY", 150.0), ("EUR", "JPY", 180.0)])
+    fx.set_quote_on("EUR", "USD", AS_OF, "period_end", 1.2)
+    market = MarketContext().insert_fx(fx).insert_equity_quote("A", 100.0, "USD").insert_price("B", "123.4567", "CAD")
+    spec = ScenarioSpec(
+        "prices",
+        [
+            OperationSpec.market_fx_pct("EUR", "USD", 10.0, FxConversionPolicy.PERIOD_END),
+            OperationSpec.equity_price_pct(["A"], -60.0),
+            OperationSpec.equity_price_pct(["A"], -60.0),
+            OperationSpec.equity_price_pct(["B"], 10.0),
+        ],
+    )
+    result = apply_scenario(spec, market, AS_OF)
+    wire = json.loads(result.report.to_json())
+    spot, first, second, money = [row["shock"] for row in wire["applied_shocks"]]
+    assert (spot["kind"], spot["on"], spot["policy"], spot["before"], spot["after"]) == (
+        "fx",
+        AS_OF,
+        "period_end",
+        1.2,
+        1.32,
+    )
+    (cross,) = spot["comparisons"]
+    assert (cross["from"], cross["to"], cross["direct"]) == ("EUR", "JPY", 180.0)
+    assert cross["outcome"]["status"] == "compared"
+    assert cross["outcome"]["implied"] == 198.0
+    assert cross["outcome"]["relative_difference"] == pytest.approx(0.09090909090909091, abs=1e-15)
+    assert [row["kind"] for row in wire["warnings"]] == ["fx_triangulation_inconsistent"]
+    assert first["after"] == {"equity_quote": {"value": 40.0, "currency": "USD"}}
+    assert second["after"] == {"equity_quote": {"value": 16.0, "currency": "USD"}}
+    assert money["after"] == {"price": {"amount": "135.80237", "currency": "CAD"}}
+    assert result.market.get_price("A") == 16.0
+    assert market.get_price("A") == 100.0
+    assert ApplicationResult.from_json(result.to_json()).market.get_price("A") == 16.0
+
+
+def test_price_admission_rejects_boolean_percent_missing_policy_and_unqualified_spot() -> None:
+    with pytest.raises(TypeError, match="bool"):
+        OperationSpec.market_fx_pct("EUR", "USD", True, "period_end")
+    with pytest.raises(TypeError, match="bool"):
+        OperationSpec.equity_price_pct(["A"], False)
+    invalid = {"kind": "market_fx_pct", "base": "EUR", "quote": "USD", "pct": 10.0}
+    with pytest.raises(ValueError, match="policy"):
+        validate_scenario_spec_json(json.dumps({"id": "prices", "operations": [invalid]}))
+    market = MarketContext().insert_price("BETA", 1.2)
+    spec = ScenarioSpec("prices", [OperationSpec.equity_price_pct(["BETA"], 0.0)])
+    with pytest.raises(ValueError, match="qualified per-share"):
+        apply_scenario(spec, market, AS_OF)
+
+
+def test_collateral_assumption_evidence_distinguishes_repeated_models() -> None:
+    from finstack_quant.cashflows.builder import DefaultModelSpec
+    from finstack_quant.valuations.instruments import StructuredCredit
+
+    deal = StructuredCredit.example().to_builder().default_spec(DefaultModelSpec.constant_cdr(0.025)).build()
+    op = OperationSpec.structured_credit_assumptions(default_spec=DefaultModelSpec.constant_cdr(0.05))
+    spec = ScenarioSpec("credit", [op, op])
+    applied = apply_scenario(spec, _market(), AS_OF, instruments=[deal])
+    assert applied.report.operations_applied == 1
+    first, repeated = applied.report.applied_shocks
+    change = first["shock"]["changes"][0]
+    assert change["root_id"] == "CLO-EXAMPLE"
+    assert change["before"]["default"] == {"curve": "constant", "cdr": 0.025}
+    assert change["after"]["default"] == {"curve": "constant", "cdr": 0.05}
+    assert repeated["applies_to"]["indices"] == []
+    assert repeated["shock"]["changes"][0]["before"]["default"] == {"curve": "constant", "cdr": 0.05}
+    with pytest.raises(ValueError, match="structured-credit deal or note"):
+        apply_scenario(spec, _market(), AS_OF, instruments=[])

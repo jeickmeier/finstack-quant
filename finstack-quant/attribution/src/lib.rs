@@ -161,7 +161,10 @@ pub use result::types::{
     PnlBucketShare,
 };
 
-pub use api::{AttributionRequest, attribute_pnl, pnl_bridge};
+pub use api::{
+    AttributionRequest, HorizonAttribution, attribute_horizon, attribute_pnl, pnl_bridge,
+    price_horizon_endpoint,
+};
 pub use execution::attribute_pnl_many;
 /// Snapshot/restore primitives used by benches and integration tests.
 #[doc(hidden)]

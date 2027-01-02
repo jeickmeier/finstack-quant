@@ -22,8 +22,8 @@ pub(crate) enum ScenarioEffect {
     PriceBump {
         /// Price-scalar identifier.
         id: CurveId,
-        /// Percentage change; `10.0` increases the price by ten percent.
-        pct: f64,
+        /// Checked before-and-after state on one per-share price basis.
+        delivery: crate::EquityDelivery,
     },
     /// Structured warning recorded on the application report.
     Warning(Warning),
@@ -32,14 +32,14 @@ pub(crate) enum ScenarioEffect {
     /// Publish the native surface validated by the volatility adapter.
     UpdateVolSurface {
         surface: Arc<VolSurface>,
-        expiries_years: Option<Vec<f64>>,
+        shock: Box<crate::ShockMagnitude>,
     },
     /// Publish the bumped FX matrix validated by the FX adapter.
     UpdateFx {
         fx: Arc<FxMatrix>,
         base: Currency,
         quote: Currency,
-        pct: f64,
+        delivery: crate::FxDelivery,
     },
 }
 
@@ -47,28 +47,28 @@ impl std::fmt::Debug for ScenarioEffect {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MarketBump(bump) => f.debug_tuple("MarketBump").field(bump).finish(),
-            Self::PriceBump { id, pct } => f
+            Self::PriceBump { id, delivery } => f
                 .debug_struct("PriceBump")
                 .field("id", id)
-                .field("pct", pct)
+                .field("delivery", delivery)
                 .finish(),
             Self::Warning(warning) => f.debug_tuple("Warning").field(warning).finish(),
             Self::UpdateCurve(storage) => f.debug_tuple("UpdateCurve").field(storage).finish(),
-            Self::UpdateVolSurface {
-                surface,
-                expiries_years,
-            } => f
+            Self::UpdateVolSurface { surface, shock } => f
                 .debug_struct("UpdateVolSurface")
                 .field("surface", surface)
-                .field("expiries_years", expiries_years)
+                .field("shock", shock)
                 .finish(),
             Self::UpdateFx {
-                base, quote, pct, ..
+                base,
+                quote,
+                delivery,
+                ..
             } => f
                 .debug_struct("UpdateFx")
                 .field("base", base)
                 .field("quote", quote)
-                .field("pct", pct)
+                .field("delivery", delivery)
                 .finish(),
         }
     }

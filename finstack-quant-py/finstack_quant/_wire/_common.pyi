@@ -29,6 +29,7 @@ from finstack_quant.cashflows.fixings import ProjectedFixing as _host_ProjectedF
 from finstack_quant.core.cashflow import CFKind as _host_CFKind
 from finstack_quant.core.cashflow import CashFlow as _host_CashFlow
 from finstack_quant.core.cashflow import CashFlowAccrual as _host_CashFlowAccrual
+from finstack_quant.core.config import FinstackConfig as _host_FinstackConfig
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.currency import Currency as _host_Currency
 from finstack_quant.core.dates import BusinessDayConvention as _host_BusinessDayConvention
@@ -45,6 +46,7 @@ from finstack_quant.core.dates import VolatilityClock as _host_VolatilityClock
 from finstack_quant.core.market_data import CreditIndexState as _host_CreditIndexState
 from finstack_quant.core.market_data import FxConversionPolicy as _host_FxConversionPolicy
 from finstack_quant.core.market_data import FxDeltaVolSurface as _host_FxDeltaVolSurface
+from finstack_quant.core.market_data import HazardCurve as _host_HazardCurve
 from finstack_quant.core.market_data import InflationExpectedRelease as _host_InflationExpectedRelease
 from finstack_quant.core.market_data import InflationIndex as _host_InflationIndex
 from finstack_quant.core.market_data import InflationObservation as _host_InflationObservation
@@ -117,6 +119,11 @@ from finstack_quant.models.volatility import SabrParameters as _host_SabrParamet
 from finstack_quant.models.volatility import SviParams as _host_SviParams
 from finstack_quant.scenarios import ApplicationReport as _host_ApplicationReport
 from finstack_quant.scenarios import CurveKind as _host_CurveKind
+from finstack_quant.scenarios import HierarchyTarget as _host_HierarchyTarget
+from finstack_quant.scenarios import OperationSpec as _host_OperationSpec
+from finstack_quant.scenarios import RateBindingSpec as _host_RateBindingSpec
+from finstack_quant.scenarios import TenorMatchMode as _host_TenorMatchMode
+from finstack_quant.scenarios import TimeRollMode as _host_TimeRollMode
 from finstack_quant.statements import Adjustment as _host_Adjustment
 from finstack_quant.statements import CapitalStructureCashflows as _host_CapitalStructureCashflows
 from finstack_quant.statements import CheckConfig as _host_CheckConfig
@@ -261,6 +268,11 @@ from typing import TypeAlias
 import datetime
 
 from typing import Any, Literal, NotRequired, TypedDict
+
+ActionPhase: TypeAlias = Literal["roll", "market", "statement"]
+"""
+Execution phases in their required publication order.
+"""
 
 ActiveBindingNamespace: TypeAlias = Literal[
     "discount_curve",
@@ -441,18 +453,6 @@ AntiDilutionPolicy: TypeAlias = Literal["none", "full_ratchet", "weighted_averag
 """
 Anti-dilution protection applied to conversion terms.
 """
-
-class AppliedShockTargetInstruments(TypedDict):
-    """
-    Instruments of the supplied inventory mutated in place.
-    """
-
-    indices: list[int]
-    """
-    Zero-based inventory indices of the instruments the shock changed,
-    ascending.
-    """
-    scope: Literal["instruments"]
 
 AsianMcEstimator: TypeAlias = Literal["plain_gbm", "geometric_control_variate"]
 """
@@ -1843,6 +1843,16 @@ CapitalStructureWarning: TypeAlias = (
 Typed reason for a capital-structure evaluation warning.
 """
 
+CarryStage: TypeAlias = Literal["opening_price", "closing_price", "settlement", "measurement", "aggregation"]
+"""
+First failure excluding this entire slot from the native totals.
+"""
+
+CarryStatus: TypeAlias = Literal["skipped", "identity", "complete", "incomplete"]
+"""
+Status of an optional carry measurement.
+"""
+
 CashSettlementMethod: TypeAlias = Literal["collateralized_cash_price", "par_yield"]
 """
 Cash settlement annuity method for cash-settled swaptions.
@@ -2259,6 +2269,18 @@ the continuous rate. Their ordering depends on the maturity `t` in years:
 ConcentrationScope: TypeAlias = Literal["obligor", "industry", "asset_class"]
 """
 Dimension a concentration limit is measured on.
+"""
+
+ConfigExtensions: TypeAlias = dict[str, Any]
+"""
+Versioned, namespaced extension map carried alongside the core config.
+
+Keys must match the `{crate}.{domain}.v{N}` pattern (one or more
+dot-separated `snake_case` segments followed by a `v{N}` version segment,
+e.g. `calibration.config.v1` or
+`valuations.structured_credit.ytm.v1`). Deserialization rejects keys that
+do not match, so obvious typos fail loudly instead of being silently
+carried along.
 """
 
 ConsequenceApplicationOutcome: TypeAlias = Literal["applied", "deferred_missing_input", "failed"]
@@ -3038,6 +3060,18 @@ class CurrencyPair(TypedDict):
     Quote (to) currency in which the rate is expressed.
     """
 
+class CurrencyScalePolicy(TypedDict):
+    """
+    Policy mapping that determines decimal places for each currency at ingest/output.
+
+    The policy stores currency-specific overrides only.
+    """
+
+    overrides: dict[str, int]
+    """
+    Explicit currency overrides, each within Decimal's supported 0..=28 scale.
+    """
+
 class CurveAdjustmentSegment(TypedDict):
     slope: float
     """
@@ -3052,7 +3086,9 @@ class CurveAdjustmentSegment(TypedDict):
     Right-hand function value at the segment origin.
     """
 
-CurveKind: TypeAlias = _host_CurveKind | Literal["discount", "forward", "par_cds", "inflation", "commodity"]
+CurveKind: TypeAlias = (
+    _host_CurveKind | Literal["discount", "forward", "par_cds", "hazard_intensity", "inflation", "commodity"]
+)
 """
 Identifies which family of curve an operation targets.
 
@@ -3377,6 +3413,24 @@ DependencyType: TypeAlias = Literal["discount", "forward", "credit", "spot", "vo
 """
 Classification used by dependency filters and declarative matching config.
 """
+
+class DetachmentChange(TypedDict):
+    """
+    One selected native base-correlation knot, in selection order.
+    """
+
+    after: float
+    """
+    Decimal base correlation in the admitted candidate.
+    """
+    before: float
+    """
+    Decimal base correlation immediately before this action.
+    """
+    detachment_pct: float
+    """
+    Percent of original pool notional, so 700 bp is 7.0.
+    """
 
 DigitalPayoutType: TypeAlias = Literal["cash_or_nothing", "asset_or_nothing"]
 """
@@ -4842,6 +4896,37 @@ FxConversionRecord = TypedDict(
     },
 )
 
+class FxCrossOutcomeCompared(TypedDict):
+    """
+    Both legs and their finite positive product were available.
+    """
+
+    implied: float
+    """
+    Two-leg rate in units of the quote currency per base unit.
+    """
+    relative_difference: float
+    """
+    Absolute difference divided by the larger rate. Values above 1e-8 warn.
+    """
+    status: Literal["compared"]
+
+class FxCrossOutcomeUnavailable(TypedDict):
+    """
+    A pivot leg could not be resolved or its product could not be represented.
+    """
+
+    reason: str
+    """
+    Failing leg or arithmetic failure from the frozen candidate.
+    """
+    status: Literal["unavailable"]
+
+FxCrossOutcome: TypeAlias = FxCrossOutcomeCompared | FxCrossOutcomeUnavailable
+"""
+Availability of a dimensionless discrepancy at the selected pivot.
+"""
+
 class FxDeltaConvention(TypedDict):
     """
     Premium-currency convention for FX delta reporting.
@@ -4863,50 +4948,6 @@ Explicit live-mark source election for [`FxFuture`].
 Selecting a source never activates fallback to the other route
 (`FX-LISTED-CONTRACTS` Clause 2).
 """
-
-class FxMatrixState(TypedDict):
-    """
-    Serializable state of an FxMatrix.
-    Contains the configuration and cached quotes that can be persisted and restored.
-    Serialization fails with an ordinary serializer error if any captured
-    explicit or provider rate is non-finite or non-positive, including rates
-    that overflow after a mutable underlying provider changes under a shock.
-    """
-
-    config: FxConfig
-    """
-    Matrix configuration, including pivot and cache capacity.
-    """
-    pinned_quotes: list[
-        tuple[Currency, Currency, DateWire, FxConversionPolicy, float]
-        | list[Currency | DateWire | FxConversionPolicy | float]
-    ]
-    """
-    Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.
-
-    Required: a snapshot that omits it would silently re-derive those
-    dates from the provider instead of restoring the pinned fixings.
-    """
-    provider_pinned_quotes: list[
-        tuple[Currency, Currency, DateWire, FxConversionPolicy, float]
-        | list[Currency | DateWire | FxConversionPolicy | float]
-    ]
-    """
-    Captured date/policy-scoped provider quotes. These override captured
-    pair-global provider quotes for their scope while remaining below
-    explicit matrix quotes in either direction. Required even when empty.
-    """
-    provider_quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
-    """
-    Captured provider quotes, below explicit global and date/policy-pinned
-    quotes in lookup priority. Market-context restoration uses these to
-    rebuild a quote-only provider; arbitrary live provider behavior is not
-    serialized. Required even when the provider has no snapshot quotes.
-    """
-    quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
-    """
-    Pair-global quotes as source, target, rate tuples.
-    """
 
 FxOptionPosition: TypeAlias = Literal["long", "short"]
 """
@@ -5011,6 +5052,16 @@ class GbmParams(TypedDict):
     Volatility (annual)
     """
 
+GeneratedFxQuote = TypedDict(
+    "GeneratedFxQuote",
+    {
+        "from": Currency,
+        "provider": bool,
+        "scope": NotRequired[tuple[DateWire, FxConversionPolicy] | list[DateWire | FxConversionPolicy] | None],
+        "to": Currency,
+    },
+)
+
 class GenericFactorSpec(TypedDict):
     """
     Reference to the generic (PC) time series used as the first factor.
@@ -5072,6 +5123,17 @@ class GrowthPctParams(TypedDict):
     Level at the opening of the forecast suffix, in the series' own units.
     When omitted, the value of the slot immediately before the suffix is
     the base.
+    """
+
+class HazardActionFrozenRecovery(TypedDict):
+    """
+    Replace recovery while holding the entire intensity evaluator fixed.
+    """
+
+    kind: Literal["frozen_recovery"]
+    recovery_rate: float
+    """
+    Replacement fractional recovery in [0, 1].
     """
 
 class HazardCalibrationInput(TypedDict):
@@ -5172,6 +5234,10 @@ Built-in variants (`Rating`, `Region`, `Sector`) have canonical tag keys.
 `Custom(key)` reads `issuer_tags[key]` for arbitrary user-defined dimensions
 such as `"Currency"` or `"AssetType"`.
 """
+
+MatchedPathItem: TypeAlias = str
+
+PathItem: TypeAlias = str
 
 class HistoryPanel(TypedDict):
     """
@@ -5458,6 +5524,11 @@ class InstrumentCurves(TypedDict):
     """
     Inflation curves or published inflation indices used by the instrument.
     """
+
+InstrumentParameter: TypeAlias = Literal["price_decimal", "spread_bp", "default_copula"]
+"""
+Instrument parameter whose stored value was observed during application.
+"""
 
 InstrumentSchema: TypeAlias = Literal["finstack_quant.instrument/1"]
 """
@@ -6126,7 +6197,7 @@ class MarketDataTargetVolSurface(TypedDict):
 
 class MarketDataTargetPriceScalar(TypedDict):
     """
-    Monetary scalar price (`MarketScalar::Price`) stored in `prices`.
+    Currency-bearing monetary price or qualified numeric equity quote stored in `prices`.
     """
 
     id: Id
@@ -6134,7 +6205,7 @@ class MarketDataTargetPriceScalar(TypedDict):
 
 class MarketDataTargetUnitlessScalar(TypedDict):
     """
-    Unitless scalar quote (`MarketScalar::Unitless`) stored in `prices`.
+    Dimensionless numeric observation stored in `prices`.
     """
 
     id: Id
@@ -6479,6 +6550,29 @@ class MarketQuoteOverrides(TypedDict):
     """
     Quoted Z-spread in decimal (e.g., `0.0125` = 125bp).
     """
+
+class EquityQuote(TypedDict):
+    currency: Currency
+    value: float
+
+class MarketScalarEquityQuote(TypedDict):
+    """
+    Single market observable that doesn't require a full curve.
+
+    Represents point-in-time market data like spot prices, spreads, or unitless
+    parameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)
+    alongside curves for simple lookups.
+
+    # Use Cases
+
+    - **Spot prices**: Equity spots, commodity prices, FX spots
+    - **Recovery rates**: Credit recovery assumptions (unitless)
+    - **Correlation parameters**: Equity-FX correlation, basis correlations
+    - **Spreads**: Credit spreads, basis spreads (unitless or monetary)
+    - **Multipliers**: Beta, vega notionals, adjustment factors
+    """
+
+    equity_quote: EquityQuote
 
 class MarketScalarUnitless(TypedDict):
     """
@@ -7285,6 +7379,291 @@ class Opening(TypedDict):
     Last economic date covered by the supplied history, inclusive.
     """
 
+class OperationSpecMarketFxPct(TypedDict):
+    """
+    FX rate percent shift.
+    """
+
+    base: Currency
+    """
+    Base currency in the FX pair.
+    """
+    kind: Literal["market_fx_pct"]
+    pct: float
+    """
+    Percentage change (positive means base strengthens).
+    """
+    policy: FxConversionPolicy
+    """
+    Required reference lookup purpose at the scenario's effective date.
+    The frozen shock still covers every retained date and policy.
+    """
+    quote: Currency
+    """
+    Quote currency in the FX pair.
+    """
+
+class OperationSpecEquityPricePct(TypedDict):
+    """
+    Equity price percent shock.
+
+    `pct >= -100`: exactly -100% wipes the price to zero (a default-style
+    stress); below -100% is rejected at validation.
+    """
+
+    ids: list[str]
+    """
+    Exact listing and share-class identifiers, each listed once. Every
+    key must bind a nonnegative monetary price or numeric equity quote
+    with a currency. Historical fixings (`FIXING:` keys) are protected.
+    """
+    kind: Literal["equity_price_pct"]
+    pct: float
+    """
+    Percentage price change.
+    """
+
+class OperationSpecInstrumentPricePctByAttr(TypedDict):
+    """
+    Instrument price shock by exact attribute match.
+
+    `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    rejected at validation.
+    """
+
+    attrs: dict[str, str]
+    """
+    Attributes to match. Matching uses AND semantics with
+    case-sensitive key/value comparison. Empty strings differ from absent values.
+    """
+    kind: Literal["instrument_price_pct_by_attr"]
+    pct: float
+    """
+    Percentage price change.
+    """
+
+class OperationSpecCurveParallelBp(TypedDict):
+    """
+    Parallel additive shift in rate basis points for a discount, forward,
+    hazard intensity, par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
+
+    The rate shifted depends on the curve kind: the continuous zero rate
+    for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
+    shock moves a 12M simple forward at 10% by about 110.6bp), the
+    annual-compounded CPI growth rate for inflation curves, native ending
+    intensity parameters for hazard intensity curves, and the par
+    CDS spread quotes (re-solved to par) for par CDS curves.
+    Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
+    Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
+    """
+
+    bp: float
+    """
+    Additive rate shift in basis points.
+    """
+    curve_id: Id
+    """
+    Curve identifier.
+    """
+    curve_kind: CurveKind
+    """
+    Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation).
+    """
+    discount_curve_id: NotRequired[Id | None]
+    """
+    Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+    Required when `curve_kind` is `ParCDS` and rejected for every other
+    kind; no discount curve is inferred from the market or a currency.
+    """
+    kind: Literal["curve_parallel_bp"]
+
+class OperationSpecCommodityCurveParallelPct(TypedDict):
+    """
+    Parallel relative price shock to a commodity forward curve.
+    """
+
+    curve_id: Id
+    """
+    Identifier of the commodity price curve.
+    """
+    kind: Literal["commodity_curve_parallel_pct"]
+    pct: float
+    """
+    Percentage change, such that `5.0` raises prices by five percent.
+    """
+
+class OperationSpecVolIndexParallelPts(TypedDict):
+    """
+    Parallel shock to a volatility-index curve in absolute index points.
+
+    `points` is in absolute vol-index points (e.g. `+0.5` lifts every knot
+    of a VIX curve by 0.5 vol points). This is intentionally distinct from
+    the basis-point semantics used by [`OperationSpec::CurveParallelBp`].
+    """
+
+    curve_id: Id
+    """
+    Curve identifier.
+    """
+    kind: Literal["vol_index_parallel_pts"]
+    points: float
+    """
+    Absolute index-point shift.
+    """
+
+class OperationSpecBaseCorrParallelPts(TypedDict):
+    """
+    Parallel shift to base correlation surface (absolute points).
+    """
+
+    kind: Literal["base_corr_parallel_pts"]
+    points: float
+    """
+    Absolute shift in decimal correlation (`0.02` = +0.02).
+    """
+    surface_id: Id
+    """
+    Exact source ID with credit-index, maturity and model bindings.
+    The same qualification applies to a zero shift or empty selection.
+    """
+
+class OperationSpecBaseCorrBucketPts(TypedDict):
+    """
+    Bucket-specific base correlation shifts by detachment.
+    """
+
+    detachment_bp: NotRequired[list[int] | None]
+    """
+    Unique original-pool detachments in whole basis points from 0 through
+    10,000, e.g. 700 for 7%. Each must identify an exact curve knot.
+    Omitting the filter selects all knots and an empty list selects none.
+    """
+    kind: Literal["base_corr_bucket_pts"]
+    points: float
+    """
+    Absolute shift in decimal correlation (`0.02` = +0.02).
+    """
+    surface_id: Id
+    """
+    Exact source ID with credit-index, maturity and model bindings.
+    The same qualification applies to a zero shift or empty selection.
+    """
+
+class OperationSpecVolSurfaceParallelPct(TypedDict):
+    """
+    Parallel percent shift to a volatility surface.
+
+    Scale each stored annual sigma on its native grid by `(100 + pct) / 100`.
+    Elect arbitrage diagnostics separately on the delivered surface.
+
+    `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
+    vols to `0.0`; `pct < -100` fails validation).
+    """
+
+    kind: Literal["vol_surface_parallel_pct"]
+    pct: float
+    """
+    Percentage change in volatility.
+    """
+    vol_surface_id: Id
+    """
+    Volatility-surface identifier.
+    """
+
+class OperationSpecStmtForecastPercent(TypedDict):
+    """
+    Statement forecast percent change.
+
+    Scale existing nonactual observations. The node must have at least
+    one such input. Actuals, missing cells and forecast methods are preserved.
+    """
+
+    kind: Literal["stmt_forecast_percent"]
+    node_id: Id
+    """
+    Statement node identifier.
+    """
+    pct: float
+    """
+    Percentage change to apply.
+    """
+
+class OperationSpecInstrumentSpreadBpByAttr(TypedDict):
+    """
+    Instrument spread shock by exact attribute match (FI only).
+
+    Requires a qualified settlement Z-spread as for [`OperationSpec::InstrumentSpreadBpByType`].
+    """
+
+    attrs: dict[str, str]
+    """
+    Attributes to match. Matching uses AND semantics with
+    case-sensitive key/value comparison. Empty strings differ from absent values.
+    """
+    bp: float
+    """
+    Basis point shift to apply.
+    """
+    kind: Literal["instrument_spread_bp_by_attr"]
+
+class OperationSpecInstrumentPricePctByType(TypedDict):
+    """
+    Instrument price shock by type.
+
+    `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    rejected at validation.
+    """
+
+    instrument_types: list[InstrumentType]
+    """
+    Instrument types to shock; at least one.
+    """
+    kind: Literal["instrument_price_pct_by_type"]
+    pct: float
+    """
+    Percentage price change.
+    """
+
+class OperationSpecInstrumentSpreadBpByType(TypedDict):
+    """
+    Instrument spread shock by type.
+
+    Each selected occurrence must be a Discounting bond carrying an explicit
+    settlement Z-spread and no conflicting price driver. A missing target or
+    unsupported selected route fails the application, even at zero bp.
+    """
+
+    bp: float
+    """
+    Basis point shift to apply.
+    """
+    instrument_types: list[InstrumentType]
+    """
+    Instrument types to shock; at least one.
+    """
+    kind: Literal["instrument_spread_bp_by_type"]
+
+class OperationSpecAssetCorrelationPts(TypedDict):
+    """
+    Shift stochastic default copula correlation on exact top-level deals.
+
+    This operation elects the structured-credit stochastic model. A
+    deterministic revaluation cannot consume it. Each selected deal must
+    use the selected scalar default copula, even for zero. Sector and matrix
+    structures cannot feed a scalar model. The complete candidate must
+    remain in the closed unit interval.
+    """
+
+    delta_pts: float
+    """
+    Additive decimal correlation change. A value of 0.01 adds one point.
+    """
+    instrument_ids: list[str]
+    """
+    Ordered, nonempty list of distinct top-level deal IDs.
+    """
+    kind: Literal["asset_correlation_pts"]
+
 OptionType: TypeAlias = Literal["call", "put"]
 """
 Option payoff direction used by analytical and numerical model engines.
@@ -7406,6 +7785,36 @@ Whether the calibrator works in price-difference (return) or raw-level space.
 `Returns` matches the spec's reference math: `r_i(t) =
 S_i(t) - S_i(t-1)` and the generic factor is differenced the same way.
 """
+
+class ParSpreadChange(TypedDict):
+    """
+    Realized move of one uniquely bound quote in the par-risk basis.
+    """
+
+    after_bp: float
+    """
+    Par spread in basis points recorded by the resulting fit.
+    """
+    before_bp: float
+    """
+    Par spread in basis points before this action.
+    """
+    delta_bp: float
+    """
+    Signed difference in basis points, measured on the two admitted recipes.
+    """
+    id: str
+    """
+    ID shared by the opening and rebuilt quote.
+    """
+    pillar_date: DateWire
+    """
+    Contractual CDS maturity after applying its quote rule.
+    """
+    pillar_time: float
+    """
+    Exact quote pillar in years on the hazard source clock.
+    """
 
 PathMode: TypeAlias = Literal["all", "sample"]
 """
@@ -9211,6 +9620,38 @@ class RateQuoteBinding(TypedDict):
     Original stable market quote identifier.
     """
 
+class RateSourceDiscount(TypedDict):
+    """
+    Discount factors of the named pillar-based or analytic discount source.
+    """
+
+    curve_id: Id
+    """
+    Exact discounting source identifier.
+    """
+    kind: Literal["discount"]
+
+class RateSourceProjection(TypedDict):
+    """
+    The requested index's projection factors.
+    """
+
+    curve_id: Id
+    """
+    Exact projection identifier, including a registered overnight role.
+    """
+    index_id: Id
+    """
+    Exact contractual index, without a fixing-series prefix.
+    """
+    kind: Literal["projection"]
+
+RateSource: TypeAlias = RateSourceDiscount | RateSourceProjection
+"""
+Financial source for a statement assumption. A projection identifies both
+the contractual index and its elected projection evaluator.
+"""
+
 class Fixed(TypedDict):
     rate: DecimalWire
     """
@@ -9717,6 +10158,11 @@ class ReportCureStatus(TypedDict):
     Whether `as_of` falls on or before an active inclusive cure deadline.
     """
 
+RepriceReason: TypeAlias = Literal["effective_date", "fx_routing", "volatility_index", "unknown_target"]
+"""
+Why direct dependency keys alone cannot prove safe position reuse.
+"""
+
 class ReserveInterestDestinationWaterfall(TypedDict):
     """
     Interest proceeds available to the waterfall (default).
@@ -9996,51 +10442,15 @@ RiskMeasure: TypeAlias = (
 Risk measure used when aggregating factor exposures.
 """
 
-class RollForwardReport(TypedDict):
-    """
-    Report from time roll-forward operation.
-    """
+RollFixings: TypeAlias = Literal["preserve", "project"]
+"""
+Publication policy for observations crossed during a roll.
+"""
 
-    days: int
-    """
-    Calendar days between `old_date` and `new_date`.
-
-    Always a calendar-day span, including under
-    [`TimeRollMode::BusinessDays`](crate::TimeRollMode::BusinessDays):
-    the target date is business-day adjusted, but the span back to
-    `old_date` is still calendar days. Downstream ACT/365F annualization
-    depends on this.
-    """
-    failed_instruments: list[tuple[str, str] | list[str]]
-    """
-    Instruments whose carry calculation failed but did not abort the roll.
-    """
-    instrument_carry: list[tuple[str, Money] | list[str | Money]]
-    """
-    Carry of each instrument over the roll, as `(instrument id, amount)`
-    in input order, when instruments were supplied.
-
-    One amount per instrument, in that instrument's PV currency:
-    `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
-    the same window. Cash paid in another currency is converted at its
-    payment-date FX rate. An instrument whose last payment falls inside
-    the roll is valued at that date. The roll records crossed coupon
-    fixings with existing observations taking priority, where theta keeps
-    the opening projection; that is the one input in which the two differ.
-    """
-    new_date: DateWire
-    """
-    New as-of date after roll.
-    """
-    old_date: DateWire
-    """
-    Original as-of date.
-    """
-    total_carry: dict[str, Money]
-    """
-    Sum of `instrument_carry` per PV currency, with no cross-currency
-    conversion.
-    """
+RollVolatility: TypeAlias = Literal["preserve", "constant_tenor"]
+"""
+Treatment of the calibrated numeric expiry axes during a roll.
+"""
 
 RollupMethod: TypeAlias = Literal["sum", "period_end", "formula"]
 """
@@ -10074,6 +10484,18 @@ Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
 
 There is no default mode: every financial rounding names one explicitly.
 """
+
+class RoundingPolicy(TypedDict):
+    """
+    Full rounding policy used at IO boundaries and normalization steps.
+    """
+
+    ingest_scale: CurrencyScalePolicy
+    mode: NotRequired[RoundingMode | None]
+    """
+    Required whenever the ingest map has any entries.
+    """
+    output_scale: CurrencyScalePolicy
 
 class RraoPosition(TypedDict):
     """
@@ -10334,6 +10756,11 @@ class ScenarioPricingOverrides(TypedDict):
     at pricing time rather than a silent no-op. For hazard-priced (credit
     curve) bonds, shock the hazard curve instead (e.g. a par-CDS curve bump).
     """
+
+ScenarioTemplateSchema: TypeAlias = Literal["finstack_quant.scenario_template/1"]
+"""
+Exact persistence marker for scenario-template documents.
+"""
 
 class ScheduledFee(TypedDict):
     """
@@ -10643,6 +11070,12 @@ class SensitivityStep(TypedDict):
     Factor label, including its market-data id where one applies
     (`"Rates:USD-OIS"`, `"Credit:ACME-HZD"`, `"Vol:SPX"`, `"Fx"`,
     `"Theta"`).
+    """
+    gamma_model_value: NotRequired[float | None]
+    """
+    Native second-order model output in major currency units, before
+    rounding the row to Decimal. Required to replay the producer's
+    first-plus-second-order reduction. Absent after scaling or translation.
     """
     gamma_pnl: NotRequired[Money | None]
     """
@@ -11123,6 +11556,17 @@ class StatementProceedsSweepSpec(TypedDict):
     """
     Contractual proceeds sweep rule (source, sweep fraction, optional
     de-minimis threshold, optional reinvestment window, optional order).
+    """
+
+class StatementRequestPercent(TypedDict):
+    """
+    Scale a signed series in its native units.
+    """
+
+    kind: Literal["percent"]
+    pct: float
+    """
+    Percentage change. Minus one hundred sets the value to zero.
     """
 
 class StepDownTriggerMaxCumulativeLoss(TypedDict):
@@ -11906,6 +12350,58 @@ TableColumnRole: TypeAlias = Literal["dimension", "index", "measure", "attribute
 Optional semantic hint for a column.
 """
 
+class Equals(TypedDict):
+    key: str
+    """
+    Non-blank tag key to match.
+    """
+    value: str
+    """
+    Expected tag value.
+    """
+
+class TagPredicateEquals(TypedDict):
+    """
+    Tag value must exactly equal the given value.
+    """
+
+    equals: Equals
+
+class In(TypedDict):
+    key: str
+    """
+    Non-blank tag key to match.
+    """
+    values: list[str]
+    """
+    Accepted tag values.
+    """
+
+TagPredicateIn = TypedDict(
+    "TagPredicateIn",
+    {
+        "in": In,
+    },
+)
+
+class Exists(TypedDict):
+    key: str
+    """
+    Non-blank tag key that must be present.
+    """
+
+class TagPredicateExists(TypedDict):
+    """
+    Tag key must exist (any value).
+    """
+
+    exists: Exists
+
+TagPredicate: TypeAlias = TagPredicateEquals | TagPredicateIn | TagPredicateExists
+"""
+A predicate for filtering nodes by their tags.
+"""
+
 TailConfidenceF64Wire: TypeAlias = float
 """
 Finite JSON number in the open interval `(0.5, 1)`.
@@ -12089,6 +12585,89 @@ Settlement and delivery lifecycle state of a TBA forward (Rec 15 §1).
 TbaTerm: TypeAlias = Literal["fifteen_year", "twenty_year", "thirty_year"]
 """
 TBA term enumeration (original loan term).
+"""
+
+TemplateClassification: TypeAlias = Literal["stylized_event_inspired"]
+"""
+Evidence basis of the catalogue's fixed shocks.
+"""
+
+class TemplateLineage(TypedDict):
+    """
+    Provenance of a contiguous built-in template block in an authored scenario.
+    """
+
+    bindings: dict[str, str]
+    """
+    Effective identifier of each selected market role, including unchanged identifiers.
+    """
+    canonical_version: Literal["c2"]
+    """
+    Canonical serialization version used for the document digest.
+    """
+    classification: TemplateClassification
+    """
+    Evidence basis of the selected shocks.
+    """
+    components: list[str]
+    """
+    Exact selected component IDs in execution order.
+    """
+    content_hash: str
+    """
+    Canonical digest of the complete admitted document before selection or binding.
+    """
+    operation_start: int
+    """
+    Zero-based start in the scenario's authored operations.
+    """
+    schema: ScenarioTemplateSchema
+    """
+    Version of the admitted template document.
+    """
+    template_id: str
+    """
+    Exact identifier of the catalogue document.
+    """
+
+TenorMatchMode: TypeAlias = _host_TenorMatchMode | Literal["exact", "interpolate"]
+"""
+Strategy for aligning node shocks with the original source grid.
+
+A node label selects an exact ISO date (`2026-01-15`), a native coordinate
+(`time:0.25`, signed for rate factors relative to the conditioning
+reference), or an unadjusted tenor from a named origin
+(`2025-01-15+1Y`). A tenor alone uses the selected curve's base date and
+no business-day adjustment, except for a par-CDS quote tenor which uses
+its calibration rule. A zero tenor is invalid. Use `time:0` to select an
+actual commodity or volatility-index origin pillar. Discount and forward
+coordinates are differences on the original source clock from the current
+conditioning reference. CPI and price coordinates use original source time.
+No approximate-year alias or nearest-knot matching is performed.
+
+[`TenorMatchMode::Exact`] requires each requested tenor to coincide with an
+eligible original pillar and moves only that pillar by the node's size.
+Repeated targets are invalid, including aliases for the same pillar.
+
+[`TenorMatchMode::Interpolate`] reads the nodes as a **shock curve in
+time**: linear in time between adjacent requested tenors, flat before the
+first and after the last. Every native pillar of the target curve moves by
+the shock curve's value at that pillar's time, in the coordinate each kind
+shocks (continuous zero rate for discount and forward curves, annual CPI
+growth for inflation, par spread quotes for par-CDS, ending intensity
+parameters for hazard intensity, relative price for
+commodity, absolute points for volatility index). A pillar exactly at a
+requested tenor moves by that node's size; a pillar between two requested
+tenors `t₁ < t < t₂` moves by `s₁ + (s₂ − s₁)(t − t₁)/(t₂ − t₁)`. A single
+node is therefore a parallel shift, and any steepener, flattener or twist
+applies as written. Equal-size requests resolving to the same coordinate
+coalesce. Conflicting sizes are invalid. Between pillars the curve follows its own
+interpolation of the moved pillars, so a requested tenor that is not a
+pillar is not guaranteed to move by exactly its size where the shock
+curve has a kink between two pillars. A requested tenor outside the
+pillar range emits [`Warning::TenorExtrapolated`](crate::warning::Warning::TenorExtrapolated).
+An inflation curve's base CPI and a par-CDS curve's origin have no pillar
+to move.
 """
 
 TenorUnit: TypeAlias = _host_TenorUnit | Literal["days", "weeks", "months", "years"]
@@ -12312,6 +12891,22 @@ class ThresholdToggle(TypedDict):
     direction: ThresholdDirection
     state_variable: CreditStateVariable
     threshold: float
+
+TimeRollMode: TypeAlias = (
+    _host_TimeRollMode
+    | Literal[
+        "exact_date",
+        "calendar_days",
+        "weekends_only_modified_following",
+        "following",
+        "modified_following",
+        "preceding",
+        "modified_preceding",
+    ]
+)
+"""
+Explicit civil date or positive tenor plus one final adjustment.
+"""
 
 class TimeSeriesParams(TypedDict):
     """
@@ -13034,11 +13629,6 @@ class UnmodelledRisk(TypedDict):
     Which part of the position's risk is missing.
     """
 
-UnresolvedTargetKind: TypeAlias = Literal["equity", "instrument_types", "instrument_attrs"]
-"""
-Kind of target named by a [`Warning::UnresolvedTarget`].
-"""
-
 class UpfrontFeeAmount(TypedDict):
     """
     Absolute amount in the facility currency.
@@ -13318,6 +13908,28 @@ VolBoundary: TypeAlias = Literal["strict", "flat"]
 How to handle coordinates beyond a sampled volatility grid.
 """
 
+class VolCellChange(TypedDict):
+    """
+    One selected stored annual volatility, including quotes that did not move.
+    """
+
+    after: float
+    """
+    Native annual sigma read from the admitted replacement.
+    """
+    before: float
+    """
+    Native annual sigma immediately before the shock.
+    """
+    expiry_years: float
+    """
+    Stored expiry in source years.
+    """
+    secondary_value: float
+    """
+    Absolute strike or reference tenor in years, as specified by the source.
+    """
+
 VolInterpolationMode: TypeAlias = Literal["vol", "total_variance"]
 """
 Interpolation contract for vol surfaces.
@@ -13462,6 +14074,21 @@ extrapolation can materially affect PV and greeks.
 - **Clamp**: Simple flat extrapolation; common for quick prototyping.
 """
 
+class VolSurfaceFilter(TypedDict):
+    """
+    Exact secondary-axis coordinates for a stored annual volatility grid.
+    """
+
+    axis: VolSurfaceAxis
+    """
+    Must match the surface, including for an empty selection.
+    """
+    values: list[float]
+    """
+    Absolute strikes in quoted underlying units or reference tenors in years.
+    Every value must be a distinct stored coordinate. An empty list selects none.
+    """
+
 class VolatilityDependency(TypedDict):
     """
     A volatility-surface dependency with the context needed for diagnostics.
@@ -13485,80 +14112,6 @@ VolatilityModel: TypeAlias = Literal["black", "shifted_black", "normal"]
 Swaption quote convention. Both Black families use Black76 pricing.
 """
 
-class WarningUnresolvedTarget(TypedDict):
-    """
-    A shock named a target that resolved to nothing, so it was not applied
-    and is not counted in `operations_applied`: an equity id absent from
-    the market, or an instrument filter that matched no instrument.
-    Unknown curves, surfaces, statement nodes and rate-binding curves are
-    errors instead.
-    """
-
-    kind: Literal["unresolved_target"]
-    target: str
-    """
-    The unresolved identifier or filter, as written in the operation.
-    """
-    target_kind: UnresolvedTargetKind
-    """
-    What kind of target failed to resolve.
-    """
-
-class WarningRateBindingNoForecastValues(TypedDict):
-    """
-    Rate binding produced no statement update because the target node has
-    no forecast period to assign: no explicit forecast value and no
-    forecast spec. The binding is not counted as applied.
-    """
-
-    curve_id: str
-    """
-    Curve identifier from which the rate would have been extracted.
-    """
-    kind: Literal["rate_binding_no_forecast_values"]
-    node_id: str
-    """
-    Statement node identifier.
-    """
-
-class WarningRateBindingFailed(TypedDict):
-    """
-    Rate binding evaluation failed.
-    """
-
-    curve_id: str
-    """
-    Curve identifier.
-    """
-    kind: Literal["rate_binding_failed"]
-    node_id: str
-    """
-    Statement node identifier.
-    """
-    reason: str
-    """
-    Underlying error message.
-    """
-
-class WarningStatementOpFailed(TypedDict):
-    """
-    Statement operation failed.
-    """
-
-    kind: Literal["statement_op_failed"]
-    node_id: str
-    """
-    Statement node identifier.
-    """
-    op: str
-    """
-    Operation name.
-    """
-    reason: str
-    """
-    Underlying error message.
-    """
-
 class WarningFxTriangulationInconsistent(TypedDict):
     """
     FX shock left a non-pivot direct quote inconsistent with the pivot-
@@ -13570,46 +14123,6 @@ class WarningFxTriangulationInconsistent(TypedDict):
     Free-text detail naming the inconsistent pair and computed values.
     """
     kind: Literal["fx_triangulation_inconsistent"]
-
-class WarningInstrumentShockNotApplied(TypedDict):
-    """
-    A matched instrument's pricer cannot honour the shock, so it was left
-    unchanged: not counted in `operations_applied` and not listed in
-    `changed_instrument_indices`. A price shock needs scenario pricing
-    overrides; a spread shock also needs the pricer to read the scenario
-    spread (today only bonds with no options, no credit curve and no
-    price-pinning quote do).
-    """
-
-    inst_type: InstrumentType
-    """
-    Canonical type of the instrument that could not take the shock.
-    """
-    instrument_id: str
-    """
-    Identifier of the instrument left unchanged.
-    """
-    kind: Literal["instrument_shock_not_applied"]
-    shock_kind: str
-    """
-    Whether the shock is a price (`"price"`) or spread (`"spread"`).
-    """
-
-class WarningCorrelationShockNoMatch(TypedDict):
-    """
-    Correlation shock found no `StructuredCredit` instruments with a
-    correlation structure.
-    """
-
-    kind: Literal["correlation_shock_no_match"]
-
-class WarningStructuredCreditAssumptionsNoMatch(TypedDict):
-    """
-    Structured-credit assumption change found no structured-credit deal or
-    note in the instrument inventory.
-    """
-
-    kind: Literal["structured_credit_assumptions_no_match"]
 
 class WarningTenorExtrapolated(TypedDict):
     """
@@ -13628,41 +14141,6 @@ class WarningTenorExtrapolated(TypedDict):
     Free-text describing the tenor and the gap.
     """
     kind: Literal["tenor_extrapolated"]
-
-class WarningVolSurfaceCalendarArbitrage(TypedDict):
-    """
-    A shocked strike volatility surface has calendar arbitrage on its
-    stored grid: in one strike column, total variance `σ²·t` falls from an
-    expiry to the next. The shock still applies. The check is a
-    fixed-strike heuristic (see `VolSurface::calendar_violations`), run
-    only on unshifted strike surfaces; one warning per adjacent pair.
-    """
-
-    earlier_expiry: float
-    """
-    Earlier expiry, in years.
-    """
-    earlier_total_variance: float
-    """
-    Total variance at the earlier expiry.
-    """
-    kind: Literal["vol_surface_calendar_arbitrage"]
-    later_expiry: float
-    """
-    Later expiry, in years.
-    """
-    later_total_variance: float
-    """
-    Total variance at the later expiry, below the earlier one.
-    """
-    secondary_value: float
-    """
-    Strike of the column.
-    """
-    vol_surface_id: str
-    """
-    Volatility-surface identifier.
-    """
 
 class WarningVolSurfaceBucketEmptySelection(TypedDict):
     """
@@ -13693,16 +14171,8 @@ class WarningTimeRollInstrumentFailed(TypedDict):
     """
 
 Warning: TypeAlias = (
-    WarningUnresolvedTarget
-    | WarningRateBindingNoForecastValues
-    | WarningRateBindingFailed
-    | WarningStatementOpFailed
-    | WarningFxTriangulationInconsistent
-    | WarningInstrumentShockNotApplied
-    | WarningCorrelationShockNoMatch
-    | WarningStructuredCreditAssumptionsNoMatch
+    WarningFxTriangulationInconsistent
     | WarningTenorExtrapolated
-    | WarningVolSurfaceCalendarArbitrage
     | WarningVolSurfaceBucketEmptySelection
     | WarningTimeRollInstrumentFailed
 )
@@ -14269,11 +14739,6 @@ class AppliedShockTargetMarket(TypedDict):
     """
     Concrete market-data target that was shocked.
     """
-
-AppliedShockTarget: TypeAlias = AppliedShockTargetMarket | AppliedShockTargetInstruments
-"""
-What one applied shock was applied to.
-"""
 
 class AtHitPaymentUnpaid(TypedDict):
     """
@@ -14885,6 +15350,62 @@ class CarryDetail(TypedDict):
     Gross carry P&L. Equals `CarryTotal + FundingCost` on the metrics-based
     path, or the repricing-based time drift plus coupons paid on the
     reprice paths. The populated sub-lines always partition this total.
+    """
+
+class CarryPosition(TypedDict):
+    """
+    Portfolio-owner sizing for one exact inventory occurrence.
+    """
+
+    instrument_id: str
+    """
+    Deal identity expected at this slot.
+    """
+    position_id: str
+    """
+    Unique portfolio lot identifier.
+    """
+    scale: DecimalWire
+    """
+    Signed units of the embedded deal after percentage normalization.
+    """
+
+class CarryRow(TypedDict):
+    """
+    Evidence retained in original slot order, including rejected occurrences.
+    """
+
+    carry: dict[str, Money]
+    """
+    Mark movement plus eligible cash in each currency for an admitted row.
+    """
+    cash: dict[str, Money]
+    """
+    Period cash by reported currency. Deliverable FX retains both native legs.
+    """
+    closing: NotRequired[Money | None]
+    """
+    Signed product mark at the requested closing date, after applying the settlement cut.
+    """
+    failure: NotRequired[CarryStage | None]
+    """
+    First failed stage, absent only for an admitted row.
+    """
+    instrument_id: str
+    """
+    Instrument identifier. Repeated identifiers remain separate rows.
+    """
+    opening: NotRequired[Money | None]
+    """
+    Signed opening product mark when available.
+    """
+    position: NotRequired[CarryPosition | None]
+    """
+    Portfolio identity and signed size. Absent for a standalone embedded deal.
+    """
+    slot: int
+    """
+    Zero-based occurrence in the supplied inventory.
     """
 
 class CashSweepEvent(TypedDict):
@@ -15525,6 +16046,25 @@ class CollateralEligibility(TypedDict):
     Minimum credit rating requirement (e.g., "A-", "BBB")
 
     If None, no rating constraint applies.
+    """
+
+class CollateralModels(TypedDict):
+    """
+    Selected collateral model specifications on one deal. A missing model
+    was outside the scope of the operation and remains unchanged.
+    """
+
+    default: NotRequired[DefaultModelSpec | None]
+    """
+    Default model, including any annual CDR assumption.
+    """
+    prepayment: NotRequired[PrepaymentModelSpec | None]
+    """
+    Prepayment model, including any annual CPR assumption.
+    """
+    recovery: NotRequired[RecoveryModelSpec | None]
+    """
+    Recovery rate and timing model.
     """
 
 class CollateralPool(TypedDict):
@@ -17714,6 +18254,23 @@ class FinancingLegSpec(TypedDict):
     Spread in basis points over the floating rate (e.g., 50 = 50bp = 0.5%)
     """
 
+class FinstackConfigDict(TypedDict):
+    """
+    Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.
+    """
+
+    extensions: NotRequired[ConfigExtensions]
+    """
+    Optional module-specific configuration sections (versioned, namespaced keys).
+
+    Keys follow `{crate}.{domain}.v{N}`, e.g., `calibration.config.v1`.
+    Values are validated by the owning crate's strict serde schema.
+    """
+    rounding: RoundingPolicy
+    """
+    Detailed rounding policy (ingest/output scales by currency).
+    """
+
 class FloatingRateSpecDict(TypedDict):
     """
     Floating coupon benchmark and exact controls. Simple term requests use
@@ -18399,6 +18956,64 @@ class FutureOptionTermsDict(TypedDict):
     report DV01 without inferring economics from an exchange symbol.
     """
 
+FxCrossComparison = TypedDict(
+    "FxCrossComparison",
+    {
+        "direct": float,
+        "from": Currency,
+        "outcome": FxCrossOutcome,
+        "to": Currency,
+    },
+)
+
+class FxMatrixState(TypedDict):
+    """
+    Serializable state of an FxMatrix.
+    Contains the configuration and cached quotes that can be persisted and restored.
+    Serialization fails with an ordinary serializer error if any captured
+    explicit or provider rate is non-finite or non-positive, including rates
+    that overflow after a mutable underlying provider changes under a shock.
+    """
+
+    config: FxConfig
+    """
+    Matrix configuration, including pivot and cache capacity.
+    """
+    generated: NotRequired[list[GeneratedFxQuote]]
+    """
+    Generated reverse directions in key order. Empty for ordinary quote feeds.
+    """
+    pinned_quotes: list[
+        tuple[Currency, Currency, DateWire, FxConversionPolicy, float]
+        | list[Currency | DateWire | FxConversionPolicy | float]
+    ]
+    """
+    Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.
+
+    Required: a snapshot that omits it would silently re-derive those
+    dates from the provider instead of restoring the pinned fixings.
+    """
+    provider_pinned_quotes: list[
+        tuple[Currency, Currency, DateWire, FxConversionPolicy, float]
+        | list[Currency | DateWire | FxConversionPolicy | float]
+    ]
+    """
+    Captured date/policy-scoped provider quotes. These override captured
+    pair-global provider quotes for their scope while remaining below
+    explicit matrix quotes in either direction. Required even when empty.
+    """
+    provider_quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
+    """
+    Captured provider quotes, below explicit global and date/policy-pinned
+    quotes in lookup priority. Market-context restoration uses these to
+    rebuild a quote-only provider; arbitrary live provider behavior is not
+    serialized. Required even when the provider has no snapshot quotes.
+    """
+    quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
+    """
+    Pair-global quotes as source, target, rate tuples.
+    """
+
 class FxOptionDeliveryCashAtExpiry(TypedDict):
     """
     Cash-settled benchmark option with signed holder side and explicit payment date.
@@ -18490,6 +19105,159 @@ class GenericFactorSeries(TypedDict):
     Generic factor values aligned with [`HistoryPanel::dates`].
 
     Decimal units (`0.01` = 100 bp), same convention as issuer spreads.
+    """
+
+class HazardActionRefitOriginal(TypedDict):
+    """
+    Refit unchanged original observations against the current discount curve.
+    """
+
+    discount_curve_id: Id
+    """
+    Exact discount dependency in the recorded calibration.
+    """
+    kind: Literal["refit_original"]
+
+class HazardActionRecoveryReplay(TypedDict):
+    """
+    Replace recovery and refit original observations with discounting held fixed.
+    """
+
+    discount_curve_id: Id
+    """
+    Exact discount dependency in the recorded calibration.
+    """
+    kind: Literal["recovery_replay"]
+    recovery_rate: float
+    """
+    Replacement fractional recovery in [0, 1).
+    """
+
+HazardAction: TypeAlias = HazardActionRefitOriginal | HazardActionRecoveryReplay | HazardActionFrozenRecovery
+"""
+Hazard-curve changes that do not shock a CDS spread.
+"""
+
+class HazardCurveDict(TypedDict):
+    """
+    Piecewise-constant credit hazard curve for default probability modeling.
+
+    Stores non-negative intensities `λᵢ ≥ 0` on strictly positive ending knots
+    `0 < t₁ < ... < tₙ` with left-continuous intervals `(tᵢ₋₁, tᵢ]` (`λ(0) = λ₁`)
+    and constant tail `λₙ` beyond `tₙ`.
+    """
+
+    adjustment: NotRequired[PiecewiseLinearAdjustment | None]
+    """
+    Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+    """
+    base: DateWire
+    """
+    Base date.
+    """
+    calendar_id: NotRequired[str | None]
+    """
+    Registered holiday calendar id of the business-day time axis.
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Currency.
+    """
+    day_count: DayCount
+    """
+    Day count convention.
+    """
+    fx_policy: NotRequired[str | None]
+    """
+    Opaque FX policy stamp; see [`crate::market_data::term_structures::DiscountCurve::fx_policy`].
+    """
+    hazard_calibration: NotRequired[HazardCalibrationRecipe | None]
+    """
+    Exact calibration replay inputs.
+    """
+    id: str
+    """
+    Curve identifier.
+    """
+    issuer: NotRequired[str | None]
+    """
+    Optional issuer.
+    """
+    knot_points: list[tuple[float, float] | list[float]]
+    """
+    Strictly positive ending `(time_years, hazard_rate)` pillars.
+    """
+    recovery_rate: float
+    """
+    Recovery rate in `[0, 1]`.
+    """
+    seniority: NotRequired[Seniority | None]
+    """
+    Seniority.
+    """
+    source: NotRequired[HazardConditionSource | None]
+    """
+    Source coordinate anchor for conditioned curves.
+    """
+
+class HazardRoll(TypedDict):
+    """
+    Elected horizon CDS refit and its dated survival-equivalence budget.
+    """
+
+    discount_curve_id: Id
+    """
+    Exact discount dependency in the original and conditioned markets.
+    """
+    end_date: DateWire
+    """
+    Last inclusive date to qualify, covering all surviving pillars and intended uses.
+    """
+    hazard_id: Id
+    """
+    Exact original hazard curve with its immutable calibration recipe.
+    """
+    max_abs_error: float
+    """
+    Maximum absolute difference of dimensionless cumulative hazards.
+    """
+    max_days: int
+    """
+    Maximum number of civil dates to check, including both endpoints.
+    """
+
+class HazardRollEvidence(TypedDict):
+    """
+    Dated qualification of one explicit horizon CDS requote.
+    """
+
+    election: HazardRoll
+    """
+    Requested curve, bound discount, inclusive window end and admission limits.
+    """
+    expired_indices: list[int]
+    """
+    Expired zero-based indices in the original spread-risk recipe.
+    """
+    live_count: int
+    """
+    Number of live contracts repriced and refitted.
+    """
+    max_abs_error: float
+    """
+    Largest absolute cumulative-hazard difference across the complete window.
+    """
+    replayed: HazardCurve
+    """
+    Derived horizon evaluator and dated synthetic quote bindings before subsequent shocks.
+    """
+    source: HazardCurve
+    """
+    Opening evaluator and complete quote, fit and risk recipe history.
+    """
+    worst_date: DateWire
+    """
+    First civil date attaining the maximum error.
     """
 
 class HierarchicalConfig(TypedDict):
@@ -18679,6 +19447,36 @@ class InstrumentExerciseOverride(TypedDict):
     put: NotRequired[PutExercisePolicy | None]
     """
     Put policy for this instrument; `None` keeps the deal-level policy.
+    """
+
+class InstrumentOverrideEffect(TypedDict):
+    """
+    Observed parameter transition at one selected inventory occurrence.
+    """
+
+    after: NotRequired[float | None]
+    """
+    Override immediately after this action, absent for an unset slot.
+    """
+    before: NotRequired[float | None]
+    """
+    Override immediately before this action, absent for an unset slot.
+    """
+    leg_path: list[str]
+    """
+    Ordered leg identifiers from the root to the selected node, empty at the root.
+    """
+    parameter: InstrumentParameter
+    """
+    Parameter and unit of both observed values.
+    """
+    root_id: str
+    """
+    Exact identifier at the inventory position.
+    """
+    root_index: int
+    """
+    Zero-based position of the top-level holding.
     """
 
 class IntercompanyClaim(TypedDict):
@@ -19220,7 +20018,7 @@ class MarketScalarPrice(TypedDict):
 
     price: Money
 
-MarketScalar: TypeAlias = MarketScalarUnitless | MarketScalarPrice
+MarketScalar: TypeAlias = MarketScalarEquityQuote | MarketScalarUnitless | MarketScalarPrice
 """
 Single market observable that doesn't require a full curve.
 
@@ -19849,6 +20647,184 @@ class ObservedCouponFixing(TypedDict):
     rate: DecimalWire
     """
     Authorized annual decimal index fixing rate (for example, `0.025` for 2.5%).
+    """
+
+class OperationSpecHazardReplay(TypedDict):
+    """
+    Refit original CDS observations or change recovery on the selected basis.
+    """
+
+    action: HazardAction
+    """
+    Elected original-quote or frozen-intensity action.
+    """
+    curve_id: Id
+    """
+    Exact identifier of the hazard curve to replace.
+    """
+    kind: Literal["hazard_replay"]
+
+class OperationSpecCurveNodeBp(TypedDict):
+    """
+    Node-specific additive rate shifts in basis points.
+
+    One basis point is 0.0001 in decimal rate space, in the rate named for
+    [`OperationSpec::CurveParallelBp`]. With
+    [`TenorMatchMode::Interpolate`] the nodes define a shock curve in time
+    (linear between adjacent requested tenors, flat beyond the first and
+    last) and every native pillar moves by its value at the pillar's time,
+    so steepeners, flatteners and twists apply as written; see
+    [`TenorMatchMode`]. An inflation curve's base CPI at t = 0 and a
+    par-CDS curve's origin are never moved.
+    Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
+    """
+
+    curve_id: Id
+    """
+    Curve identifier.
+    """
+    curve_kind: CurveKind
+    """
+    Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation).
+    """
+    discount_curve_id: NotRequired[Id | None]
+    """
+    Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+    Required when `curve_kind` is `ParCDS` and rejected for every other
+    kind; no discount curve is inferred from the market or a currency.
+    """
+    kind: Literal["curve_node_bp"]
+    match_mode: TenorMatchMode
+    """
+    How requested tenors map to curve pillars: one pillar per node
+    (`Exact`), or a shock curve evaluated at every pillar
+    (`Interpolate`).
+    """
+    nodes: list[tuple[str, float] | list[str | float]]
+    """
+    Pairs of node label (see [`TenorMatchMode`]) and shift in basis points.
+    Exact par-CDS nodes bind a contractual maturity, `quote:<ID>` or
+    `index:<zero-based recipe index>`. Each named quote must be unique.
+    Numeric times may shape an interpolated shock but cannot name an
+    exact CDS observation.
+    Two tenors resolving to the same curve time must carry the same
+    shift (it is then applied once); different shifts are an error.
+    """
+
+class OperationSpecCommodityCurveNodePct(TypedDict):
+    """
+    Node-specific relative price shocks to a commodity forward curve.
+    """
+
+    curve_id: Id
+    """
+    Identifier of the commodity price curve.
+    """
+    kind: Literal["commodity_curve_node_pct"]
+    match_mode: TenorMatchMode
+    """
+    Policy for requested tenors between curve pillars.
+    """
+    nodes: list[tuple[str, float] | list[str | float]]
+    """
+    Pairs of node label (see [`TenorMatchMode`]) and percentage price change, e.g. `5.0` for +5%.
+    """
+
+class OperationSpecVolIndexNodePts(TypedDict):
+    """
+    Node-specific shock to a volatility-index curve in absolute index points.
+
+    Each `(tenor, points)` entry shifts the matching knot by `points`
+    absolute vol-index points.
+    """
+
+    curve_id: Id
+    """
+    Curve identifier.
+    """
+    kind: Literal["vol_index_node_pts"]
+    match_mode: TenorMatchMode
+    """
+    How to handle tenors not in the curve.
+    """
+    nodes: list[tuple[str, float] | list[str | float]]
+    """
+    Pairs of node label (see [`TenorMatchMode`]) and absolute index points.
+    """
+
+class OperationSpecVolSurfaceBucketPct(TypedDict):
+    """
+    Scale the Cartesian product of exact expiry and secondary coordinates.
+
+    The native sigma multiplier is the same as for
+    [`OperationSpec::VolSurfaceParallelPct`]. Omitting a filter selects
+    its whole axis. An empty list selects no cells. Every supplied
+    coordinate must resolve uniquely and exactly, even for zero shocks.
+    """
+
+    expiries: NotRequired[list[str] | None]
+    """
+    Native source years (`time:0.25`), ISO date, or unadjusted calendar tenor
+    from the execution date (`3M`) or explicit origin (`2025-01-31+3M`).
+    Dated selectors require the surface expiry clock. A bare tenor also
+    requires the execution date to equal the clock's calibration date.
+    """
+    kind: Literal["vol_surface_bucket_pct"]
+    pct: float
+    """
+    Relative percentage of each selected annual sigma, at least -100.
+    """
+    secondary: NotRequired[VolSurfaceFilter | None]
+    """
+    Exact strike or underlying tenor filter in native grid units.
+    """
+    vol_surface_id: Id
+    """
+    Exact volatility-surface identifier.
+    """
+
+class OperationSpecStmtForecastAssign(TypedDict):
+    """
+    Statement forecast value assignment.
+
+    Assign existing nonactual observations using the exact node unit.
+    Missing and generated cells stay absent from the input series.
+    """
+
+    kind: Literal["stmt_forecast_assign"]
+    node_id: Id
+    """
+    Statement node identifier.
+    """
+    value: AmountOrScalar
+    """
+    Finite scalar or exact Money in the node's currency.
+    """
+
+class OperationSpecStructuredCreditAssumptions(TypedDict):
+    """
+    Replace the collateral prepayment, default and recovery assumptions of
+    every structured-credit deal and structured-credit note in the
+    instrument inventory.
+
+    Each supplied spec replaces the deal's own; an omitted one is left as
+    it is. At least one spec and one deal or note are required.
+    A note is repriced on its deal
+    with the new assumptions; its identifier and tranche are kept.
+    """
+
+    default_spec: NotRequired[DefaultModelSpec | None]
+    """
+    Replacement default model (annual CDR or SDA curve).
+    """
+    kind: Literal["structured_credit_assumptions"]
+    prepayment_spec: NotRequired[PrepaymentModelSpec | None]
+    """
+    Replacement prepayment model (annual CPR or PSA curve).
+    """
+    recovery_spec: NotRequired[RecoveryModelSpec | None]
+    """
+    Replacement recovery rate and recovery lag.
     """
 
 class OvernightCouponConvention(TypedDict):
@@ -21447,9 +22423,21 @@ class ScenarioChangeManifest(TypedDict):
     """
     Zero-based indices of portfolio instruments mutated in place.
     """
+    full_reprice_reason: NotRequired[RepriceReason | None]
+    """
+    Why a complete native reprice is necessary despite known direct targets.
+    """
     market_targets: list[ScenarioMarketTarget]
     """
     Concrete market-data targets changed by applied effects.
+    """
+    refresh_reporting_fx: bool
+    """
+    Whether reporting-currency conversion inputs must also be refreshed.
+    """
+    statement_nodes: list[str]
+    """
+    Nodes whose stored inputs differ from their opening state, in first-use order.
     """
 
 class ScoringResultDict(TypedDict):
@@ -21514,11 +22502,91 @@ class ShiftingInterestSpec(TypedDict):
     any fails the senior takes every unscheduled dollar (lockout).
     """
 
+class ShockMagnitudeEquity(TypedDict):
+    """
+    Equity quote change on its native price basis.
+    """
+
+    after: MarketScalar
+    """
+    Admitted post-shock spot on the same share and currency basis.
+    """
+    before: MarketScalar
+    """
+    Exact Money or qualified numeric spot before the action.
+    """
+    kind: Literal["equity"]
+    unit: ShockUnit
+    """
+    Percentage unit of the request.
+    """
+    value: float
+    """
+    Requested relative change, expressed in percent.
+    """
+
+class ShockMagnitudeFx(TypedDict):
+    """
+    Frozen FX pair shock and cross-rate comparison outcomes.
+    """
+
+    after: float
+    """
+    Reference rate read from the admitted replacement matrix.
+    """
+    after_state: FxMatrixState
+    """
+    Complete replacement, retaining independent reverse quotes and generated directions.
+    """
+    before: float
+    """
+    Reference rate before the shock, in quote currency per base unit.
+    """
+    before_state: FxMatrixState
+    """
+    Complete frozen source used to resolve this action, excluding cache entries.
+    """
+    comparisons: list[FxCrossComparison]
+    """
+    Directed checks in currency order. Empty when no comparison applies.
+    """
+    kind: Literal["fx"]
+    on: DateWire
+    """
+    Effective date of the reference lookup and all cross comparisons.
+    """
+    pivot: NotRequired[Currency | None]
+    """
+    Configured routing currency, absent for a direct-only matrix.
+    """
+    policy: FxConversionPolicy
+    """
+    Purpose of the reference lookup and both legs.
+    """
+    unit: ShockUnit
+    """
+    Percentage unit of the request.
+    """
+    value: float
+    """
+    Requested relative change in percent.
+    """
+
+class ShockMagnitudeHazardReplay(TypedDict):
+    """
+    Refit of original observations or a recovery assignment.
+    """
+
+    action: HazardAction
+    """
+    Selected replay basis and any absolute fractional recovery.
+    """
+    kind: Literal["hazard_replay"]
+
 class ShockMagnitudeUniform(TypedDict):
     """
-    One size applied to the whole target: a parallel curve or surface
-    shift, or the shock to a scalar price, an FX rate or a set of
-    instruments.
+    One requested size applied to a whole curve or instrument selection.
+    Volatility surfaces retain the selected quotes in [`Self::VolBucket`].
     """
 
     kind: Literal["uniform"]
@@ -21534,7 +22602,7 @@ class ShockMagnitudeUniform(TypedDict):
 class ShockMagnitudeKeyRate(TypedDict):
     """
     Triangular key-rate bump centred on one curve knot, emitted once per
-    moved knot of a discount, forward or inflation curve node shock.
+    moved knot of a discount or projection curve node shock.
     """
 
     kind: Literal["key_rate"]
@@ -21556,9 +22624,8 @@ class ShockMagnitudeKeyRate(TypedDict):
 
 class ShockMagnitudeNodes(TypedDict):
     """
-    Node shocks delivered by rebuilding the curve in one step (par-CDS,
-    commodity and volatility-index node shocks). Lists the nodes
-    as requested; the rebuilt curve is not echoed.
+    Node shocks delivered in a single rebuild for hazard, CPI, commodity
+    and volatility-index curves. The action retains both native states.
     """
 
     kind: Literal["nodes"]
@@ -21573,20 +22640,76 @@ class ShockMagnitudeNodes(TypedDict):
 
 class ShockMagnitudeVolBucket(TypedDict):
     """
-    Volatility-surface bucket shock.
+    Parallel or filtered annual-sigma scaling on the exact selected source.
     """
 
+    axis: VolSurfaceAxis
+    """
+    Native meaning of the secondary coordinates, even without a filter.
+    """
+    cells: list[VolCellChange]
+    """
+    Selected quotes in source row-major order. Empty for intentional nonselection.
+    """
     expiries_years: NotRequired[list[float] | None]
     """
-    Surface grid expiries the shock was restricted to, in years. Each
-    requested tenor matched a grid expiry exactly. Absent when every
-    expiry is shocked.
+    Resolved source years. Omission selects every row, an empty list selects none.
+    """
+    factor: float
+    """
+    Represented multiplier applied to the selected annual sigmas.
+    """
+    flat: bool
+    """
+    On a flat surface the sole stored cell represents the whole level.
     """
     kind: Literal["vol_bucket"]
-    strikes: NotRequired[list[float] | None]
+    quote_type: VolQuoteType
     """
-    Strikes the shock was restricted to. Absent when every strike is
-    shocked.
+    Quote convention determining the units of annual sigma.
+    """
+    secondary: NotRequired[VolSurfaceFilter | None]
+    """
+    Exact secondary filter. Omission selects every column.
+    """
+    unit: ShockUnit
+    """
+    Relative percentage.
+    """
+    value: float
+    """
+    Authored relative change in percentage points.
+    """
+
+class ShockMagnitudeBaseCorrelation(TypedDict):
+    """
+    Direct base-correlation change for all uses of one source.
+    """
+
+    bindings: list[TrancheCorrelationBinding]
+    """
+    Qualified maturities, model fingerprints and original fit quote IDs.
+    """
+    detachments_bp: NotRequired[list[int] | None]
+    """
+    Requested detachments in bp. Null selects all, an empty list none.
+    """
+    exposure_fingerprint: str
+    """
+    Original roster, weight and hazard-role identity including the index ID.
+    """
+    fit_fingerprint: NotRequired[str | None]
+    """
+    Construction identity of a fitted source. Absent for numeric inputs.
+    """
+    index_id: Id
+    """
+    Exact credit-index owner in the candidate market.
+    """
+    kind: Literal["base_correlation"]
+    levels: list[DetachmentChange]
+    """
+    Levels for each selected coordinate, including unchanged knots.
     """
     unit: ShockUnit
     """
@@ -21596,44 +22719,6 @@ class ShockMagnitudeVolBucket(TypedDict):
     """
     Shock size in `unit`.
     """
-
-class ShockMagnitudeDetachmentBucket(TypedDict):
-    """
-    Base-correlation shock restricted to detachment points.
-    """
-
-    detachments_bp: list[int]
-    """
-    Detachment points the shock was restricted to, in basis points
-    (`300` = 3%), as supplied on the operation.
-    """
-    kind: Literal["detachment_bucket"]
-    unit: ShockUnit
-    """
-    Unit of `value`.
-    """
-    value: float
-    """
-    Shock size in `unit`.
-    """
-
-ShockMagnitude: TypeAlias = (
-    ShockMagnitudeUniform
-    | ShockMagnitudeKeyRate
-    | ShockMagnitudeNodes
-    | ShockMagnitudeVolBucket
-    | ShockMagnitudeDetachmentBucket
-)
-"""
-Size and shape of one applied shock.
-
-Sizes are the shock as requested on the (hierarchy-expanded) operation, in
-that operation's own quote space, with the resolved location where the
-engine produced one. Delivery adjustments that change how the request
-reaches the market object — solve-to-par recalibration, first-order hazard
-shifts, clamping — are reported in [`ApplicationReport::warnings`], not
-here.
-"""
 
 class ShortRateQuotes(TypedDict):
     """
@@ -21845,6 +22930,36 @@ SnowballState: TypeAlias = SnowballStateFixingPrefix | SnowballStateSnapshot
 Authorized historical state for a seasoned snowball or inverse-floater note.
 """
 
+class StatementEffect(TypedDict):
+    """
+    A single stored observation before and after the action. Equal values
+    indicate an admitted identity, regardless of evaluation visibility.
+    """
+
+    after: AmountOrScalar
+    """
+    Stored input seen by the next action.
+    """
+    before: AmountOrScalar
+    """
+    Stored input as left by the preceding action.
+    """
+    period: str
+    """
+    Nonactual period containing this observation.
+    """
+
+class StatementRequestAssign(TypedDict):
+    """
+    Replace each stored forecast input.
+    """
+
+    kind: Literal["assign"]
+    value: AmountOrScalar
+    """
+    Exact input in the series units.
+    """
+
 class StepDownSpec(TypedDict):
     """
     Step-down specification for senior/subordinate principal allocation.
@@ -21946,6 +23061,16 @@ TableColumnData: TypeAlias = (
 """
 Column storage variants supported by the table envelope.
 """
+
+class TagFilter(TypedDict):
+    """
+    A filter combining multiple tag predicates (AND semantics).
+    """
+
+    predicates: list[TagPredicate]
+    """
+    All predicates must match (AND semantics).
+    """
 
 class TarnStateFixingPrefix(TypedDict):
     """
@@ -22052,6 +23177,28 @@ ThresholdTest: TypeAlias = ThresholdTestMaximum | ThresholdTestMinimum
 """
 Threshold test direction and typed bound.
 """
+
+class TimeRollPolicy(TypedDict):
+    """
+    Complete policy for an advancing scenario roll.
+    """
+
+    carry: bool
+    """
+    Measure optional inventory carry before any later shocks.
+    """
+    fixings: RollFixings
+    """
+    Treatment of newly released observations.
+    """
+    hazard_rolls: list[HazardRoll]
+    """
+    Ordered horizon requotes. An empty list leaves conditioned intensities in place.
+    """
+    volatility: RollVolatility
+    """
+    Treatment of volatility expiry clocks.
+    """
 
 class ToggleExerciseModelEquityComparison(TypedDict):
     """
@@ -22741,32 +23888,26 @@ AdjustmentValue: TypeAlias = AdjustmentValueFixed | AdjustmentValueFractionOfNod
 Defines how an adjustment value is derived.
 """
 
-class AppliedShock(TypedDict):
+class AppliedShockTargetInstruments(TypedDict):
     """
-    One shock the engine applied, in application order.
-
-    [`ScenarioChangeManifest`] says *which* targets changed (deduplicated, for
-    cache invalidation); this says *by how much*. A target shocked by several
-    effects has one entry per effect.
+    Instruments of the supplied inventory mutated in place.
     """
 
-    applies_to: AppliedShockTarget
+    indices: list[int]
     """
-    Market target or instruments the shock was applied to.
+    Zero-based inventory indices of the instruments the shock changed,
+    ascending.
     """
-    level_change: NotRequired[LevelChange | None]
+    overrides: list[InstrumentOverrideEffect]
     """
-    Stored level before and after the shock.
+    Ordered parameter observations, including valid identities.
+    """
+    scope: Literal["instruments"]
 
-    Present only for scalar price targets
-    ([`ScenarioMarketTarget::EquityPrice`]), where both levels are read
-    from the market context around the mutation. Absent for FX, curves,
-    surfaces and instruments.
-    """
-    shock: ShockMagnitude
-    """
-    Size, unit and shape of the shock.
-    """
+AppliedShockTarget: TypeAlias = AppliedShockTargetMarket | AppliedShockTargetInstruments
+"""
+What one applied shock was applied to.
+"""
 
 class AttributionMeta(TypedDict):
     """
@@ -22775,11 +23916,20 @@ class AttributionMeta(TypedDict):
     Records methodology, dates, repricing count, and residual statistics.
     """
 
+    closing_provenance: NotRequired[ValuationProvenance | None]
+    """
+    Corresponding registry evidence for the closing instrument valuation.
+    """
     execution_policy: NotRequired[ExecutionPolicy | None]
     """
     Execution policy the attribution ran under (workspace
     policy-visibility invariant: results stamp the parallel flag).
     `None` for methods without a policy knob (metrics-based).
+    """
+    full_cross_attribution: NotRequired[bool | None]
+    """
+    Whether Parallel evaluated all active factor pairs, even when none
+    produced a material interaction. Absent for other methodologies.
     """
     fx_policy: NotRequired[FxPolicyMeta | None]
     """
@@ -22802,6 +23952,11 @@ class AttributionMeta(TypedDict):
     Number of top-level valuation calls, including attempted carry-helper
     metric, flat-yield and funding valuations. Internal risk-metric bump
     valuations are not counted separately.
+    """
+    opening_provenance: NotRequired[ValuationProvenance | None]
+    """
+    Registry model, requested date, declared dependencies and bump policy
+    for the opening valuation. Required on a single-instrument scenario.
     """
     residual_pct: NotRequired[float | None]
     """
@@ -22978,6 +24133,32 @@ class CaptureRequest(TypedDict):
     Consecutive complete levels of the actual pricing lattice.
     """
 
+class CarryCoverage(TypedDict):
+    """
+    Scope and outcome of a single optional carry measurement.
+    """
+
+    failed: int
+    """
+    Number of slots excluded from every currency.
+    """
+    requested: int
+    """
+    Number of inventory slots submitted for measurement.
+    """
+    rows: list[CarryRow]
+    """
+    Indexed evidence for every requested slot.
+    """
+    status: CarryStatus
+    """
+    Whether measurement ran and all slots were admitted.
+    """
+    successful: int
+    """
+    Number of slots contributing to totals.
+    """
+
 class CashReconciliation(TypedDict):
     """
     Reconciles closing cash to opening cash plus classified cash flows and
@@ -23089,7 +24270,10 @@ class CheckReportDict(TypedDict):
 
 class CheckSuiteSpecDict(TypedDict):
     """
-    Serializable check suite: built-in checks, formula checks and filtering configuration.
+    Serializable descriptor for a [`CheckSuite`] that can be saved/loaded as
+    JSON for team-wide check policies.
+
+    Both built-in and formula checks are resolved by [`CheckSuiteSpec::resolve`].
     """
 
     builtin_checks: NotRequired[list[BuiltinCheckSpec]]
@@ -23141,6 +24325,32 @@ class ClaimRecovery(TypedDict):
     sources: list[RecoverySource]
     """
     Payments by source. They add up to `recovered`.
+    """
+
+class CollateralChange(TypedDict):
+    """
+    One deal or tranche occurrence reached by a collateral model replacement.
+    """
+
+    after: CollateralModels
+    """
+    Selected models on the validated replacement.
+    """
+    before: CollateralModels
+    """
+    Selected models immediately before replacement.
+    """
+    deal_id: str
+    """
+    Identifier of the deal whose collateral models were selected.
+    """
+    root_id: str
+    """
+    Identifier of the top-level deal or tranche.
+    """
+    root_index: int
+    """
+    Zero-based position in the inventory.
     """
 
 class ConsequenceApplication(TypedDict):
@@ -24335,6 +25545,21 @@ class GenericPoolAssumptions(TypedDict):
     Remaining weighted average maturity in whole months (`>= 1`).
     """
 
+class HierarchyTargetDict(TypedDict):
+    """
+    A target specifying a hierarchy path with an optional tag filter.
+    """
+
+    path: list[PathItem]
+    """
+    Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
+    """
+    tag_filter: NotRequired[TagFilter | None]
+    """
+    Optional tag filter applied to nodes in the subtree; an empty filter
+    canonicalizes to `None`.
+    """
+
 class IndexEvent(TypedDict):
     """
     One confirmed exit with its unique event identity.
@@ -24891,6 +26116,131 @@ class NodeSpecDict(TypedDict):
     where_text: NotRequired[str | None]
     """
     Where clause for conditional evaluation (optional)
+    """
+
+class OperationSpecHierarchyCurveParallelBp(TypedDict):
+    """
+    Hierarchy-targeted parallel curve shift.
+
+    During [`crate::ScenarioEngine::apply`], the engine resolves
+    `target` against the market-data hierarchy and expands this into one
+    [`OperationSpec::CurveParallelBp`] per matched curve. When multiple
+    hierarchy operations reach the same curve, [`ScenarioSpec::resolution_mode`]
+    determines whether they accumulate or only the most specific match survives.
+    """
+
+    bp: float
+    """
+    Additive rate shift in basis points.
+    """
+    curve_kind: CurveKind
+    """
+    Rate curve family (Discount, Forward, HazardIntensity, ParCDS or Inflation).
+    """
+    discount_curve_id: NotRequired[Id | None]
+    """
+    Discount curve for par-CDS hazard-curve recalibration.
+
+    Required when `curve_kind` is `ParCDS` and rejected for every other
+    kind; propagated to each expanded [`OperationSpec::CurveParallelBp`].
+    """
+    kind: Literal["hierarchy_curve_parallel_bp"]
+    target: HierarchyTarget
+    """
+    Hierarchy target to resolve to curves.
+    """
+
+class OperationSpecHierarchyCommodityCurveParallelPct(TypedDict):
+    """
+    Apply a relative price shock to every commodity curve matching the hierarchy target.
+    """
+
+    kind: Literal["hierarchy_commodity_curve_parallel_pct"]
+    pct: float
+    """
+    Percentage change, such that `5.0` raises prices by five percent.
+    """
+    target: HierarchyTarget
+    """
+    Predicate identifying the target commodity curves.
+    """
+
+class OperationSpecHierarchyVolSurfaceParallelPct(TypedDict):
+    """
+    Hierarchy-targeted vol-surface parallel shift.
+
+    Resolution follows the same hierarchy-expansion rules as
+    [`OperationSpec::HierarchyCurveParallelBp`], expanding into
+    [`OperationSpec::VolSurfaceParallelPct`] per matched surface (`pct >= -100`).
+    """
+
+    kind: Literal["hierarchy_vol_surface_parallel_pct"]
+    pct: float
+    """
+    Percentage change in volatility.
+    """
+    target: HierarchyTarget
+    """
+    Hierarchy target to resolve to surfaces.
+    """
+
+class OperationSpecHierarchyEquityPricePct(TypedDict):
+    """
+    Hierarchy-targeted equity price shift.
+
+    Resolution expands the hierarchy target into one direct equity-price
+    shock per matched identifier. Percent inputs use percentage points.
+    """
+
+    kind: Literal["hierarchy_equity_price_pct"]
+    pct: float
+    """
+    Percentage price change.
+    """
+    target: HierarchyTarget
+    """
+    Hierarchy target to resolve to equity IDs.
+    """
+
+class OperationSpecHierarchyBaseCorrParallelPts(TypedDict):
+    """
+    Hierarchy-targeted base-correlation parallel shift.
+
+    Resolution expands the hierarchy target into one direct
+    [`OperationSpec::BaseCorrParallelPts`] per matched surface.
+    """
+
+    kind: Literal["hierarchy_base_corr_parallel_pts"]
+    points: float
+    """
+    Absolute shift in decimal correlation (`0.02` = +0.02).
+    """
+    target: HierarchyTarget
+    """
+    Hierarchy target to resolve to surfaces.
+    """
+
+class OperationSpecTimeRollForward(TypedDict):
+    """
+    Resolve the horizon before market, instrument and statement actions.
+    """
+
+    apply_shocks: bool
+    """
+    Continue with shocks after the roll. False requires a sole operation.
+    """
+    kind: Literal["time_roll_forward"]
+    period: str
+    """
+    YYYY-MM-DD for exact dates or a positive tenor such as 1M for all other modes.
+    """
+    policy: TimeRollPolicy
+    """
+    Observation, volatility, carry and hazard elections for this roll.
+    """
+    roll_mode: TimeRollMode
+    """
+    Explicit date interpretation and business-day convention.
     """
 
 class OtcMarginSpecDict(TypedDict):
@@ -25650,6 +27000,42 @@ class RangeAccrualTerms(TypedDict):
     Volatility surface ID
     """
 
+class RateBindingSpecDict(TypedDict):
+    """
+    Bind an annual decimal rate for one resolved interval to an existing
+    scalar forecast series. Endpoint factors use the source curve clock.
+    Only the output quote uses the requested day count and compounding.
+    """
+
+    compounding: Compounding
+    """
+    Annual decimal quote convention.
+    """
+    context: NotRequired[DayCountContextState]
+    """
+    Calendar or coupon context required by the elected output convention.
+    """
+    day_count: DayCount
+    """
+    Convention for the positive output accrual fraction.
+    """
+    end: DateWire
+    """
+    Resolved end of the accrual interval, strictly after start.
+    """
+    node_id: Id
+    """
+    Exact scalar statement node to receive the rate.
+    """
+    source: RateSource
+    """
+    Typed factor source and any contractual index association.
+    """
+    start: DateWire
+    """
+    Resolved start of the accrual interval. No business-day adjustments are applied.
+    """
+
 class RateCalibrationPillarTenor(TypedDict):
     """
     Relative tenor resolved from the calibration base date.
@@ -26264,6 +27650,58 @@ class RevolvingCreditValuationDetails(TypedDict):
     Present value of the facility in the commitment currency.
     """
 
+class RollForwardReport(TypedDict):
+    """
+    Report from time roll-forward operation.
+    """
+
+    calendar_id: NotRequired[str | None]
+    """
+    Canonical execution calendar for calendar-adjusted tenor rolls.
+    Exact dates, unadjusted tenors and explicit weekends-only rolls omit it.
+    """
+    coverage: CarryCoverage
+    """
+    Coverage, indexed marks, cash and typed failure stages.
+    """
+    days: int
+    """
+    Calendar days between `old_date` and `new_date`.
+
+    Always a calendar-day span, including under
+    [`TimeRollMode::ModifiedFollowing`](crate::TimeRollMode::ModifiedFollowing):
+    the target date is business-day adjusted, but the span back to
+    `old_date` is still calendar days. Downstream ACT/365F annualization
+    depends on this.
+    """
+    failed_instruments: list[tuple[str, str] | list[str]]
+    """
+    Instruments whose carry calculation failed but did not abort the roll.
+    """
+    hazard_replays: list[HazardRollEvidence]
+    """
+    Admitted horizon replay evidence in election order.
+    """
+    instrument_carry: list[tuple[str, Money] | list[str | Money]]
+    """
+    Contributions in successful inventory and currency order.
+    Each slot adds the mark change and cash through its product payment cut.
+    Deliverable FX forwards and swaps retain both native exchanges. Other
+    products supply period cash in mark currency. See `coverage.rows` for details.
+    """
+    new_date: DateWire
+    """
+    New as-of date after roll.
+    """
+    old_date: DateWire
+    """
+    Original as-of date.
+    """
+    total_carry: dict[str, Money]
+    """
+    Sum of `instrument_carry` by reported currency, without further conversion.
+    """
+
 class RollupProvenance(TypedDict):
     """
     How a rolled-up result was produced.
@@ -26327,6 +27765,37 @@ class ScheduleParamsDict(TypedDict):
     """
     Which endpoint may depart from a regular grid and how to handle the stub.
     """
+
+class ShockMagnitudeCollateralAssumptions(TypedDict):
+    """
+    Replacement collateral model specifications, ordered by inventory position.
+    """
+
+    changes: list[CollateralChange]
+    """
+    Selected deals and notes, including unchanged replacements.
+    """
+    kind: Literal["collateral_assumptions"]
+
+ShockMagnitude: TypeAlias = (
+    ShockMagnitudeCollateralAssumptions
+    | ShockMagnitudeEquity
+    | ShockMagnitudeFx
+    | ShockMagnitudeHazardReplay
+    | ShockMagnitudeUniform
+    | ShockMagnitudeKeyRate
+    | ShockMagnitudeNodes
+    | ShockMagnitudeVolBucket
+    | ShockMagnitudeBaseCorrelation
+)
+"""
+Size and shape of one applied shock.
+
+Sizes are the shock as requested on the (hierarchy-expanded) operation, in
+that operation's own quote space, with the resolved location where the
+engine produced one. The elected hazard action distinguishes original
+quote refits and frozen recovery from additive shocks.
+"""
 
 class SnowballDict(TypedDict):
     """
@@ -26451,6 +27920,26 @@ class SpringingConditionDict(TypedDict):
     Inclusive threshold test applied deterministically to the metric.
     """
 
+class StatementConfig(TypedDict):
+    """
+    Ordered statement inputs. Supply a cutoff explicitly for an active phase.
+    """
+
+    bindings: list[RateBindingSpec]
+    """
+    Configured assumptions keyed by their own unique node identifiers,
+    evaluated in list order before any inline statement actions.
+    """
+    checks: NotRequired[CheckSuiteSpec | None]
+    """
+    Checks to attach to the single evaluation. Execution errors abort the
+    transaction, while completed verdicts are part of the statement result.
+    """
+    cutoff: ObservationCutoff
+    """
+    All selected observations or those available by the inclusive cutoff date.
+    """
+
 class StatementEvalStats(TypedDict):
     """
     Execution statistics for a statement-model evaluation.
@@ -26480,6 +27969,22 @@ class StatementEvalStats(TypedDict):
     """
     Warnings encountered during evaluation (division by zero, NaN propagation, etc.)
     """
+
+class StatementRequestRate(TypedDict):
+    """
+    Replace each scalar forecast input with a common annual rate.
+    """
+
+    binding: RateBindingSpec
+    """
+    Typed factor source, accrual dates and annual decimal convention.
+    """
+    kind: Literal["rate"]
+
+StatementRequest: TypeAlias = StatementRequestPercent | StatementRequestAssign | StatementRequestRate
+"""
+Input transformation as requested, including the quote basis of a binding.
+"""
 
 class StepUpCouponSpecDict(TypedDict):
     """
@@ -27617,66 +29122,31 @@ class AgencyMbsPassthroughDict(TypedDict):
     `current_face`. Must be positive whenever `current_face > 0`.
     """
 
-class ApplicationReportDict(TypedDict):
+class AppliedShock(TypedDict):
     """
-    Report describing what happened during [`crate::ScenarioEngine::apply`].
+    One shock the engine applied, in application order.
+
+    [`ScenarioChangeManifest`] says *which* targets changed (deduplicated, for
+    cache invalidation); this says *by how much*. A target shocked by several
+    effects has one entry per effect.
     """
 
-    applied_shocks: NotRequired[list[AppliedShock]]
+    applies_to: AppliedShockTarget
     """
-    Size of every market and instrument shock applied, in application
-    order: one entry per accepted effect, so the entries reconcile with
-    [`changes`](Self::changes) (every market target named there appears
-    here at least once, and the instrument indices here union to
-    `changes.changed_instrument_indices`).
+    Market target or instruments the shock was applied to.
+    """
+    level_change: NotRequired[LevelChange | None]
+    """
+    Stored level before and after the shock.
 
-    Statement-forecast operations, rate bindings and the time roll are not
-    listed. Empty when the scenario applied no market or instrument shock,
-    and on reports deserialized from JSON written before this field
-    existed.
+    Present only for scalar price targets
+    ([`ScenarioMarketTarget::EquityPrice`]), where both levels are read
+    from the market context around the mutation. Absent for FX, curves,
+    surfaces and instruments.
     """
-    changes: ScenarioChangeManifest
+    shock: ShockMagnitude
     """
-    Authoritative metadata describing the state changed by applied effects.
-    """
-    expanded_operations: int
-    """
-    Number of direct (non-hierarchy) operations produced after hierarchy
-    expansion and resolution-mode deduplication. Deduplication can make
-    this smaller than `user_operations`. Because
-    `operations_applied` counts effects rather than operations, the two
-    counters are not directly comparable.
-    """
-    meta: NotRequired[ResultsMeta | None]
-    """
-    Audit stamp describing the numeric mode, rounding context, and FX
-    policy under which the scenario was applied.
-    """
-    operations_applied: int
-    """
-    Number of effects successfully applied to the execution context.
-
-    One user-level operation can produce zero, one, or many effects after
-    hierarchy expansion and target resolution. This low-level effect count
-    is therefore not an operation-coverage ratio; inspect `changes` and
-    `warnings` to determine which targets changed or were skipped.
-    """
-    time_roll: NotRequired[RollForwardReport | None]
-    """
-    Roll-forward report from the Phase 0 `TimeRollForward` operation,
-    when the scenario contained one. Carries the per-instrument carry
-    decomposition and the new valuation date; instruments whose valuation
-    failed during the roll are also surfaced as
-    [`Warning::TimeRollInstrumentFailed`] entries in `warnings`.
-    """
-    user_operations: int
-    """
-    Number of user-provided `OperationSpec` entries in the scenario
-    (before hierarchy expansion and deduplication).
-    """
-    warnings: list[Warning]
-    """
-    Structured warnings generated during application (non-fatal).
+    Size, unit and shape of the shock.
     """
 
 class AsianOptionDict(TypedDict):
@@ -32763,6 +34233,39 @@ class FxVarianceSwapDict(TypedDict):
     Wing continuation policy outside the quoted strike strip during Carr-Madan replication.
     """
 
+class HierarchySelection(TypedDict):
+    """
+    One compatible hierarchy candidate, including those suppressed by precedence.
+
+    Candidates are ordered by authored operation and then by source placement in
+    the opening hierarchy. Direct operations have no selection entry.
+    """
+
+    matched_depth: int
+    """
+    Number of segments in the matched path, counting the root as one.
+    """
+    matched_path: list[MatchedPathItem]
+    """
+    Deepest matching ancestor, or the selector path for an unfiltered operation.
+    """
+    operation_index: int
+    """
+    Zero-based position in the authored scenario, before expansion.
+    """
+    retained: bool
+    """
+    True if retained as an action, false if suppressed by a deeper match.
+    """
+    selector: HierarchyTarget
+    """
+    Authored path and effective predicates. An empty filter is unfiltered.
+    """
+    target: MarketDataTarget
+    """
+    Exact namespace, subkind and source identifier selected on the opening tree.
+    """
+
 class InflationCapFloorDict(TypedDict):
     """
     YoY inflation cap/floor instrument.
@@ -33826,7 +35329,8 @@ class LookbackOptionDict(TypedDict):
 
 class NormalizationConfigDict(TypedDict):
     """
-    Financial statement normalization policy and adjustment catalog.
+    An ordered bridge from a reported metric to a separately named adjusted
+    metric (for example reported EBITDA to adjusted EBITDA).
     """
 
     adjustments: NotRequired[list[Adjustment]]
@@ -33852,6 +35356,70 @@ class NormalizationConfigDict(TypedDict):
     The reported node the bridge starts from (e.g., "ebitda"). It is never
     modified.
     """
+
+class OperationSpecRateBinding(TypedDict):
+    """
+    Bind a statement rate node to a market curve for this scenario.
+
+    The rate over the resolved interval is extracted from the curve after the
+    scenario's market operations and applied to the node, overriding any
+    static value. The update is one-shot: the binding is not persisted, so a
+    later scenario that should resynchronize the node carries its own
+    `RateBinding` operation.
+    """
+
+    binding: RateBindingSpec
+    """
+    The rate binding specification to apply.
+    """
+    kind: Literal["rate_binding"]
+
+OperationSpec: TypeAlias = (
+    _host_OperationSpec
+    | OperationSpecHazardReplay
+    | OperationSpecMarketFxPct
+    | OperationSpecEquityPricePct
+    | OperationSpecInstrumentPricePctByAttr
+    | OperationSpecCurveParallelBp
+    | OperationSpecCurveNodeBp
+    | OperationSpecCommodityCurveParallelPct
+    | OperationSpecCommodityCurveNodePct
+    | OperationSpecVolIndexParallelPts
+    | OperationSpecVolIndexNodePts
+    | OperationSpecBaseCorrParallelPts
+    | OperationSpecBaseCorrBucketPts
+    | OperationSpecVolSurfaceParallelPct
+    | OperationSpecVolSurfaceBucketPct
+    | OperationSpecStmtForecastPercent
+    | OperationSpecStmtForecastAssign
+    | OperationSpecRateBinding
+    | OperationSpecInstrumentSpreadBpByAttr
+    | OperationSpecInstrumentPricePctByType
+    | OperationSpecInstrumentSpreadBpByType
+    | OperationSpecAssetCorrelationPts
+    | OperationSpecStructuredCreditAssumptions
+    | OperationSpecHierarchyCurveParallelBp
+    | OperationSpecHierarchyCommodityCurveParallelPct
+    | OperationSpecHierarchyVolSurfaceParallelPct
+    | OperationSpecHierarchyEquityPricePct
+    | OperationSpecHierarchyBaseCorrParallelPts
+    | OperationSpecTimeRollForward
+)
+"""
+Individual operation within a scenario.
+
+Each variant represents a specific type of shock or adjustment that can be
+applied to market data, instruments, statements, or the valuation horizon.
+Units are encoded in the variant name and field docs:
+- `Pct` fields use percentage points (`5.0 = +5%`)
+- `Bp` fields use additive rate basis points (1 bp = 1e-4)
+- Vol-index `Pts` are **index points** (`1.0` on 18.5 → 19.5)
+- Correlation / base-corr `Pts` are **decimal correlation** (`0.02` = +0.02)
+
+Hierarchy-targeted variants are resolved into direct identifiers during
+[`crate::ScenarioEngine::apply`] using the market hierarchy attached
+to the execution context.
+"""
 
 class OvernightCoupon(TypedDict):
     """
@@ -33903,9 +35471,41 @@ class RealEstateFinancingRepo(TypedDict):
     spec: Repo
     type: Literal["repo"]
 
+class StatementAction(TypedDict):
+    """
+    One ordered input action, including identities.
+    """
+
+    configured: bool
+    """
+    True for the initial configured list, false for inline scenario operations.
+    """
+    effects: list[StatementEffect]
+    """
+    Every eligible stored input, in canonical timeline order.
+    """
+    node_id: Id
+    """
+    Exact node that supplied the stored inputs.
+    """
+    position: int
+    """
+    Zero-based position within that list or the original scenario.
+    """
+    request: StatementRequest
+    """
+    Requested edit before dispatch to the input type.
+    """
+
 class StatementResultDict(TypedDict):
     """
-    Versioned financial statement evaluation result.
+    Results from evaluating a financial model.
+
+    [`cells`](Self::cells) is the authoritative typed result: one
+    [`ResultCell`] per node and period, in declaration and timeline order. A
+    cell is a finite scalar, an exact currency-tagged [`Money`], or a cell
+    without a value that says whether it is missing, masked or unavailable and
+    why. A zero is a value; a cell without a value is never a zero.
     """
 
     cells: dict[str, dict[str, ResultCell]]
@@ -34741,6 +36341,35 @@ class CdsTrancheDict(TypedDict):
     Optional upfront payment (date, amount). Positive means paid by protection buyer.
     """
 
+class CurveDelivery(TypedDict):
+    """
+    Actual native states bounding a single executed curve action.
+
+    Factor states retain the interpolant and cumulative zero-shock shape,
+    including the origin wing. CPI levels retain their series and fixed
+    anchor. Price levels retain their kind and original grid. Hazard states
+    include the recovery, calibration evidence and exact quote bindings.
+    """
+
+    after: CurveState
+    """
+    State after the entire action, including unchanged and zero rows.
+    """
+    before: CurveState
+    """
+    State immediately preceding the action, after all earlier actions.
+    """
+    par_spreads: list[ParSpreadChange]
+    """
+    One entry per par-risk quote for a CDS spread action, otherwise empty.
+    """
+    request: OperationSpec
+    """
+    Resolved direct instruction including node coordinates, elected match
+    mode and any named discount dependency. This survives even when a
+    zero request emits no key-rate bumps.
+    """
+
 class CustomCashflowSpec(TypedDict):
     """
     Supplied validated cashflow schedule (single tagged election replacing the
@@ -34857,6 +36486,24 @@ class InstrumentJsonLookbackOption(TypedDict):
     spec: LookbackOption
     type: Literal["lookback_option"]
 
+class StatementReport(TypedDict):
+    """
+    Outcome of an active statement phase on a candidate model.
+    """
+
+    actions: list[StatementAction]
+    """
+    Configured actions followed by inline actions in execution order.
+    """
+    config: StatementConfig
+    """
+    Immutable configured bindings, snapshot election and check policy.
+    """
+    result: StatementResult
+    """
+    Evaluated cells, provenance and completed checks after all input edits.
+    """
+
 class VolConstructionCube(TypedDict):
     """
     SABR cube evaluated at one fixed underlying tenor.
@@ -34927,6 +36574,131 @@ class VolSurfaceDict(TypedDict):
     vols_row_major: list[float]
     """
     Volatility values in row-major order.
+    """
+
+class ActionReport(TypedDict):
+    """
+    Evidence for one active operation. Configured bindings have a separate
+    ordered ledger in the statement report.
+    """
+
+    changed_effects: int
+    """
+    Changed parameters, quotes, inventory occurrences, dates or input cells.
+    """
+    curve: NotRequired[CurveDelivery | None]
+    """
+    Full native delivery for a curve action, including zero requests.
+    """
+    operation_index: int
+    """
+    Zero-based position in the original specification, shared by expansions.
+    """
+    phase: ActionPhase
+    """
+    Stage in which this action ran.
+    """
+    shock_count: int
+    """
+    Contiguous shock entries emitted for this action, including identities.
+    """
+    shock_start: int
+    """
+    First entry in the application's ordered shock list.
+    """
+
+class ApplicationReportDict(TypedDict):
+    """
+    Report describing what happened during [`crate::ScenarioEngine::apply`].
+    """
+
+    actions: list[ActionReport]
+    """
+    Active actions in phase order. Configured bindings are listed separately.
+    """
+    applied_shocks: NotRequired[list[AppliedShock]]
+    """
+    Size of every market and instrument shock applied, in application
+    order. Includes intermediate moves, offsetting moves and delivered
+    identities. [`changes`](Self::changes) describes final invalidation.
+
+    Statement actions and the time roll have separate evidence. Empty
+    when no market or instrument shock was emitted.
+    """
+    changed_actions: int
+    """
+    Active actions that changed at least one native input.
+    """
+    changed_effects: int
+    """
+    Individual represented changes, including changes later reversed.
+    """
+    changes: ScenarioChangeManifest
+    """
+    Authoritative metadata describing the state changed by applied effects.
+    """
+    expanded_operations: int
+    """
+    Number of direct (non-hierarchy) operations produced after hierarchy
+    expansion and resolution-mode deduplication. Deduplication can make
+    this smaller than `user_operations`. Because
+    `operations_applied` counts effects rather than operations, the two
+    counters are not directly comparable.
+    """
+    hierarchy_selections: list[HierarchySelection]
+    """
+    Ordered compatible candidates, including suppressed matches. Empty for
+    scenarios without hierarchy selectors.
+    """
+    meta: NotRequired[ResultsMeta | None]
+    """
+    Audit stamp describing the numeric mode, rounding context, and FX
+    policy under which the scenario was applied.
+    """
+    operations_applied: int
+    """
+    Number of effects successfully applied to the execution context.
+
+    One user-level operation can produce zero, one, or many effects after
+    hierarchy expansion and target resolution. Inspect the ordered
+    actions for unchanged targets and hierarchy suppression. A missing
+    mandatory target aborts execution.
+    """
+    scenario_id: str
+    """
+    Exact resulting scenario identifier, including for retargeted and composed blocks.
+    """
+    statements: NotRequired[StatementReport | None]
+    """
+    Ordered stored-input effects and checked evaluation for an active statement phase.
+    """
+    template_lineage: list[TemplateLineage]
+    """
+    Validated source documents, components and bindings in authored operation order.
+    Empty for a scenario without built-in template provenance. Confirming
+    instrument attributes such as SVB sector membership requires the
+    execution inventory in addition to this standalone report.
+    """
+    time_roll: NotRequired[RollForwardReport | None]
+    """
+    Roll-forward report from the Phase 0 `TimeRollForward` operation,
+    when the scenario contained one. Carries the per-instrument carry
+    decomposition and the new valuation date; instruments whose valuation
+    failed during the roll are also surfaced as
+    [`Warning::TimeRollInstrumentFailed`] entries in `warnings`.
+    """
+    unchanged_actions: int
+    """
+    Admitted active identities, including intentional empty selections.
+    """
+    user_operations: int
+    """
+    Number of user-provided `OperationSpec` entries in the scenario
+    (before hierarchy expansion and deduplication).
+    """
+    warnings: list[Warning]
+    """
+    Structured warnings generated during application (non-fatal).
     """
 
 class CapturedPath(TypedDict):
@@ -37324,6 +39096,14 @@ class MarketContextState(TypedDict):
     """
     Dividend schedules
     """
+    fixing_cutoff: NotRequired[DateWire | None]
+    """
+    Selected fixing information cutoff retained across scenario rolls.
+    """
+    fixings_known_through: NotRequired[DateWire | None]
+    """
+    Explicitly supplied complete fixing vintage for realized-cash schedules.
+    """
     fx: NotRequired[FxMatrixState | None]
     """
     FX matrix state (optional)
@@ -38282,6 +40062,8 @@ FiIndexTotalReturnSwap: TypeAlias = _host_FiIndexTotalReturnSwap | FiIndexTotalR
 
 FinancialModelSpec: TypeAlias = _host_FinancialModelSpec | FinancialModelSpecDict
 
+FinstackConfig: TypeAlias = _host_FinstackConfig | FinstackConfigDict
+
 FixedCouponSpec: TypeAlias = _host_FixedCouponSpec | FixedCouponSpecDict
 
 FixedLegSpec: TypeAlias = _host_FixedLegSpec | FixedLegSpecDict
@@ -38324,7 +40106,11 @@ FxTouchOption: TypeAlias = _host_FxTouchOption | FxTouchOptionDict
 
 FxVarianceSwap: TypeAlias = _host_FxVarianceSwap | FxVarianceSwapDict
 
+HazardCurve: TypeAlias = _host_HazardCurve | HazardCurveDict
+
 HedgeSwap: TypeAlias = _host_HedgeSwap | HedgeSwapDict
+
+HierarchyTarget: TypeAlias = _host_HierarchyTarget | HierarchyTargetDict
 
 HullWhiteCalibrationParams: TypeAlias = _host_HullWhiteCalibrationParams | HullWhiteCalibrationParamsDict
 
@@ -38409,6 +40195,8 @@ ProtectionLegSpec: TypeAlias = _host_ProtectionLegSpec | ProtectionLegSpecDict
 QuantoOption: TypeAlias = _host_QuantoOption | QuantoOptionDict
 
 RangeAccrual: TypeAlias = _host_RangeAccrual | RangeAccrualDict
+
+RateBindingSpec: TypeAlias = _host_RateBindingSpec | RateBindingSpecDict
 
 RatingFactorTable: TypeAlias = _host_RatingFactorTable | RatingFactorTableDict
 
@@ -38500,6 +40288,8 @@ __all__ = [
     "AblBalanceUpdate",
     "AblCollateralCategory",
     "AblReserve",
+    "ActionPhase",
+    "ActionReport",
     "ActiveBindingNamespace",
     "ActiveMarketBinding",
     "AdderVolSource",
@@ -38604,7 +40394,12 @@ __all__ = [
     "CapturedCashflow",
     "CapturedPath",
     "CardPortfolioSpec",
+    "CarryCoverage",
     "CarryDetail",
+    "CarryPosition",
+    "CarryRow",
+    "CarryStage",
+    "CarryStatus",
     "CashFlow",
     "CashFlowAccrual",
     "CashFlowMeta",
@@ -38659,7 +40454,9 @@ __all__ = [
     "CmsSpreadOption",
     "CmsSwap",
     "CollateralAssetClass",
+    "CollateralChange",
     "CollateralEligibility",
+    "CollateralModels",
     "CollateralPool",
     "CollateralSpec",
     "CollateralType",
@@ -38692,6 +40489,7 @@ __all__ = [
     "Compounding",
     "ConcentrationLimit",
     "ConcentrationScope",
+    "ConfigExtensions",
     "ConsequenceApplication",
     "ConsequenceApplicationOutcome",
     "ConsequenceConflictPolicy",
@@ -38760,7 +40558,9 @@ __all__ = [
     "CureRule",
     "Currency",
     "CurrencyPair",
+    "CurrencyScalePolicy",
     "CurveAdjustmentSegment",
+    "CurveDelivery",
     "CurveKind",
     "CurvePctParams",
     "CurveState",
@@ -38786,6 +40586,7 @@ __all__ = [
     "DependencyFilter",
     "DependencyType",
     "Deposit",
+    "DetachmentChange",
     "Diagnostic",
     "DigitalPayoutType",
     "DilutionEvent",
@@ -38866,6 +40667,7 @@ __all__ = [
     "FinancialModelSpec",
     "FinancialStatementInstrument",
     "FinancingLegSpec",
+    "FinstackConfig",
     "FiscalConfig",
     "FitQuality",
     "FixedCompoundingBasis",
@@ -38908,6 +40710,8 @@ __all__ = [
     "FxConfig",
     "FxConversionPolicy",
     "FxConversionRecord",
+    "FxCrossComparison",
+    "FxCrossOutcome",
     "FxDeltaConvention",
     "FxDeltaVolSurface",
     "FxDigitalOption",
@@ -38929,21 +40733,28 @@ __all__ = [
     "FxValuationDetails",
     "FxVarianceSwap",
     "GbmParams",
+    "GeneratedFxQuote",
     "GenericFactorSeries",
     "GenericFactorSpec",
     "GenericPoolAssumptions",
     "GridMode",
     "GrowthPctParams",
+    "HazardAction",
     "HazardCalibrationInput",
     "HazardCalibrationOrigin",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
+    "HazardCurve",
+    "HazardRoll",
+    "HazardRollEvidence",
     "HeadroomOverflow",
     "HedgeSwap",
     "HierarchicalConfig",
     "HierarchyDimension",
     "HierarchyNode",
     "HierarchyNodeEntry",
+    "HierarchySelection",
+    "HierarchyTarget",
     "HistoryPanel",
     "HullWhite1FParams",
     "HullWhiteCalibrationParams",
@@ -38975,6 +40786,8 @@ __all__ = [
     "InstrumentEnvelope",
     "InstrumentExerciseOverride",
     "InstrumentJson",
+    "InstrumentOverrideEffect",
+    "InstrumentParameter",
     "InstrumentPricingOverrides",
     "InstrumentSchema",
     "InstrumentType",
@@ -39097,6 +40910,7 @@ __all__ = [
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
     "Opening",
+    "OperationSpec",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
@@ -39112,6 +40926,7 @@ __all__ = [
     "PacSchedule",
     "PanelFrequency",
     "PanelSpace",
+    "ParSpreadChange",
     "PathDataset",
     "PathMode",
     "PathRequest",
@@ -39183,6 +40998,7 @@ __all__ = [
     "QuantoSpec",
     "RangeAccrual",
     "RangeAccrualTerms",
+    "RateBindingSpec",
     "RateCalibrationCurveRole",
     "RateCalibrationExecution",
     "RateCalibrationMethod",
@@ -39195,6 +41011,7 @@ __all__ = [
     "RateNotePeriod",
     "RateOptionType",
     "RateQuoteBinding",
+    "RateSource",
     "RateSpec",
     "RatingFactorRow",
     "RatingFactorTable",
@@ -39231,6 +41048,7 @@ __all__ = [
     "Repo",
     "RepoDayCountWire",
     "ReportCureStatus",
+    "RepriceReason",
     "ReserveAccountSpec",
     "ReserveInterestDestination",
     "ReserveSpec",
@@ -39253,13 +41071,16 @@ __all__ = [
     "RevolvingCreditValuationDetails",
     "RiskDecomposition",
     "RiskMeasure",
+    "RollFixings",
     "RollForwardReport",
+    "RollVolatility",
     "RollupMethod",
     "RollupProvenance",
     "RoughHestonControls",
     "RoundingContext",
     "RoundingConvention",
     "RoundingMode",
+    "RoundingPolicy",
     "RraoPosition",
     "RunMetadata",
     "RunProvenance",
@@ -39273,6 +41094,7 @@ __all__ = [
     "ScenarioChangeManifest",
     "ScenarioMarketTarget",
     "ScenarioPricingOverrides",
+    "ScenarioTemplateSchema",
     "ScheduleParams",
     "ScheduledFee",
     "SchemaVersion",
@@ -39325,8 +41147,13 @@ __all__ = [
     "SpecialServicingSpec",
     "SpringingCondition",
     "StarterProfileProvenance",
+    "StatementAction",
+    "StatementConfig",
+    "StatementEffect",
     "StatementEvalStats",
     "StatementProceedsSweepSpec",
+    "StatementReport",
+    "StatementRequest",
     "StatementResult",
     "StepDownSpec",
     "StepDownTrigger",
@@ -39355,6 +41182,8 @@ __all__ = [
     "TableColumnData",
     "TableColumnRole",
     "TableEnvelope",
+    "TagFilter",
+    "TagPredicate",
     "TailConfidenceF64Wire",
     "TargetOcSpec",
     "Tarn",
@@ -39364,7 +41193,10 @@ __all__ = [
     "TbaDeliveryLot",
     "TbaDeliveryState",
     "TbaTerm",
+    "TemplateClassification",
+    "TemplateLineage",
     "Tenor",
+    "TenorMatchMode",
     "TenorUnit",
     "TermBasisQuotes",
     "TermLoan",
@@ -39379,6 +41211,8 @@ __all__ = [
     "ThresholdSource",
     "ThresholdTest",
     "ThresholdToggle",
+    "TimeRollMode",
+    "TimeRollPolicy",
     "TimeSeriesParams",
     "ToggleExerciseModel",
     "TouchType",
@@ -39414,7 +41248,6 @@ __all__ = [
     "UnmatchedPolicy",
     "UnmodelledReason",
     "UnmodelledRisk",
-    "UnresolvedTargetKind",
     "UpfrontFee",
     "UtilizationProcess",
     "ValidationReport",
@@ -39432,6 +41265,7 @@ __all__ = [
     "VarianceWingPolicy",
     "VmParameters",
     "VolBoundary",
+    "VolCellChange",
     "VolConstruction",
     "VolCube",
     "VolInterpolationMode",
@@ -39442,6 +41276,7 @@ __all__ = [
     "VolSurface",
     "VolSurfaceAxis",
     "VolSurfaceExtrapolation",
+    "VolSurfaceFilter",
     "VolatilityClock",
     "VolatilityDependency",
     "VolatilityIndexFuture",

@@ -19,6 +19,15 @@ pub fn scalar_price_amount(
 ) -> finstack_quant_core::Result<f64> {
     match scalar.get_kind() {
         MarketScalarKind::Unitless(value) => Ok(value),
+        MarketScalarKind::EquityQuote { value, currency } if currency == expected_currency => {
+            Ok(value)
+        }
+        MarketScalarKind::EquityQuote { currency, .. } => {
+            Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: expected_currency,
+                actual: currency,
+            })
+        }
         MarketScalarKind::Price(price) if price.currency() == expected_currency => {
             Ok(price.amount())
         }

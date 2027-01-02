@@ -8,6 +8,21 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
+// Rust's str::trim uses Unicode White_Space. ECMAScript \s includes U+FEFF
+// and excludes U+0085. Spell out the ranges for identical schema semantics.
+const WHITE_SPACE: &str =
+    r"\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000";
+
+/// Require a non-whitespace character in a tag key.
+pub(super) fn tag_pattern() -> String {
+    format!("[^{WHITE_SPACE}]")
+}
+
+/// Require a non-whitespace character and exclude slashes throughout the segment.
+pub(super) fn segment_pattern() -> String {
+    format!("^[{WHITE_SPACE}]*[^/{WHITE_SPACE}][^/]*$")
+}
+
 /// Validate a single hierarchy path segment, preserving non-blank surrounding whitespace.
 pub(crate) fn validate_segment(segment: &str) -> crate::Result<()> {
     if segment.trim().is_empty() {
@@ -80,6 +95,7 @@ where
 #[serde(deny_unknown_fields)]
 pub struct HierarchyNodeEntry {
     /// Exact node segment name at this hierarchy level.
+    #[schemars(regex(pattern = segment_pattern()))]
     pub name: String,
     /// Node metadata tags, child entries, and typed market-data associations.
     pub node: HierarchyNode,
@@ -98,12 +114,14 @@ pub struct HierarchyNode {
         skip_serializing_if = "IndexMap::is_empty",
         deserialize_with = "deserialize_unique_tags"
     )]
+    #[schemars(extend("propertyNames" = { "type": "string", "pattern": tag_pattern() }))]
     pub(super) tags: IndexMap<String, String>,
     /// Ordered child entries at this level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) children: Vec<HierarchyNodeEntry>,
     /// Typed market-data targets stored directly at this node in authored order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(extend("uniqueItems" = true))]
     pub(super) targets: Vec<MarketDataTarget>,
 }
 

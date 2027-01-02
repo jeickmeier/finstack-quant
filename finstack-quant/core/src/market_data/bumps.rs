@@ -437,7 +437,12 @@ impl BumpSpec {
     serde::Deserialize,
     schemars::JsonSchema,
 )]
-#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum MarketDataTarget {
     /// Discount curve stored in `curves`.
     DiscountCurve(CurveId),
@@ -457,9 +462,9 @@ pub enum MarketDataTarget {
     BaseCorrelation(CurveId),
     /// Implied volatility surface stored in `surfaces`.
     VolSurface(CurveId),
-    /// Monetary scalar price (`MarketScalar::Price`) stored in `prices`.
+    /// Currency-bearing monetary price or qualified numeric equity quote stored in `prices`.
     PriceScalar(CurveId),
-    /// Unitless scalar quote (`MarketScalar::Unitless`) stored in `prices`.
+    /// Dimensionless numeric observation stored in `prices`.
     UnitlessScalar(CurveId),
     /// Time series stored in `series`.
     Series(CurveId),

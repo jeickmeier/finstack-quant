@@ -11,7 +11,9 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::FIXING_PREFIX;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::{HorizonHold, Instrument, MarketDependencies};
+use finstack_quant_valuations::instruments::{
+    HorizonHold, Instrument, MarketDependencies, PricingOptions,
+};
 use finstack_quant_valuations::metrics::collect_period_cash;
 use std::sync::Arc;
 
@@ -35,6 +37,9 @@ pub(crate) struct HorizonWindow<'a> {
     /// The closing market is a scenario without closing records, so the levels
     /// it observes stay at the opening in every reprice.
     simulated: bool,
+    pre_shock: Option<&'a MarketContext>,
+    model: Option<finstack_quant_valuations::pricer::ModelKey>,
+    pricing: Option<&'a PricingOptions>,
     observed: MarketRestoreFlags,
 }
 
@@ -87,6 +92,9 @@ impl<'a> HorizonWindow<'a> {
             as_of_t0,
             as_of_t1,
             simulated,
+            pre_shock: None,
+            model: None,
+            pricing: None,
             observed,
         }
     }
@@ -97,13 +105,30 @@ impl<'a> HorizonWindow<'a> {
         instrument: &dyn Instrument,
         deps: &'a MarketDependencies,
     ) -> Self {
-        Self::new(
+        let mut window = Self::new(
             instrument,
             deps,
             (request.market_t0, request.market_t1),
             (request.as_of_t0, request.as_of_t1),
             request.simulated_closing,
-        )
+        );
+        window.pre_shock = request.pre_shock;
+        if request.simulated_closing {
+            window.model = request.pricing_options.and_then(|options| options.model);
+            window.pricing = request.pricing_options;
+        }
+        window
+    }
+
+    /// The actual pre-shock market for a scenario roll. Recorded pairs
+    /// prepare an independent frozen opening state at the closing date.
+    pub(crate) fn frozen_market(&self, instrument: &dyn Instrument) -> Result<MarketContext> {
+        match self.pre_shock {
+            Some(state) => Ok(state.clone()),
+            None => {
+                frozen_market_at_horizon(instrument, self.opening, self.as_of_t0, self.as_of_t1)
+            }
+        }
     }
 
     /// This window with held levels read from `opening`.
@@ -142,10 +167,22 @@ impl<'a> HorizonWindow<'a> {
         instrument: &dyn Instrument,
         opening_families: MarketRestoreFlags,
     ) -> Result<Option<Box<dyn Instrument>>> {
-        Ok(match self.held(instrument, opening_families)? {
-            Some(held) => Some(held),
-            None => instrument.recorded_at(self.as_of_t1),
-        })
+        let held = self.held(instrument, opening_families)?;
+        if held.is_some() || self.simulated {
+            return Ok(held);
+        }
+        Ok(instrument.recorded_at(self.as_of_t1))
+    }
+
+    fn hold(&self, opening_families: MarketRestoreFlags) -> HorizonHold {
+        HorizonHold {
+            observations: self.holds_observations(opening_families),
+            // An admitted scenario already carries the elected clock on its
+            // pre-shock surface. Holding a second quote at the opening expiry
+            // would replace that election (and conceal stale clocks).
+            volatility: self.pre_shock.is_none()
+                && opening_families.contains(MarketRestoreFlags::VOL),
+        }
     }
 
     /// The instrument with the inputs of `opening_families` held at the
@@ -155,10 +192,7 @@ impl<'a> HorizonWindow<'a> {
         instrument: &dyn Instrument,
         opening_families: MarketRestoreFlags,
     ) -> Result<Option<Box<dyn Instrument>>> {
-        let hold = HorizonHold {
-            observations: self.holds_observations(opening_families),
-            volatility: opening_families.contains(MarketRestoreFlags::VOL),
-        };
+        let hold = self.hold(opening_families);
         if self.as_of_t1 <= self.as_of_t0 || !(hold.observations || hold.volatility) {
             return Ok(None);
         }
@@ -172,7 +206,7 @@ impl<'a> HorizonWindow<'a> {
             self.opening,
             self.as_of_t0,
             self.as_of_t1,
-            base.default_model(),
+            self.model.unwrap_or_else(|| base.default_model()),
             hold,
         )
     }
@@ -197,6 +231,16 @@ impl<'a> HorizonWindow<'a> {
     ) -> Result<Money> {
         let state = self.closing_state(instrument, opening_families)?;
         let instrument = state.as_deref().unwrap_or(instrument);
+        if let Some(options) = self.pricing {
+            return Ok(crate::price_horizon_endpoint(
+                instrument,
+                market,
+                self.as_of_t1,
+                &[],
+                options.clone(),
+            )?
+            .value);
+        }
         // An FX fixing series is stored with the scalars. While they are at the
         // opening and the FX rate is not, the rates it fixed are still known.
         if self.observed != MarketRestoreFlags::SCALARS

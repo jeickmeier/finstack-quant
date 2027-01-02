@@ -217,20 +217,26 @@ class ScenarioPnl(_FactoryOnly):
 
     Held as ``pnl`` by the :class:`ScenarioPnlBatchItem` that
     :func:`scenario_pnl` returns per scenario, beside the
-    scenario :class:`~finstack_quant.scenarios.ApplicationReport`. Positions added or
-    removed by the scenario are zero-filled against the missing side, so
-    :attr:`by_position` always sums to :attr:`total`.
+    scenario :class:`~finstack_quant.scenarios.ApplicationReport`. A standalone
+    ladder can carry only the headline with no positions. The batch item's
+    :attr:`ScenarioPnlBatchItem.reconciliation` records the evidence needed
+    to check the headline against the position amounts.
 
     Examples
     --------
-    >>> import json
-    >>> from finstack_quant.portfolio import ScenarioPnl
-    >>> doc = {
-    ...     "total": {"amount": "-25", "currency": "USD"},
-    ...     "by_position": {},
-    ...     "base_value": {"amount": "1000", "currency": "USD"},
-    ... }
-    >>> pnl = ScenarioPnl.from_json(json.dumps(doc))
+    The built-in holding has 100 shares. A 2.5% fall from USD 10 per
+    share costs USD 25 on USD 1,000 of opening value.
+
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.portfolio import Portfolio, Position, ScenarioPnl, scenario_pnl
+    >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec
+    >>> from finstack_quant.valuations.instruments import Equity
+    >>> market = MarketContext().insert_price("AAPL-SPOT", 10.0, "USD")
+    >>> holding = Position("holding", Equity.example(), 1.0)
+    >>> book = Portfolio.builder("book", "USD", "2025-01-15").position(holding).build()
+    >>> case = ScenarioSpec("down", [OperationSpec.equity_price_pct(["AAPL-SPOT"], -2.5)])
+    >>> [item] = scenario_pnl(book, [case], market)
+    >>> pnl = ScenarioPnl.from_json(item.pnl.to_json())
     >>> (pnl.total, pnl.currency, pnl.base_value, pnl.total_return())
     (-25.0, 'USD', 1000.0, -0.025)
     """
@@ -263,7 +269,7 @@ class ScenarioPnl(_FactoryOnly):
         Returns
         -------
         float
-            Sum of :attr:`by_position`, quoted in :attr:`currency`.
+            Stressed less opening portfolio value, quoted in :attr:`currency`.
 
         Notes
         -----
@@ -322,14 +328,19 @@ class ScenarioPnl(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
-        >>> from finstack_quant.portfolio import ScenarioPnl
-        >>> doc = {
-        ...     "total": {"amount": "50", "currency": "USD"},
-        ...     "by_position": {},
-        ...     "base_value": {"amount": "2000", "currency": "USD"},
-        ... }
-        >>> ScenarioPnl.from_json(json.dumps(doc)).total_return()
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, Position, ScenarioPnl, scenario_pnl
+        >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec
+        >>> from finstack_quant.valuations.instruments import Equity
+        >>> market = MarketContext().insert_price("AAPL-SPOT", 20.0, "USD")
+        >>> holding = Position("holding", Equity.example(), 1.0)
+        >>> book = Portfolio.builder("book", "USD", "2025-01-15").position(holding).build()
+        >>> case = ScenarioSpec("up", [OperationSpec.equity_price_pct(["AAPL-SPOT"], 2.5)])
+        >>> [item] = scenario_pnl(book, [case], market)
+        >>> pnl = ScenarioPnl.from_json(item.pnl.to_json())
+        >>> (pnl.total, pnl.base_value)
+        (50.0, 2000.0)
+        >>> pnl.total_return()
         0.025
         """
         ...
@@ -345,7 +356,7 @@ class ScenarioPnl(_FactoryOnly):
             Base-currency amounts in the canonical Rust ``IndexMap``
             iteration order (stressed positions first, then base-only
             positions), matching :meth:`to_arrow`, :meth:`to_series`,
-            and :meth:`to_json`. Sums to :attr:`total`.
+            and :meth:`to_json`. An empty map can carry a headline-only result.
 
         Notes
         -----
@@ -477,18 +488,16 @@ class ScenarioPnl(_FactoryOnly):
         ------
         ValueError
             If the payload is malformed or does not match the serialized
-            ``ScenarioPnl`` schema.
+            ``ScenarioPnl`` schema or its amounts have inconsistent currencies.
 
         Examples
         --------
-        >>> import json as _json
-        >>> from finstack_quant.portfolio import ScenarioPnl
-        >>> doc = {
-        ...     "total": {"amount": "0", "currency": "USD"},
-        ...     "by_position": {},
-        ...     "base_value": {"amount": "0", "currency": "USD"},
-        ... }
-        >>> ScenarioPnl.from_json(_json.dumps(doc)).total
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, ScenarioPnl, scenario_pnl
+        >>> from finstack_quant.scenarios import ScenarioSpec
+        >>> book = Portfolio.builder("empty", "USD", "2025-01-15").build()
+        >>> [item] = scenario_pnl(book, [ScenarioSpec("base", [])], MarketContext())
+        >>> ScenarioPnl.from_json(item.pnl.to_json()).total
         0.0
         """
         ...
@@ -508,33 +517,19 @@ class ScenarioPnlBatchItem(_FactoryOnly):
     One ordered result from :func:`scenario_pnl`.
 
     Carries the scenario identifier, its typed :class:`ScenarioPnl` ladder,
-    and the scenario :class:`~finstack_quant.scenarios.ApplicationReport`.
+    the scenario :class:`~finstack_quant.scenarios.ApplicationReport` and
+    the opening and stressed marks that reconcile the result.
 
     Examples
     --------
-    >>> import json
-    >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
-    >>> doc = {
-    ...     "scenario_id": "up_10bp",
-    ...     "pnl": {
-    ...         "total": {"amount": "0", "currency": "USD"},
-    ...         "by_position": {},
-    ...         "base_value": {"amount": "0", "currency": "USD"},
-    ...     },
-    ...     "report": {
-    ...         "operations_applied": 0,
-    ...         "user_operations": 0,
-    ...         "expanded_operations": 0,
-    ...         "changes": {
-    ...             "market_targets": [],
-    ...             "changed_instrument_indices": [],
-    ...             "as_of_changed": False,
-    ...             "all_dirty": False,
-    ...         },
-    ...         "warnings": [],
-    ...     },
-    ... }
-    >>> ScenarioPnlBatchItem.from_json(json.dumps(doc)).scenario_id
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.portfolio import Portfolio, ScenarioPnlBatchItem, scenario_pnl
+    >>> from finstack_quant.scenarios import ScenarioSpec
+    >>> book = Portfolio.builder("empty", "USD", "2025-01-15").build()
+    >>> [item] = scenario_pnl(book, [ScenarioSpec("up_10bp", [])], MarketContext())
+    >>> (item.pnl.total, item.pnl.base_value, item.pnl.by_position, item.report.operations_applied)
+    (0.0, 0.0, {}, 0)
+    >>> ScenarioPnlBatchItem.from_json(item.to_json()).scenario_id
     'up_10bp'
     """
 
@@ -587,6 +582,28 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         ...
 
     @property
+    def reconciliation(self) -> dict[str, Any]:
+        """
+        Inspect the opening and stressed holding marks that support the P&L.
+
+        Returns
+        -------
+        dict[str, Any]
+            A copy with ISO ``opening_date`` and ``stressed_date``, plus
+            ``holdings`` in portfolio order. Each holding names the position
+            and instrument, decimal scale and the unit, native and base values
+            on both dates, with any FX rate used. Base-currency money objects
+            give the stressed value, holding subtotal and headline less
+            subtotal (``difference``). Money amounts are decimal strings.
+
+        Raises
+        ------
+        ValueError
+            If the stored holding evidence cannot be serialized.
+        """
+        ...
+
+    @property
     def report(self) -> ApplicationReport:
         """
         Application provenance and warnings for this scenario.
@@ -631,30 +648,40 @@ class ScenarioPnlBatchItem(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
-        >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
-        >>> doc = {
-        ...     "scenario_id": "up_10bp",
-        ...     "scenario_name": "Rates +10 bp",
-        ...     "pnl": {
-        ...         "total": {"amount": "-5", "currency": "USD"},
-        ...         "by_position": {"BOND": {"amount": "-5", "currency": "USD"}},
-        ...         "base_value": {"amount": "100", "currency": "USD"},
-        ...     },
-        ...     "report": {
-        ...         "operations_applied": 1,
-        ...         "user_operations": 1,
-        ...         "expanded_operations": 1,
-        ...         "changes": {
-        ...             "market_targets": [],
-        ...             "changed_instrument_indices": [],
-        ...             "as_of_changed": False,
-        ...             "all_dirty": False,
-        ...         },
-        ...         "warnings": [],
-        ...     },
-        ... }
-        >>> item = ScenarioPnlBatchItem.from_json(json.dumps(doc))
+        One quoted bond fund share, held under position ID ``BOND``, opens
+        at USD 100. A rate shock alone leaves its spot quote unchanged.
+        The named stress also marks the fund down 5%, causing the USD 5 loss.
+
+        >>> from datetime import date
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, Position, ScenarioPnlBatchItem, scenario_pnl
+        >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec
+        >>> from finstack_quant.valuations.instruments import Equity
+        >>> day = date(2025, 1, 15)
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", day, 0.04, "act_365f"))
+        >>> market = market.insert_price("BOND-SPOT", 100.0, "USD")
+        >>> fund = (
+        ...     Equity
+        ...     .builder()
+        ...     .id("BOND")
+        ...     .ticker("BOND")
+        ...     .currency("USD")
+        ...     .quantity(1.0)
+        ...     .spot_id("BOND-SPOT")
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
+        ... )
+        >>> book = Portfolio.builder("book", "USD", day).position(Position("BOND", fund, 1.0)).build()
+        >>> rate = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 10.0)
+        >>> [rates_only] = scenario_pnl(book, [ScenarioSpec("up_10bp", [rate])], market)
+        >>> (rates_only.report.operations_applied, rates_only.pnl.by_position)
+        (1, {'BOND': 0.0})
+        >>> spot = OperationSpec.equity_price_pct(["BOND-SPOT"], -5.0)
+        >>> scenario = ScenarioSpec("up_10bp", [rate, spot], name="Rates +10 bp")
+        >>> [priced] = scenario_pnl(book, [scenario], market)
+        >>> item = ScenarioPnlBatchItem.from_json(priced.to_json())
+        >>> (item.report.operations_applied, item.pnl.base_value, item.pnl.by_position)
+        (2, 100.0, {'BOND': -5.0})
         >>> ScenarioPnlBatchItem.concat([item]).to_pandas().values.tolist()
         [['up_10bp', 'Rates +10 bp', -5.0, 0, -5.0]]
         """
@@ -686,28 +713,43 @@ class ScenarioPnlBatchItem(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
-        >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
-        >>> zero = {"amount": "0", "currency": "USD"}
-        >>> doc = {
-        ...     "scenario_id": "gfc",
-        ...     "pnl": {"total": zero, "by_position": {}, "base_value": zero},
-        ...     "report": {
-        ...         "operations_applied": 0,
-        ...         "user_operations": 1,
-        ...         "expanded_operations": 1,
-        ...         "changes": {
-        ...             "market_targets": [],
-        ...             "changed_instrument_indices": [],
-        ...             "as_of_changed": False,
-        ...             "all_dirty": False,
-        ...         },
-        ...         "warnings": [{"kind": "unresolved_target", "target_kind": "equity", "target": "RTY"}],
-        ...     },
-        ... }
-        >>> item = ScenarioPnlBatchItem.from_json(json.dumps(doc))
-        >>> ScenarioPnlBatchItem.concat_warnings([item]).to_pandas()[["scenario_id", "kind", "target"]].values.tolist()
-        [['gfc', 'unresolved_target', 'RTY']]
+        >>> from datetime import date
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
+        >>> from finstack_quant.portfolio import Portfolio, Position, ScenarioPnlBatchItem, scenario_pnl
+        >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec
+        >>> from finstack_quant.valuations.instruments import Equity
+        >>> day = date(2025, 1, 15)
+        >>> surface = VolSurface(
+        ...     "RTY",
+        ...     [0.5, 1.0],
+        ...     [100.0],
+        ...     [[0.2], [0.2]],
+        ...     secondary_axis="strike",
+        ...     quote_type="black_lognormal",
+        ...     interpolation_mode="vol",
+        ... )
+        >>> market = (
+        ...     MarketContext()
+        ...     .insert(DiscountCurve.flat("USD-OIS", day, 0.04, "act_365f"))
+        ...     .insert_price("ACME-SPOT", 100.0, "USD")
+        ...     .insert(surface)
+        ... )
+        >>> stock = (
+        ...     Equity
+        ...     .builder()
+        ...     .id("ACME")
+        ...     .ticker("ACME")
+        ...     .currency("USD")
+        ...     .quantity(1.0)
+        ...     .spot_id("ACME-SPOT")
+        ...     .discount_curve_id("USD-OIS")
+        ...     .build()
+        ... )
+        >>> book = Portfolio.builder("book", "USD", day).position(Position("acme", stock, 10)).build()
+        >>> scenario = ScenarioSpec("gfc", [OperationSpec.vol_surface_bucket_pct("RTY", -10.0, [])])
+        >>> batch = scenario_pnl(book, [scenario], market)
+        >>> ScenarioPnlBatchItem.concat_warnings(batch).to_pandas()[["scenario_id", "kind", "target"]].values.tolist()
+        [['gfc', 'vol_surface_bucket_empty_selection', 'RTY']]
         """
         ...
 
@@ -818,22 +860,20 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         ------
         ValueError
             If the payload is malformed or does not match the serialized
-            ``ScenarioPnlBatchItem`` schema.
+            ``ScenarioPnlBatchItem`` schema, if the report carries another scenario
+            ID, or if the marks, amounts or currencies fail reconciliation.
 
         Examples
         --------
-        >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
-        >>> doc = (
-        ...     '{"scenario_id": "up", "pnl": {"total": {"amount": "0",'
-        ...     ' "currency": "USD"}, "by_position": {}, "base_value": {"amount": "0",'
-        ...     ' "currency": "USD"}}, "report":'
-        ...     ' {"operations_applied": 0, "user_operations": 0,'
-        ...     ' "expanded_operations": 0, "changes": {"market_targets": [],'
-        ...     ' "changed_instrument_indices": [], "as_of_changed": false,'
-        ...     ' "all_dirty": false},'
-        ...     ' "warnings": []}}'
-        ... )
-        >>> ScenarioPnlBatchItem.from_json(doc).scenario_id
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, ScenarioPnlBatchItem, scenario_pnl
+        >>> from finstack_quant.scenarios import ScenarioSpec
+        >>> book = Portfolio.builder("empty", "USD", "2025-01-15").build()
+        >>> [item] = scenario_pnl(book, [ScenarioSpec("up", [])], MarketContext())
+        >>> restored = ScenarioPnlBatchItem.from_json(item.to_json())
+        >>> (restored.pnl.total, restored.pnl.base_value, restored.pnl.by_position)
+        (0.0, 0.0, {})
+        >>> restored.scenario_id
         'up'
         """
         ...
@@ -1025,10 +1065,11 @@ def historical_risk_source(batch: list[ScenarioPnlBatchItem], position_ids: list
     ----------
     batch : list[ScenarioPnlBatchItem]
         Ordered results of :func:`scenario_pnl`, one per historical scenario
-        (for example one per day).
+        (for example one per day). Results must have the same opening
+        holdings and values and the same valuation horizon.
     position_ids : list[str]
-        Positions to include, in the order the risk request names them; each
-        must appear in every scenario's ``by_position``.
+        Distinct positions in risk-request order. Each must appear in every
+        scenario's ``by_position``.
 
     Returns
     -------
@@ -1038,9 +1079,9 @@ def historical_risk_source(batch: list[ScenarioPnlBatchItem], position_ids: list
     Raises
     ------
     PortfolioError
-        A ``ValueError`` subclass raised when ``batch`` is empty, a position
-        has no P&L in some scenario (a position is never zero-filled), or a
-        P&L is not finite.
+        A ``ValueError`` subclass raised for an empty batch, inconsistent
+        openings or horizons, repeated position IDs, missing position P&L
+        or nonfinite P&L. Missing positions are never zero-filled.
 
     Examples
     --------
@@ -1086,8 +1127,8 @@ def scenario_pnl(
     The Rust portfolio engine values the unshocked portfolio once, applies
     each scenario to its own copy of the market, and reports the base-currency
     difference per position and in total, in the order of the input list.
-    Positions added or removed by a scenario are zero-filled against the
-    missing side, so each ``by_position`` sums to its ``total``.
+    The reconciliation includes opening and stressed holding marks and
+    the difference between headline P&L and the position subtotal.
 
     Parameters
     ----------
@@ -1110,7 +1151,8 @@ def scenario_pnl(
         a typed ``pnl`` (:class:`ScenarioPnl`, base-currency ``total`` and
         ``by_position`` amounts) and the application ``report``
         (:class:`~finstack_quant.scenarios.ApplicationReport`) saying which
-        operations were applied. ``to_json()`` gives an item's wire form.
+        operations were applied. The ``reconciliation`` property gives the
+        underlying marks and totals. ``to_json()`` gives an item's wire form.
 
     Raises
     ------

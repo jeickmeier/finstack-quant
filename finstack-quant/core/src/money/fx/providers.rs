@@ -90,7 +90,7 @@ impl SimpleFxProvider {
     /// ]).expect("valid quotes");
     /// ```
     pub fn set_quotes(&self, quotes: &[(Currency, Currency, f64)]) -> crate::Result<()> {
-        self.store.set_quotes(quotes)
+        self.store.set_quotes(quotes, [])
     }
 
     /// Load date/policy-scoped provider state without promoting its authority

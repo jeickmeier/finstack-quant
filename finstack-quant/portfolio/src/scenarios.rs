@@ -1,14 +1,16 @@
 //! Scenario application for portfolios.
 //!
-//! Applies [`ScenarioSpec`] to a
-//! cloned market context and a borrowed-or-owned portfolio state, then
-//! optionally re-values with the stressed data.
+//! Applies [`ScenarioSpec`] to a cloned market context and a borrowed or
+//! owned portfolio state, then optionally revalues with the stressed data.
 
 use crate::Portfolio;
+use crate::attribution::recorded_portfolio;
 use crate::error::{Error, Result};
+pub use crate::scenario_reconciliation::{
+    ScenarioHoldingMarks, ScenarioHoldingValue, ScenarioPnlReconciliation,
+};
 use crate::types::PositionId;
 use crate::{dependencies::MarketFactorKey, evaluation::PositionInvalidation};
-use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::ErrorKind;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -18,10 +20,8 @@ use finstack_quant_scenarios::{
 };
 use finstack_quant_scenarios::{CurveKind, ScenarioSpec};
 use finstack_quant_valuations::instruments::{Instrument, RatesCurveKind};
-use finstack_quant_valuations::recalibration::RecalibrationProvider;
 use indexmap::IndexMap;
 use std::borrow::Cow;
-use std::sync::Arc;
 
 const SCENARIO_BATCH_MAX_ACTIVE_STATES: usize = 8;
 
@@ -40,6 +40,7 @@ struct AppliedScenarioState<'a> {
     market: MarketContext,
     as_of: finstack_quant_core::dates::Date,
     report: ApplicationReport,
+    pre_shock: Option<MarketContext>,
 }
 
 fn selective_invalidation(
@@ -69,7 +70,7 @@ fn selective_invalidation(
                 let kind = match curve_kind {
                     CurveKind::Discount => RatesCurveKind::Discount,
                     CurveKind::Forward | CurveKind::Commodity => RatesCurveKind::Forward,
-                    CurveKind::ParCDS => RatesCurveKind::Credit,
+                    CurveKind::ParCDS | CurveKind::HazardIntensity => RatesCurveKind::Credit,
                     CurveKind::Inflation => RatesCurveKind::Inflation,
                 };
                 MarketFactorKey::curve(curve_id.clone(), kind)
@@ -124,12 +125,11 @@ fn selective_invalidation(
 ///
 /// # Arguments
 ///
-/// * `portfolio` - Portfolio to borrow or clone according to scenario effects.
+/// * `portfolio` - Holdings already restated at their opening valuation date.
 /// * `scenario` - Scenario specification describing desired transformations.
 /// * `market` - Market data context subject to the scenario operations.
 /// * `config` - Library configuration handed to the scenario engine.
-/// * `provider` - Optional recalibration provider for market rebuilds; `None`
-///   uses the engine default.
+/// * `capture_roll` - Retain the unshocked rolled market for attribution.
 ///
 /// # Returns
 ///
@@ -144,7 +144,7 @@ fn apply_scenario<'a>(
     scenario: &ScenarioSpec,
     market: &MarketContext,
     config: &finstack_quant_core::config::FinstackConfig,
-    provider: Option<Arc<dyn RecalibrationProvider>>,
+    capture_roll: bool,
 ) -> Result<AppliedScenarioState<'a>> {
     let mut market_copy = market.clone();
     let mut instruments = scenario.requires_instruments().then(|| {
@@ -163,18 +163,45 @@ fn apply_scenario<'a>(
         as_of: portfolio.as_of,
     };
 
-    let engine = match provider {
-        Some(provider) => {
-            ScenarioEngine::with_config(config.clone()).with_recalibration_provider(provider)
-        }
-        None => ScenarioEngine::with_config(config.clone()),
+    let engine = ScenarioEngine::with_config(config.clone());
+    let engine = if scenario.operations.iter().any(|op| {
+        matches!(op,
+            finstack_quant_scenarios::OperationSpec::TimeRollForward { policy, .. } if policy.carry
+        )
+    }) {
+        let positions = portfolio
+            .positions()
+            .iter()
+            .map(crate::position::Position::carry_position)
+            .collect::<Result<Vec<_>>>()?;
+        engine.with_carry_positions(positions)
+    } else {
+        engine
     };
-    let report = engine
-        .apply(scenario, &mut ctx)
-        .map_err(|e| Error::scenario(e.kind(), e.to_string()))?;
+    let (report, pre_shock) = if capture_roll {
+        engine.apply_for_attribution(scenario, &mut ctx, None)
+    } else {
+        engine
+            .apply(scenario, &mut ctx)
+            .map(|report| (report, None))
+    }
+    .map_err(|e| Error::scenario(e.kind(), e.to_string()))?;
+    // Portfolio revaluation uses the default deterministic waterfall. An
+    // asset-correlation scenario explicitly selects stochastic copula pricing.
+    if scenario.operations.iter().any(|operation| {
+        matches!(
+            operation,
+            finstack_quant_scenarios::OperationSpec::AssetCorrelationPts { .. }
+        )
+    }) {
+        return Err(Error::scenario(
+            ErrorKind::Validation,
+            "asset correlation requires structured_credit_stochastic revaluation",
+        ));
+    }
     let as_of = ctx.as_of;
 
-    let portfolio = if scenario.mutates_instruments() {
+    let stressed = if scenario.mutates_instruments() {
         let mut portfolio_copy = portfolio.clone();
         let instruments = instruments.ok_or_else(|| {
             Error::scenario(
@@ -189,11 +216,19 @@ fn apply_scenario<'a>(
         Cow::Borrowed(portfolio)
     };
 
+    // Attribution prepares the market-only and contract-edited states
+    // separately. Standalone and batch revaluation use the same hold here.
+    let portfolio = if !capture_roll && as_of > portfolio.as_of {
+        crate::attribution::simulated_portfolio(stressed, market, portfolio.as_of, as_of)?
+    } else {
+        stressed
+    };
     Ok(AppliedScenarioState {
         portfolio,
         market: market_copy,
         as_of,
         report,
+        pre_shock,
     })
 }
 
@@ -233,7 +268,7 @@ fn replace_portfolio_instruments(
 ///
 /// ```rust
 /// # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
-/// # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// # use finstack_quant_core::market_data::context::MarketContext;
 /// # use finstack_quant_valuations::instruments::equity::spot::Equity;
 /// # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
 /// # use time::macros::date;
@@ -247,10 +282,11 @@ fn replace_portfolio_instruments(
 ///     .position(lot).build()?;
 /// # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
 /// #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
-/// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
+/// let mut market = MarketContext::new().insert(usd)?;
+/// market.insert_equity_quote("ABC", 100., Currency::USD)?;
 /// use finstack_quant_scenarios::{OperationSpec,ScenarioSpec};
 /// let scenario = ScenarioSpec {
-///     id:"down".into(), name:None, description:None, priority:0, resolution_mode:Default::default(),
+///     id:"down".into(), name:None, description:None, priority:0, template_lineage:Vec::new(), resolution_mode:Default::default(),
 ///     operations:vec![OperationSpec::EquityPricePct {ids:vec!["ABC".into()], pct:-10.}],
 /// };
 /// use finstack_quant_portfolio::scenarios::apply_scenario_and_revalue;
@@ -266,12 +302,14 @@ pub fn apply_scenario_and_revalue(
     config: &finstack_quant_core::config::FinstackConfig,
     options: Option<&crate::valuation::PortfolioValuationOptions>,
 ) -> Result<ScenarioRevalueView> {
+    let opening = recorded_portfolio(portfolio, portfolio.as_of)?;
     let AppliedScenarioState {
         portfolio,
         market,
         as_of,
         report,
-    } = apply_scenario(portfolio, scenario, market, config, None)?;
+        ..
+    } = apply_scenario(&opening, scenario, market, config, false)?;
     let mut plan = crate::evaluation::PortfolioEvaluationPlan::new(config);
     let market_state = plan.register_market(Cow::Owned(market), as_of);
     let portfolio_state = plan.register_portfolio(portfolio);
@@ -297,16 +335,12 @@ pub fn apply_scenario_and_revalue(
 ///
 /// # Reconciliation
 ///
-/// `by_position` sums to `total` in the base currency: both sides are derived
-/// from the same per-position `value_base` amounts, so a desk-style
-/// "does the drill-down foot to the headline" check passes.
-///
-/// # Ordering
-///
-/// `by_position` is deterministically ordered: positions present in the
-/// stressed valuation come first, in stressed-valuation order, followed by any
-/// position that only exists in the base valuation, in base-valuation order.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+/// The headline is the change in checked NAV. A batch carries the ordered
+/// holding subtotal, its arithmetic difference from the headline, and the
+/// endpoint marks in [`ScenarioPnlBatchItem::reconciliation`]. Small
+/// differences can arise when Money rounds a sub-minor amount at NAV scale.
+/// A standalone ladder carries only a common currency, without endpoint proof.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioPnl {
     /// Total scenario P&L in the portfolio base currency
@@ -322,22 +356,82 @@ pub struct ScenarioPnl {
     pub base_value: Money,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(remote = "ScenarioPnl", deny_unknown_fields)]
+struct PnlFields {
+    total: Money,
+    #[serde(deserialize_with = "position_changes")]
+    by_position: IndexMap<PositionId, Money>,
+    base_value: Money,
+}
+
+fn position_changes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<IndexMap<PositionId, Money>, D::Error> {
+    struct Positions;
+    impl<'de> serde::de::Visitor<'de> for Positions {
+        type Value = IndexMap<PositionId, Money>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("one Money change per distinct portfolio position")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut changes = IndexMap::new();
+            while let Some((id, value)) = map.next_entry::<PositionId, Money>()? {
+                if changes.insert(id, value).is_some() {
+                    return Err(serde::de::Error::custom("scenario P&L repeats a position"));
+                }
+            }
+            Ok(changes)
+        }
+    }
+    deserializer.deserialize_map(Positions)
+}
+
+impl<'de> serde::Deserialize<'de> for ScenarioPnl {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let pnl = PnlFields::deserialize(deserializer)?;
+        pnl.validate_currency().map_err(serde::de::Error::custom)?;
+        Ok(pnl)
+    }
+}
+
 impl ScenarioPnl {
+    pub(crate) fn validate_currency(&self) -> Result<()> {
+        let base = self.base_value.currency();
+        if self.total.currency() != base
+            || self
+                .by_position
+                .values()
+                .any(|value| value.currency() != base)
+        {
+            return Err(Error::invalid_input(
+                "scenario P&L currency disagrees with the base value",
+            ));
+        }
+        Ok(())
+    }
+
     /// Scenario P&L as a decimal share of the unstressed portfolio value
     /// (`total / base_value`; `-0.0172` is a 1.72% loss).
     ///
     /// # Errors
     ///
-    /// Returns a validation error when the unstressed portfolio value is zero,
-    /// where no return is defined.
+    /// Returns an error for inconsistent currencies or a zero base value.
     pub fn total_return(&self) -> Result<f64> {
-        let base = self.base_value.amount();
-        if base == 0.0 {
+        self.validate_currency()?;
+        if self.base_value.amount_decimal().is_zero() {
             return Err(Error::invalid_input(
                 "scenario total return is undefined for a zero base portfolio value",
             ));
         }
-        Ok(self.total.amount() / base)
+        Ok(self.total.ratio(self.base_value)?)
     }
 }
 
@@ -359,8 +453,8 @@ impl ScenarioPnl {
 ///
 /// # Errors
 ///
-/// Returns an error when `batch` is empty, a position is missing from a
-/// scenario's P&L (a position is never zero-filled), or the matrix fails
+/// Returns an error for an empty batch, inconsistent signed holding evidence,
+/// a different opening or horizon, a missing or repeated position, or when the matrix fails
 /// [`PositionRiskSource::historical`](finstack_quant_factor::risk::PositionRiskSource::historical)
 /// validation.
 pub fn historical_risk_source(
@@ -370,6 +464,25 @@ pub fn historical_risk_source(
     if batch.is_empty() {
         return Err(Error::invalid_input(
             "historical risk source needs at least one scenario P&L",
+        ));
+    }
+    let first = &batch[0];
+    for item in batch {
+        item.validate()?;
+        if item.pnl.base_value != first.pnl.base_value
+            || !first
+                .reconciliation
+                .shares_opening_and_horizon(&item.reconciliation)
+        {
+            return Err(Error::invalid_input(
+                "historical scenario P&L needs one opening portfolio, currency and horizon",
+            ));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    if position_ids.iter().any(|id| !seen.insert(id)) {
+        return Err(Error::invalid_input(
+            "historical scenario P&L position identifiers must be unique",
         ));
     }
     let pnls = position_ids
@@ -401,7 +514,7 @@ pub fn historical_risk_source(
 
 /// One scenario's P&L with its provenance: each ordered entry of
 /// [`scenario_pnl`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioPnlBatchItem {
     /// Identifier copied from the input scenario.
@@ -411,15 +524,52 @@ pub struct ScenarioPnlBatchItem {
     pub scenario_name: Option<String>,
     /// Scenario-attributable portfolio P&L.
     pub pnl: ScenarioPnl,
+    /// Signed position marks supporting the reported headline and ladder.
+    pub reconciliation: ScenarioPnlReconciliation,
     /// Application provenance and warnings for this scenario.
     pub report: ApplicationReport,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(remote = "ScenarioPnlBatchItem", deny_unknown_fields)]
+struct BatchItemFields {
+    scenario_id: String,
+    #[serde(default)]
+    scenario_name: Option<String>,
+    pnl: ScenarioPnl,
+    reconciliation: ScenarioPnlReconciliation,
+    report: ApplicationReport,
+}
+
+impl<'de> serde::Deserialize<'de> for ScenarioPnlBatchItem {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let mut item = BatchItemFields::deserialize(deserializer)?;
+        // JSON object order is not the holding axis. Restore in the explicit
+        // array order, checking duplicate, extra and missing IDs in the process.
+        if item.pnl.by_position.len() != item.reconciliation.holdings.len() {
+            return Err(serde::de::Error::custom(
+                "scenario P&L position count mismatch",
+            ));
+        }
+        let mut changes = std::mem::take(&mut item.pnl.by_position);
+        for row in &item.reconciliation.holdings {
+            let (id, value) = changes.swap_remove_entry(&row.position_id).ok_or_else(|| {
+                serde::de::Error::custom("scenario P&L position identity mismatch")
+            })?;
+            item.pnl.by_position.insert(id, value);
+        }
+        item.validate().map_err(serde::de::Error::custom)?;
+        Ok(item)
+    }
+}
+
 /// Difference two portfolio valuations into a per-position P&L ladder.
 ///
-/// Positions present on only one side are **zero-filled** against the missing
-/// side (see [`scenario_pnl`] for the rationale and the caller-visible
-/// contract).
+/// This general attribution helper includes entries present on only one
+/// side. A scenario batch separately requires the exact opening inventory
+/// and validates every endpoint before publishing a result.
 fn diff_valuations(
     base: &crate::valuation::PortfolioValuation,
     stressed: &crate::valuation::PortfolioValuation,
@@ -502,26 +652,44 @@ pub fn attribute_scenario_pnl(
     config: &finstack_quant_core::config::FinstackConfig,
     method: &finstack_quant_attribution::AttributionMethod,
 ) -> Result<ScenarioAttributionView> {
-    use crate::attribution::{attribution_endpoint_profile, recorded_portfolio, reduce_prepared};
+    use crate::attribution::{attribution_endpoint_profile, reduce_prepared, simulated_portfolio};
     use crate::evaluation::{PortfolioEvaluationPlan, PositionExecution};
 
+    let stated = recorded_portfolio(portfolio, portfolio.as_of)?;
+    let portfolio = stated.as_ref();
     let AppliedScenarioState {
         portfolio: stressed_book,
         market: stressed_market,
         as_of,
         report,
-    } = apply_scenario(portfolio, scenario, market, config, None)?;
+        pre_shock,
+    } = apply_scenario(portfolio, scenario, market, config, true)?;
     let mut plan = PortfolioEvaluationPlan::new(config);
-    let opening_portfolio =
-        plan.register_portfolio(recorded_portfolio(portfolio, portfolio.as_of)?);
+    let opening_portfolio = plan.register_portfolio(Cow::Borrowed(portfolio));
     let closing_portfolio = if as_of == portfolio.as_of {
         opening_portfolio
     } else {
-        plan.register_portfolio(recorded_portfolio(portfolio, as_of)?)
+        plan.register_portfolio(simulated_portfolio(
+            Cow::Borrowed(portfolio),
+            market,
+            portfolio.as_of,
+            as_of,
+        )?)
     };
     let opening_market = plan.register_market(Cow::Borrowed(market), portfolio.as_of);
     let closing_market = plan.register_market(Cow::Borrowed(&stressed_market), as_of);
-    let profile = attribution_endpoint_profile(method);
+    // Simulated carry is measured on the admitted pre-shock state. Generic
+    // one-day Theta has a different clock and settlement window.
+    let profile = if matches!(
+        method,
+        finstack_quant_attribution::AttributionMethod::MetricsBased
+    ) {
+        let mut metrics = finstack_quant_attribution::default_attribution_metrics();
+        metrics.retain(|metric| *metric != finstack_quant_valuations::metrics::MetricId::Theta);
+        crate::evaluation::EvaluationProfile::strict_metrics(&metrics)
+    } else {
+        attribution_endpoint_profile(method)
+    };
     let opening_job = plan.register_evaluation(
         opening_market,
         opening_portfolio,
@@ -534,10 +702,15 @@ pub fn attribute_scenario_pnl(
         profile.clone(),
         PositionExecution::Auto,
     )?;
-    let contract_job = match &stressed_book {
+    let contract_job = match stressed_book {
         Cow::Borrowed(_) => None,
         Cow::Owned(edited) => {
-            let edited = plan.register_portfolio(recorded_portfolio(edited, as_of)?);
+            let edited = plan.register_portfolio(simulated_portfolio(
+                Cow::Owned(edited),
+                market,
+                portfolio.as_of,
+                as_of,
+            )?);
             Some(plan.register_evaluation(
                 closing_market,
                 edited,
@@ -556,7 +729,7 @@ pub fn attribute_scenario_pnl(
         config,
         method,
         (&opening, &market_only),
-        true,
+        Some(pre_shock.as_ref().unwrap_or(market)),
     )?;
     let (valuation, contract_pnl) = match contract_job {
         Some(job) => {
@@ -598,18 +771,13 @@ pub fn attribute_scenario_pnl(
 /// values, never f64 round-trips. A currency mismatch is therefore an error,
 /// not a silent coercion.
 ///
-/// # Positions present on only one side
+/// # Reconciliation
 ///
-/// The scenario engine may add or remove positions. Such positions are
-/// **zero-filled against the missing side**, not rejected:
-///
-/// - added by the scenario → P&L = stressed value (full gain/loss of the new leg);
-/// - removed by the scenario → P&L = negated base value (the leg's value drops out).
-///
-/// Zero-filling is chosen over an error because it preserves the reconciliation
-/// identity `sum(by_position) == total`: a portfolio whose composition changes
-/// still foots. Callers who require a fixed position set should compare
-/// `by_position.len()` against their expected position count.
+/// The opening and stressed valuations must retain the full ordered holding
+/// inventory. Every result checks signed native marks, endpoint FX and the
+/// NAVs against the holding evidence. Each checked NAV and the subtotal use
+/// the same many-term Money rule. The batch discloses the difference between
+/// the change in NAV and the holding subtotal, including sub-minor rounding.
 ///
 /// # Arguments
 ///
@@ -642,7 +810,7 @@ pub fn attribute_scenario_pnl(
 ///
 /// ```rust
 /// # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
-/// # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// # use finstack_quant_core::market_data::context::MarketContext;
 /// # use finstack_quant_valuations::instruments::equity::spot::Equity;
 /// # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
 /// # use time::macros::date;
@@ -656,10 +824,11 @@ pub fn attribute_scenario_pnl(
 ///     .position(lot).build()?;
 /// # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
 /// #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
-/// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
+/// let mut market = MarketContext::new().insert(usd)?;
+/// market.insert_equity_quote("ABC", 100., Currency::USD)?;
 /// use finstack_quant_scenarios::{OperationSpec,ScenarioSpec};
 /// let scenario = ScenarioSpec {
-///     id:"down".into(), name:None, description:None, priority:0, resolution_mode:Default::default(),
+///     id:"down".into(), name:None, description:None, priority:0, template_lineage:Vec::new(), resolution_mode:Default::default(),
 ///     operations:vec![OperationSpec::EquityPricePct {ids:vec!["ABC".into()], pct:-10.}],
 /// };
 /// use finstack_quant_portfolio::scenarios::scenario_pnl;
@@ -675,6 +844,67 @@ pub fn scenario_pnl(
     market: &MarketContext,
     config: &finstack_quant_core::config::FinstackConfig,
 ) -> Result<Vec<ScenarioPnlBatchItem>> {
+    scenario_pnl_batch(portfolio, scenarios, market, config, |spec| {
+        Ok(Cow::Borrowed(spec))
+    })
+}
+
+/// Evaluate an ordered scenario array using the same valuation and error order
+/// as [`scenario_pnl`]. Only the bounded JSON container is checked up front.
+/// Each item must decode to a validated [`ScenarioSpec`] before application.
+///
+/// # Arguments
+///
+/// * `portfolio` - Opening holdings and valuation date for the shared base leg.
+/// * `json` - JSON array of scenario specifications in execution order. An
+///   empty array returns no results without valuing the portfolio.
+/// * `market` - Unshocked market used for the base and each independent stress.
+/// * `config` - Rounding and convention policy shared by both legs.
+///
+/// # Errors
+///
+/// Rejects malformed JSON, duplicate keys and oversized requests. A base
+/// valuation failure precedes scenario errors. After the base valuation,
+/// the first invalid scenario or stressed valuation in input order wins.
+pub fn scenario_pnl_from_json(
+    portfolio: &Portfolio,
+    json: &str,
+    market: &MarketContext,
+    config: &finstack_quant_core::config::FinstackConfig,
+) -> Result<Vec<ScenarioPnlBatchItem>> {
+    use finstack_quant_core::contract::{ContractError, LoadLimits, parse_json_value};
+    use serde::Deserialize;
+    let limits = LoadLimits::default();
+    let document = parse_json_value(json.as_bytes(), &limits).map_err(|error| match error {
+        ContractError::LimitExceeded { what, found, limit } => {
+            Error::contract_limit_exceeded(what, found, limit)
+        }
+        other => Error::invalid_input(format!("scenarios: {other}")),
+    })?;
+    let scenarios = document
+        .as_array()
+        .ok_or_else(|| Error::invalid_input("scenarios must be an array"))?;
+    if scenarios.len() > limits.max_artifacts {
+        return Err(Error::contract_limit_exceeded(
+            "scenarios",
+            scenarios.len(),
+            limits.max_artifacts,
+        ));
+    }
+    scenario_pnl_batch(portfolio, scenarios, market, config, |entry| {
+        ScenarioSpec::deserialize(entry)
+            .map(Cow::Owned)
+            .map_err(|error| Error::invalid_input(format!("scenarios: {error}")))
+    })
+}
+
+fn scenario_pnl_batch<'a, T>(
+    portfolio: &Portfolio,
+    scenarios: &'a [T],
+    market: &MarketContext,
+    config: &finstack_quant_core::config::FinstackConfig,
+    load: impl Fn(&'a T) -> Result<Cow<'a, ScenarioSpec>>,
+) -> Result<Vec<ScenarioPnlBatchItem>> {
     if scenarios.is_empty() {
         return Ok(Vec::new());
     }
@@ -683,24 +913,24 @@ pub fn scenario_pnl(
         strict_risk: true,
         metrics: crate::valuation::RequestedMetrics::Only(Vec::new()),
     };
+    // Dated records belong to the opening state shared by every wave.
+    // Prepare them only once, before the base leg and scenario dispatch.
+    let opening = recorded_portfolio(portfolio, portfolio.as_of)?;
+    let portfolio = opening.as_ref();
     let base = crate::valuation::value_portfolio(portfolio, market, config, &options)?;
     let profile = crate::evaluation::EvaluationProfile::from_options(&options);
     let mut results = Vec::with_capacity(scenarios.len());
-    let recalibration_provider: Arc<dyn RecalibrationProvider> =
-        Arc::new(CachedRecalibrationProvider::default());
 
     for wave in scenarios.chunks(SCENARIO_BATCH_MAX_ACTIVE_STATES) {
         let mut applied = Vec::with_capacity(wave.len());
         let mut application_error = None;
-        for scenario in wave {
-            match apply_scenario(
-                portfolio,
-                scenario,
-                market,
-                config,
-                Some(Arc::clone(&recalibration_provider)),
-            ) {
-                Ok(state) => applied.push(((scenario.id.clone(), scenario.name.clone()), state)),
+        for entry in wave {
+            let outcome = load(entry).and_then(|scenario| {
+                let state = apply_scenario(portfolio, &scenario, market, config, false)?;
+                Ok(((scenario.id.clone(), scenario.name.clone()), state))
+            });
+            match outcome {
+                Ok(item) => applied.push(item),
                 Err(error) => {
                     application_error = Some(error);
                     break;
@@ -718,6 +948,7 @@ pub fn scenario_pnl(
                 market: stressed_market,
                 as_of,
                 report,
+                ..
             },
         ) in applied
         {
@@ -754,12 +985,18 @@ pub fn scenario_pnl(
         let outcome = plan.execute();
         for ((scenario_id, scenario_name), report, evaluation) in jobs {
             let stressed = outcome.get(evaluation)?;
-            results.push(ScenarioPnlBatchItem {
+            let pnl = diff_valuations(&base, stressed)?;
+            let reconciliation =
+                ScenarioPnlReconciliation::capture(portfolio, &base, stressed, &pnl)?;
+            let item = ScenarioPnlBatchItem {
                 scenario_id,
                 scenario_name,
-                pnl: diff_valuations(&base, stressed)?,
+                pnl,
+                reconciliation,
                 report,
-            });
+            };
+            item.validate()?;
+            results.push(item);
         }
         if let Some(error) = application_error {
             return Err(error);

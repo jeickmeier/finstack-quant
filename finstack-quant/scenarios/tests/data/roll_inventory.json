@@ -1,0 +1,80 @@
+{
+  "as_of": "2024-01-02",
+  "scenario": {
+    "id": "ROLL-INVENTORY",
+    "operations": [
+      {
+        "kind": "time_roll_forward",
+        "period": "1W",
+        "roll_mode": "calendar_days",
+        "apply_shocks": false,
+        "policy": {
+          "fixings": "project",
+          "volatility": "preserve",
+          "carry": true,
+          "hazard_rolls": []
+        }
+      }
+    ]
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2024-01-02",
+        "day_count": "act_365f",
+        "knot_points": [[0, 1], [1, 0.96]],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "series": [],
+    "prices": {},
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  },
+  "deposit": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "deposit",
+      "spec": {
+        "id": "DEP-A",
+        "notional": {"amount": "100000", "currency": "USD"},
+        "start_date": "2024-01-04",
+        "maturity": "2024-04-04",
+        "day_count": "act_360",
+        "business_day_convention": "modified_following",
+        "fixed_rate": "0.045",
+        "discount_curve_id": "USD-OIS",
+        "attributes": {}
+      }
+    }
+  },
+  "unpriced": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "deposit",
+      "spec": {
+        "id": "DEP-B",
+        "notional": {"amount": "100000", "currency": "EUR"},
+        "start_date": "2024-01-04",
+        "maturity": "2024-04-04",
+        "day_count": "act_360",
+        "business_day_convention": "modified_following",
+        "fixed_rate": "0.045",
+        "discount_curve_id": "EUR-OIS",
+        "attributes": {}
+      }
+    }
+  }
+}

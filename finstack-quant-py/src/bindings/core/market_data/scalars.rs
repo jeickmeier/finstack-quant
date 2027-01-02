@@ -49,7 +49,9 @@ pub(crate) fn extract_market_scalar(
 /// Convert a market scalar to the native Python value representing it.
 pub(super) fn market_scalar_to_py(py: Python<'_>, scalar: &MarketScalar) -> PyResult<Py<PyAny>> {
     match scalar.get_kind() {
-        MarketScalarKind::Unitless(value) => value.into_py_any(py),
+        MarketScalarKind::Unitless(value) | MarketScalarKind::EquityQuote { value, .. } => {
+            value.into_py_any(py)
+        }
         MarketScalarKind::Price(money) => PyMoney::from_inner(money).into_py_any(py),
     }
 }

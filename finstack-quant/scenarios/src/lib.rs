@@ -34,7 +34,7 @@
 //! - [`ScenarioSpec`] and [`OperationSpec`] to describe shocks and time rolls
 //! - [`ScenarioEngine`] to apply a spec deterministically
 //! - [`ExecutionContext`] to supply market data, statements, instruments, and calendars
-//! - [`build_from_template`] for reusable historical stress scenarios
+//! - [`build_from_template`] for stylized event-inspired stress scenarios
 //!
 //! # Quick Start
 //!
@@ -75,6 +75,7 @@
 //!         },
 //!     ],
 //!     priority: 0,
+//!     template_lineage: Vec::new(),
 //!     resolution_mode: Default::default(),
 //! };
 //!
@@ -116,33 +117,50 @@ mod report;
 /// JSON Schema generation helpers for scenario contracts.
 pub mod schema;
 mod spec;
-/// Historical stress test template types and builders.
+/// Event-inspired stress template types and builders.
 mod templates;
 mod warning;
+mod wire;
 
 pub use context::ExecutionContext;
 pub use engine::runner::{ScenarioEngine, apply_scenario};
 pub use error::{Error, Result};
 pub use horizon::{
-    HorizonBreakeven, HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return,
-    horizon_breakeven,
+    HorizonBreakeven, HorizonControls, HorizonReport, HorizonResult, HorizonReturns,
+    HorizonSummary, compute_horizon_return, horizon_breakeven, normalize_horizon_return,
 };
-pub use report::application::{ApplicationReport, RollForwardReport};
+pub use report::actions::{ActionPhase, ActionReport};
+pub use report::application::HazardRollEvidence;
+pub use report::application::{ApplicationReport, HierarchySelection, RollForwardReport};
+pub use report::carry::{CarryCoverage, CarryPosition, CarryRow, CarryStage, CarryStatus};
+pub use report::changes::VolCellChange;
 pub use report::changes::{
-    AppliedShock, AppliedShockTarget, LevelChange, ScenarioChangeManifest, ScenarioMarketTarget,
-    ShockMagnitude, ShockNode, ShockUnit,
+    AppliedShock, AppliedShockTarget, CollateralChange, CollateralModels, DetachmentChange,
+    EquityDelivery, FxCrossComparison, FxCrossOutcome, FxDelivery, InstrumentOverrideEffect,
+    InstrumentParameter, LevelChange, ScenarioChangeManifest, ScenarioMarketTarget, ShockMagnitude,
+    ShockNode, ShockUnit,
 };
+pub use report::curves::{CurveDelivery, ParSpreadChange};
 pub use report::envelope::{ApplicationEnvelope, ApplicationEnvelopeError, ApplicationResult};
-pub use spec::operations::{OperationSpec, parallel_bp_many};
+pub use report::invalidation::RepriceReason;
+pub use report::statements::{StatementAction, StatementEffect, StatementReport, StatementRequest};
+pub use spec::operations::{HazardAction, OperationSpec, parallel_bp_many};
 pub use spec::scenario::{ScenarioSpec, compose_scenarios};
-pub use spec::types::{CurveKind, RateBindingSpec, TenorMatchMode, TimeRollMode};
+pub use spec::types::VolSurfaceFilter;
+pub use spec::types::{
+    CurveKind, HazardRoll, RateBindingSpec, RateSource, RollFixings, RollVolatility,
+    ScenarioOptions, StatementConfig, TenorMatchMode, TimeRollMode, TimeRollPolicy,
+};
 pub use spec::validation::{ScenarioValidationReport, validate_scenario_spec_json};
-pub use templates::metadata::{AssetClass, TemplateMetadata, TemplateSeverity};
+pub use templates::json::ScenarioTemplateSchema;
+pub use templates::metadata::{
+    AssetClass, TemplateClassification, TemplateLineage, TemplateMetadata, TemplateSeverity,
+};
 pub use templates::registry::{
     build_from_template, build_template_component, builtin_template_table,
     list_builtin_template_metadata,
 };
-pub use warning::{UnresolvedTargetKind, Warning};
+pub use warning::Warning;
 
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///

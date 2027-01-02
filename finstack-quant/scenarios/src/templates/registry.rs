@@ -1,7 +1,8 @@
 //! Template registry for stress test metadata and scenario specs.
 
 use super::{TemplateMetadata, json::JsonTemplateDocument};
-use crate::{Error, Result, ScenarioSpec};
+use crate::{Error, OperationSpec, Result, ScenarioSpec, TemplateLineage};
+use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use indexmap::IndexMap;
 
 /// One registered template: its metadata, the composite scenario and the
@@ -17,29 +18,49 @@ impl RegisteredTemplate {
     /// [`compose_scenarios`](crate::compose_scenarios): operations sorted by
     /// component priority (preserving metadata order on ties), the components'
     /// shared resolution mode, and at most one time roll. Id and name come
-    /// from the metadata, description and priority from the composite fields.
+    /// from metadata. The composer supplies the minimum component priority.
     fn from_document(document: JsonTemplateDocument) -> Result<Self> {
         document.validate()?;
+        let digest = content_hash(&document)?;
 
         let JsonTemplateDocument {
             metadata,
-            components,
+            mut components,
             composite,
-            ..
+            schema,
         } = document;
 
-        let composite_spec = ScenarioSpec {
-            id: metadata.id.clone(),
+        let mut composite_spec = ScenarioSpec {
             name: Some(metadata.name.clone()),
             description: composite.description,
-            priority: composite.priority,
-            ..crate::compose_scenarios(components.clone())?
+            ..crate::spec::scenario::compose_blocks(&metadata.id, components.clone())?
         };
-        let components: IndexMap<String, ScenarioSpec> = components
+
+        let lineage = |spec: &ScenarioSpec, selected| -> Result<TemplateLineage> {
+            Ok(TemplateLineage {
+                schema,
+                classification: metadata.classification,
+                template_id: metadata.id.clone(),
+                canonical_version: CANONICAL_VERSION.to_string(),
+                content_hash: digest.clone(),
+                components: selected,
+                operation_start: 0,
+                bindings: template_bindings(&spec.operations)?,
+            })
+        };
+        // Attach only after checking all source blocks. Admission never
+        // consults the registry that is still being initialized.
+        composite_spec
+            .template_lineage
+            .push(lineage(&composite_spec, metadata.components.clone())?);
+        for spec in &mut components {
+            spec.template_lineage
+                .push(lineage(spec, vec![spec.id.clone()])?);
+        }
+        let components = components
             .into_iter()
             .map(|spec| (spec.id.clone(), spec))
             .collect();
-        composite_spec.validate()?;
 
         Ok(Self {
             metadata,
@@ -47,6 +68,167 @@ impl RegisteredTemplate {
             components,
         })
     }
+}
+
+// FX pairs, their policy and fixed instrument selectors are immutable
+// parts of the source block. Only market identifiers can be retargeted.
+fn template_bindings(operations: &[OperationSpec]) -> Result<IndexMap<String, String>> {
+    let mut bindings = IndexMap::new();
+    let mut register = |id: &str| {
+        bindings.insert(id.to_owned(), id.to_owned());
+    };
+    for op in operations {
+        match op {
+            OperationSpec::CurveParallelBp {
+                curve_id,
+                discount_curve_id,
+                ..
+            }
+            | OperationSpec::CurveNodeBp {
+                curve_id,
+                discount_curve_id,
+                ..
+            } => {
+                register(curve_id.as_str());
+                if let Some(discount) = discount_curve_id {
+                    register(discount.as_str());
+                }
+            }
+            OperationSpec::EquityPricePct { ids, .. } => {
+                for id in ids {
+                    register(id);
+                }
+            }
+            OperationSpec::VolSurfaceParallelPct { vol_surface_id, .. } => {
+                register(vol_surface_id.as_str())
+            }
+            OperationSpec::MarketFxPct { .. } | OperationSpec::InstrumentSpreadBpByAttr { .. } => {}
+            _ => {
+                return Err(Error::Validation(format!(
+                    "unsupported template operation '{}'",
+                    op.kind()
+                )));
+            }
+        }
+    }
+    Ok(bindings)
+}
+
+/// Check every claimed block against the admitted catalogue, including
+/// source version, selected roles, authored order and actual bound targets.
+pub(crate) fn validate_lineage(spec: &ScenarioSpec) -> Result<()> {
+    if let Some(canonical) =
+        validate_identity(&spec.id, &spec.template_lineage, spec.operations.len())?
+        && (spec.priority != canonical.priority
+            || spec.name != canonical.name
+            || spec.description != canonical.description)
+    {
+        return Err(Error::Validation(format!(
+            "custom template selection requires a distinct scenario ID, got '{}'",
+            spec.id
+        )));
+    }
+    validate_blocks(
+        &spec.template_lineage,
+        spec.operations.len(),
+        |index, bound, original| {
+            if spec.resolution_mode != original.resolution_mode || spec.operations[index] != *bound
+            {
+                return Err(Error::Validation(format!(
+                    "scenario '{}' conflicts with template lineage at operation {index}",
+                    spec.id
+                )));
+            }
+            Ok(())
+        },
+    )
+}
+
+/// Reserved scenario identifiers require the corresponding complete source
+/// selection, even in a standalone report without the original specification.
+pub(crate) fn validate_identity(
+    id: &str,
+    sources: &[TemplateLineage],
+    operation_count: usize,
+) -> Result<Option<&'static ScenarioSpec>> {
+    let catalogue = TemplateRegistry::embedded_builtins()?;
+    for entry in catalogue.entries.values() {
+        let registered = if entry.metadata.id == id {
+            Some(&entry.composite)
+        } else {
+            entry.components.get(id)
+        };
+        if let Some(canonical) = registered {
+            if sources.len() != 1
+                || sources[0].template_id != entry.metadata.id
+                || sources[0].components != canonical.template_lineage[0].components
+                || operation_count != canonical.operations.len()
+            {
+                return Err(Error::Validation(format!(
+                    "custom template selection requires a distinct scenario ID, got '{id}'"
+                )));
+            }
+            return Ok(Some(canonical));
+        }
+    }
+    Ok(None)
+}
+
+/// Reconstruct each claimed operation from its admitted source and bindings.
+/// Reports can check these blocks even without the enclosing spec.
+pub(crate) fn validate_blocks(
+    sources: &[TemplateLineage],
+    operation_count: usize,
+    mut check: impl FnMut(usize, &OperationSpec, &ScenarioSpec) -> Result<()>,
+) -> Result<()> {
+    let catalogue = TemplateRegistry::embedded_builtins()?;
+    let mut previous_end = 0;
+    for source in sources {
+        let mismatch = || {
+            Error::Validation(format!(
+                "invalid template lineage for '{}' at operation {}",
+                source.template_id, source.operation_start
+            ))
+        };
+        let entry = catalogue
+            .entries
+            .get(&source.template_id)
+            .ok_or_else(mismatch)?;
+        let original = match source.components.as_slice() {
+            [id] => entry.components.get(id).ok_or_else(mismatch)?,
+            ids if ids == entry.metadata.components => &entry.composite,
+            _ => return Err(mismatch()),
+        };
+        let reference = original.template_lineage.first().ok_or_else(mismatch)?;
+        if source.schema != reference.schema
+            || source.canonical_version != reference.canonical_version
+            || source.content_hash != reference.content_hash
+            || source.classification != reference.classification
+            || source.bindings.len() != reference.bindings.len()
+            || !reference
+                .bindings
+                .keys()
+                .all(|id| source.bindings.contains_key(id))
+            || source.operation_start < previous_end
+        {
+            return Err(mismatch());
+        }
+        let end = source
+            .operation_start
+            .checked_add(original.operations.len())
+            .ok_or_else(mismatch)?;
+        if end > operation_count {
+            return Err(mismatch());
+        }
+        for (index, authored) in (source.operation_start..end).zip(&original.operations) {
+            let mut bound = authored.clone();
+            bound.retarget(&source.bindings);
+            bound.validate()?;
+            check(index, &bound, original)?;
+        }
+        previous_end = end;
+    }
+    Ok(())
 }
 
 /// Registry of template metadata and clonable scenario specs.
@@ -58,12 +240,17 @@ struct TemplateRegistry {
 }
 
 impl TemplateRegistry {
-    /// Build a registry from template documents, in order; a later document
-    /// replaces an earlier one with the same id.
+    /// Admit each template identifier exactly once in deterministic document order.
     fn from_documents(documents: Vec<JsonTemplateDocument>) -> Result<Self> {
         let mut entries = IndexMap::with_capacity(documents.len());
         for document in documents {
             let entry = RegisteredTemplate::from_document(document)?;
+            if entries.contains_key(&entry.metadata.id) {
+                return Err(Error::Validation(format!(
+                    "duplicate template '{}'",
+                    entry.metadata.id
+                )));
+            }
             entries.insert(entry.metadata.id.clone(), entry);
         }
         Ok(Self { entries })
@@ -183,7 +370,7 @@ pub fn build_template_component(template_id: &str, component_id: &str) -> Result
     TemplateRegistry::embedded_builtins()?.build_component(template_id, component_id)
 }
 
-/// List metadata for all built-in historical stress templates in registration order.
+/// List metadata for all stylized event-inspired stresses in registration order.
 ///
 /// References are shared from the cached registry of embedded templates.
 ///
@@ -194,10 +381,10 @@ pub fn list_builtin_template_metadata() -> Result<Vec<&'static TemplateMetadata>
     Ok(TemplateRegistry::embedded_builtins()?.list())
 }
 
-/// Tabulate the built-in historical stress templates, one row each in
+/// Tabulate the built-in event-inspired stress templates, one row each in
 /// registration order.
 ///
-/// Columns: `id`, `name`, `event_date`, `severity` (`mild`, `moderate` or
+/// Columns: `id`, `classification`, `name`, `event_date`, `severity` (`mild`, `moderate` or
 /// `severe`), `asset_classes` and `tags` (comma-separated serde
 /// labels), `components` (comma-separated component ids, empty for an atomic
 /// template) and `description`.
@@ -232,6 +419,14 @@ pub fn builtin_template_table() -> Result<finstack_quant_core::table::TableEnvel
     Ok(TableEnvelope::new(
         vec![
             text("id", &|row| row.id.clone()),
+            TableColumn::new(
+                "classification",
+                TableColumnData::String(
+                    rows.iter()
+                        .map(|row| serde_label(&row.classification))
+                        .collect::<finstack_quant_core::Result<Vec<_>>>()?,
+                ),
+            ),
             text("name", &|row| row.name.clone()),
             TableColumn::new(
                 "event_date",
@@ -269,6 +464,7 @@ mod tests {
         JsonTemplateDocument {
             schema: ScenarioTemplateSchema::ScenarioTemplate,
             metadata: TemplateMetadata {
+                classification: crate::TemplateClassification::StylizedEventInspired,
                 id: id.into(),
                 name: format!("Template {id}"),
                 description: description.clone(),
@@ -281,7 +477,6 @@ mod tests {
             components,
             composite: JsonCompositeTemplate {
                 description: Some(description),
-                priority: 0,
             },
         }
     }
@@ -293,6 +488,7 @@ mod tests {
             description: None,
             operations: Vec::new(),
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         }
     }
@@ -351,6 +547,7 @@ mod tests {
                 bp,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         }
     }
@@ -370,6 +567,7 @@ mod tests {
         JsonTemplateDocument {
             schema: ScenarioTemplateSchema::ScenarioTemplate,
             metadata: TemplateMetadata {
+                classification: crate::TemplateClassification::StylizedEventInspired,
                 id: "json_template".into(),
                 name: "JSON Template".into(),
                 description: "Template registered from JSON".into(),
@@ -380,12 +578,11 @@ mod tests {
                 components: vec!["component_b".into(), "component_a".into()],
             },
             components: vec![
-                json_component_spec("component_b", "B-CURVE", -25.0),
-                json_component_spec("component_a", "A-CURVE", 50.0),
+                json_component_spec_with_priority("component_b", "B-CURVE", -25.0, 7),
+                json_component_spec_with_priority("component_a", "A-CURVE", 50.0, 7),
             ],
             composite: JsonCompositeTemplate {
                 description: Some("Composite description from JSON".into()),
-                priority: 7,
             },
         }
     }
@@ -394,6 +591,7 @@ mod tests {
         JsonTemplateDocument {
             schema: ScenarioTemplateSchema::ScenarioTemplate,
             metadata: TemplateMetadata {
+                classification: crate::TemplateClassification::StylizedEventInspired,
                 id: "priority_order_conflict".into(),
                 name: "Priority Order Conflict".into(),
                 description: "JSON order should beat component priority".into(),
@@ -409,7 +607,6 @@ mod tests {
             ],
             composite: JsonCompositeTemplate {
                 description: Some("Composite order should follow metadata.components".into()),
-                priority: 3,
             },
         }
     }
@@ -595,12 +792,26 @@ mod tests {
 
     #[test]
     fn composite_order_follows_component_priority() {
-        let registry = registry_with(json_document_with_priority_order_conflict());
-        let scenario = registry
-            .build("priority_order_conflict")
-            .expect("json template should build");
-
+        let document = json_document_with_priority_order_conflict();
+        let scenario =
+            crate::compose_scenarios("priority_order_conflict", document.components.clone())
+                .expect("generic composition sorts the supplied blocks");
         assert_eq!(curve_ids(&scenario), vec!["EARLY-CURVE", "LATE-CURVE"]);
+        assert_eq!(scenario.priority, -10);
+
+        let invalid = TemplateRegistry::from_documents(vec![document]);
+        assert!(
+            matches!(invalid, Err(crate::Error::Validation(message)) if message.contains("component order conflicts"))
+        );
+
+        let mut ordered = json_document_with_priority_order_conflict();
+        ordered.components.reverse();
+        ordered.metadata.components.reverse();
+        let built = registry_with(ordered)
+            .build("priority_order_conflict")
+            .expect("ordered template");
+        assert_eq!(curve_ids(&built), vec!["EARLY-CURVE", "LATE-CURVE"]);
+        assert_eq!(built.priority, -10);
     }
 
     #[test]
@@ -623,6 +834,32 @@ mod tests {
         );
         assert_eq!(entry.metadata.tags, vec!["systemic", "json"]);
         assert_eq!(entry.metadata.severity, TemplateSeverity::Severe);
+    }
+
+    #[test]
+    fn repeated_template_role_cannot_hide_an_earlier_binding() {
+        let equity = crate::build_template_component("gfc_2008", "gfc_2008_equity").unwrap();
+        let encoded = serde_json::to_string(&equity).unwrap();
+        let duplicate = encoded.replacen(r#""SPX":"SPX""#, r#""SPX":"BOGUS","SPX":"SPX""#, 1);
+        assert_ne!(duplicate, encoded);
+        let error = serde_json::from_str::<ScenarioSpec>(&duplicate).unwrap_err();
+        assert!(error.to_string().contains("duplicate key 'SPX'"), "{error}");
+        assert!(ScenarioSpec::from_json(&duplicate).is_err());
+    }
+
+    #[test]
+    fn duplicate_and_padded_identifiers_are_rejected() {
+        let result = TemplateRegistry::from_documents(vec![json_document(), json_document()]);
+        assert!(
+            matches!(result, Err(crate::Error::Validation(message)) if message.contains("duplicate template"))
+        );
+        let mut padded = json_document();
+        padded.metadata.id = " json_template".into();
+        assert!(TemplateRegistry::from_documents(vec![padded]).is_err());
+        let mut padded = json_document();
+        padded.metadata.components[0] = "component_b ".into();
+        padded.components[0].id = "component_b ".into();
+        assert!(TemplateRegistry::from_documents(vec![padded]).is_err());
     }
 
     #[test]

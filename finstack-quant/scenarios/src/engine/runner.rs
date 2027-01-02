@@ -1,17 +1,15 @@
 //! [`ScenarioEngine`] execution driver.
 
-use super::effects::{
-    EffectSink, apply_generated_effects, flush_pending_bumps,
-    generate_replace_curve_effects_parallel, independent_replace_curve_run_len, process_effects,
-    should_parallel_replace_curves,
-};
+use super::effects::{EffectSink, flush_pending_bumps, process_effects};
 use super::hierarchy::{ExpansionOutcome, expand_hierarchy_operations, verify_active_target};
-use super::statements::{apply_statement_operations, check_statement_targets};
-use crate::adapters::curves::{HazardApplyEnv, par_cds_hazard_rolls, par_cds_ids};
+use super::statements::{apply_statement_operations, prepare_statement_model};
+use crate::adapters::curves::{HazardApplyEnv, hazard_refit_id};
 use crate::context::ExecutionContext;
 use crate::error::Result;
+use crate::report::actions::{ActionPhase, ActionReport};
 use crate::report::application::ApplicationReport;
 use crate::report::changes::{AppliedShock, ScenarioChangeManifest};
+use crate::report::curves::{curve_delivery, curve_snapshot};
 use crate::report::envelope::ApplicationResult;
 use crate::spec::{OperationSpec, ScenarioSpec};
 use crate::warning::Warning;
@@ -33,9 +31,10 @@ const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scoped operation
 
 /// Apply a scenario to owned contexts and return the updated state and report.
 ///
-/// The engine uses its default recalibration provider. For explicit rate
-/// bindings, a holiday calendar, or a shared provider, use
-/// [`ScenarioEngine::apply`] with a configured engine and execution context.
+/// The result is admitted through the complete wire contract before return.
+/// For custom, non-serializable instruments use [`ScenarioEngine::apply`].
+/// The owned route uses the built-in recalibration provider and can retain
+/// executable inputs by explicit election in [`crate::ScenarioOptions`].
 ///
 /// # Arguments
 ///
@@ -47,6 +46,7 @@ const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scoped operation
 ///   shocks require an inventory. An empty inventory remains distinct from an absent one.
 /// * `config` - Caller configuration for scenario workflows. `None` uses
 ///   [`FinstackConfig::default`].
+/// * `options` - Calendar, statement and replay elections. A statement action requires an explicit cutoff.
 ///
 /// # Errors
 ///
@@ -59,39 +59,74 @@ pub fn apply_scenario(
     mut model: Option<FinancialModelSpec>,
     mut instruments: Option<Vec<Box<dyn Instrument>>>,
     config: Option<FinstackConfig>,
+    options: Option<crate::ScenarioOptions>,
 ) -> Result<ApplicationResult> {
+    scenario.validate()?;
+    let config = config.unwrap_or_default();
+    let options = options.unwrap_or_default();
+    let replay = crate::report::envelope::ReplayInputs::capture(
+        &options,
+        &config,
+        &mut market,
+        model.as_ref(),
+        instruments.as_deref(),
+    )?;
     let mut context = ExecutionContext {
         market: &mut market,
         model: model.as_mut(),
         instruments: instruments.as_mut(),
-        calendar: None,
+        calendar: options
+            .calendar_id
+            .as_deref()
+            .map(finstack_quant_core::dates::calendar_by_id_strict)
+            .transpose()?,
         as_of,
     };
-    let report =
-        ScenarioEngine::with_config(config.unwrap_or_default()).apply(scenario, &mut context)?;
-    Ok(ApplicationResult {
-        market,
-        model,
-        instruments,
-        report,
-    })
+    let mut engine = ScenarioEngine::with_config(config);
+    engine.statements = options.statements;
+    let report = engine.apply(scenario, &mut context)?;
+    ApplicationResult::admit(scenario, as_of, market, model, instruments, report, replay)
+}
+
+/// A requote establishes a new calibration source at the horizon. Other
+/// operations use the frozen opening until a successful refit replaces it.
+/// Reconstruct exactly the same per-curve authority when loading an archive.
+pub(super) fn hazard_sources(
+    ops: &[OperationSpec],
+    opening: &MarketContext,
+    staged: &MarketContext,
+    time_roll: Option<&crate::RollForwardReport>,
+) -> indexmap::IndexMap<finstack_quant_core::types::CurveId, Arc<MarketContext>> {
+    let mut sources = indexmap::IndexMap::new();
+    if ops.iter().any(|op| hazard_refit_id(op).is_some()) {
+        let opening = Arc::new(opening.clone());
+        let requoted = time_roll
+            .filter(|roll| !roll.hazard_replays.is_empty())
+            .map(|roll| (&roll.hazard_replays, Arc::new(staged.clone())));
+        for id in ops.iter().filter_map(hazard_refit_id) {
+            let source = match &requoted {
+                Some((rows, market)) if rows.iter().any(|row| &row.election.hazard_id == id) => {
+                    market
+                }
+                _ => &opening,
+            };
+            sources.insert(id.clone(), Arc::clone(source));
+        }
+    }
+    sources
 }
 
 /// Deterministic scenario applicator.
 ///
-/// Owns the active [`FinstackConfig`]
-/// and the quote-recalibration provider used by
-/// solve-to-par ParCDS shocks and hazard time-roll replay. Every constructor
-/// attaches a fresh [`CachedRecalibrationProvider`]; callers sharing one cache
-/// across an immutable batch replace it with
-/// [`with_recalibration_provider`](Self::with_recalibration_provider).
-/// All other mutable inputs come from [`ExecutionContext`].
+/// Holds the pricing configuration and a factory for isolated request caches.
+/// Every application constructs its own recalibration provider.
 #[derive(Clone)]
 pub struct ScenarioEngine {
+    carry_positions: Option<Vec<crate::CarryPosition>>,
+    statements: Option<crate::StatementConfig>,
     /// Caller configuration forwarded to pricing workflows.
     config: finstack_quant_core::config::FinstackConfig,
-    /// Provider reused across calls belonging to one immutable batch.
-    recalibration_provider: Arc<dyn RecalibrationProvider>,
+    recalibration_factory: fn() -> Arc<dyn RecalibrationProvider>,
 }
 
 impl Default for ScenarioEngine {
@@ -110,6 +145,30 @@ impl std::fmt::Debug for ScenarioEngine {
 }
 
 impl ScenarioEngine {
+    /// Bind portfolio holding identities and signed multipliers to carry slots.
+    ///
+    /// # Arguments
+    ///
+    /// * `positions` - Portfolio-owner sizing in inventory order, one entry per
+    ///   contract. Without this binding each slot represents one embedded deal.
+    #[must_use]
+    pub fn with_carry_positions(mut self, positions: Vec<crate::CarryPosition>) -> Self {
+        self.carry_positions = Some(positions);
+        self
+    }
+
+    /// Configure ordered rate assignments and the single final statement evaluation.
+    ///
+    /// # Arguments
+    ///
+    /// * `statements` - Explicit cutoff, bindings and optional checks reused
+    ///   unchanged across this engine's applications.
+    #[must_use]
+    pub fn with_statements(mut self, statements: crate::StatementConfig) -> Self {
+        self.statements = Some(statements);
+        self
+    }
+
     /// Create a scenario engine carrying the caller's active configuration.
     ///
     /// A fresh [`CachedRecalibrationProvider`]
@@ -122,30 +181,26 @@ impl ScenarioEngine {
     #[must_use]
     pub fn with_config(config: finstack_quant_core::config::FinstackConfig) -> Self {
         Self {
+            carry_positions: None,
+            statements: None,
             config,
-            recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
+            recalibration_factory: || Arc::new(CachedRecalibrationProvider::default()),
         }
     }
 
-    /// Replace the default quote-recalibration service with one shared across
-    /// an immutable scenario batch.
+    /// Choose a provider constructor for each independent application.
     ///
     /// # Arguments
     ///
-    /// * `provider` - Shared service used for subsequent quote-replay
-    ///   operations on this engine.
+    /// * `factory` - Builds a fresh provider with private financial caches.
+    ///   Each instance must key replay by the immutable source and target states.
     #[must_use]
-    pub fn with_recalibration_provider(mut self, provider: Arc<dyn RecalibrationProvider>) -> Self {
-        self.recalibration_provider = provider;
+    pub fn with_recalibration_factory(
+        mut self,
+        factory: fn() -> Arc<dyn RecalibrationProvider>,
+    ) -> Self {
+        self.recalibration_factory = factory;
         self
-    }
-
-    /// The recalibration provider this engine uses: the default
-    /// [`CachedRecalibrationProvider`] or the one attached with
-    /// [`with_recalibration_provider`](Self::with_recalibration_provider).
-    #[must_use]
-    pub fn get_recalibration_provider(&self) -> &Arc<dyn RecalibrationProvider> {
-        &self.recalibration_provider
     }
 
     /// Borrow the engine-owned configuration used for execution and reporting.
@@ -157,7 +212,7 @@ impl ScenarioEngine {
     pub(crate) fn pricing_options(&self) -> finstack_quant_valuations::instruments::PricingOptions {
         finstack_quant_valuations::instruments::PricingOptions::default()
             .with_config(&self.config)
-            .with_recalibration_provider(Arc::clone(&self.recalibration_provider))
+            .with_recalibration_provider((self.recalibration_factory)())
     }
 
     /// Apply a scenario specification to the execution context.
@@ -172,45 +227,20 @@ impl ScenarioEngine {
     /// 2. Statement operations in operation order: forecast adjustments and
     ///    `RateBinding` operations
     ///
-    /// The engine does not evaluate the statement model; callers that want
-    /// results evaluate the returned model.
-    ///
-    /// If a [`crate::spec::OperationSpec::TimeRollForward`] sets
-    /// `apply_shocks = false`, the engine returns immediately after phase 0 and
-    /// does not apply the remaining operations in `spec`.
-    /// Advancing calibrated hazard curves requires a recalibration provider;
-    /// a missing provider fails before changing the market or valuation date.
-    /// A business-day adjustment to the opening date leaves the market unchanged.
+    /// Configured bindings precede inline statement operations. The resulting
+    /// inputs are evaluated once. A roll-only request ends before this phase.
     ///
     /// # Atomicity
     ///
-    /// A failed application leaves `ctx` unchanged. Hierarchy expansion
-    /// (Phase −1), time roll-forward (Phase 0), and market operations (Phase 1)
-    /// run against private clones of `ctx.market` and, when `spec` shocks
-    /// instruments, of `ctx.instruments`, with a local `as_of`; all three are
-    /// committed together once Phase 1 succeeds. Statement operations then run
-    /// on the committed market. Their missing prerequisites are rejected before
-    /// any phase, and a later calculation failure is reported as a warning and
-    /// leaves that node unchanged, so they cannot fail the application.
+    /// Market, date, affected inventory and statement inputs are staged
+    /// privately. Only a complete checked report publishes those states.
+    /// Optional carry failures remain visible in the roll report.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when `spec` contains instrument-scoped
-    /// operations (instrument price or spread shocks, asset correlation
-    /// shocks, or structured-credit assumption changes) and `ctx.instruments`
-    /// is `None`; this check runs
-    /// after spec validation and before any mutation. Returns validation
-    /// errors for an invalid spec, unsupported operation data, hierarchy
-    /// expansion failures, missing or wrong-kind active market objects, or
-    /// hierarchy-targeted operations without an attached hierarchy. A
-    /// statement operation or rate binding without a model, or a forecast
-    /// shock on a node with no explicit forecast value and no forecast spec,
-    /// is a validation error before any mutation. A statement operation or
-    /// rate binding naming a missing model node returns
-    /// `NodeNotFound`, and a rate binding to a missing curve returns
-    /// `MarketDataNotFound`, both before any mutation. An equity id or
-    /// instrument filter that resolves to nothing is not an error: it is
-    /// reported as a `UnresolvedTarget` warning and not counted.
+    /// Rejects invalid specifications, missing prerequisites and failed
+    /// required actions in phase order. A failed run leaves the caller's
+    /// original state intact.
     ///
     /// # Arguments
     ///
@@ -222,20 +252,31 @@ impl ScenarioEngine {
         spec: &ScenarioSpec,
         ctx: &mut ExecutionContext,
     ) -> Result<ApplicationReport> {
-        self.apply_inner(spec, ctx, None)
+        self.apply_inner(spec, ctx, None, false)
+            .map(|(report, _)| report)
     }
 
-    /// Apply a scenario while projecting pre-roll fixing observations for an
-    /// external held instrument (used by horizon analysis without duplicating
-    /// `time_roll`'s date resolution, materialization, or error mapping).
+    /// Apply the scenario and retain the actual market immediately after its
+    /// roll and before shocks. Without a roll, return no intermediate market.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` - Ordered scenario actions and roll elections.
+    /// * `ctx` - Opening state to replace with the shocked state on success.
+    /// * `fixing_instrument` - External held deal that requires projected
+    ///   fixings, or `None` when all positions are in the context inventory.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the same validation, market and pricing failures as [`Self::apply`].
     #[tracing::instrument(skip_all, fields(scenario_id = %spec.id))]
-    pub(crate) fn apply_with_fixing_instrument(
+    pub fn apply_for_attribution(
         &self,
         spec: &ScenarioSpec,
         ctx: &mut ExecutionContext,
-        fixing_instrument: &dyn finstack_quant_valuations::instruments::Instrument,
-    ) -> Result<ApplicationReport> {
-        self.apply_inner(spec, ctx, Some(fixing_instrument))
+        fixing_instrument: Option<&dyn finstack_quant_valuations::instruments::Instrument>,
+    ) -> Result<(ApplicationReport, Option<MarketContext>)> {
+        self.apply_inner(spec, ctx, fixing_instrument, true)
     }
 
     fn apply_inner(
@@ -243,14 +284,48 @@ impl ScenarioEngine {
         spec: &ScenarioSpec,
         ctx: &mut ExecutionContext,
         extra_fixing_instrument: Option<&dyn finstack_quant_valuations::instruments::Instrument>,
-    ) -> Result<ApplicationReport> {
+        capture_roll: bool,
+    ) -> Result<(ApplicationReport, Option<MarketContext>)> {
         spec.validate()?;
+        if let Some(positions) = &self.carry_positions {
+            let inventory = ctx.instruments.as_deref().ok_or_else(|| {
+                crate::Error::Validation("carry position sizing requires inventory".into())
+            })?;
+            let mut ids = std::collections::HashSet::new();
+            if positions.len() != inventory.len()
+                || positions
+                    .iter()
+                    .zip(inventory)
+                    .any(|(position, instrument)| {
+                        position.position_id.trim().is_empty()
+                            || !ids.insert(&position.position_id)
+                            || position.instrument_id != instrument.id()
+                    })
+            {
+                return Err(crate::Error::Validation(
+                    "carry sizing does not match inventory".into(),
+                ));
+            }
+        }
         if spec.mutates_instruments() && ctx.instruments.is_none() {
             return Err(crate::error::Error::Validation(
                 MISSING_INSTRUMENTS.to_string(),
             ));
         }
-        check_statement_targets(spec, ctx)?;
+        let roll_only = matches!(
+            spec.operations.as_slice(),
+            [OperationSpec::TimeRollForward {
+                apply_shocks: false,
+                ..
+            }]
+        );
+        let mut candidate_model = if roll_only {
+            None
+        } else {
+            prepare_statement_model(spec, ctx, self.statements.as_ref())?
+        };
+        let provider = (self.recalibration_factory)();
+        let mut actions = Vec::new();
 
         let mut applied = 0;
         let mut warnings: Vec<Warning> = Vec::new();
@@ -262,19 +337,22 @@ impl ScenarioEngine {
         let ExpansionOutcome {
             operations: expanded_ops,
             required_targets,
+            authored_indices,
+            hierarchy_selections,
         } = expand_hierarchy_operations(&spec.operations, ctx.market, spec.resolution_mode)?;
         let expanded_operations = expanded_ops.len();
 
+        let mut horizon_roll = None;
         let mut candidate_market = ctx.market.clone();
         let mut candidate_instruments: Option<Vec<_>> = ctx
             .instruments
             .as_deref()
             .filter(|_| spec.mutates_instruments())
             .map(|instruments| instruments.iter().map(|inst| inst.clone_box()).collect());
-        let time_roll = {
+        let (time_roll, applied_shocks, committed_as_of, statements) = {
             let mut staged = ExecutionContext {
                 market: &mut candidate_market,
-                model: ctx.model.as_deref_mut(),
+                model: candidate_model.as_mut(),
                 instruments: match candidate_instruments.as_mut() {
                     Some(candidate) => Some(candidate),
                     None => ctx.instruments.as_deref_mut(),
@@ -283,31 +361,31 @@ impl ScenarioEngine {
                 as_of: ctx.as_of,
             };
 
-            let time_roll = if let Some((period, apply_shocks, roll_mode)) =
-                expanded_ops.iter().find_map(|op| match op {
+            let time_roll = if let Some((idx, period, roll_mode, policy)) = expanded_ops
+                .iter()
+                .enumerate()
+                .find_map(|(idx, op)| match op {
                     OperationSpec::TimeRollForward {
                         period,
-                        apply_shocks,
                         roll_mode,
-                    } => Some((period, *apply_shocks, *roll_mode)),
+                        policy,
+                        ..
+                    } => Some((idx, period, *roll_mode, policy)),
                     _ => None,
                 }) {
                 let _span = tracing::info_span!("phase_0_time_roll", period = %period).entered();
-                let credit_ops = if apply_shocks {
-                    expanded_ops.as_ref()
-                } else {
-                    &[]
-                };
-                let hazard_rolls = par_cds_hazard_rolls(credit_ops, staged.market)?;
-                let pricing_options = self.pricing_options();
                 let roll_report = crate::adapters::time_roll::apply_time_roll_forward(
                     &mut staged,
-                    period,
-                    roll_mode,
-                    &hazard_rolls,
-                    &*self.recalibration_provider,
-                    &pricing_options,
-                    extra_fixing_instrument,
+                    crate::adapters::time_roll::RollInputs {
+                        period,
+                        mode: roll_mode,
+                        policy,
+                        provider: provider.as_ref(),
+                        pricing_options: &self.pricing_options(),
+                        closing_options: &|| self.pricing_options(),
+                        extra_fixing_instrument,
+                        positions: self.carry_positions.as_deref(),
+                    },
                 )?;
                 applied += 1;
                 for (instrument_id, reason) in &roll_report.failed_instruments {
@@ -318,20 +396,18 @@ impl ScenarioEngine {
                 }
                 changes.as_of_changed = staged.as_of != initial_as_of;
                 changes.all_dirty |= changes.as_of_changed;
-                if !apply_shocks {
-                    let committed_as_of = staged.as_of;
-                    *ctx.market = candidate_market;
-                    ctx.as_of = committed_as_of;
-                    return Ok(ApplicationReport {
-                        operations_applied: applied,
-                        user_operations,
-                        expanded_operations,
-                        changes,
-                        applied_shocks: Vec::new(),
-                        warnings,
-                        meta: Some(finstack_quant_core::config::results_meta()),
-                        time_roll: Some(roll_report),
-                    });
+                actions.push(ActionReport {
+                    operation_index: authored_indices[idx],
+                    phase: ActionPhase::Roll,
+                    shock_start: 0,
+                    shock_count: 0,
+                    changed_effects: usize::from(changes.as_of_changed),
+                    curve: None,
+                });
+                // Horizon attribution must use this exact unshocked market,
+                // including its vintage, volatility clocks and credit elections.
+                if capture_roll {
+                    horizon_roll = Some(staged.market.clone());
                 }
                 Some(roll_report)
             } else {
@@ -341,25 +417,8 @@ impl ScenarioEngine {
             let mut pending_bumps: Vec<MarketBump> = Vec::new();
             let mut applied_shocks: Vec<AppliedShock> = Vec::new();
 
-            // Retain each hazard's calibration market lazily only when the scenario
-            // actually contains a ParCDS rebuild operation.
-            let mut hazard_sources = if expanded_ops.iter().any(|op| par_cds_ids(op).is_some()) {
-                let initial_market = Arc::new(staged.market.clone());
-                let sources: indexmap::IndexMap<_, _> = staged
-                    .market
-                    .iter_curves()
-                    .filter(|(_, curve)| {
-                        matches!(
-                            curve,
-                            finstack_quant_core::market_data::context::CurveStorage::Hazard(_)
-                        )
-                    })
-                    .map(|(id, _)| (id.clone(), Arc::clone(&initial_market)))
-                    .collect();
-                Some(sources)
-            } else {
-                None
-            };
+            let mut hazard_sources =
+                hazard_sources(&expanded_ops, ctx.market, staged.market, time_roll.as_ref());
 
             {
                 let _span =
@@ -371,62 +430,80 @@ impl ScenarioEngine {
                     changes: &mut changes,
                     applied_shocks: &mut applied_shocks,
                 };
-                let mut idx = 0;
-                while idx < expanded_ops.len() {
-                    if let OperationSpec::TimeRollForward { .. } = &expanded_ops[idx] {
-                        idx += 1;
+                for (idx, op) in expanded_ops.iter().enumerate() {
+                    if matches!(op, OperationSpec::TimeRollForward { .. }) || op.is_statement() {
                         continue;
                     }
-                    if expanded_ops[idx].is_statement() {
-                        idx += 1;
-                        continue;
-                    }
-
-                    flush_pending_bumps(sink.pending_bumps, staged.market)?;
-
-                    let env = HazardApplyEnv {
-                        provider: &*self.recalibration_provider,
-                        source_markets: hazard_sources.as_ref(),
-                    };
-                    let run_len = independent_replace_curve_run_len(&expanded_ops[idx..]);
-                    let run = &expanded_ops[idx..idx + run_len];
-                    let parallel_run = should_parallel_replace_curves(run);
-                    let check_len = if parallel_run { run_len } else { 1 };
-                    for target in required_targets
-                        .get(idx..idx + check_len)
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                    {
+                    if let Some(Some(target)) = required_targets.get(idx) {
                         verify_active_target(staged.market, target)?;
                     }
-                    let processed = if parallel_run {
-                        let batches = generate_replace_curve_effects_parallel(run, &staged, &env)?;
-                        for (op, effects) in run.iter().zip(batches) {
-                            apply_generated_effects(op, effects, &mut staged, &mut sink)?;
-                        }
-                        run_len
-                    } else {
-                        process_effects(&expanded_ops[idx], &mut staged, &env, &mut sink)?;
-                        1
+                    let env = HazardApplyEnv {
+                        provider: provider.as_ref(),
+                        source_market: hazard_refit_id(op).and_then(|id| hazard_sources.get(id)),
                     };
-                    if let Some(sources) = hazard_sources.as_mut() {
-                        for op in &expanded_ops[idx..idx + processed] {
-                            if let Some((curve_id, _)) = par_cds_ids(op) {
-                                sources.insert(curve_id.clone(), Arc::new(staged.market.clone()));
-                            }
-                        }
+                    let shock_start = sink.applied_shocks.len();
+                    let before = curve_snapshot(op, staged.market)?;
+                    process_effects(op, &mut staged, &env, &mut sink)?;
+                    flush_pending_bumps(sink.pending_bumps, staged.market)?;
+                    let curve = curve_delivery(before, op, staged.market)?;
+                    let shocks = &sink.applied_shocks[shock_start..];
+                    actions.push(ActionReport::market(
+                        authored_indices[idx],
+                        shock_start,
+                        shocks,
+                        curve,
+                    )?);
+                    if let Some(curve_id) = hazard_refit_id(op) {
+                        hazard_sources.insert(curve_id.clone(), Arc::new(staged.market.clone()));
                     }
-                    idx += processed;
                 }
-
-                flush_pending_bumps(sink.pending_bumps, staged.market)?;
             }
-
-            let committed_as_of = staged.as_of;
-            (time_roll, applied_shocks, committed_as_of)
+            let statements = if roll_only {
+                None
+            } else {
+                apply_statement_operations(&spec.operations, &mut staged, self.statements.as_ref())?
+            };
+            if let Some(report) = &statements {
+                for action in &report.actions {
+                    if !action.configured {
+                        actions.push(ActionReport::statement(action, applied_shocks.len()));
+                        applied += 1;
+                    }
+                }
+            }
+            (time_roll, applied_shocks, staged.as_of, statements)
         };
-        let (time_roll, applied_shocks, committed_as_of) = time_roll;
+        changes.reconcile(
+            ctx.market,
+            &candidate_market,
+            &applied_shocks,
+            statements.as_ref(),
+        )?;
+        if let (Some(original), Some(candidate)) =
+            (ctx.instruments.as_deref(), candidate_instruments.as_deref())
+        {
+            changes.reconcile_inventory(original, candidate)?;
+        }
+        let changed_actions = actions.iter().filter(|a| a.changed_effects != 0).count();
+        let report = ApplicationReport {
+            scenario_id: spec.id.clone(),
+            operations_applied: applied,
+            user_operations,
+            expanded_operations,
+            changed_actions,
+            unchanged_actions: actions.len() - changed_actions,
+            changed_effects: actions.iter().map(|a| a.changed_effects).sum(),
+            actions,
+            statements,
+            template_lineage: spec.template_lineage.clone(),
+            hierarchy_selections,
+            changes,
+            applied_shocks,
+            warnings,
+            meta: Some(finstack_quant_core::config::results_meta()),
+            time_roll,
+        };
+        report.validate(spec)?;
         *ctx.market = candidate_market;
         ctx.as_of = committed_as_of;
         if let (Some(instruments), Some(candidate)) =
@@ -434,21 +511,11 @@ impl ScenarioEngine {
         {
             *instruments = candidate;
         }
-
-        applied += apply_statement_operations(&expanded_ops, ctx, &mut warnings)?;
-
-        changes.as_of_changed = ctx.as_of != initial_as_of;
-        changes.all_dirty |= changes.as_of_changed;
-
-        Ok(ApplicationReport {
-            operations_applied: applied,
-            user_operations,
-            expanded_operations,
-            changes,
-            applied_shocks,
-            warnings,
-            meta: Some(finstack_quant_core::config::results_meta()),
-            time_roll,
-        })
+        if report.statements.is_some()
+            && let (Some(model), Some(candidate)) = (ctx.model.as_deref_mut(), candidate_model)
+        {
+            *model = candidate;
+        }
+        Ok((report, horizon_roll))
     }
 }

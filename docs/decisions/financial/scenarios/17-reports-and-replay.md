@@ -1,8 +1,8 @@
 # SCENARIOS-017: Application manifests, shock units and versioned replay envelopes
 
 - Decision status: **Accepted 2026-11-15 — complete application reporting, invalidation, bounded restoration and replay package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent effect-count, cancellation and scoped canonical identity examples verified, including the existing c1 fixture.** Production replay, restoration and host qualification remain pending.
+- Implementation status: **Implemented.** Action evidence, net invalidation and separate identities are implemented.
+- Validation status: **Scoped controls and independent review completed.** Action counts, canceled effects, c1 and c2 identities and inventory order passed. Tamper controls reject false carry, inconsistent residuals and changed hazard knots. The live numerical fit qualification in 007 leaves exact scenario evidence checks intact.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -76,6 +76,122 @@
    Generate schemas and host declarations from this contract.
    [Atomic publication](02-execution-and-partial-success.md#accepted-decision-for-ordered-and-atomic-scenario-execution).
 
+## Implementation evidence, 2027-01-01
+
+[Action rows](../../../../finstack-quant/scenarios/src/report/actions.rs)
+carry authored ordinals and contiguous spans of delivered shocks.
+[Report admission](../../../../finstack-quant/scenarios/src/report/standalone.rs)
+checks those spans, phase order, counters and coverage. A single
+inventory action groups all affected roots and overrides in one row.
+Combining two successive 60% markdowns into one action is invalid even
+when both intermediate overrides and the final 84% loss are preserved.
+[Invalidation](../../../../finstack-quant/scenarios/src/report/invalidation.rs)
+compares opening and closing authorities. For A at 100 and B at 80,
+doubling both, halving A and applying a zero change to B yields three
+actions, two changed actions, one unchanged action and three changed
+effects. A returns to 100. B ends at 160 and is the sole dirty price.
+The [engine control](../../../../finstack-quant/scenarios/src/engine/tests.rs)
+checks these quantities separately. FX routing and volatility-index
+coverage can require broader repricing. The manifest distinguishes a
+reporting FX refresh from native repricing.
+
+A [portfolio scenario batch](../../../../finstack-quant/portfolio/src/scenarios.rs)
+also binds each application to its ordered holdings and both valuation
+cuts. [Restoration](../../../../finstack-quant/portfolio/src/scenario_reconciliation.rs)
+checks native Money against the instrument mark and signed quantity,
+then checks the dated FX translation, opening and stressed NAV, holding
+changes and headline. Explicit holding order survives JSON object key
+reordering. The historical risk adapter checks every holding before
+projecting selected rows into binary64 and requires a common opening
+and horizon. The position subtotal need not equal the change in NAV.
+[PORTFOLIO-EXECUTION-014 §5](../portfolio-execution/14-scenario-application-and-pnl.md#accepted-decision-for-checked-portfolio-scenario-revaluation-and-mtm)
+and [production controls](../../../../finstack-quant/portfolio/src/tests/scenarios.rs)
+retain a USD 0.001 gain beside USD 10²⁸. Both NAVs round to the same
+Money, so the headline is zero and the reconciliation difference is
+USD −0.001. Individual changes of USD +25 and −25 on a hedged pair
+remain available as dollar risk when the zero opening NAV makes a
+percentage return undefined. A standalone P&L checks the currency of
+each amount. Only a batch carries the endpoint proof, and validating
+its arithmetic cannot establish economic pricing accuracy without replay.
+
+[Direct JSON restoration](../../../../finstack-quant/scenarios/src/wire.rs)
+checks the original tokens of a specification, application report or roll
+report before decoding typed maps. This preserves insertion order and
+rejects repeated keys, lossy integers and requests beyond the core bounds.
+The [hazard controls](../../../../finstack-quant/scenarios/src/report/envelope/transitions.rs)
+prepend a conflicting quote residual and solver bound while retaining the
+genuine values last. The loader must reject each duplicate with its nested
+location. A caller supplying an already parsed value is responsible for any
+duplicate keys lost during earlier conversion.
+
+The [standalone roll controls](../../../../finstack-quant/scenarios/tests/scenarios/report_serialization.rs)
+cover the unadjusted January 2025 roll of 31 days. Two zero-coupon bonds
+pay USD 64,000 and 96,000 on 31 January. At the dated discount factor
+127/128 the opening marks are USD 63,500 and 95,250. The two settled
+bonds have zero closing marks, so their contributions are USD 500 and
+750. A loan with an unavailable discount curve fails at the opening mark.
+The USD 1,250 subtotal must travel with incomplete coverage. Skipped
+coverage with carry or failures is inconsistent.
+
+[Envelope admission](../../../../finstack-quant/scenarios/src/report/envelope/snapshot.rs)
+separates authored, delivered and replay identities. Inspection of an
+admitted snapshot does not imply that executable inputs exist. Replay
+requires captured opening authorities and a matching build attestation.
+[State verification](../../../../finstack-quant/scenarios/src/report/envelope/verification.rs)
+checks inventory occurrence paths, published market deliveries, dates,
+statement inputs, units, period coverage and run provenance. When the
+opening inputs are present it reconstructs the conditioned market,
+checks each curve against the candidate state, installs the admitted
+delivery through the market owner and processes intervening actions
+in order. For each CDS refit the [ordered verifier](../../../../finstack-quant/scenarios/src/engine/effects.rs)
+checks the incoming fit against its frozen source market. An explicit
+horizon requote or a successful refit establishes the next source for
+that curve. The [curve verifier](../../../../finstack-quant/scenarios/src/report/curves.rs)
+checks each outgoing fit against the discount evaluator in force at
+that step. Restoration then compares the complete resulting market and inventory,
+including untouched entries. External restoration
+also verifies the statement evaluator output against its owner. For
+captured rolls with matching local runtime editions, it remeasures
+[carry](../../../../finstack-quant/scenarios/src/adapters/carry.rs)
+on the frozen inventory and the conditioned market before subsequent
+shocks. It compares both marks, period cash, contributions, failures and
+totals. The deposit control retains the independently discounted USD
+56.02496502591942 within USD 0.00000001 and rejects a balanced but
+mispriced USD 156 ledger with fresh digests. Uncaptured snapshots and
+incompatible editions support structural inspection without economic
+corroboration of carry. Exact replay still requires build attestation. The
+[adversarial controls](../../../../finstack-quant/scenarios/src/report/envelope/transitions.rs)
+use recomputed digests to test missing binding deliveries, a changed
+unselected mark, altered discount inputs and both selected and unselected
+volatility cells. The one-year discount control uses 0.95 × exp(−0.0025)
+= 0.9476279662775871, evaluated separately at 45 decimal digits. The historical c1 example below retains its original
+evidence role.
+
+The caller elects capture through `ScenarioOptions.replay_build_id` and
+retains the immutable executable, dependencies, features, execution
+settings and data editions under that identity. Replay requires a fresh
+attestation from that archive. A mutable release name or an identifier
+copied from the snapshot cannot establish the producing build. The
+library verifies equality of those attestations, package version, target
+architecture and OS, built-in recalibration provider and metadata
+digests for every registered calendar component, including the editions used
+implicitly by linked instruments and calibration conventions. The immutable
+build also binds the compiled rules and dated exceptions. A changed edition
+leaves the admitted snapshot inspectable and prevents exact replay, even
+when the replay digest has been recomputed. The library cannot authenticate
+an external archive. Custom providers are outside this owned replay API.
+
+The recorded `same_build_exact_c2` guarantee requires exact financial
+agreement on that build and target. Both snapshots retain their own
+statement evaluation duration, the only field excluded from the
+comparison. This establishes no cross-target bit identity. The Rust,
+[Python](../../../../finstack-quant-py/tests/test_scenarios_engine_parity.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/scenarios_parity.test.mjs)
+controls use the fixed SHA-256 of the documented c2 preimage for a
+10% SPX increase and the independent USD 110 result from USD 100.
+The Rust controls also exercise the USD 121 result from USD 110,
+missing authorities and forged occurrence paths under a fresh digest.
+
 ## Independent calculation and identity checks
 
 - Starting with A=100 and B=80, a `+100%` action on both, a
@@ -106,6 +222,17 @@ Market changes are keyed by typed target: curve kind+ID, volatility-index ID, ba
 
 Report metadata stamps engine configuration's results metadata/rounding mode. `effective_as_of` uses `time_roll.new_date` when present, otherwise the caller's original date. A returned report exists only after successful engine completion; an `Err` after partial mutation carries no completed application report.
 
+### Lossless WASM transport
+
+The [WASM scenario binding](../../../../finstack-quant-wasm/src/api/scenarios/engine.rs)
+provides `applyScenarioJson` for durable archives. The structured result
+is convenient for inspection. In an untyped recipe parameter a JavaScript
+object cannot distinguish JSON number tokens such as `10` and `10.0`.
+Retain the original JSON text for `parseApplicationResult` and replay.
+The [hazard archive tests](../../../../finstack-quant-wasm/tests/facade/scenarios_hazard.test.mjs)
+exercise this distinction. Semantic validation of a calibration parameter
+and verification of the captured c2 identity are separate checks.
+
 ## Persistence and validation boundaries
 
 A scenario is persisted and published as the bare `ScenarioSpec` (`scenario.schema.json`), the form every host ingests; `ScenarioSpec::from_json` decodes strictly (unknown fields rejected) and validates. Canonical content hashing is core's `content_hash` over the spec. The former versioned `ScenarioEnvelope` (`finstack_quant.scenario/1`) and its `from_slice_strict` loader had no non-test caller and were deleted (scenarios audit 2026-12-06 m9/F13, owner decision D6).
@@ -116,11 +243,12 @@ The `json-schema` feature publishes scenario spec, template metadata, applicatio
 
 ## Evidence and alternatives
 
-Owning source: [report/](../../../../finstack-quant/scenarios/src/report/mod.rs) ([changes](../../../../finstack-quant/scenarios/src/report/changes.rs), [application](../../../../finstack-quant/scenarios/src/report/application.rs), [envelope](../../../../finstack-quant/scenarios/src/report/envelope.rs), [tables](../../../../finstack-quant/scenarios/src/report/tables.rs)), [engine/effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs), [schema.rs](../../../../finstack-quant/scenarios/src/schema.rs), [error.rs](../../../../finstack-quant/scenarios/src/error.rs), [warning.rs](../../../../finstack-quant/scenarios/src/warning.rs). Inspected [canonical contract test](../../../../finstack-quant/scenarios/tests/scenarios/canonical_contract.rs) compares golden bytes/hash and attribute insertion-order invariance; inspected engine tests assert changed targets, shock units, duplicate-key rejection, and strict correlation validation. [Report serialization](../../../../finstack-quant/scenarios/tests/scenarios/report_serialization.rs) verifies round-trip and unknown-field rejection on `RollForwardReport`. These validate transport/report contracts, not numerical equivalence across missing replay inputs.
+Owning source: [report/](../../../../finstack-quant/scenarios/src/report/mod.rs) ([changes](../../../../finstack-quant/scenarios/src/report/changes.rs), [application](../../../../finstack-quant/scenarios/src/report/application.rs), [envelope](../../../../finstack-quant/scenarios/src/report/envelope/snapshot.rs), [tables](../../../../finstack-quant/scenarios/src/report/tables.rs)), [engine/effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs), [schema.rs](../../../../finstack-quant/scenarios/src/schema.rs), [error.rs](../../../../finstack-quant/scenarios/src/error.rs), [warning.rs](../../../../finstack-quant/scenarios/src/warning.rs). Inspected [canonical contract test](../../../../finstack-quant/scenarios/tests/scenarios/canonical_contract.rs) compares golden bytes/hash and attribute insertion-order invariance; inspected engine tests assert changed targets, shock units, duplicate-key rejection, and strict correlation validation. [Report serialization](../../../../finstack-quant/scenarios/tests/scenarios/report_serialization.rs) verifies round-trip and unknown-field rejection on `RollForwardReport`. These validate transport/report contracts, not numerical equivalence across missing replay inputs.
 
 A complete reproducibility bundle, effective-shock report, separate mutation and price-effect counts, and explicit incomplete-result status are alternatives.
 
 ## Follow-up tracking
 
-Implementation reconciliation and production qualification are tracked
-in the [scope follow-ups](../FOLLOW_UPS.md#scenarios).
+Closed on 2027-01-01 after [scoped verification](README.md#verification-results)
+and independent review against the reconciliation baseline. The
+[register](../FOLLOW_UPS.md#scenarios) retains product dependencies.

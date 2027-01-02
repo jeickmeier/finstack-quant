@@ -27,7 +27,8 @@ hazard calibrations and bonds are built outside the timed loop.
 ## `scenarios`
 
 The market has two discount curves of seven knots, three FX rates, two 3x3
-volatility surfaces, a base correlation curve of three points, two hazard curves
+volatility surfaces, a three-knot base correlation curve bound to a 125-name
+Gaussian index, two hazard curves
 calibrated to four par CDS spreads each, and three equity prices.
 
 | Group | Cases |

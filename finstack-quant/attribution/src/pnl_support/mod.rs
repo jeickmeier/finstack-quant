@@ -7,9 +7,9 @@ mod horizon;
 mod tests;
 
 pub(crate) use carry::{
-    TotalReturnCarryInputs, apply_total_return_carry, frozen_market_at_horizon, opening_rolled_to,
-    reanchor_surface_clock, should_reanchor_vol_clocks, total_return_carry_inputs,
-    with_window_theta,
+    TotalReturnCarryInputs, apply_simulated_carry, apply_total_return_carry, apply_window_carry,
+    frozen_market_at_horizon, opening_rolled_to, reanchor_surface_clock,
+    should_reanchor_vol_clocks, total_return_carry_inputs, with_window_theta,
 };
 pub(crate) use endpoints::{
     FactorWorking, InstrumentFactorUse, attribution_dependencies, compute_pnl, compute_pnl_with_fx,

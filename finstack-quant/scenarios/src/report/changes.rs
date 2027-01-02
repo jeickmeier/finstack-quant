@@ -63,6 +63,12 @@ pub enum ScenarioMarketTarget {
 )]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioChangeManifest {
+    /// Nodes whose stored inputs differ from their opening state, in first-use order.
+    pub statement_nodes: Vec<String>,
+    /// Why a complete native reprice is necessary despite known direct targets.
+    pub full_reprice_reason: Option<crate::RepriceReason>,
+    /// Whether reporting-currency conversion inputs must also be refreshed.
+    pub refresh_reporting_fx: bool,
     /// Concrete market-data targets changed by applied effects.
     pub market_targets: Vec<ScenarioMarketTarget>,
     /// Zero-based indices of portfolio instruments mutated in place.
@@ -150,20 +156,186 @@ pub struct ShockNode {
     pub value: f64,
 }
 
+/// One selected stored annual volatility, including quotes that did not move.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VolCellChange {
+    /// Stored expiry in source years.
+    pub expiry_years: f64,
+    /// Absolute strike or reference tenor in years, as specified by the source.
+    pub secondary_value: f64,
+    /// Native annual sigma immediately before the shock.
+    pub before: f64,
+    /// Native annual sigma read from the admitted replacement.
+    pub after: f64,
+}
+
+/// One selected native base-correlation knot, in selection order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DetachmentChange {
+    /// Percent of original pool notional, so 700 bp is 7.0.
+    pub detachment_pct: f64,
+    /// Decimal base correlation immediately before this action.
+    pub before: f64,
+    /// Decimal base correlation in the admitted candidate.
+    pub after: f64,
+}
+
+/// Actual native per-share quote transition under a percentage shock.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EquityDelivery {
+    /// Requested relative change, expressed in percent.
+    pub value: f64,
+    /// Percentage unit of the request.
+    pub unit: ShockUnit,
+    /// Exact Money or qualified numeric spot before the action.
+    pub before: finstack_quant_core::market_data::scalars::MarketScalar,
+    /// Admitted post-shock spot on the same share and currency basis.
+    pub after: finstack_quant_core::market_data::scalars::MarketScalar,
+}
+
+impl EquityDelivery {
+    /// Count a changed quote once, using exact stored monetary identity.
+    pub(crate) fn changed_effects(&self) -> usize {
+        usize::from(self.before != self.after)
+    }
+}
+
+/// Comparison for a single affected direct cross at the FX reference scope.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FxCrossComparison {
+    /// Currency of one unit converted.
+    pub from: Currency,
+    /// Currency in which that unit is priced.
+    pub to: Currency,
+    /// Winning supplied or explicitly shocked direct quote.
+    pub direct: f64,
+    /// Checked pivot-leg comparison or its unavailable outcome.
+    pub outcome: FxCrossOutcome,
+}
+
+/// Availability of a dimensionless discrepancy at the selected pivot.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FxCrossOutcome {
+    /// Both legs and their finite positive product were available.
+    Compared {
+        /// Two-leg rate in units of the quote currency per base unit.
+        implied: f64,
+        /// Absolute difference divided by the larger rate. Values above 1e-8 warn.
+        relative_difference: f64,
+    },
+    /// A pivot leg could not be resolved or its product could not be represented.
+    Unavailable {
+        /// Failing leg or arithmetic failure from the frozen candidate.
+        reason: String,
+    },
+}
+
+/// FX reference lookup and advisory evidence from one frozen pair shock.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FxDelivery {
+    /// Complete frozen source used to resolve this action, excluding cache entries.
+    pub before_state: Box<finstack_quant_core::money::fx::FxMatrixState>,
+    /// Complete replacement, retaining independent reverse quotes and generated directions.
+    pub after_state: Box<finstack_quant_core::money::fx::FxMatrixState>,
+    /// Requested relative change in percent.
+    pub value: f64,
+    /// Percentage unit of the request.
+    pub unit: ShockUnit,
+    /// Effective date of the reference lookup and all cross comparisons.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
+    pub on: finstack_quant_core::dates::Date,
+    /// Purpose of the reference lookup and both legs.
+    pub policy: finstack_quant_core::money::fx::FxConversionPolicy,
+    /// Reference rate before the shock, in quote currency per base unit.
+    pub before: f64,
+    /// Reference rate read from the admitted replacement matrix.
+    pub after: f64,
+    /// Configured routing currency, absent for a direct-only matrix.
+    pub pivot: Option<Currency>,
+    /// Directed checks in currency order. Empty when no comparison applies.
+    pub comparisons: Vec<FxCrossComparison>,
+}
+
+impl FxDelivery {
+    /// One ordered pair is one effect across its retained dates and policies.
+    pub(crate) fn changed_effects(&self) -> usize {
+        usize::from(self.before.to_bits() != self.after.to_bits())
+    }
+}
+
+/// Selected collateral model specifications on one deal. A missing model
+/// was outside the scope of the operation and remains unchanged.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollateralModels {
+    /// Prepayment model, including any annual CPR assumption.
+    pub prepayment: Option<finstack_quant_cashflows::builder::PrepaymentModelSpec>,
+    /// Default model, including any annual CDR assumption.
+    pub default: Option<finstack_quant_cashflows::builder::DefaultModelSpec>,
+    /// Recovery rate and timing model.
+    pub recovery: Option<finstack_quant_cashflows::builder::RecoveryModelSpec>,
+}
+
+/// One deal or tranche occurrence reached by a collateral model replacement.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollateralChange {
+    /// Zero-based position in the inventory.
+    #[serde(with = "finstack_quant_core::wire::count")]
+    #[schemars(with = "u32")]
+    pub root_index: usize,
+    /// Identifier of the top-level deal or tranche.
+    pub root_id: String,
+    /// Identifier of the deal whose collateral models were selected.
+    pub deal_id: String,
+    /// Selected models immediately before replacement.
+    pub before: CollateralModels,
+    /// Selected models on the validated replacement.
+    pub after: CollateralModels,
+}
+
+impl CollateralChange {
+    /// Count the selected models that actually changed, once per model.
+    #[must_use]
+    pub fn changed_effects(&self) -> usize {
+        usize::from(self.before.prepayment != self.after.prepayment)
+            + usize::from(self.before.default != self.after.default)
+            + usize::from(self.before.recovery != self.after.recovery)
+    }
+}
+
 /// Size and shape of one applied shock.
 ///
 /// Sizes are the shock as requested on the (hierarchy-expanded) operation, in
 /// that operation's own quote space, with the resolved location where the
-/// engine produced one. Delivery adjustments that change how the request
-/// reaches the market object — solve-to-par recalibration, first-order hazard
-/// shifts, clamping — are reported in [`ApplicationReport::warnings`], not
-/// here.
+/// engine produced one. The elected hazard action distinguishes original
+/// quote refits and frozen recovery from additive shocks.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ShockMagnitude {
-    /// One size applied to the whole target: a parallel curve or surface
-    /// shift, or the shock to a scalar price, an FX rate or a set of
-    /// instruments.
+    /// Replacement collateral model specifications, ordered by inventory position.
+    CollateralAssumptions {
+        /// Selected deals and notes, including unchanged replacements.
+        changes: Vec<CollateralChange>,
+    },
+    /// Equity quote change on its native price basis.
+    Equity(EquityDelivery),
+    /// Frozen FX pair shock and cross-rate comparison outcomes.
+    Fx(FxDelivery),
+    /// Refit of original observations or a recovery assignment.
+    HazardReplay {
+        /// Selected replay basis and any absolute fractional recovery.
+        action: crate::HazardAction,
+    },
+    /// One requested size applied to a whole curve or instrument selection.
+    /// Volatility surfaces retain the selected quotes in [`Self::VolBucket`].
     Uniform {
         /// Shock size in `unit`.
         value: f64,
@@ -171,7 +343,7 @@ pub enum ShockMagnitude {
         unit: ShockUnit,
     },
     /// Triangular key-rate bump centred on one curve knot, emitted once per
-    /// moved knot of a discount, forward or inflation curve node shock.
+    /// moved knot of a discount or projection curve node shock.
     KeyRate {
         /// Knot time the bump is centred on, in years on the curve's own time
         /// axis.
@@ -183,36 +355,51 @@ pub enum ShockMagnitude {
         /// Unit of `value`.
         unit: ShockUnit,
     },
-    /// Node shocks delivered by rebuilding the curve in one step (par-CDS,
-    /// commodity and volatility-index node shocks). Lists the nodes
-    /// as requested; the rebuilt curve is not echoed.
+    /// Node shocks delivered in a single rebuild for hazard, CPI, commodity
+    /// and volatility-index curves. The action retains both native states.
     Nodes {
         /// Requested `(tenor, size)` nodes in operation order.
         nodes: Vec<ShockNode>,
         /// Unit of every node `value`.
         unit: ShockUnit,
     },
-    /// Volatility-surface bucket shock.
+    /// Parallel or filtered annual-sigma scaling on the exact selected source.
     VolBucket {
-        /// Surface grid expiries the shock was restricted to, in years. Each
-        /// requested tenor matched a grid expiry exactly. Absent when every
-        /// expiry is shocked.
+        /// Resolved source years. Omission selects every row, an empty list selects none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expiries_years: Option<Vec<f64>>,
-        /// Strikes the shock was restricted to. Absent when every strike is
-        /// shocked.
+        /// Exact secondary filter. Omission selects every column.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        strikes: Option<Vec<f64>>,
-        /// Shock size in `unit`.
+        secondary: Option<crate::VolSurfaceFilter>,
+        /// Native meaning of the secondary coordinates, even without a filter.
+        axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis,
+        /// Quote convention determining the units of annual sigma.
+        quote_type: finstack_quant_core::market_data::surfaces::VolQuoteType,
+        /// On a flat surface the sole stored cell represents the whole level.
+        flat: bool,
+        /// Selected quotes in source row-major order. Empty for intentional nonselection.
+        cells: Vec<VolCellChange>,
+        /// Represented multiplier applied to the selected annual sigmas.
+        factor: f64,
+        /// Authored relative change in percentage points.
         value: f64,
-        /// Unit of `value`.
+        /// Relative percentage.
         unit: ShockUnit,
     },
-    /// Base-correlation shock restricted to detachment points.
-    DetachmentBucket {
-        /// Detachment points the shock was restricted to, in basis points
-        /// (`300` = 3%), as supplied on the operation.
-        detachments_bp: Vec<i32>,
+    /// Direct base-correlation change for all uses of one source.
+    BaseCorrelation {
+        /// Exact credit-index owner in the candidate market.
+        index_id: CurveId,
+        /// Original roster, weight and hazard-role identity including the index ID.
+        exposure_fingerprint: String,
+        /// Construction identity of a fitted source. Absent for numeric inputs.
+        fit_fingerprint: Option<String>,
+        /// Qualified maturities, model fingerprints and original fit quote IDs.
+        bindings: Vec<finstack_quant_core::market_data::term_structures::TrancheCorrelationBinding>,
+        /// Requested detachments in bp. Null selects all, an empty list none.
+        detachments_bp: Option<Vec<i32>>,
+        /// Levels for each selected coordinate, including unchanged knots.
+        levels: Vec<DetachmentChange>,
         /// Shock size in `unit`.
         value: f64,
         /// Unit of `value`.
@@ -220,10 +407,50 @@ pub enum ShockMagnitude {
     },
 }
 
-/// What one applied shock was applied to.
+/// Instrument parameter whose stored value was observed during application.
 #[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
+#[serde(rename_all = "snake_case")]
+pub enum InstrumentParameter {
+    /// Relative signed-mark adjustment in decimal fraction units.
+    PriceDecimal,
+    /// Cumulative shift in basis points on an explicit settlement Z-spread.
+    SpreadBp,
+    /// Decimal default copula correlation.
+    DefaultCopula,
+}
+
+/// Observed parameter transition at one selected inventory occurrence.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InstrumentOverrideEffect {
+    /// Zero-based position of the top-level holding.
+    #[serde(with = "finstack_quant_core::wire::count")]
+    #[schemars(with = "u32")]
+    pub root_index: usize,
+    /// Exact identifier at the inventory position.
+    pub root_id: String,
+    /// Ordered leg identifiers from the root to the selected node, empty at the root.
+    pub leg_path: Vec<String>,
+    /// Parameter and unit of both observed values.
+    pub parameter: InstrumentParameter,
+    /// Override immediately before this action, absent for an unset slot.
+    pub before: Option<f64>,
+    /// Override immediately after this action, absent for an unset slot.
+    pub after: Option<f64>,
+}
+
+/// What one applied shock was applied to.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "scope", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AppliedShockTarget {
     /// A resolved market-data target; the same value the shock contributed to
@@ -239,6 +466,8 @@ pub enum AppliedShockTarget {
         #[serde(with = "finstack_quant_core::wire::counts")]
         #[schemars(with = "Vec<u32>")]
         indices: Vec<usize>,
+        /// Ordered parameter observations, including valid identities.
+        overrides: Vec<InstrumentOverrideEffect>,
     },
 }
 

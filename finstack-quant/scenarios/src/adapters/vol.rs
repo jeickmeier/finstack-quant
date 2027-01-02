@@ -4,33 +4,84 @@
 //! `(expiry, secondary_value)` grid. They do not re-mark along a sticky-delta
 //! convention.
 //!
-//! After a shock the stored grid of an unshifted strike surface is checked
-//! for calendar arbitrage
-//! ([`VolSurface::calendar_violations`](finstack_quant_core::market_data::surfaces::VolSurface::calendar_violations)):
-//! each violation is a [`Warning::VolSurfaceCalendarArbitrage`], and the shock
-//! still applies. A shock of exactly -100% is accepted and sets the selected
-//! vols to zero; below -100% is rejected.
+//! Apply the shock without repair. Elect diagnostics separately on the
+//! delivered surface, with matching forwards and explicit tolerances.
+//! Exactly -100% sets selected annual sigma to zero.
 
 use super::effect::ScenarioEffect;
 use crate::context::ExecutionContext;
 use crate::error::{Error, Result};
+use crate::spec::coordinates::NodeCoordinate;
 use crate::warning::Warning;
-use finstack_quant_core::dates::{BusinessDayConvention, Tenor, calendar_by_id_strict};
+use crate::{ShockMagnitude, ShockUnit, VolCellChange, VolSurfaceFilter};
 use finstack_quant_core::market_data::bumps::BumpSpec;
-use finstack_quant_core::market_data::surfaces::VolSurfaceAxis;
+use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::types::CurveId;
 
-/// Generate effects for a vol-surface percent shock.
-///
-/// `tenors` and `strikes` restrict the shock to those grid buckets; `None`
-/// for both shocks every point, which is the parallel shock.
-pub(crate) fn vol_effects(
-    vol_surface_id: &CurveId,
-    tenors: Option<&[String]>,
-    strikes: Option<&[f64]>,
-    pct: f64,
-    ctx: &ExecutionContext,
-) -> Result<Vec<ScenarioEffect>> {
+pub(crate) fn expiry_years(
+    surface: &VolSurface,
+    label: &str,
+    as_of: finstack_quant_core::dates::Date,
+) -> Result<f64> {
+    let selector = NodeCoordinate::parse(label)?;
+    if let NodeCoordinate::Time(t) = selector {
+        return Ok(t);
+    }
+    let clock = surface.expiry_clock().ok_or_else(|| {
+        Error::Validation(format!(
+            "Volatility surface '{}' requires an expiry_clock for '{label}'",
+            surface.id()
+        ))
+    })?;
+    if matches!(selector, NodeCoordinate::Tenor { origin: None, .. })
+        && clock.get_reference_date() != as_of
+    {
+        return Err(Error::Validation(format!(
+            "Surface '{}' expiry_clock reference date ({}) disagrees with execution date ({as_of}) for tenor '{label}'",
+            surface.id(),
+            clock.get_reference_date()
+        )));
+    }
+    Ok(clock.expiry_time(selector.resolve(as_of)?)?)
+}
+
+/// The core kernel has already admitted exact distinct coordinates. Use the
+/// same binary64 identities to extract evidence, including unchanged cells.
+fn selected_cells(
+    source: &VolSurface,
+    updated: &VolSurface,
+    expiries: Option<&[f64]>,
+    secondary: Option<&[f64]>,
+) -> Vec<VolCellChange> {
+    let keys = |values: &[f64]| {
+        values
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<finstack_quant_core::FxHashSet<_>>()
+    };
+    let rows = expiries.map(keys);
+    let columns = secondary.map(keys);
+    source
+        .grid_points()
+        .zip(updated.vols())
+        .filter(|((expiry, coordinate, _), _)| {
+            rows.as_ref().is_none_or(|r| r.contains(&expiry.to_bits()))
+                && columns
+                    .as_ref()
+                    .is_none_or(|c| c.contains(&coordinate.to_bits()))
+        })
+        .map(
+            |((expiry_years, secondary_value, before), &after)| VolCellChange {
+                expiry_years,
+                secondary_value,
+                before,
+                after,
+            },
+        )
+        .collect()
+}
+
+pub(crate) fn sigma_factor(vol_surface_id: &CurveId, pct: f64) -> Result<f64> {
     if !pct.is_finite() {
         return Err(Error::Validation(format!(
             "Volatility shock percentage for '{}' must be finite (got {pct})",
@@ -46,6 +97,18 @@ pub(crate) fn vol_effects(
         )));
     }
 
+    Ok(factor)
+}
+
+/// Generate a single checked volatility replacement and its delivery evidence.
+pub(crate) fn vol_effects(
+    vol_surface_id: &CurveId,
+    expiries: Option<&[String]>,
+    secondary: Option<&VolSurfaceFilter>,
+    pct: f64,
+    ctx: &ExecutionContext,
+) -> Result<Vec<ScenarioEffect>> {
+    let factor = sigma_factor(vol_surface_id, pct)?;
     let surface = ctx.market.get_surface(vol_surface_id.as_str()).map_err(|err| {
         let source_kind = if ctx.market.get_vol_cube(vol_surface_id.as_str()).is_ok() {
             "VolCube"
@@ -59,68 +122,37 @@ pub(crate) fn vol_effects(
         ))
     })?;
 
-    if strikes.is_some() {
-        surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
+    if let Some(filter) = secondary {
+        surface.require_secondary_axis(filter.axis)?;
     }
-
-    let exp_years = if let Some(t) = tenors {
-        let clock = surface.expiry_clock().ok_or_else(|| {
-            Error::Validation(format!(
-                "Cannot apply tenor-bucketed volatility shock to '{}': surface has no \
-                 expiry_clock to resolve tenors deterministically",
-                vol_surface_id.as_str()
-            ))
-        })?;
-        if clock.get_reference_date() != ctx.as_of {
-            return Err(Error::Validation(format!(
-                "Cannot apply tenor-bucketed volatility shock to '{}': surface expiry_clock \
-                 reference date ({}) disagrees with scenario execution date ({})",
-                vol_surface_id.as_str(),
-                clock.get_reference_date(),
-                ctx.as_of
-            )));
-        }
-        let clock_cal = match clock.get_context().get_calendar_id() {
-            Some(cal_id) => Some(calendar_by_id_strict(cal_id)?),
-            None => ctx.calendar,
-        };
-        let mapped: Result<Vec<f64>> = t
-            .iter()
-            .map(|s| {
-                let tenor = Tenor::parse(s).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-                let expiry_date =
-                    tenor.add_to_date(ctx.as_of, clock_cal, BusinessDayConvention::Unadjusted)?;
-                clock.expiry_time(expiry_date).map_err(Error::from)
-            })
-            .collect();
-        Some(mapped?)
-    } else {
-        None
-    };
-
-    let updated =
-        surface.apply_bucket_bump(exp_years.as_deref(), strikes, BumpSpec::multiplier(factor))?;
-    let empty = exp_years.as_deref().is_some_and(<[f64]>::is_empty)
-        || strikes.is_some_and(<[f64]>::is_empty);
-    let calendar_warnings: Vec<ScenarioEffect> = updated
-        .calendar_violations()
-        .into_iter()
-        .map(|violation| {
-            ScenarioEffect::Warning(Warning::VolSurfaceCalendarArbitrage {
-                vol_surface_id: vol_surface_id.as_str().to_string(),
-                secondary_value: violation.secondary_value,
-                earlier_expiry: violation.earlier_expiry,
-                later_expiry: violation.later_expiry,
-                earlier_total_variance: violation.earlier_total_variance,
-                later_total_variance: violation.later_total_variance,
-            })
+    let exp_years = expiries
+        .map(|labels| {
+            labels
+                .iter()
+                .map(|label| expiry_years(&surface, label, ctx.as_of))
+                .collect::<Result<Vec<_>>>()
         })
-        .collect();
+        .transpose()?;
+    let values = secondary.map(|filter| filter.values.as_slice());
+    let updated =
+        surface.apply_bucket_bump(exp_years.as_deref(), values, BumpSpec::multiplier(factor))?;
+    let cells = selected_cells(&surface, &updated, exp_years.as_deref(), values);
+    let empty = cells.is_empty();
+    let shock = ShockMagnitude::VolBucket {
+        expiries_years: exp_years,
+        secondary: secondary.cloned(),
+        axis: surface.secondary_axis(),
+        quote_type: surface.quote_type(),
+        flat: surface.is_flat(),
+        cells,
+        factor,
+        value: pct,
+        unit: ShockUnit::Percent,
+    };
     let mut effects = vec![ScenarioEffect::UpdateVolSurface {
         surface: std::sync::Arc::new(updated),
-        expiries_years: exp_years,
+        shock: Box::new(shock),
     }];
-    effects.extend(calendar_warnings);
 
     if empty {
         effects.push(ScenarioEffect::Warning(
@@ -139,7 +171,7 @@ mod tests {
     use finstack_quant_core::dates::{Date, DayCount, DayCountContextState, VolatilityClock};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::surfaces::{
-        VolInterpolationMode, VolQuoteType, VolSurface,
+        VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
     };
     use time::macros::date;
 
@@ -148,17 +180,9 @@ mod tests {
             .expect("valid Act/365F clock")
     }
 
-    fn clock_expiry(clock: &VolatilityClock, tenor: &str) -> f64 {
-        let d = Tenor::parse(tenor)
-            .expect("valid tenor")
-            .add_to_date(
-                clock.get_reference_date(),
-                None,
-                BusinessDayConvention::Unadjusted,
-            )
-            .expect("valid tenor date");
-        clock.expiry_time(d).expect("valid expiry time")
-    }
+    // Independent ACT/365F coordinates for Jan 1 to Apr 1 and Jul 1, 2025.
+    const THREE_MONTHS: f64 = 0.2465753424657534; // 90 days
+    const SIX_MONTHS: f64 = 0.4958904109589041; // 181 days
 
     fn strike_black_surface(
         id: &str,
@@ -245,6 +269,7 @@ mod tests {
                 pct: 10.0,
             }],
             priority: 0,
+            template_lineage: Vec::new(),
             resolution_mode: Default::default(),
         };
 
@@ -308,17 +333,59 @@ mod tests {
     fn parallel_shock_equals_unfiltered_bucket_shock_bit_for_bit() -> crate::error::Result<()> {
         use crate::spec::OperationSpec;
 
-        for pct in [-100.0, -50.0, -10.0, 0.0, 7.5, 40.0] {
+        // Independent decimal products of the nine input quotes and
+        // factors 0, .50, .90, 1, 1.075 and 1.40 (SCENARIOS-009).
+        // 2e-16 in annual sigma covers input conversion and multiplication
+        // rounding for these quotes below .40. Wipeout is exact.
+        for (pct, expected) in [
+            (-100.0, [0.0; 9]),
+            (
+                -50.0,
+                [
+                    0.135, 0.105, 0.115, 0.130, 0.1025, 0.1125, 0.125, 0.10, 0.110,
+                ],
+            ),
+            (
+                -10.0,
+                [
+                    0.243, 0.189, 0.207, 0.234, 0.1845, 0.2025, 0.225, 0.18, 0.198,
+                ],
+            ),
+            (0.0, [0.27, 0.21, 0.23, 0.26, 0.205, 0.225, 0.25, 0.2, 0.22]),
+            (
+                7.5,
+                [
+                    0.29025, 0.22575, 0.24725, 0.27950, 0.220375, 0.241875, 0.26875, 0.2150,
+                    0.23650,
+                ],
+            ),
+            (
+                40.0,
+                [
+                    0.378, 0.294, 0.322, 0.364, 0.2870, 0.3150, 0.350, 0.28, 0.308,
+                ],
+            ),
+        ] {
             let parallel = shocked_vols(OperationSpec::VolSurfaceParallelPct {
                 vol_surface_id: "VOL".into(),
                 pct,
             })?;
             let bucket = shocked_vols(OperationSpec::VolSurfaceBucketPct {
                 vol_surface_id: "VOL".into(),
-                tenors: None,
-                strikes: None,
+                expiries: None,
+                secondary: None,
                 pct,
             })?;
+            for quotes in [&parallel, &bucket] {
+                assert_eq!(quotes.len(), expected.len());
+                for (&actual, reference) in quotes.iter().zip(expected) {
+                    if reference == 0.0 {
+                        assert_eq!(actual, 0.0);
+                    } else {
+                        assert!((actual - reference).abs() <= 2e-16);
+                    }
+                }
+            }
             let parallel_bits: Vec<u64> = parallel.iter().map(|vol| vol.to_bits()).collect();
             let bucket_bits: Vec<u64> = bucket.iter().map(|vol| vol.to_bits()).collect();
             assert_eq!(parallel_bits, bucket_bits, "pct = {pct}");
@@ -336,8 +403,8 @@ mod tests {
 
         let as_of = date!(2025 - 01 - 01);
         let clock = test_clock(as_of);
-        let t_3m = clock_expiry(&clock, "3M");
-        let t_6m = clock_expiry(&clock, "6M");
+        let t_3m = THREE_MONTHS;
+        let t_6m = SIX_MONTHS;
         let surface = strike_black_surface(
             "VOL",
             &[t_3m, t_6m],
@@ -381,18 +448,15 @@ mod tests {
             -100.0,
             &ctx_bucket,
         )?;
-        // σ = 0 at 6M after 3M at 20% leaves total variance falling to zero,
-        // which the calendar check reports; the shock still applies.
-        assert!(matches!(
-            bucket_effects.as_slice(),
-            [
-                ScenarioEffect::UpdateVolSurface { surface, .. },
-                ScenarioEffect::Warning(Warning::VolSurfaceCalendarArbitrage {
-                    later_total_variance,
-                    ..
-                }),
-            ] if surface.vols() == [0.20, 0.0] && *later_total_variance == 0.0
-        ));
+        // A zero quote after a positive earlier expiry is allowed. Only the
+        // separately requested fixed-strike heuristic reports the fall.
+        let [ScenarioEffect::UpdateVolSurface { surface, .. }] = bucket_effects.as_slice() else {
+            return Err(Error::Validation("expected only a grid replacement".into()));
+        };
+        assert_eq!(surface.vols(), &[0.20, 0.0]);
+        let violations = surface.calendar_violations();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].later_total_variance, 0.0);
 
         let err = vol_effects(&vol_surface_id, None, None, -100.1, &ctx_bucket)
             .expect_err("pct < -100% must be rejected");
@@ -424,7 +488,7 @@ mod tests {
         let wrong_clock = test_clock(date!(2025 - 02 - 01));
         let wrong_ref_surface = strike_black_surface(
             "VOL",
-            &[clock_expiry(&wrong_clock, "6M")],
+            &[SIX_MONTHS],
             &[100.0],
             &[&[0.20]],
             Some(wrong_clock),
@@ -486,7 +550,16 @@ mod tests {
             calendar: None,
             as_of,
         };
-        let effects = vol_effects(&id, None, Some(&[]), 5.0, &ctx)?;
+        let effects = vol_effects(
+            &id,
+            None,
+            Some(&VolSurfaceFilter {
+                axis: VolSurfaceAxis::Strike,
+                values: vec![],
+            }),
+            5.0,
+            &ctx,
+        )?;
         assert!(effects.iter().any(|e| matches!(
             e,
             ScenarioEffect::Warning(Warning::VolSurfaceBucketEmptySelection { .. })
@@ -510,19 +583,28 @@ mod tests {
             calendar: None,
             as_of,
         };
-        vol_effects(&id, None, Some(&[1.0]), 5.0, &ctx)
-            .expect_err("strike filter on Tenor secondary_axis must fail");
+        vol_effects(
+            &id,
+            None,
+            Some(&VolSurfaceFilter {
+                axis: VolSurfaceAxis::Strike,
+                values: vec![1.0],
+            }),
+            5.0,
+            &ctx,
+        )
+        .expect_err("strike filter on Tenor secondary_axis must fail");
         Ok(())
     }
 
     /// M7: a 6M/1Y column at 20%/22% with +60% on 6M. With 6M = 181/365 on
     /// the Act/365F clock, total variance at 6M is 0.32² × 181/365 =
-    /// 0.0507792 > 0.22² × 1 = 0.0484 at 1Y: one calendar-arbitrage warning.
+    /// 0.0507792 > 0.22² × 1 = 0.0484 at 1Y: one fixed-strike finding.
     #[test]
-    fn bucket_shock_creating_calendar_arbitrage_warns() -> crate::error::Result<()> {
+    fn vol_bucket_fixed_strike_heuristic_is_separate() -> crate::error::Result<()> {
         let as_of = date!(2025 - 01 - 01);
         let clock = test_clock(as_of);
-        let (t6m, t1y) = (clock_expiry(&clock, "6M"), clock_expiry(&clock, "1Y"));
+        let (t6m, t1y) = (SIX_MONTHS, 1.0);
         let surface = strike_black_surface(
             "VOL",
             &[t6m, t1y],
@@ -545,18 +627,14 @@ mod tests {
             60.0,
             &ctx,
         )?;
-        let warnings: Vec<serde_json::Value> = effects
-            .iter()
-            .filter_map(|e| match e {
-                ScenarioEffect::Warning(w) => Some(serde_json::to_value(w).expect("serializes")),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        let w = &warnings[0];
-        assert_eq!(w["kind"], "vol_surface_calendar_arbitrage", "{w}");
-        let earlier = w["earlier_total_variance"].as_f64().expect("number");
-        let later = w["later_total_variance"].as_f64().expect("number");
+        let [ScenarioEffect::UpdateVolSurface { surface, .. }] = effects.as_slice() else {
+            return Err(Error::Validation("expected only a grid replacement".into()));
+        };
+        let violations = surface.calendar_violations();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].secondary_value, 100.0);
+        let earlier = violations[0].earlier_total_variance;
+        let later = violations[0].later_total_variance;
         assert!((earlier - 0.05077917808219178).abs() < 1e-12, "{earlier}");
         assert!((later - 0.0484).abs() < 1e-12, "{later}");
         Ok(())

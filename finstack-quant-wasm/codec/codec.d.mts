@@ -3,12 +3,14 @@ import type { ZodType } from 'zod';
 /**
  * Schema-directed validation of engine JSON, as text or as a plain value.
  *
- * Engine JSON is plain JSON: every integer written as a number fits the safe
- * integer range, decimal amounts are strings, and a 64-bit random seed is a
- * decimal string such as `"18446744073709551615"`. `JSON.parse` therefore reads
- * it exactly, and a parsed tree matches the schema-generated types of
- * `finstack-quant-wasm/types` and the facade's result types. A codec adds the
- * structural check against the schema and reports each failure with its path.
+ * Numbers used for integers are within the safe integer range. Decimal
+ * amounts and 64-bit seeds such as `"18446744073709551615"` are strings.
+ * The codec validates values against the schema and reports failures by path.
+ * JavaScript cannot preserve every JSON token distinction. In particular,
+ * `JSON.parse` maps `10` and `10.0` to the same number. A c2 identity can
+ * distinguish those tokens in untyped data. For scenario archives, retain
+ * the original `applyScenarioJson` text and pass it directly to
+ * `parseApplicationResult` or `applicationResultReplay`.
  *
  * @example
  * ```ts
@@ -74,7 +76,8 @@ export interface WireCodec {
  * @returns The codec for that schema.
  * @throws Error if the schema references another document, or uses a
  *   construct the codec cannot enforce exactly: `not`, `contains`,
- *   `patternProperties` or `propertyNames`, an assertion without an explicit
+ *   `patternProperties`, any `propertyNames` shape except a typed string
+ *   pattern on a string-valued map, an assertion without an explicit
  *   `type`, or an `unevaluatedProperties` shape other than a closed tagged union.
  *
  * @example

@@ -7,11 +7,13 @@ export type {
   CapFloorHullWhiteKey,
   CapFloorHullWhiteModel,
   CapFloorHullWhiteVolatility,
+  ConfigExtensions,
   CreditCompositionState,
   CreditIndexState,
   CreditMemberState,
   Currency,
   CurrencyPair,
+  CurrencyScalePolicy,
   CurveAdjustmentSegment,
   CurveState,
   DateWire,
@@ -22,12 +24,14 @@ export type {
   DividendEvent,
   DividendSchedule,
   ExtrapolationPolicy,
+  FinstackConfig,
   FiscalConfig,
   ForwardCurveTransform,
   FxConfig,
   FxConversionPolicy,
   FxDeltaVolSurface,
   FxMatrixState,
+  GeneratedFxQuote,
   GridMode,
   HazardCalibrationInput,
   HazardCalibrationOrigin,
@@ -70,6 +74,7 @@ export type {
   RatingLevel,
   RatingScaleEntry,
   RoundingMode,
+  RoundingPolicy,
   SabrParameterData,
   ScalarTimeSeries,
   SchemaVersion,
@@ -102,59 +107,6 @@ export type {
   VolatilityClock,
 } from '../_common.js';
 
-/**
- * Versioned, namespaced extension map carried alongside the core config.
- *
- * Keys must match the `{crate}.{domain}.v{N}` pattern (one or more
- * dot-separated `snake_case` segments followed by a `v{N}` version segment,
- * e.g. `calibration.config.v1` or
- * `valuations.structured_credit.ytm.v1`). Deserialization rejects keys that
- * do not match, so obvious typos fail loudly instead of being silently
- * carried along.
- */
-export interface ConfigExtensions {
-  [k: string]: unknown;
-}
-/**
- * Policy mapping that determines decimal places for each currency at ingest/output.
- *
- * The policy stores currency-specific overrides only.
- */
-export interface CurrencyScalePolicy {
-  /**
-   * Explicit currency overrides, each within Decimal's supported 0..=28 scale.
-   */
-  overrides: {
-    [k: string]: number;
-  };
-}
-/**
- * Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.
- */
-export interface FinstackConfig {
-  /**
-   * Optional module-specific configuration sections (versioned, namespaced keys).
-   *
-   * Keys follow `{crate}.{domain}.v{N}`, e.g., `calibration.config.v1`.
-   * Values are validated by the owning crate's strict serde schema.
-   */
-  extensions?: ConfigExtensions;
-  /**
-   * Detailed rounding policy (ingest/output scales by currency).
-   */
-  rounding: RoundingPolicy;
-}
-/**
- * Full rounding policy used at IO boundaries and normalization steps.
- */
-export interface RoundingPolicy {
-  ingest_scale: CurrencyScalePolicy;
-  /**
-   * Required whenever the ingest map has any entries.
-   */
-  mode?: _common.RoundingMode | null;
-  output_scale: CurrencyScalePolicy;
-}
 /**
  * Ordinary least-squares coefficients, residuals and fit diagnostics.
  */

@@ -106,9 +106,15 @@ pub fn hierarchy_hazard_market(n_curves: usize) -> MarketContext {
 }
 
 /// `n` bonds that mature in one to ten years, and the discount curve they need.
-pub fn bond_inputs(n: usize) -> Inputs {
+pub fn bond_inputs(n: usize, quoted_z_spread: Option<f64>) -> Inputs {
     let bonds = (0..n)
-        .map(|i| sample_bond(&format!("BENCH-BOND-{i}"), 1 + (i % 10) as i32))
+        .map(|i| {
+            sample_bond(
+                &format!("BENCH-BOND-{i}"),
+                1 + (i % 10) as i32,
+                quoted_z_spread,
+            )
+        })
         .collect();
     Inputs {
         bonds: Some(bonds),
@@ -168,6 +174,12 @@ pub fn month_roll() -> ScenarioSpec {
             period: "1M".into(),
             apply_shocks: false,
             roll_mode: TimeRollMode::CalendarDays,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: true,
+                hazard_rolls: vec![],
+            },
         }],
     )
 }

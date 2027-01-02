@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec
@@ -24,7 +24,7 @@ class ScenarioSpec:
     description : str, optional
         Human-readable explanation of the scenario.
     priority : int, optional
-        Composition priority; lower values execute first. ``None`` uses the
+        Signed 32-bit composition priority. Lower values execute first. ``None`` uses the
         Rust ``ScenarioSpec`` default (``0``).
     resolution_mode : {"most_specific_wins", "cumulative"}, optional
         Hierarchy conflict policy. ``None`` uses the Rust default
@@ -34,6 +34,10 @@ class ScenarioSpec:
     ------
     ValueError
         If the resolution mode or resulting scenario is invalid.
+    TypeError
+        If ``priority`` is Boolean or another non-integer.
+    OverflowError
+        If ``priority`` cannot fit in a signed 32-bit integer.
 
     Examples
     --------
@@ -44,11 +48,11 @@ class ScenarioSpec:
     'rates_up'
     >>> spec == ScenarioSpec.from_json(spec.to_json())
     True
-    >>> (spec + ScenarioSpec("rates_next", [operation])).id
+    >>> from finstack_quant.scenarios import compose_scenarios
+    >>> compose_scenarios("rates_up+rates_next", [spec, ScenarioSpec("rates_next", [operation])]).id
     'rates_up+rates_next'
     """
 
-    def __add__(self, other: ScenarioSpec) -> ScenarioSpec: ...
     def __init__(
         self,
         id: str,
@@ -85,6 +89,21 @@ class ScenarioSpec:
         """
         ...
 
+    def specification_id(self) -> str:
+        """Identify validated authored instructions independently of any opening market.
+
+        Returns
+        -------
+        str
+            Versioned c2 SHA-256 digest including the executable operation order.
+
+        Raises
+        ------
+        ValueError
+            If the instructions fail validation or canonical encoding.
+        """
+        ...
+
     def to_json(self) -> str:
         """Return compact JSON matching the canonical Rust serde contract.
 
@@ -97,6 +116,24 @@ class ScenarioSpec:
         ------
         ValueError
             If serialization fails.
+        """
+        ...
+
+    @property
+    def template_lineage(self) -> list[dict[str, Any]]:
+        """Inspect the admitted template blocks in authored operation order.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Each block carries its template ID, schema, classification, canonical
+            version, document digest, ordered components, zero-based operation
+            start and effective role bindings. Empty for an ordinary scenario.
+
+        Raises
+        ------
+        ValueError
+            If a lineage block cannot be serialized.
         """
         ...
 
@@ -117,7 +154,17 @@ class ScenarioSpec:
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec
-        >>> ScenarioSpec("roll", [OperationSpec.time_roll_forward("1M")]).requires_instruments()
+        >>> ScenarioSpec(
+        ...     "roll",
+        ...     [
+        ...         OperationSpec.time_roll_forward(
+        ...             "1M",
+        ...             True,
+        ...             "weekends_only_modified_following",
+        ...             {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+        ...         )
+        ...     ],
+        ... ).requires_instruments()
         True
         """
         ...
@@ -141,7 +188,17 @@ class ScenarioSpec:
         Examples
         --------
         >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec
-        >>> ScenarioSpec("roll", [OperationSpec.time_roll_forward("1M")]).mutates_instruments()
+        >>> ScenarioSpec(
+        ...     "roll",
+        ...     [
+        ...         OperationSpec.time_roll_forward(
+        ...             "1M",
+        ...             True,
+        ...             "weekends_only_modified_following",
+        ...             {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+        ...         )
+        ...     ],
+        ... ).mutates_instruments()
         False
         """
         ...
@@ -166,11 +223,9 @@ class ScenarioSpec:
             object in your market. Several placeholders may map to one market
             identifier; each shock then applies to it in turn. A key that names
             nothing in this scenario is ignored, so one dict can bind every
-            component of a template. Identifiers without a binding are kept: an
-            unbound curve, hazard curve or FX pair raises ``KeyError`` when the
-            scenario is applied to a market that does not hold it, while an
-            unbound equity or attribute target only records an
-            ``unresolved_target`` warning.
+            component of a template. Identifiers without a binding are
+            retained. Missing active market and instrument targets abort
+            application, including unbound equity or attribute targets.
 
         Returns
         -------
@@ -215,7 +270,9 @@ class ScenarioSpec:
             ``absolute`` as in :meth:`ApplicationReport.to_shocks_table`:
             volatility-index points, decimal correlation or a statement value;
             both null for a rate binding, a time roll or a structured-credit
-            assumption change).
+            assumption change). Monetary assignments carry exact decimal text
+            in ``amount`` and an ISO code in ``currency`` with a null numeric
+            ``value``. Other rows leave ``amount`` and ``currency`` null.
 
         Raises
         ------
@@ -363,7 +420,7 @@ class ScenarioSpec:
 
 class TemplateMetadata(_FactoryOnly):
     """
-    Discovery metadata for one built-in historical scenario template.
+    Discovery metadata for one stylized event-inspired scenario template.
 
     Examples
     --------
@@ -415,6 +472,22 @@ class TemplateMetadata(_FactoryOnly):
         ------
         None
             This property does not raise.
+        """
+        ...
+    @property
+    def classification(self) -> str:
+        """Identify the evidence behind the template shocks.
+
+        Returns
+        -------
+        str
+            The label "stylized_event_inspired" identifies a hypothetical
+            stress whose magnitudes carry no empirical probability estimate.
+
+        Raises
+        ------
+        ValueError
+            If the classification cannot be serialized.
         """
         ...
     @property

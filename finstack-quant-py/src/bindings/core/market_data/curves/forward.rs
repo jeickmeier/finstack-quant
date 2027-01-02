@@ -243,6 +243,7 @@ py_getters!(PyForwardCurve("ForwardCurve", module = "finstack_quant.core.market_
     id -> &str = s.inner.id().as_str();
     index_tenor -> Option<PyTenor> = s.inner.index_tenor().map(PyTenor::from_inner);
     knots -> Vec<f64> = s.inner.knots().to_vec();
+    bucket_times -> PyResult<Vec<f64>> = s.inner.bucket_times().map_err(core_to_py);
     factors -> Vec<f64> = s.inner.factors().to_vec();
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count());
     calendar_id -> Option<&str> = s.inner.calendar_id();

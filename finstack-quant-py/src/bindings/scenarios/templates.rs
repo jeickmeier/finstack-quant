@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 pub(super) fn parallel_bp_many(
     curve_kind: &Bound<'_, PyAny>,
     curve_ids: Vec<String>,
-    bp: f64,
+    #[pyo3(from_py_with = crate::bindings::dataframe_utils::real)] bp: f64,
     discount_curve_id: Option<String>,
 ) -> PyResult<Vec<operation_spec::PyOperationSpec>> {
     let kind = operation_spec::extract_curve_kind(curve_kind)?;
@@ -30,9 +30,13 @@ pub(super) fn parallel_bp_many(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._templates", "compose_scenarios")]
 #[pyfunction]
-pub(super) fn compose_scenarios(specs: Vec<PyScenarioSpec>) -> PyResult<PyScenarioSpec> {
+pub(super) fn compose_scenarios(
+    result_id: &str,
+    specs: Vec<PyScenarioSpec>,
+) -> PyResult<PyScenarioSpec> {
     let specs = specs.into_iter().map(|spec| spec.inner).collect();
-    let composed = finstack_quant_scenarios::compose_scenarios(specs).map_err(scenarios_to_py)?;
+    let composed =
+        finstack_quant_scenarios::compose_scenarios(result_id, specs).map_err(scenarios_to_py)?;
     Ok(PyScenarioSpec::from_inner(composed))
 }
 

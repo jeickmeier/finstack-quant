@@ -78,6 +78,16 @@ test('Json-suffixed exports declare their wire return shape', () => {
   }
 });
 
+test('horizon scalar accessors use the report null convention', () => {
+  for (const key of [
+    'horizonResultTotalReturn',
+    'horizonResultAnnualizedReturn',
+    'horizonResultFactorContribution',
+  ]) {
+    assert.equal(declared(key), 'number | null', key);
+  }
+});
+
 // Computation results are structured values, never bare strings.
 test('computation results are structured, not strings', () => {
   for (const key of [

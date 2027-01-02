@@ -5,7 +5,7 @@ use finstack_quant_core::dates::{Date, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve, Seniority};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, Rate};
+use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::{
     ApplicationReport, CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec,
 };
@@ -106,11 +106,12 @@ pub fn spec(id: &str, operations: Vec<OperationSpec>) -> ScenarioSpec {
         description: None,
         operations,
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     }
 }
 
-pub fn sample_bond(id: &str, maturity_year_offset: i32) -> Bond {
+pub fn sample_bond(id: &str, maturity_year_offset: i32, quoted_z_spread: Option<f64>) -> Bond {
     let maturity = Date::from_calendar_date(2025 + maturity_year_offset, Month::January, 1)
         .expect("valid bond fixture");
     let mut bond = Bond::builder()
@@ -139,6 +140,9 @@ pub fn sample_bond(id: &str, maturity_year_offset: i32) -> Bond {
         .expect("valid bond fixture")
         .with_stub(StubKind::ShortFront)
         .expect("valid stub");
+    bond.instrument_pricing_overrides
+        .market_quotes
+        .quoted_z_spread = quoted_z_spread;
     bond.attributes
         .meta
         .insert("sector".to_string(), "financials".to_string());
@@ -180,6 +184,7 @@ pub fn compose_specs(count: usize) -> Vec<ScenarioSpec> {
             },
         ],
         priority: (i % 3) as i32,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     })
     .collect()

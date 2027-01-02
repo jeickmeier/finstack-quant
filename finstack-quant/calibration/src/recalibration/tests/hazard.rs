@@ -199,28 +199,41 @@ fn hazard_cache_identity_distinguishes_deal_quote_replay_inputs() {
         .hazard_calibration()
         .expect("recipe")
         .spread_risk_inputs()[0];
-    let base_bp = first.quote["spread_bp"].as_f64().expect("par quote");
-    let center = |change| {
+    let maturity = time::macros::date!(2027 - 06 - 20);
+    assert_eq!(first.pillar_date, maturity);
+    assert_eq!(first.quote["spread_bp"], 80.0);
+    let center = |spread_bp| {
         deal_spread_center(
             &cache,
             &request,
             DealCdsQuoteOverride {
-                contract_end: first.pillar_date,
-                spread_bp: base_bp + change,
+                contract_end: maturity,
+                spread_bp,
             },
         )
         .expect("accepted independent center")
     };
-    let higher = center(5.0);
-    let lower = center(-5.0);
-    assert!(Arc::ptr_eq(&higher, &center(5.0)));
+    let higher = center(85.0);
+    let lower = center(75.0);
+    assert!(Arc::ptr_eq(&higher, &center(85.0)));
+    // SCENARIOS-007, daily four-point quadrature under the existing
+    // single-name accrued-on-default convention. Same 1e-6 absolute
+    // survival budget as the independent issuer replay controls.
+    for (curve, expected) in [
+        (&lower, 0.9860262708833739),
+        (&hazard, 0.9851016446627827),
+        (&higher, 0.9841778833160564),
+    ] {
+        let survival = curve.sp_on_date(maturity).expect("survival at maturity");
+        assert!((survival - expected).abs() < 1e-6, "{survival}");
+    }
     assert!(
         higher.sp(first.pillar_time).expect("survival")
             < lower.sp(first.pillar_time).expect("survival")
     );
     let (_, original, par, _) = recipe_inputs(&higher).expect("updated provenance");
-    assert_eq!(original[0].quote.coupon_bp(), base_bp + 5.0);
-    assert_eq!(par[0].quote.coupon_bp(), base_bp + 5.0);
+    assert_eq!(original[0].quote.coupon_bp(), 85.0);
+    assert_eq!(par[0].quote.coupon_bp(), 85.0);
 }
 
 fn source_cache_fixture() -> (Arc<MarketContext>, Arc<HazardCurve>, CurveId) {
@@ -263,6 +276,280 @@ fn dependency_request(upfront: bool) -> HazardRecalibrationRequest {
         &discount_id,
         HazardRecalibrationAction::DependencyMarketReplay,
     )
+}
+
+#[test]
+fn zero_spread_and_original_observation_replay_keep_distinct_credit_bases() {
+    // The fixture has a 3Y clean upfront of 0.3% and 100bp running coupon.
+    // Both original-form actions retain them exactly. The zero spread action
+    // publishes the fitted par center even on the unmodified source market.
+    let request = dependency_request(true);
+    let provider = CachedRecalibrationProvider::default();
+    let replay = |action| {
+        provider
+            .rebuild_hazard_curve(&HazardRecalibrationRequest {
+                action,
+                ..request.clone()
+            })
+            .unwrap()
+    };
+    for (action, recovery) in [
+        (HazardRecalibrationAction::DependencyMarketReplay, 0.4),
+        (
+            HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.3 },
+            0.3,
+        ),
+    ] {
+        let rebuilt = replay(action);
+        assert_eq!(rebuilt.recovery_rate(), recovery);
+        let recipe = rebuilt.hazard_calibration().unwrap();
+        let quote = &recipe.calibration_inputs()[1].quote;
+        assert_eq!(quote["id"], "ISSUER-A-CDS-3Y");
+        assert_eq!(quote["type"], "cds_upfront");
+        assert_eq!(quote["upfront_basis"], "clean");
+        assert_eq!(quote["coupon_bp"], 100.0);
+        assert_eq!(quote["upfront_fraction"], 0.003);
+        assert_eq!(quote["recovery_rate"], recovery);
+    }
+    let center = replay(parallel(0.0));
+    let quote = &center.hazard_calibration().unwrap().calibration_inputs()[1].quote;
+    assert_eq!(quote["type"], "cds_par_spread");
+    assert_eq!(quote["id"], "ISSUER-A-CDS-3Y");
+    assert!(quote.get("upfront_fraction").is_none());
+}
+
+#[test]
+fn repeated_zero_spread_reprices_the_ig46_par_center() {
+    // One conventional quote determines a flat intensity. Its equivalent
+    // running spread is protection / annuity, hence the zero-upfront
+    // residual is exactly zero in real arithmetic. Both legs are below
+    // 0.03 per unit. 1e-16 covers the bp conversion and binary64 products.
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../valuations/tests/fixtures/cdx_ig_46_inputs.json"
+    ))
+    .expect("original IG46 ticket");
+    let envelope = crate::api::validate::parse_envelope(&fixture["envelope"].to_string())
+        .expect("IG46 calibration inputs");
+    let fit = crate::api::engine::calibrate(&envelope).expect("original market");
+    assert!(fit.result.report.success);
+    let mut market = MarketContext::try_from(fit.result.final_market).expect("admitted market");
+    let discount = CurveId::from("USD-S531-SWAP-20260507");
+    for pass in 1..=2 {
+        let hazard = market.get_hazard("CDX-NA-IG-46-CBBT").expect("index curve");
+        let request = replay_request(&hazard, &Arc::new(market.clone()), &discount, parallel(0.0));
+        let center = CachedRecalibrationProvider::default()
+            .rebuild_hazard_curve(&request)
+            .expect("par center");
+        verify_hazard_refit(&hazard, &center, &discount, &market, &request.action)
+            .expect("the delivered evaluator must reproduce the signed residual");
+        let recipe = center.hazard_calibration().expect("fresh evidence");
+        let input = &recipe.calibration_inputs()[0].quote;
+        assert_eq!(input["type"], "cds_par_spread");
+        assert_eq!(input["id"], "CDX-IG-46-CBBT-5Y");
+        // With just one maturity the flat conventional and running
+        // spreads agree up to the original calibration's solve error.
+        assert!((input["spread_bp"].as_f64().unwrap() - 53.6264).abs() < 1e-8);
+        let HazardCalibrationOrigin::Fit(fit) = recipe.execution() else {
+            panic!("missing par fit");
+        };
+        let residual = fit.residuals_per_unit["CDX-IG-46-CBBT-5Y"];
+        assert!(residual.abs() <= 1e-16, "par replay {pass}: {residual}");
+        market = market.insert(center).expect("install the admitted center");
+    }
+}
+
+#[test]
+fn upfront_hazard_refit_checks_both_derived_par_observations() {
+    let mut request = dependency_request(true);
+    request.action = HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.3 };
+    let rebuilt = CachedRecalibrationProvider::default()
+        .rebuild_hazard_curve(&request)
+        .expect("accepted recovery replay");
+    let verify = |opening: &HazardCurve, closing: &HazardCurve| {
+        verify_hazard_refit(
+            opening,
+            closing,
+            &request.discount_curve_id,
+            &request.target_market,
+            &request.action,
+        )
+    };
+    verify(&request.hazard, &rebuilt).expect("admit both fixed-coupon fits");
+    // SCENARIOS-007 independent daily quadrature. The 3Y clean contract
+    // pays 0.003 upfront at T+3 and a 100 bp running coupon. Recovery
+    // changes from 40% to 30%. The absolute budget is 0.0001 bp.
+    for (curve, expected) in [
+        (request.hazard.as_ref(), 110.5303593159),
+        (rebuilt.as_ref(), 110.4922760210),
+    ] {
+        let recipe = curve.hazard_calibration().expect("fit");
+        let risk = &recipe.spread_risk_inputs()[1].quote;
+        assert_eq!(risk["id"], "ISSUER-A-CDS-3Y");
+        let spread = risk["spread_bp"].as_f64().expect("derived par spread");
+        assert!((spread - expected).abs() < 1e-4, "{spread}");
+    }
+
+    let stale = |curve: &HazardCurve| {
+        let mut wire = serde_json::to_value(curve).unwrap();
+        wire["hazard_calibration"]["spread_risk_inputs"][1]["quote"]["spread_bp"] =
+            serde_json::json!(125.0);
+        serde_json::from_value::<HazardCurve>(wire).expect("structurally valid stale quote")
+    };
+    for result in [
+        verify(&stale(&request.hazard), &rebuilt),
+        verify(&request.hazard, &stale(&rebuilt)),
+    ] {
+        let error = result.expect_err("stale equivalent par input");
+        assert!(
+            error.to_string().contains("hazard spread-risk quote"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn hazard_bumps_reject_empty_and_unrepresentable_quote_moves() {
+    let request = dependency_request(false);
+    let provider = CachedRecalibrationProvider::default();
+    for (action, diagnostic) in [
+        (
+            HazardRecalibrationAction::SpreadBump(QuoteBump::TenorsBp(vec![])),
+            "at least one exact pillar",
+        ),
+        // 1e-18 bp is below half an ulp at the first observed spread of 80 bp.
+        (parallel(1e-18), "cannot represent"),
+        (
+            HazardRecalibrationAction::ExactQuoteIndexBump {
+                quote_index: 0,
+                bump_bp: -1e-18,
+            },
+            "cannot represent",
+        ),
+    ] {
+        let error = provider
+            .rebuild_hazard_curve(&HazardRecalibrationRequest {
+                action,
+                ..request.clone()
+            })
+            .expect_err("invalid spread action");
+        assert!(error.to_string().contains(diagnostic), "{error}");
+    }
+}
+
+#[test]
+fn replay_evidence_binds_the_requested_quotes_and_target_discount_state() {
+    let mut request = dependency_request(false);
+    request.action = quote_bump(0);
+    let curve = CachedRecalibrationProvider::default()
+        .rebuild_hazard_curve(&request)
+        .expect("admitted exact quote bump");
+    let inputs = curve.hazard_calibration().unwrap().calibration_inputs();
+    assert_eq!(inputs[0].quote["spread_bp"], 81.0);
+    assert_eq!(inputs[1].quote["spread_bp"], 110.0);
+    let verify = |market: &MarketContext, action| {
+        verify_hazard_refit(
+            &request.hazard,
+            &curve,
+            &request.discount_curve_id,
+            market,
+            &action,
+        )
+    };
+    verify(&request.target_market, quote_bump(0)).unwrap();
+    assert!(verify(&request.target_market, quote_bump(1)).is_err());
+    assert!(verify(&request.target_market, parallel(1.0)).is_err());
+    let changed = shocked_request(&request, BumpSpec::parallel_bp(25.0));
+    let error = verify(&changed.target_market, quote_bump(0)).unwrap_err();
+    assert!(error.to_string().contains("dependencies"), "{error}");
+}
+
+#[test]
+fn recovery_replay_rejects_a_simultaneous_discount_change() {
+    let mut request = shocked_request(&dependency_request(true), BumpSpec::parallel_bp(20.0));
+    request.action = HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.3 };
+    let error = CachedRecalibrationProvider::default()
+        .rebuild_hazard_curve(&request)
+        .expect_err("recovery holds discounting fixed");
+    assert!(
+        error.to_string().contains("unchanged discount dependency"),
+        "{error}"
+    );
+}
+
+#[test]
+fn horizon_replay_checks_the_conditioned_lineage_and_inclusive_date_budget() {
+    use time::macros::date;
+    let mut request = dependency_request(false);
+    let horizon = date!(2026 - 06 - 08);
+    let end = date!(2036 - 06 - 20);
+    let conditioned = request
+        .source_market
+        .condition_from(date!(2026 - 05 - 08), horizon)
+        .unwrap();
+    request.target_market = Arc::new(conditioned.clone());
+    request.action = HazardRecalibrationAction::TimeRollReplay;
+    let provider = CachedRecalibrationProvider::default();
+    let replayed = provider.rebuild_hazard_curve(&request).unwrap();
+    let verify = |market| {
+        verify_hazard_refit(
+            &request.hazard,
+            &replayed,
+            &request.discount_curve_id,
+            market,
+            &HazardRecalibrationAction::TimeRollReplay,
+        )
+    };
+    verify(&conditioned).unwrap();
+    let error = verify(&request.source_market).unwrap_err();
+    assert!(error.to_string().contains("dependencies"), "{error}");
+    // June 8 2026 through June 20 2036 inclusive: 3650 ordinary days,
+    // three leap days, twelve additional days and the initial day.
+    qualify_horizon_replay(&request.hazard, &replayed, horizon, end, 1e-8, 3666).unwrap();
+    let error =
+        qualify_horizon_replay(&request.hazard, &replayed, horizon, end, 1e-8, 3665).unwrap_err();
+    assert!(
+        error.to_string().contains("exceeding work limit"),
+        "{error}"
+    );
+    let error = qualify_horizon_replay(
+        &request.hazard,
+        &replayed,
+        horizon,
+        date!(2036 - 06 - 19),
+        1e-8,
+        3666,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("last contractual maturity"),
+        "{error}"
+    );
+    // A real two-pillar intensity twist has zero net area by June 2029.
+    // On ACT/360 the first 377 days at +7.31 bp add 0.0007655194444444444
+    // of integrated hazard, cancelled by the next 731 days at -3.77 bp.
+    // A terminal-only survival check could not detect this interior error.
+    let twisted = replayed
+        .with_tenor_hazard_rate_bumps_bp(&[(1.0472222222222223, 7.31), (3.077777777777778, -3.77)])
+        .unwrap();
+    let error =
+        qualify_horizon_replay(&request.hazard, &twisted, horizon, end, 1e-8, 3666).unwrap_err();
+    assert!(
+        error.to_string().contains("on 2027-06-20 exceeds"),
+        "{error}"
+    );
+    // A legitimate stress between conditioning and requoting must not be
+    // mistaken for a pure horizon change, even if it could itself refit.
+    let moved = conditioned
+        .get_hazard(request.hazard.id())
+        .unwrap()
+        .with_parallel_hazard_rate_bump_bp(25.0)
+        .unwrap();
+    request.target_market = Arc::new(conditioned.insert(moved).unwrap());
+    let error = provider.rebuild_hazard_curve(&request).unwrap_err();
+    assert!(
+        error.to_string().contains("conditioned replay source"),
+        "{error}"
+    );
 }
 
 fn shocked_request(

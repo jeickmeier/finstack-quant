@@ -16,6 +16,7 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
+use finstack_quant_valuations::instruments::Instrument;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -240,7 +241,7 @@ pub(super) fn attribute_composite_primitives(
     dates: (Date, Date),
     config: &FinstackConfig,
     method: &AttributionMethod,
-    simulated_closing: bool,
+    pre_shock: Option<&MarketContext>,
 ) -> Result<PnlAttribution> {
     let (instrument_id, reporting_currency, primitives) = target;
     let (market_t0, market_t1) = markets;
@@ -271,8 +272,9 @@ pub(super) fn attribute_composite_primitives(
         let mut primitive = finstack_quant_attribution::attribute_pnl(
             method,
             &AttributionRequest {
-                strict_validation: false,
-                simulated_closing,
+                strict_validation: pre_shock.is_some(),
+                simulated_closing: pre_shock.is_some(),
+                pre_shock,
                 ..AttributionRequest::new(
                     &instrument,
                     market_t0,
@@ -379,20 +381,51 @@ pub(super) fn prepare_endpoints(
 /// `portfolio` with every contract that carries a dated record stated at
 /// `as_of`, borrowed when no position changes.
 pub(crate) fn recorded_portfolio(portfolio: &Portfolio, as_of: Date) -> Result<Cow<'_, Portfolio>> {
+    restate_portfolio(Cow::Borrowed(portfolio), |instrument| {
+        Ok(instrument.recorded_at(as_of))
+    })
+}
+
+/// Resolve observations for holdings already stated at the opening cut.
+/// Live pricers use the fully shocked closing volatility surface.
+pub(crate) fn simulated_portfolio<'a>(
+    portfolio: Cow<'a, Portfolio>,
+    opening: &MarketContext,
+    start: Date,
+    end: Date,
+) -> Result<Cow<'a, Portfolio>> {
+    use finstack_quant_valuations::instruments::HorizonHold;
+    if start == end {
+        return Ok(portfolio);
+    }
+    restate_portfolio(portfolio, |contract| {
+        contract.horizon_observed_state(
+            opening,
+            start,
+            end,
+            contract.default_model(),
+            HorizonHold {
+                observations: true,
+                volatility: false,
+            },
+        )
+    })
+}
+
+fn restate_portfolio<'a>(
+    mut portfolio: Cow<'a, Portfolio>,
+    state: impl Fn(&dyn Instrument) -> finstack_quant_core::Result<Option<Box<dyn Instrument>>>,
+) -> Result<Cow<'a, Portfolio>> {
     let mut recorded = Cow::Borrowed(portfolio.positions());
     for (index, position) in portfolio.positions().iter().enumerate() {
-        if let Some(instrument) = position.instrument.recorded_at(as_of) {
+        if let Some(instrument) = state(position.instrument.as_ref())? {
             recorded.to_mut()[index].instrument = Arc::from(instrument);
         }
     }
-    match recorded {
-        Cow::Borrowed(_) => Ok(Cow::Borrowed(portfolio)),
-        Cow::Owned(positions) => {
-            let mut stated = portfolio.clone();
-            stated.set_positions(positions)?;
-            Ok(Cow::Owned(stated))
-        }
+    if let Cow::Owned(positions) = recorded {
+        portfolio.to_mut().set_positions(positions)?;
     }
+    Ok(portfolio)
 }
 
 /// Validate and return the unscaled valuation result prepared for a position.
@@ -474,6 +507,8 @@ pub(super) fn prepared_valuation_result<'a>(
 }
 /// Reduce exact ordinary endpoint valuations through a repricing attribution
 /// method without pricing either endpoint again.
+/// A scenario supplies its admitted market before shocks (the opening market
+/// without a roll). Recorded attribution and replay supply no such market.
 pub(crate) fn reduce_prepared(
     portfolio: &Portfolio,
     markets: (&MarketContext, &MarketContext),
@@ -481,7 +516,7 @@ pub(crate) fn reduce_prepared(
     config: &FinstackConfig,
     method: &AttributionMethod,
     (prepared_t0, prepared_t1): (&PortfolioValuation, &PortfolioValuation),
-    simulated_closing: bool,
+    pre_shock: Option<&MarketContext>,
 ) -> Result<PortfolioAttribution> {
     let (market_t0, market_t1) = markets;
     let (as_of_t0, as_of_t1) = dates;
@@ -543,22 +578,42 @@ pub(crate) fn reduce_prepared(
                 .composite_primitives()
                 .map_err(Error::Core)?
             {
-                attribute_composite_primitives(
+                let mut composite = attribute_composite_primitives(
                     (position.instrument.id(), reporting_currency, primitives),
                     (market_t0, market_t1),
                     (as_of_t0, as_of_t1),
                     config,
                     method,
-                    simulated_closing,
-                )?
+                    pre_shock,
+                )?;
+                if pre_shock.is_some() {
+                    // Leaf reduction clears leaf-specific provenance. Retain
+                    // the prepared parent request, including bump policy.
+                    let model = position.instrument.default_model();
+                    let stamp = |value: &finstack_quant_valuations::results::ValuationResult| {
+                        value.provenance.as_ref()
+                            .filter(|proof| proof.requested_as_of == value.as_of && proof.model == model)
+                            .cloned()
+                            .map(Box::new)
+                            .ok_or_else(|| Error::valuation(
+                                position.position_id.clone(),
+                                finstack_quant_core::ErrorKind::Validation,
+                                format!("missing or inconsistent composite endpoint provenance at {}", value.as_of),
+                            ))
+                    };
+                    composite.meta.opening_provenance = Some(stamp(val_t0)?);
+                    composite.meta.closing_provenance = Some(stamp(val_t1)?);
+                }
+                composite
             } else {
                 finstack_quant_attribution::attribute_pnl(
                     method,
                     &AttributionRequest {
-                        strict_validation: false,
+                        strict_validation: pre_shock.is_some(),
                         prepared_endpoints: Some((val_t0.value, val_t1.value)),
                         prepared_measures: Some((val_t0, val_t1)),
-                        simulated_closing,
+                        simulated_closing: pre_shock.is_some(),
+                        pre_shock,
                         ..AttributionRequest::new(
                             &position.instrument,
                             market_t0,
@@ -747,7 +802,7 @@ pub fn attribute_portfolio_pnl(
         config,
         &method,
         (&prepared_t0, &prepared_t1),
-        false,
+        None,
     )
 }
 

@@ -285,6 +285,30 @@ impl MarketContext {
         self
     }
 
+    /// Store a native binary64 equity quote in place, preserving its price basis.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Exact security, listing and share-class key, replacing the prior scalar at this key.
+    /// * `value` - Finite nonnegative spot per share in major currency units.
+    /// * `currency` - Native currency per share of this listing.
+    pub fn insert_equity_quote(
+        &mut self,
+        id: &str,
+        value: f64,
+        currency: crate::currency::Currency,
+    ) -> crate::Result<&mut Self> {
+        if id.is_empty()
+            || id.trim() != id
+            || id.starts_with(crate::market_data::fixings::FIXING_PREFIX)
+        {
+            return Err(crate::Error::Validation(format!(
+                "invalid equity quote key '{id}'"
+            )));
+        }
+        Ok(self.insert_price_mut(id, MarketScalar::equity_quote(value, currency)?))
+    }
+
     /// Insert a market scalar/price.
     ///
     /// # Arguments

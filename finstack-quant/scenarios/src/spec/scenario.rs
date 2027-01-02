@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 /// - `operations`: Ordered list of [`OperationSpec`] values to execute.
 /// - `priority`: Used by [`compose_scenarios`] to order concatenation
 ///   (lower numbers run first); it does not override operations.
+/// - `template_lineage`: Source documents and bindings for any selected template blocks.
 /// - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
 ///   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
 ///
@@ -36,10 +37,11 @@ use serde::{Deserialize, Serialize};
 ///         },
 ///     ],
 ///     priority: 0,
+///     template_lineage: Vec::new(),
 ///     resolution_mode: ResolutionMode::default(),
 /// };
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioSpec {
     /// Unique identifier for this scenario.
@@ -62,6 +64,11 @@ pub struct ScenarioSpec {
     #[serde(default)]
     pub priority: i32,
 
+    /// Validated event-inspired template blocks in authored operation order.
+    /// Empty when the scenario makes no template provenance claim.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub template_lineage: Vec<crate::TemplateLineage>,
+
     /// Resolution mode for hierarchy-targeted operations.
     ///
     /// Only relevant when operations use hierarchy targeting.
@@ -71,6 +78,51 @@ pub struct ScenarioSpec {
     /// scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
     #[serde(default)]
     pub resolution_mode: ResolutionMode,
+}
+
+// Keep structural decoding private. A remote derive on the public type
+// would expose an inherent deserialize method that skips semantic checks.
+#[derive(Deserialize)]
+#[serde(remote = "ScenarioSpec", deny_unknown_fields)]
+struct ScenarioFields {
+    id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    operations: Vec<OperationSpec>,
+    #[serde(default)]
+    priority: i32,
+    #[serde(default)]
+    template_lineage: Vec<crate::TemplateLineage>,
+    #[serde(default)]
+    resolution_mode: ResolutionMode,
+}
+
+impl<'de> Deserialize<'de> for ScenarioSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = crate::wire::checked_document(deserializer, [("/operations", "operations")])?;
+        Self::in_document(&mut serde_json::Deserializer::from_str(raw.get()))
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+impl ScenarioSpec {
+    // Called only after the standalone or enclosing snapshot loader has
+    // bounded the original document and rejected duplicate nested keys.
+    pub(crate) fn in_document<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        let spec = ScenarioFields::deserialize(deserializer)?;
+        spec.validate().map_err(serde::de::Error::custom)?;
+        Ok(spec)
+    }
+
+    // Structural inspection for complete validation reports and embedded
+    // source documents. Never expose an unchecked spec to callers.
+    pub(crate) fn inspect(value: &serde_json::Value) -> serde_json::Result<Self> {
+        ScenarioFields::deserialize(value)
+    }
 }
 
 /// Strict composition: merge scenarios into a single spec, sorted by
@@ -89,7 +141,7 @@ pub struct ScenarioSpec {
 ///
 /// | Field | Composed value |
 /// |-------|----------------|
-/// | `id` | Input ids joined with `+` (`"composed"` when empty) |
+/// | `id` | Exact caller-supplied result ID, including for an empty input |
 /// | `name` | Input names (the id where a name is absent) joined with `" + "` |
 /// | `description` | Present input descriptions joined with `" + "`; `None` when no input has one |
 /// | `operations` | Input operations concatenated in execution order |
@@ -98,6 +150,7 @@ pub struct ScenarioSpec {
 ///
 /// # Arguments
 ///
+/// * `result_id` - Nonblank identity of the composed block, preserved verbatim.
 /// * `scenarios` - Scenario specifications to merge in ascending priority
 ///   order. Every non-empty input must use the same `resolution_mode`;
 ///   conflicting modes are rejected before composition.
@@ -110,7 +163,10 @@ pub struct ScenarioSpec {
 /// error when `scenarios` contain conflicting `resolution_mode` values or
 /// together contain more than one time-roll operation or combine a roll-only
 /// operation (`apply_shocks = false`) with any other operation.
-pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<ScenarioSpec> {
+pub fn compose_scenarios(
+    result_id: &str,
+    scenarios: Vec<ScenarioSpec>,
+) -> crate::Result<ScenarioSpec> {
     for scenario in &scenarios {
         scenario.validate().map_err(|error| {
             crate::error::Error::Validation(format!(
@@ -119,6 +175,17 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
             ))
         })?;
     }
+    let result = compose_blocks(result_id, scenarios)?;
+    crate::templates::registry::validate_lineage(&result)?;
+    Ok(result)
+}
+
+/// Assemble admitted blocks. The catalogue owns its source IDs, so provenance
+/// is attached after assembly. Public composition checks all IDs and blocks.
+pub(crate) fn compose_blocks(
+    result_id: &str,
+    mut scenarios: Vec<ScenarioSpec>,
+) -> crate::Result<ScenarioSpec> {
     if let Some(first) = scenarios.first()
         && let Some(conflicting) = scenarios
             .iter()
@@ -137,15 +204,6 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
     // Stable so equal-priority scenarios keep input order.
     scenarios.sort_by_key(|s| s.priority);
 
-    let composed_id = if scenarios.is_empty() {
-        "composed".to_string()
-    } else {
-        scenarios
-            .iter()
-            .map(|scenario| scenario.id.as_str())
-            .collect::<Vec<_>>()
-            .join("+")
-    };
     let composed_name = if scenarios.is_empty() {
         Some("Composed Scenario".to_string())
     } else {
@@ -168,47 +226,27 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
     let description = (!descriptions.is_empty()).then(|| descriptions.join(" + "));
 
     let mut all_operations = Vec::new();
+    let mut template_lineage = Vec::new();
     for scenario in scenarios {
+        for mut source in scenario.template_lineage {
+            // Each offset was range-checked against its input block above.
+            source.operation_start += all_operations.len();
+            template_lineage.push(source);
+        }
         all_operations.extend(scenario.operations);
     }
 
-    let time_roll_count = all_operations
-        .iter()
-        .filter(|op| matches!(op, OperationSpec::TimeRollForward { .. }))
-        .count();
-    if time_roll_count > 1 {
-        return Err(crate::error::Error::Validation(format!(
-            "Compose would produce {time_roll_count} TimeRollForward operations; only \
-             one is allowed per composed scenario. Merge the roll periods into a single \
-             `TimeRollForward` (preferred) or remove the duplicates before calling compose."
-        )));
-    }
-    if all_operations.len() > 1
-        && all_operations.iter().any(|op| {
-            matches!(
-                op,
-                OperationSpec::TimeRollForward {
-                    apply_shocks: false,
-                    ..
-                }
-            )
-        })
-    {
-        return Err(crate::error::Error::Validation(format!(
-            "Compose would combine a TimeRollForward (apply_shocks = false) with {} total \
-             operations; a roll-only scenario must be the sole operation.",
-            all_operations.len()
-        )));
-    }
-
-    Ok(ScenarioSpec {
-        id: composed_id,
+    let result = ScenarioSpec {
+        id: result_id.to_owned(),
         name: composed_name,
         description,
         operations: all_operations,
         priority,
+        template_lineage,
         resolution_mode,
-    })
+    };
+    result.validate_authored()?;
+    Ok(result)
 }
 
 impl ScenarioSpec {
@@ -247,12 +285,13 @@ impl ScenarioSpec {
     /// `USD-HY`, `SPX`, `SPX_VOL`, ...). This returns a copy of the scenario
     /// with every market-data identifier found in `bindings` replaced by its
     /// mapped value: curve IDs, the `discount_curve_id` of rate and credit
-    /// shocks, commodity curve, volatility index, base-correlation and
+    /// shocks, both curve dependencies of horizon requotes, commodity
+    /// curve, volatility index, base-correlation and
     /// volatility-surface IDs, equity IDs and the curve of a rate binding.
-    /// Identifiers absent from `bindings` are kept: an unbound curve, hazard
-    /// curve or FX pair fails with a missing-market-data error when the
-    /// scenario is applied, while an unbound equity or attribute target only
-    /// records an `unresolved_target` warning. Several placeholders may map to one market identifier; each
+    /// Identifiers absent from `bindings` are kept. Each selected target
+    /// must resolve at execution, including equity IDs and instrument
+    /// attribute filters. An unresolved target aborts the entire scenario.
+    /// Several placeholders may map to one market identifier. Each
     /// operation then shocks that target in turn. FX currency pairs,
     /// statement node IDs, instrument attributes and types, and hierarchy
     /// targets are not identifiers of market data objects and are unchanged.
@@ -290,9 +329,17 @@ impl ScenarioSpec {
     /// # Ok::<(), finstack_quant_scenarios::Error>(())
     /// ```
     pub fn retarget(&self, bindings: &IndexMap<String, String>) -> crate::Result<Self> {
+        self.validate()?;
         let mut spec = self.clone();
         for operation in &mut spec.operations {
             operation.retarget(bindings);
+        }
+        for source in &mut spec.template_lineage {
+            for target in source.bindings.values_mut() {
+                if let Some(new_id) = bindings.get(target) {
+                    target.clone_from(new_id);
+                }
+            }
         }
         spec.validate()?;
         Ok(spec)
@@ -320,6 +367,9 @@ impl ScenarioSpec {
     /// - `unit` - the [`crate::ShockUnit`] label of the applied-shocks table:
     ///   `"bp"`, `"percent"` or `"absolute"` (volatility-index points, decimal
     ///   correlation or a statement value, in the target's own units).
+    /// - `amount` and `currency` - exact decimal text and currency for a
+    ///   monetary assignment. Such rows leave the binary64 `value` empty.
+    ///   All other operations leave these two fields empty.
     ///
     /// # Errors
     ///
@@ -339,6 +389,8 @@ impl ScenarioSpec {
         let mut tenor = Vec::new();
         let mut value = Vec::new();
         let mut unit = Vec::new();
+        let mut amount = Vec::new();
+        let mut currency = Vec::new();
         let single = |val: Option<f64>, u: Option<&'static str>| vec![(None, val, u)];
         let node_rows = |nodes: &[(String, f64)], u: &'static str| {
             nodes
@@ -348,8 +400,14 @@ impl ScenarioSpec {
         };
 
         for (index, operation) in self.operations.iter().enumerate() {
+            let money = match operation {
+                OperationSpec::StmtForecastAssign { value, .. } => value.as_money(),
+                _ => None,
+            };
             let (op_target, op_curve_kind, op_discount_curve_id, rows) = match operation {
-                OperationSpec::MarketFxPct { base, quote, pct } => (
+                OperationSpec::MarketFxPct {
+                    base, quote, pct, ..
+                } => (
                     Some(format!("{base}/{quote}")),
                     None,
                     None,
@@ -372,6 +430,12 @@ impl ScenarioSpec {
                     None,
                     None,
                     single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::HazardReplay { curve_id, action } => (
+                    Some(curve_id.to_string()),
+                    Some(serde_label(&crate::CurveKind::HazardIntensity)?),
+                    action.discount_id().map(ToString::to_string),
+                    single(action.recovery(), action.recovery().map(|_| "absolute")),
                 ),
                 OperationSpec::CurveParallelBp {
                     curve_kind,
@@ -457,10 +521,10 @@ impl ScenarioSpec {
                     Some(node_id.as_str().to_owned()),
                     None,
                     None,
-                    single(Some(*value), Some("absolute")),
+                    single(money.is_none().then(|| value.value()), Some("absolute")),
                 ),
                 OperationSpec::RateBinding { binding } => (
-                    Some(binding.curve_id.as_str().to_owned()),
+                    Some(binding.source.get_curve_id().as_str().to_owned()),
                     None,
                     None,
                     single(None, None),
@@ -504,9 +568,15 @@ impl ScenarioSpec {
                         .join(", ");
                     (Some(labels), None, None, single(Some(*bp), Some("bp")))
                 }
-                OperationSpec::AssetCorrelationPts { delta_pts } => {
-                    (None, None, None, single(Some(*delta_pts), Some("absolute")))
-                }
+                OperationSpec::AssetCorrelationPts {
+                    instrument_ids,
+                    delta_pts,
+                } => (
+                    Some(instrument_ids.join(", ")),
+                    None,
+                    None,
+                    single(Some(*delta_pts), Some("absolute")),
+                ),
                 OperationSpec::StructuredCreditAssumptions { .. } => {
                     (None, None, None, single(None, None))
                 }
@@ -552,6 +622,8 @@ impl ScenarioSpec {
                 tenor.push(node_tenor);
                 value.push(row_value);
                 unit.push(row_unit.map(str::to_owned));
+                amount.push(money.map(|v| v.amount_decimal().normalize().to_string()));
+                currency.push(money.map(|v| v.currency().to_string()));
             }
         }
         TableEnvelope::new(
@@ -570,6 +642,8 @@ impl ScenarioSpec {
                 TableColumn::new("tenor", TableColumnData::NullableString(tenor)),
                 TableColumn::new("value", TableColumnData::NullableFloat64(value)),
                 TableColumn::new("unit", TableColumnData::NullableString(unit)),
+                TableColumn::new("amount", TableColumnData::NullableString(amount)),
+                TableColumn::new("currency", TableColumnData::NullableString(currency)),
             ],
             Default::default(),
         )

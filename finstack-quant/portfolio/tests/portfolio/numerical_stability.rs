@@ -307,12 +307,15 @@ fn host_parity_fixture_reconciles_exact_money_totals() {
         },
     )
     .expect("value_portfolio");
-    let expected_pos0 =
-        Money::from_decimal_str("1000075.9402703037", Currency::USD).expect("exact POS-0");
-    let expected_pos1 =
-        Money::from_decimal_str("2000151.8805406075", Currency::USD).expect("exact POS-1");
-    let expected_base =
-        Money::from_decimal_str("3000227.8208109112", Currency::USD).expect("exact base");
+    // SCENARIOS-014 documents the independently reproduced 181-day
+    // simple interest, separate ACT/365F discounting and historical
+    // binary64 position round trip. Keep the exact stored Money amounts.
+    let expected_pos0 = Money::from_decimal_str("1000075.9402703037409218224277", Currency::USD)
+        .expect("exact POS-0");
+    let expected_pos1 = Money::from_decimal_str("2000151.8805406074818436448553", Currency::USD)
+        .expect("exact POS-1");
+    let expected_base = Money::from_decimal_str("3000227.820810911222765467283", Currency::USD)
+        .expect("exact base");
     assert_eq!(valuation.position_values["POS-0"].value_base, expected_pos0);
     assert_eq!(valuation.position_values["POS-1"].value_base, expected_pos1);
     assert_eq!(valuation.total_base_currency, expected_base);
@@ -323,19 +326,19 @@ fn host_parity_fixture_reconciles_exact_money_totals() {
     let expected_scenarios = &fixture["expected"]["scenario_pnl"];
     assert_eq!(
         pnl_json[0]["pnl"]["total"]["amount"].as_str(),
-        Some("-1487.4153790399")
+        Some("-1487.415379039938765046565")
     );
     assert_eq!(
         pnl_json[0]["pnl"]["base_value"]["amount"].as_str(),
-        Some("3000227.8208109112")
+        Some("3000227.820810911222765467283")
     );
     assert_eq!(
         pnl_json[1]["pnl"]["total"]["amount"].as_str(),
-        Some("2232.5065165433")
+        Some("2232.5065165433592642350072")
     );
     assert_eq!(
         pnl_json[1]["pnl"]["base_value"]["amount"].as_str(),
-        Some("3000227.8208109112")
+        Some("3000227.820810911222765467283")
     );
     assert_eq!(pnl_json[0]["pnl"], expected_scenarios[0]["pnl"]);
     assert_eq!(pnl_json[1]["pnl"], expected_scenarios[1]["pnl"]);

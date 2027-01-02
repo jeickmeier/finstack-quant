@@ -379,6 +379,50 @@ pub(super) fn reprice_funding_cost(
     }
 }
 
+/// A simulated horizon elects only the gross holder reprice. Neither
+/// quote accrual nor funding nor a flat-yield partition is part of it.
+pub(crate) fn apply_simulated_carry(
+    attribution: &mut PnlAttribution,
+    price_change: Money,
+    cash: Money,
+) -> Result<()> {
+    attribution.total_pnl = attribution.total_pnl.checked_add(cash)?;
+    attribution.carry = price_change.checked_add(cash)?;
+    attribution.carry_detail = Some(CarryDetail {
+        total: attribution.carry,
+        coupon_income: None,
+        pull_to_par: None,
+        roll_down: None,
+        funding_cost: None,
+    });
+    Ok(())
+}
+
+/// Book the date step and return projected cash and additional repricings.
+pub(crate) fn apply_window_carry(
+    attribution: &mut PnlAttribution,
+    theta: Money,
+    request: &crate::AttributionRequest<'_>,
+    instrument: &dyn Instrument,
+    horizon_market: &MarketContext,
+) -> Result<(Money, usize)> {
+    if let Some(cash) = request.settlement {
+        apply_simulated_carry(attribution, theta, cash.total)?;
+        return Ok((cash.total, 0));
+    }
+    let inputs = total_return_carry_inputs(
+        instrument,
+        request.market_t0,
+        horizon_market,
+        request.as_of_t0,
+        request.as_of_t1,
+        theta.currency(),
+    )?;
+    let cash = inputs.cash_paid;
+    let repricings = apply_total_return_carry(attribution, theta, inputs)?;
+    Ok((cash, repricings))
+}
+
 /// Assemble the carry total + the fully-labeled detail partition.
 ///
 /// `carry_total = theta + cash_paid` (the isolated date-roll factor);

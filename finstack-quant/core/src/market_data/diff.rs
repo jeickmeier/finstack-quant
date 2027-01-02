@@ -612,7 +612,7 @@ pub fn measure_fx_quote_diff(
 ///
 /// # Errors
 /// Returns [`InputError::NotFound`] if either scalar is missing, [`Error::CurrencyMismatch`]
-/// if their currencies differ, or [`Error::Validation`] if either entry is `Unitless` or the
+/// if their currencies differ, or [`Error::Validation`] if either entry lacks exact Money or the
 /// `Decimal` difference overflows.
 pub fn measure_price_scalar_diff(
     id_t0: &str,
@@ -640,7 +640,7 @@ pub fn measure_price_scalar_diff(
 ///
 /// # Errors
 /// Returns [`InputError::NotFound`] if either scalar is missing, or [`Error::Validation`] if
-/// either entry is `Price`, non-finite, or `x₁ - x₀` overflows `f64`.
+/// either entry is a qualified numeric or monetary price, non-finite, or `x₁ - x₀` overflows `f64`.
 pub fn measure_unitless_scalar_diff(
     id_t0: &str,
     id_t1: &str,
@@ -659,10 +659,9 @@ pub fn measure_unitless_scalar_diff(
 
 /// Measure exact algebraic proportional change `(x₁ - x₀) / x₀` for two matched `MarketScalar` entries.
 ///
-/// Dispatches strictly within matching scalar kinds (`Price` via [`Money::proportional_change`],
-/// `Unitless` via `ldexp`-rescaled `f64` differences). Rejects zero baselines even when `x₁ == x₀`,
-/// allows negative and arbitrarily small non-zero finite baselines, and errors on kind or currency
-/// mismatches.
+/// Exact monetary prices use [`Money::proportional_change`]. Dimensionless observations and
+/// binary64 equity quotes use `ldexp`-rescaled `f64` differences within the same scalar kind.
+/// Zero baselines fail even when `x₁ == x₀`. Signed inputs are allowed where the kind permits.
 ///
 /// # Arguments
 /// - `id_t0` - Scalar identifier in `market_t0`.
@@ -673,8 +672,8 @@ pub fn measure_unitless_scalar_diff(
 ///
 /// # Errors
 /// Returns [`InputError::NotFound`] if either scalar is missing, [`Error::CurrencyMismatch`]
-/// for differing `Price` currencies, or [`Error::Validation`] for kind mismatch (`Price` vs
-/// `Unitless`), zero baseline, non-finite inputs, or `f64` overflow/underflow of non-zero moves.
+/// for differing monetary or numeric price currencies, or [`Error::Validation`] for a kind
+/// mismatch, zero baseline, non-finite inputs or `f64` overflow/underflow of non-zero moves.
 pub fn measure_scalar_proportional_diff(
     id_t0: &str,
     id_t1: &str,
@@ -695,6 +694,23 @@ pub fn measure_scalar_proportional_diff(
         return Ok(normalize_zero(out));
     }
     if let (Some(x0), Some(x1)) = (s0.get_unitless(), s1.get_unitless()) {
+        return proportional_f64_change(x0, x1, scale);
+    }
+    use super::scalars::MarketScalarKind::EquityQuote;
+    if let (
+        EquityQuote {
+            value: x0,
+            currency: expected,
+        },
+        EquityQuote {
+            value: x1,
+            currency: actual,
+        },
+    ) = (s0.get_kind(), s1.get_kind())
+    {
+        if expected != actual {
+            return Err(Error::CurrencyMismatch { expected, actual });
+        }
         return proportional_f64_change(x0, x1, scale);
     }
     Err(Error::Validation(format!(
@@ -1073,6 +1089,34 @@ mod tests {
         assert_eq!(meas.rate_t1, 1.1);
         assert!(!meas.triangulated_t0);
         assert!(!meas.triangulated_t1);
+    }
+
+    #[test]
+    fn numeric_equity_diffs_preserve_the_price_basis() {
+        let mut before = MarketContext::new();
+        before
+            .insert_equity_quote("X", 100.0, Currency::USD)
+            .expect("spot");
+        let mut after = MarketContext::new();
+        after
+            .insert_equity_quote("X", 125.0, Currency::USD)
+            .expect("spot");
+        let scale = ProportionalDiffScale::Fraction;
+        assert_eq!(
+            measure_scalar_proportional_diff("X", "X", &before, &after, scale).expect("25 percent"),
+            0.25
+        );
+        assert!(measure_unitless_scalar_diff("X", "X", &before, &after).is_err());
+        after
+            .insert_equity_quote("X", 125.0, Currency::EUR)
+            .expect("spot");
+        assert!(matches!(
+            measure_scalar_proportional_diff("X", "X", &before, &after, scale),
+            Err(Error::CurrencyMismatch { .. })
+        ));
+        let raw = MarketContext::new()
+            .insert_price("X", MarketScalar::unitless(125.0).expect("unitless"));
+        assert!(measure_scalar_proportional_diff("X", "X", &before, &raw, scale).is_err());
     }
 
     #[test]

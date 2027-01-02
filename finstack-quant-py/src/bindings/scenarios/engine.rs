@@ -8,9 +8,7 @@ use crate::bindings::macros::{
 };
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::{core_to_py, display_to_py, scenarios_to_py, serde_json_to_py};
-use finstack_quant_scenarios::{
-    ApplicationEnvelope, ApplicationEnvelopeError, ApplicationReport, ApplicationResult,
-};
+use finstack_quant_scenarios::{ApplicationEnvelopeError, ApplicationReport, ApplicationResult};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
@@ -41,6 +39,10 @@ impl PyApplicationReport {
 }
 
 py_getters!(PyApplicationReport("ApplicationReport", module = "finstack_quant.scenarios._engine") |s| {
+    scenario_id -> String = s.inner.scenario_id.clone();
+    changed_actions -> usize = s.inner.changed_actions;
+    unchanged_actions -> usize = s.inner.unchanged_actions;
+    changed_effects -> usize = s.inner.changed_effects;
     operations_applied -> usize = s.inner.operations_applied;
     user_operations -> usize = s.inner.user_operations;
     expanded_operations -> usize = s.inner.expanded_operations;
@@ -52,10 +54,14 @@ serde_getters!(
         module = "finstack_quant.scenarios._engine"
     ) | s
         | {
+            actions = &s.inner.actions;
+            statements = &s.inner.statements;
             warnings = &s.inner.warnings;
             meta = &s.inner.meta;
             changes = &s.inner.changes;
             applied_shocks = &s.inner.applied_shocks;
+            template_lineage = &s.inner.template_lineage;
+            hierarchy_selections = &s.inner.hierarchy_selections;
             time_roll = &s.inner.time_roll;
         }
 );
@@ -155,6 +161,13 @@ py_py_getters!(PyApplicationResult("ApplicationResult", module = "finstack_quant
 
 #[pymethods]
 impl PyApplicationResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationResult.replay")]
+    fn replay(&self, py: Python<'_>, build_id: &str) -> PyResult<Self> {
+        py.detach(|| self.inner.replay(build_id))
+            .map(|inner| Self { inner })
+            .map_err(scenarios_to_py)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "ApplicationResult(operations_applied={}, user_operations={}, expanded_operations={}, warnings={}, model={})",
@@ -169,22 +182,15 @@ impl PyApplicationResult {
 
 impl PyApplicationResult {
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| {
-            let envelope = ApplicationEnvelope::from_contexts(
-                self.inner.report.clone(),
-                &self.inner.market,
-                self.inner.model.as_ref(),
-                self.inner.instruments.as_deref(),
-            )?;
-            serde_json::to_string(&envelope)
-        })
-        .map_err(|err| serde_json_to_py(err, "failed to serialize ApplicationResult"))
+        py.detach(|| serde_json::to_string(self.inner.to_envelope()))
+            .map_err(|err| serde_json_to_py(err, "failed to serialize ApplicationResult"))
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         let inner =
             py.detach(|| ApplicationResult::from_json(json))
                 .map_err(|error| match error {
+                    ApplicationEnvelopeError::Evidence(error) => scenarios_to_py(error),
                     ApplicationEnvelopeError::Json(error) => {
                         serde_json_to_py(error, "invalid ApplicationResult JSON")
                     }
@@ -220,16 +226,18 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "apply_scenario")]
 #[pyfunction]
-#[pyo3(signature = (scenario, market, as_of, model=None, instruments=None, config=None))]
+#[pyo3(signature = (scenario, market, as_of, model=None, instruments=None, config=None, options=None))]
 fn apply_scenario(
-    py: Python<'_>,
     scenario: PyRef<'_, PyScenarioSpec>,
     market: PyRef<'_, PyMarketContext>,
     as_of: &Bound<'_, PyAny>,
     model: Option<PyRef<'_, PyFinancialModelSpec>>,
     instruments: Option<Vec<Bound<'_, PyAny>>>,
     config: Option<PyRef<'_, PyFinstackConfig>>,
+    options: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyApplicationResult> {
+    let py = scenario.py();
+    let options = crate::bindings::json_bridge::opt_py_to_serde(py, options, "ScenarioOptions")?;
     let spec = &scenario.inner;
     let market = market.inner.clone();
     let model = model.map(|model| model.inner.clone());
@@ -240,7 +248,15 @@ fn apply_scenario(
     // Release the GIL for scenario application: shifts + re-pricing can run for seconds.
     let inner = py
         .detach(|| {
-            finstack_quant_scenarios::apply_scenario(spec, market, date, model, instruments, config)
+            finstack_quant_scenarios::apply_scenario(
+                spec,
+                market,
+                date,
+                model,
+                instruments,
+                config,
+                options,
+            )
         })
         .map_err(scenarios_to_py)?;
     Ok(PyApplicationResult { inner })

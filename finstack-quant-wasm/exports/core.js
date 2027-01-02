@@ -128,6 +128,7 @@ wasm.MarketContext.prototype.insertPrice = function insertPrice(id, value, curre
 chain(wasm.MarketContext, [
   'insertDiscountWithProjection',
   'insertFx',
+  'insertEquityQuote',
   'insertCreditIndex',
   'insertCreditIndexState',
   'insertSeries',

@@ -1,5 +1,7 @@
 //! OperationSpec builder wrapper.
 
+use super::helpers::{extract_detachments, extract_nodes};
+use crate::bindings::dataframe_utils::real;
 use crate::errors::scenarios_to_py;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::OperationSpec;
@@ -35,33 +37,50 @@ impl PyOperationSpec {
     pub(crate) fn from_inner(inner: OperationSpec) -> Self {
         Self { inner }
     }
+
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| self.inner.to_json()).map_err(scenarios_to_py)
+    }
+
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        py.detach(|| OperationSpec::from_json(json))
+            .map(Self::from_inner)
+            .map_err(scenarios_to_py)
+    }
 }
 
 #[pymethods]
 impl PyOperationSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.market_fx_pct")]
     #[classmethod]
-    #[pyo3(signature = (base, quote, pct))]
+    #[pyo3(signature = (base, quote, pct, policy))]
     fn market_fx_pct(
         _cls: &Bound<'_, PyType>,
         base: &Bound<'_, PyAny>,
         quote: &Bound<'_, PyAny>,
-        pct: f64,
+        pct: &Bound<'_, PyAny>,
+        policy: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let base = extract_currency(base)?;
         let quote = extract_currency(quote)?;
         Ok(Self::from_inner(OperationSpec::MarketFxPct {
             base,
             quote,
-            pct,
+            pct: crate::bindings::dataframe_utils::extract_real_f64(pct, "pct")?,
+            policy: crate::bindings::core::market_data::fx::extract_fx_policy(policy)?,
         }))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.equity_price_pct")]
     #[classmethod]
     #[pyo3(signature = (ids, pct))]
-    fn equity_price_pct(_cls: &Bound<'_, PyType>, ids: Vec<String>, pct: f64) -> Self {
-        Self::from_inner(OperationSpec::EquityPricePct { ids, pct })
+    fn equity_price_pct(
+        _cls: &Bound<'_, PyType>,
+        ids: Vec<String>,
+        pct: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pct = crate::bindings::dataframe_utils::extract_real_f64(pct, "pct")?;
+        Ok(Self::from_inner(OperationSpec::EquityPricePct { ids, pct }))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.instrument_price_pct_by_attr")]
@@ -70,7 +89,7 @@ impl PyOperationSpec {
     fn instrument_price_pct_by_attr(
         _cls: &Bound<'_, PyType>,
         attrs: &Bound<'_, PyAny>,
-        pct: f64,
+        #[pyo3(from_py_with = real)] pct: f64,
     ) -> PyResult<Self> {
         Ok(Self::from_inner(OperationSpec::InstrumentPricePctByAttr {
             attrs: extract_attrs(attrs)?,
@@ -85,7 +104,7 @@ impl PyOperationSpec {
         _cls: &Bound<'_, PyType>,
         curve_kind: &Bound<'_, PyAny>,
         curve_id: &str,
-        bp: f64,
+        #[pyo3(from_py_with = real)] bp: f64,
         discount_curve_id: Option<String>,
     ) -> PyResult<Self> {
         Ok(Self::from_inner(OperationSpec::CurveParallelBp {
@@ -96,21 +115,31 @@ impl PyOperationSpec {
         }))
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.hazard_replay")]
+    #[classmethod]
+    fn hazard_replay(
+        _cls: &Bound<'_, PyType>,
+        curve_id: &str,
+        action: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        Ok(Self::from_inner(OperationSpec::HazardReplay {
+            curve_id: CurveId::from(curve_id),
+            action: crate::bindings::json_bridge::py_to_serde(action.py(), action, "HazardAction")?,
+        }))
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.curve_node_bp")]
     #[classmethod]
-    #[pyo3(signature = (curve_kind, curve_id, nodes, match_mode=None, discount_curve_id=None))]
+    #[pyo3(signature = (curve_kind, curve_id, nodes, match_mode, discount_curve_id=None))]
     fn curve_node_bp(
         _cls: &Bound<'_, PyType>,
         curve_kind: &Bound<'_, PyAny>,
         curve_id: &str,
-        nodes: Vec<(String, f64)>,
-        match_mode: Option<&Bound<'_, PyAny>>,
+        #[pyo3(from_py_with = extract_nodes)] nodes: Vec<(String, f64)>,
+        match_mode: &Bound<'_, PyAny>,
         discount_curve_id: Option<String>,
     ) -> PyResult<Self> {
-        let match_mode = match_mode
-            .map(extract_tenor_match_mode)
-            .transpose()?
-            .unwrap_or_default();
+        let match_mode = extract_tenor_match_mode(match_mode)?;
         Ok(Self::from_inner(OperationSpec::CurveNodeBp {
             curve_kind: extract_curve_kind(curve_kind)?,
             curve_id: CurveId::from(curve_id),
@@ -122,7 +151,11 @@ impl PyOperationSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.commodity_curve_parallel_pct")]
     #[classmethod]
-    fn commodity_curve_parallel_pct(_cls: &Bound<'_, PyType>, curve_id: &str, pct: f64) -> Self {
+    fn commodity_curve_parallel_pct(
+        _cls: &Bound<'_, PyType>,
+        curve_id: &str,
+        #[pyo3(from_py_with = real)] pct: f64,
+    ) -> Self {
         Self::from_inner(OperationSpec::CommodityCurveParallelPct {
             curve_id: CurveId::from(curve_id),
             pct,
@@ -131,17 +164,14 @@ impl PyOperationSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.commodity_curve_node_pct")]
     #[classmethod]
-    #[pyo3(signature = (curve_id, nodes, match_mode=None))]
+    #[pyo3(signature = (curve_id, nodes, match_mode))]
     fn commodity_curve_node_pct(
         _cls: &Bound<'_, PyType>,
         curve_id: &str,
-        nodes: Vec<(String, f64)>,
-        match_mode: Option<&Bound<'_, PyAny>>,
+        #[pyo3(from_py_with = extract_nodes)] nodes: Vec<(String, f64)>,
+        match_mode: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let match_mode = match_mode
-            .map(extract_tenor_match_mode)
-            .transpose()?
-            .unwrap_or_default();
+        let match_mode = extract_tenor_match_mode(match_mode)?;
         Ok(Self::from_inner(OperationSpec::CommodityCurveNodePct {
             curve_id: CurveId::from(curve_id),
             nodes,
@@ -154,7 +184,7 @@ impl PyOperationSpec {
     fn hierarchy_commodity_curve_parallel_pct(
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
-        pct: f64,
+        #[pyo3(from_py_with = real)] pct: f64,
     ) -> Self {
         Self::from_inner(OperationSpec::HierarchyCommodityCurveParallelPct {
             target: target.inner.clone(),
@@ -165,7 +195,11 @@ impl PyOperationSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.vol_index_parallel_pts")]
     #[classmethod]
     #[pyo3(signature = (curve_id, points))]
-    fn vol_index_parallel_pts(_cls: &Bound<'_, PyType>, curve_id: &str, points: f64) -> Self {
+    fn vol_index_parallel_pts(
+        _cls: &Bound<'_, PyType>,
+        curve_id: &str,
+        #[pyo3(from_py_with = real)] points: f64,
+    ) -> Self {
         Self::from_inner(OperationSpec::VolIndexParallelPts {
             curve_id: CurveId::from(curve_id),
             points,
@@ -174,17 +208,14 @@ impl PyOperationSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.vol_index_node_pts")]
     #[classmethod]
-    #[pyo3(signature = (curve_id, nodes, match_mode=None))]
+    #[pyo3(signature = (curve_id, nodes, match_mode))]
     fn vol_index_node_pts(
         _cls: &Bound<'_, PyType>,
         curve_id: &str,
-        nodes: Vec<(String, f64)>,
-        match_mode: Option<&Bound<'_, PyAny>>,
+        #[pyo3(from_py_with = extract_nodes)] nodes: Vec<(String, f64)>,
+        match_mode: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let match_mode = match_mode
-            .map(extract_tenor_match_mode)
-            .transpose()?
-            .unwrap_or_default();
+        let match_mode = extract_tenor_match_mode(match_mode)?;
         Ok(Self::from_inner(OperationSpec::VolIndexNodePts {
             curve_id: CurveId::from(curve_id),
             nodes,
@@ -195,7 +226,11 @@ impl PyOperationSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.base_corr_parallel_pts")]
     #[classmethod]
     #[pyo3(signature = (surface_id, points))]
-    fn base_corr_parallel_pts(_cls: &Bound<'_, PyType>, surface_id: &str, points: f64) -> Self {
+    fn base_corr_parallel_pts(
+        _cls: &Bound<'_, PyType>,
+        surface_id: &str,
+        #[pyo3(from_py_with = real)] points: f64,
+    ) -> Self {
         Self::from_inner(OperationSpec::BaseCorrParallelPts {
             surface_id: CurveId::from(surface_id),
             points,
@@ -208,20 +243,24 @@ impl PyOperationSpec {
     fn base_corr_bucket_pts(
         _cls: &Bound<'_, PyType>,
         surface_id: &str,
-        points: f64,
-        detachment_bp: Option<Vec<i32>>,
-    ) -> Self {
-        Self::from_inner(OperationSpec::BaseCorrBucketPts {
+        #[pyo3(from_py_with = real)] points: f64,
+        detachment_bp: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        Ok(Self::from_inner(OperationSpec::BaseCorrBucketPts {
             surface_id: CurveId::from(surface_id),
-            detachment_bp,
+            detachment_bp: detachment_bp.map(extract_detachments).transpose()?,
             points,
-        })
+        }))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.vol_surface_parallel_pct")]
     #[classmethod]
     #[pyo3(signature = (vol_surface_id, pct))]
-    fn vol_surface_parallel_pct(_cls: &Bound<'_, PyType>, vol_surface_id: &str, pct: f64) -> Self {
+    fn vol_surface_parallel_pct(
+        _cls: &Bound<'_, PyType>,
+        vol_surface_id: &str,
+        #[pyo3(from_py_with = real)] pct: f64,
+    ) -> Self {
         Self::from_inner(OperationSpec::VolSurfaceParallelPct {
             vol_surface_id: CurveId::from(vol_surface_id),
             pct,
@@ -230,26 +269,34 @@ impl PyOperationSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.vol_surface_bucket_pct")]
     #[classmethod]
-    #[pyo3(signature = (vol_surface_id, pct, tenors=None, strikes=None))]
+    #[pyo3(signature = (vol_surface_id, pct, expiries=None, secondary=None))]
     fn vol_surface_bucket_pct(
-        _cls: &Bound<'_, PyType>,
+        cls: &Bound<'_, PyType>,
         vol_surface_id: &str,
-        pct: f64,
-        tenors: Option<Vec<String>>,
-        strikes: Option<Vec<f64>>,
-    ) -> Self {
-        Self::from_inner(OperationSpec::VolSurfaceBucketPct {
+        #[pyo3(from_py_with = real)] pct: f64,
+        expiries: Option<Vec<String>>,
+        secondary: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        Ok(Self::from_inner(OperationSpec::VolSurfaceBucketPct {
             vol_surface_id: CurveId::from(vol_surface_id),
-            tenors,
-            strikes,
+            expiries,
+            secondary: crate::bindings::json_bridge::opt_py_to_serde(
+                cls.py(),
+                secondary,
+                "secondary",
+            )?,
             pct,
-        })
+        }))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.stmt_forecast_percent")]
     #[classmethod]
     #[pyo3(signature = (node_id, pct))]
-    fn stmt_forecast_percent(_cls: &Bound<'_, PyType>, node_id: &str, pct: f64) -> Self {
+    fn stmt_forecast_percent(
+        _cls: &Bound<'_, PyType>,
+        node_id: &str,
+        #[pyo3(from_py_with = real)] pct: f64,
+    ) -> Self {
         Self::from_inner(OperationSpec::StmtForecastPercent {
             node_id: NodeId::from(node_id),
             pct,
@@ -259,11 +306,15 @@ impl PyOperationSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.stmt_forecast_assign")]
     #[classmethod]
     #[pyo3(signature = (node_id, value))]
-    fn stmt_forecast_assign(_cls: &Bound<'_, PyType>, node_id: &str, value: f64) -> Self {
-        Self::from_inner(OperationSpec::StmtForecastAssign {
+    fn stmt_forecast_assign(
+        _cls: &Bound<'_, PyType>,
+        node_id: &str,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        Ok(Self::from_inner(OperationSpec::StmtForecastAssign {
             node_id: NodeId::from(node_id),
-            value,
-        })
+            value: crate::bindings::statements::extract_amount_or_scalar(value)?,
+        }))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.rate_binding")]
@@ -281,7 +332,7 @@ impl PyOperationSpec {
     fn instrument_spread_bp_by_attr(
         _cls: &Bound<'_, PyType>,
         attrs: &Bound<'_, PyAny>,
-        bp: f64,
+        #[pyo3(from_py_with = real)] bp: f64,
     ) -> PyResult<Self> {
         Ok(Self::from_inner(OperationSpec::InstrumentSpreadBpByAttr {
             attrs: extract_attrs(attrs)?,
@@ -295,7 +346,7 @@ impl PyOperationSpec {
     fn instrument_price_pct_by_type(
         _cls: &Bound<'_, PyType>,
         instrument_types: Vec<String>,
-        pct: f64,
+        #[pyo3(from_py_with = real)] pct: f64,
     ) -> PyResult<Self> {
         let instrument_types = parse_instrument_types(instrument_types)?;
         Ok(Self::from_inner(OperationSpec::InstrumentPricePctByType {
@@ -310,7 +361,7 @@ impl PyOperationSpec {
     fn instrument_spread_bp_by_type(
         _cls: &Bound<'_, PyType>,
         instrument_types: Vec<String>,
-        bp: f64,
+        #[pyo3(from_py_with = real)] bp: f64,
     ) -> PyResult<Self> {
         let instrument_types = parse_instrument_types(instrument_types)?;
         Ok(Self::from_inner(OperationSpec::InstrumentSpreadBpByType {
@@ -321,9 +372,16 @@ impl PyOperationSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.asset_correlation_pts")]
     #[classmethod]
-    #[pyo3(signature = (delta_pts))]
-    fn asset_correlation_pts(_cls: &Bound<'_, PyType>, delta_pts: f64) -> Self {
-        Self::from_inner(OperationSpec::AssetCorrelationPts { delta_pts })
+    #[pyo3(signature = (instrument_ids, delta_pts))]
+    fn asset_correlation_pts(
+        _cls: &Bound<'_, PyType>,
+        instrument_ids: Vec<String>,
+        #[pyo3(from_py_with = real)] delta_pts: f64,
+    ) -> Self {
+        Self::from_inner(OperationSpec::AssetCorrelationPts {
+            instrument_ids,
+            delta_pts,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.structured_credit_assumptions")]
@@ -334,12 +392,14 @@ impl PyOperationSpec {
         prepayment_spec: Option<PyRef<'_, PyPrepaymentModelSpec>>,
         default_spec: Option<PyRef<'_, PyDefaultModelSpec>>,
         recovery_spec: Option<PyRef<'_, PyRecoveryModelSpec>>,
-    ) -> Self {
-        Self::from_inner(OperationSpec::StructuredCreditAssumptions {
+    ) -> PyResult<Self> {
+        let operation = OperationSpec::StructuredCreditAssumptions {
             prepayment_spec: prepayment_spec.map(|spec| spec.inner.clone()),
             default_spec: default_spec.map(|spec| spec.inner.clone()),
             recovery_spec: recovery_spec.map(|spec| spec.inner.clone()),
-        })
+        };
+        operation.validate().map_err(scenarios_to_py)?;
+        Ok(Self::from_inner(operation))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.hierarchy_curve_parallel_bp")]
@@ -349,7 +409,7 @@ impl PyOperationSpec {
         _cls: &Bound<'_, PyType>,
         curve_kind: &Bound<'_, PyAny>,
         target: PyRef<'_, PyHierarchyTarget>,
-        bp: f64,
+        #[pyo3(from_py_with = real)] bp: f64,
         discount_curve_id: Option<String>,
     ) -> PyResult<Self> {
         Ok(Self::from_inner(OperationSpec::HierarchyCurveParallelBp {
@@ -366,7 +426,7 @@ impl PyOperationSpec {
     fn hierarchy_vol_surface_parallel_pct(
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
-        pct: f64,
+        #[pyo3(from_py_with = real)] pct: f64,
     ) -> Self {
         Self::from_inner(OperationSpec::HierarchyVolSurfaceParallelPct {
             target: target.inner.clone(),
@@ -380,7 +440,7 @@ impl PyOperationSpec {
     fn hierarchy_equity_price_pct(
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
-        pct: f64,
+        #[pyo3(from_py_with = real)] pct: f64,
     ) -> Self {
         Self::from_inner(OperationSpec::HierarchyEquityPricePct {
             target: target.inner.clone(),
@@ -394,7 +454,7 @@ impl PyOperationSpec {
     fn hierarchy_base_corr_parallel_pts(
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
-        points: f64,
+        #[pyo3(from_py_with = real)] points: f64,
     ) -> Self {
         Self::from_inner(OperationSpec::HierarchyBaseCorrParallelPts {
             target: target.inner.clone(),
@@ -404,18 +464,18 @@ impl PyOperationSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.time_roll_forward")]
     #[classmethod]
-    #[pyo3(signature = (period, apply_shocks=None, roll_mode=None))]
     fn time_roll_forward(
         _cls: &Bound<'_, PyType>,
         period: &str,
-        apply_shocks: Option<bool>,
-        roll_mode: Option<&Bound<'_, PyAny>>,
+        apply_shocks: bool,
+        roll_mode: &Bound<'_, PyAny>,
+        policy: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let roll_mode = roll_mode.map(extract_time_roll_mode).transpose()?;
         Ok(Self::from_inner(OperationSpec::time_roll_forward(
             period,
             apply_shocks,
-            roll_mode,
+            extract_time_roll_mode(roll_mode)?,
+            crate::bindings::json_bridge::py_to_serde(policy.py(), policy, "TimeRollPolicy")?,
         )))
     }
 
@@ -441,9 +501,10 @@ crate::bindings::macros::py_getters!(PyOperationSpec("OperationSpec", module = "
 
 crate::bindings::macros::wire_methods!(
     PyOperationSpec,
-    OperationSpec,
     "OperationSpec",
-    module = "finstack_quant.scenarios._operation_spec.spec"
+    module = "finstack_quant.scenarios._operation_spec.spec",
+    encode = encode_json,
+    decode = decode_json
 );
 
 crate::bindings::macros::serde_repr!(PyOperationSpec, "OperationSpec");

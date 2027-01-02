@@ -3,42 +3,34 @@
     "name": "no time roll",
     "as_of": "2025-01-15",
     "effective": "2025-01-15",
-    "report": {
-      "operations_applied": 0,
-      "user_operations": 0,
-      "expanded_operations": 0,
-      "changes": {
-        "market_targets": [],
-        "changed_instrument_indices": [],
-        "as_of_changed": false,
-        "all_dirty": false
-      },
-      "warnings": []
+    "applied": 0,
+    "scenario": {
+      "id": "no time roll",
+      "operations": []
     }
   },
   {
     "name": "time roll",
     "as_of": "2025-01-15",
     "effective": "2025-02-18",
-    "report": {
-      "operations_applied": 1,
-      "user_operations": 1,
-      "expanded_operations": 1,
-      "changes": {
-        "market_targets": [],
-        "changed_instrument_indices": [],
-        "as_of_changed": false,
-        "all_dirty": false
-      },
-      "time_roll": {
-        "old_date": "2025-01-15",
-        "new_date": "2025-02-18",
-        "days": 34,
-        "instrument_carry": [],
-        "total_carry": {},
-        "failed_instruments": []
-      },
-      "warnings": []
+    "applied": 1,
+    "days": 34,
+    "scenario": {
+      "id": "time roll",
+      "operations": [
+        {
+          "kind": "time_roll_forward",
+          "period": "34D",
+          "roll_mode": "calendar_days",
+          "apply_shocks": false,
+          "policy": {
+            "fixings": "preserve",
+            "volatility": "preserve",
+            "carry": false,
+            "hazard_rolls": []
+          }
+        }
+      ]
     }
   }
 ]

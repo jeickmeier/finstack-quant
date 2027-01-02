@@ -279,7 +279,7 @@
             "$id": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
             "type_name": "MarketContextState",
             "kind": "input",
-            "bytes": 172394
+            "bytes": 176046
           },
           {
             "path": "schemas/market_data/1/vol_cube_expiry_slice.schema.json",
@@ -414,14 +414,14 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1523022
+            "bytes": 1526762
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 305488
+            "bytes": 309228
           },
           {
             "path": "schemas/attribution/1/attribution_options.schema.json",
@@ -435,7 +435,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
             "type_name": "AttributionResultEnvelope",
             "kind": "output",
-            "bytes": 76490
+            "bytes": 105284
           },
           {
             "path": "schemas/attribution/1/pnl_bucket_share.schema.json",
@@ -782,6 +782,7 @@
           "FxSwap",
           "FxTouchOption",
           "FxVarianceSwap",
+          "GeneratedFxQuote",
           "GenericFactorSeries",
           "GenericFactorSpec",
           "GenericPoolAssumptions",
@@ -1461,6 +1462,7 @@
           "FxSwap",
           "FxTouchOption",
           "FxVarianceSwap",
+          "GeneratedFxQuote",
           "GenericFactorSeries",
           "GenericFactorSpec",
           "GenericPoolAssumptions",
@@ -1876,14 +1878,14 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 322034
+            "bytes": 323649
           },
           {
             "path": "schemas/calibration/1/calibration_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 214169
+            "bytes": 217909
           },
           {
             "path": "schemas/calibration/1/calibration_validation_report.schema.json",
@@ -7309,7 +7311,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
             "type_name": "ExposureSimulationConfig",
             "kind": "input",
-            "bytes": 134755
+            "bytes": 134938
           },
           {
             "path": "schemas/portfolio/1/factor_assignment_report.schema.json",
@@ -7526,7 +7528,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 305966
+            "bytes": 307317
           },
           {
             "path": "schemas/portfolio/1/reporting_basis.schema.json",
@@ -7540,21 +7542,21 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 353034
+            "bytes": 683975
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
             "type_name": "ScenarioPnlBatchItem",
             "kind": "output",
-            "bytes": 79514
+            "bytes": 450552
           },
           {
             "path": "schemas/portfolio/1/scenario_revalue_view.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 295611
+            "bytes": 630957
           },
           {
             "path": "schemas/portfolio/1/sector_period.schema.json",
@@ -7687,35 +7689,56 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1466423
+            "bytes": 1828688
           },
           {
             "path": "schemas/scenarios/1/horizon_breakeven.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_breakeven.schema.json",
             "type_name": "HorizonBreakeven",
             "kind": "output",
-            "bytes": 127886
+            "bytes": 527204
+          },
+          {
+            "path": "schemas/scenarios/1/horizon_controls.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_controls.schema.json",
+            "type_name": "HorizonControls",
+            "kind": "input",
+            "bytes": 20188
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 126678
+            "bytes": 525456
+          },
+          {
+            "path": "schemas/scenarios/1/horizon_returns.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_returns.schema.json",
+            "type_name": "HorizonReturns",
+            "kind": "output",
+            "bytes": 1006
           },
           {
             "path": "schemas/scenarios/1/horizon_summary.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_summary.schema.json",
             "type_name": "HorizonSummary",
             "kind": "output",
-            "bytes": 21370
+            "bytes": 22423
           },
           {
             "path": "schemas/scenarios/1/scenario.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 118110
+            "bytes": 138820
+          },
+          {
+            "path": "schemas/scenarios/1/scenario_options.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_options.schema.json",
+            "type_name": "ScenarioOptions",
+            "kind": "input",
+            "bytes": 79856
           },
           {
             "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -7729,7 +7752,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/template_metadata.schema.json",
             "type_name": "TemplateMetadata",
             "kind": "output",
-            "bytes": 5256
+            "bytes": 5813
           }
         ]
       },
@@ -7749,26 +7772,45 @@
           "type"
         ],
         "definitions": [
+          "AmountOrScalar",
           "Compounding",
           "Currency",
           "CurveKind",
+          "DateWire",
           "DayCount",
+          "DayCountContextState",
+          "DecimalWire",
           "DefaultCurve",
           "DefaultModelSpec",
+          "FxConversionPolicy",
+          "HazardAction",
+          "HazardRoll",
           "HierarchyTarget",
           "Id",
           "InstrumentType",
+          "Money",
           "OperationSpec",
           "PrepaymentCurve",
           "PrepaymentModelSpec",
           "RateBindingSpec",
+          "RateSource",
           "RecoveryCurve",
           "RecoveryModelSpec",
           "ResolutionMode",
+          "RollFixings",
+          "RollVolatility",
+          "ScenarioTemplateSchema",
           "TagFilter",
           "TagPredicate",
+          "TemplateClassification",
+          "TemplateLineage",
+          "Tenor",
           "TenorMatchMode",
-          "TimeRollMode"
+          "TenorUnit",
+          "TimeRollMode",
+          "TimeRollPolicy",
+          "VolSurfaceAxis",
+          "VolSurfaceFilter"
         ]
       },
       "compact": {
@@ -7789,26 +7831,45 @@
           "x-finstack-view"
         ],
         "definitions": [
+          "AmountOrScalar",
           "Compounding",
           "Currency",
           "CurveKind",
+          "DateWire",
           "DayCount",
+          "DayCountContextState",
+          "DecimalWire",
           "DefaultCurve",
           "DefaultModelSpec",
+          "FxConversionPolicy",
+          "HazardAction",
+          "HazardRoll",
           "HierarchyTarget",
           "Id",
           "InstrumentType",
+          "Money",
           "OperationSpec",
           "PrepaymentCurve",
           "PrepaymentModelSpec",
           "RateBindingSpec",
+          "RateSource",
           "RecoveryCurve",
           "RecoveryModelSpec",
           "ResolutionMode",
+          "RollFixings",
+          "RollVolatility",
+          "ScenarioTemplateSchema",
           "TagFilter",
           "TagPredicate",
+          "TemplateClassification",
+          "TemplateLineage",
+          "Tenor",
           "TenorMatchMode",
-          "TimeRollMode"
+          "TenorUnit",
+          "TimeRollMode",
+          "TimeRollPolicy",
+          "VolSurfaceAxis",
+          "VolSurfaceFilter"
         ]
       },
       "report": {
@@ -10266,7 +10327,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1523022
+            "bytes": 1526762
           },
           {
             "domain": "attribution",
@@ -10274,7 +10335,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 305488
+            "bytes": 309228
           },
           {
             "domain": "attribution",
@@ -10290,7 +10351,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
             "type_name": "AttributionResultEnvelope",
             "kind": "output",
-            "bytes": 76490
+            "bytes": 105284
           },
           {
             "domain": "attribution",
@@ -10322,7 +10383,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 322034
+            "bytes": 323649
           },
           {
             "domain": "calibration",
@@ -10330,7 +10391,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 214169
+            "bytes": 217909
           },
           {
             "domain": "calibration",
@@ -10594,7 +10655,7 @@
             "$id": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
             "type_name": "MarketContextState",
             "kind": "input",
-            "bytes": 172394
+            "bytes": 176046
           },
           {
             "domain": "core",
@@ -16242,7 +16303,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
             "type_name": "ExposureSimulationConfig",
             "kind": "input",
-            "bytes": 134755
+            "bytes": 134938
           },
           {
             "domain": "portfolio",
@@ -16490,7 +16551,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 305966
+            "bytes": 307317
           },
           {
             "domain": "portfolio",
@@ -16506,7 +16567,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 353034
+            "bytes": 683975
           },
           {
             "domain": "portfolio",
@@ -16514,7 +16575,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
             "type_name": "ScenarioPnlBatchItem",
             "kind": "output",
-            "bytes": 79514
+            "bytes": 450552
           },
           {
             "domain": "portfolio",
@@ -16522,7 +16583,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 295611
+            "bytes": 630957
           },
           {
             "domain": "portfolio",
@@ -16586,7 +16647,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1466423
+            "bytes": 1828688
           },
           {
             "domain": "scenarios",
@@ -16594,7 +16655,15 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_breakeven.schema.json",
             "type_name": "HorizonBreakeven",
             "kind": "output",
-            "bytes": 127886
+            "bytes": 527204
+          },
+          {
+            "domain": "scenarios",
+            "path": "schemas/scenarios/1/horizon_controls.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_controls.schema.json",
+            "type_name": "HorizonControls",
+            "kind": "input",
+            "bytes": 20188
           },
           {
             "domain": "scenarios",
@@ -16602,7 +16671,15 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 126678
+            "bytes": 525456
+          },
+          {
+            "domain": "scenarios",
+            "path": "schemas/scenarios/1/horizon_returns.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_returns.schema.json",
+            "type_name": "HorizonReturns",
+            "kind": "output",
+            "bytes": 1006
           },
           {
             "domain": "scenarios",
@@ -16610,7 +16687,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_summary.schema.json",
             "type_name": "HorizonSummary",
             "kind": "output",
-            "bytes": 21370
+            "bytes": 22423
           },
           {
             "domain": "scenarios",
@@ -16618,7 +16695,15 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 118110
+            "bytes": 138820
+          },
+          {
+            "domain": "scenarios",
+            "path": "schemas/scenarios/1/scenario_options.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_options.schema.json",
+            "type_name": "ScenarioOptions",
+            "kind": "input",
+            "bytes": 79856
           },
           {
             "domain": "scenarios",
@@ -16634,7 +16719,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/template_metadata.schema.json",
             "type_name": "TemplateMetadata",
             "kind": "output",
-            "bytes": 5256
+            "bytes": 5813
           },
           {
             "domain": "statements",

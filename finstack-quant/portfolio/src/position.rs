@@ -337,7 +337,10 @@ impl Position {
         self
     }
 
-    /// Scale a monetary value by [`Self::scale_factor`].
+    /// Scale native money once using the signed Decimal holding multiplier.
+    ///
+    /// Percentage quantities are in percentage points and are divided by
+    /// 100 before scaling. The monetary amount never passes through a float.
     ///
     /// # Arguments
     ///
@@ -396,10 +399,40 @@ impl Position {
             }
             .into());
         }
-        Ok(Money::from_model_value(
-            value.amount() * self.scale_factor(),
-            value.currency(),
-        )?)
+        Ok(value.checked_mul(self.signed_scale()?)?)
+    }
+
+    pub(crate) fn signed_scale(&self) -> crate::Result<rust_decimal::Decimal> {
+        validate_position_quantity(self.quantity, self.unit)?;
+        if self.unit == PositionUnit::Percentage {
+            // Move the decimal point before admission, so the percentage
+            // cannot lose digits to either a float or Decimal division.
+            let text = self.quantity.to_string();
+            Ok(finstack_quant_core::decimal::parse_decimal(&format!(
+                "{text}e-2"
+            ))?)
+        } else {
+            Ok(finstack_quant_core::decimal::f64_to_decimal(self.quantity)?)
+        }
+    }
+
+    /// Exact signed sizing of a portfolio roll, before any monetary multiplication.
+    pub(crate) fn carry_position(&self) -> crate::Result<finstack_quant_scenarios::CarryPosition> {
+        if self.instrument_id != self.instrument.id() {
+            return Err(crate::Error::invalid_input(
+                "scenario carry instrument identifier differs from the holding",
+            ));
+        }
+        if !matches!(self.unit, PositionUnit::Units | PositionUnit::Percentage) {
+            return Err(crate::Error::invalid_input(
+                "scenario carry requires signed units or percentage points",
+            ));
+        }
+        Ok(finstack_quant_scenarios::CarryPosition {
+            position_id: self.position_id.to_string(),
+            instrument_id: self.instrument.id().to_owned(),
+            scale: self.signed_scale()?.into(),
+        })
     }
 
     /// Unit-aware scale factor applied to instrument P&L or PV.

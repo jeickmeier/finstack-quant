@@ -35,7 +35,11 @@ pub(crate) mod rates;
 mod replay_fit;
 
 pub use coordinates::quote_coordinates;
-pub use hazard::{hazard_pillar_par_spreads, hazard_tenor_pillar_time};
+pub use hazard::{
+    hazard_pillar_par_spreads, hazard_spread_risk_buckets, hazard_tenor_pillar_time,
+    qualify_horizon_replay, verify_hazard_discount, verify_hazard_refit, verify_hazard_source,
+    verify_hazard_transition,
+};
 pub use provider::{CachedRecalibrationProvider, pricing_options};
 pub use rates::discount::CalibrationQuoteCoordinate;
 

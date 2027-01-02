@@ -2263,7 +2263,8 @@
           "kind": "time_roll_forward",
           "period": "12M",
           "apply_shocks": true,
-          "roll_mode": "business_days"
+          "roll_mode": "weekends_only_modified_following",
+          "policy": {"fixings": "project", "volatility": "preserve", "carry": false, "hazard_rolls": []}
         }
       ],
       "priority": 0,

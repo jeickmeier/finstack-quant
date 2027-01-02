@@ -23,6 +23,29 @@ use super::shifts::{
 
 const PARALLEL_SHIFT_TOL: f64 = 1e-6;
 
+/// Necessary opening declarations for a nonzero MetricsBased movement.
+/// A credit index can supply its constituent hazards. A forward's storage
+/// and any independent instrument FX exposure require the live state.
+pub(crate) fn can_measure(deps: &MarketDependencies, factor: &crate::AttributionFactor) -> bool {
+    use crate::AttributionFactor as Factor;
+    let curves = &deps.curves;
+    match factor {
+        Factor::RatesCurves => curves
+            .discount_curves
+            .iter()
+            .chain(&curves.forward_curves)
+            .any(|id| !curves.credit_curves.contains(id)),
+        Factor::CreditCurves => {
+            !curves.credit_curves.is_empty() || !deps.credit_index_ids.is_empty()
+        }
+        Factor::InflationCurves => !curves.inflation_curves.is_empty(),
+        Factor::Volatility => !deps.volatility_dependencies.is_empty(),
+        Factor::MarketScalars => !deps.market_scalar_ids.is_empty(),
+        Factor::Fx | Factor::Carry => true,
+        Factor::ModelParameters | Factor::Correlations => false,
+    }
+}
+
 pub(super) struct MarketShifts {
     pub(super) avg_rate_shift_bp: Option<f64>,
     pub(super) rate_curves_measured: usize,
@@ -122,8 +145,8 @@ impl<'a> MetricsContext<'a> {
         market_t1: &'a MarketContext,
         val_t0: &'a ValuationResult,
         val_t1: &'a ValuationResult,
-        as_of_t0: Date,
-        as_of_t1: Date,
+        (as_of_t0, as_of_t1): (Date, Date),
+        pre_shock: Option<&MarketContext>,
     ) -> Result<Self> {
         let market_deps =
             crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
@@ -150,8 +173,10 @@ impl<'a> MetricsContext<'a> {
                 rates_curves.push((id.clone(), family));
             }
         }
-        let market_t0_rolled =
-            crate::pnl_support::opening_rolled_to(market_t0, as_of_t0, as_of_t1)?;
+        let market_t0_rolled = match pre_shock {
+            Some(state) => state.clone(),
+            None => crate::pnl_support::opening_rolled_to(market_t0, as_of_t0, as_of_t1)?,
+        };
         let mut rate_shifts = Vec::with_capacity(rates_curves.len());
         for (id, family) in &rates_curves {
             if let Some(shift) = crate::pnl_support::measured_unless_missing(
@@ -245,7 +270,7 @@ impl<'a> MetricsContext<'a> {
         let (avg_vol_shift_abs, vol_shift_error) = match volatility_shift(
             instrument.as_ref(),
             &market_deps,
-            market_t0,
+            pre_shock.unwrap_or(market_t0),
             market_t1,
             as_of_t0,
             as_of_t1,
@@ -269,7 +294,7 @@ impl<'a> MetricsContext<'a> {
         let vol_shift_is_parallel = check_vol_sources_parallel(
             instrument.as_ref(),
             &market_deps,
-            market_t0,
+            pre_shock.unwrap_or(market_t0),
             market_t1,
             as_of_t1,
             avg_vol_shift_abs,

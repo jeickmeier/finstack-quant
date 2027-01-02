@@ -1643,6 +1643,7 @@ fn resolve_active_bindings(
         if let Ok(scalar) = market.get_price(id.as_str()) {
             let kind = match scalar.get_kind() {
                 MarketScalarKind::Price(_) => "price",
+                MarketScalarKind::EquityQuote { .. } => "equity_quote",
                 MarketScalarKind::Unitless(_) => "unitless",
             };
             push(

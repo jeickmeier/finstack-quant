@@ -44,6 +44,31 @@ typed_or_label!(
     |label| crate::bindings::extract::parse_label(label, "time_roll_mode")
 );
 
+/// Check each basis-point selector before PyO3 can coerce a Boolean to 0 or 1.
+pub(super) fn extract_detachments(value: &Bound<'_, PyAny>) -> PyResult<Vec<i32>> {
+    use crate::bindings::dataframe_utils::{integer, is_mapping, is_text_or_bytes};
+
+    if is_text_or_bytes(value) || is_mapping(value)? {
+        return Err(crate::errors::type_error(
+            "detachment_bp must be a sequence of integers",
+        ));
+    }
+    value
+        .extract::<Vec<Bound<'_, PyAny>>>()?
+        .iter()
+        .map(integer)
+        .collect()
+}
+
+/// Preserve exact selector strings and reject Boolean or monetary amplitudes.
+pub(super) fn extract_nodes(value: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
+    let nodes = value.extract::<Vec<(String, Bound<'_, PyAny>)>>()?;
+    nodes
+        .into_iter()
+        .map(|(key, amount)| Ok((key, crate::bindings::dataframe_utils::real(&amount)?)))
+        .collect()
+}
+
 /// Accept `Mapping[str, str]` or `Sequence[tuple[str, str]]`, preserving
 /// insertion order.
 pub(super) fn extract_attrs(obj: &Bound<'_, PyAny>) -> PyResult<IndexMap<String, String>> {
@@ -70,6 +95,11 @@ pub(super) fn extract_attrs(obj: &Bound<'_, PyAny>) -> PyResult<IndexMap<String,
     };
     let mut map = IndexMap::with_capacity(pairs.len());
     for (k, v) in pairs {
+        if map.contains_key(&k) {
+            return Err(crate::errors::value_error(format!(
+                "duplicate attribute key {k:?}"
+            )));
+        }
         map.insert(k, v);
     }
     Ok(map)

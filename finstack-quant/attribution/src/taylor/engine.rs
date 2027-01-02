@@ -367,7 +367,10 @@ pub(super) fn compute_taylor_result(
                     market,
                     as_of_t1,
                     &[finstack_quant_valuations::metrics::MetricId::BucketedCs01],
-                    finstack_quant_calibration::recalibration::pricing_options(),
+                    request
+                        .pricing_options
+                        .cloned()
+                        .unwrap_or_else(finstack_quant_calibration::recalibration::pricing_options),
                 )
                 .and_then(|vr| {
                     extract_credit_keyrates(
@@ -440,8 +443,11 @@ pub(super) fn compute_taylor_result(
     // sensitivity/move pair, so each is attributed by restoring its T₀ state on
     // the T₁ market and repricing (the opening quote held at its opening
     // coordinates, as Parallel does). Scalar vol quotes are restored together.
+    // An elected scenario roll belongs to carry. Measure only the change
+    // from its actual pre-shock surface in the volatility factor.
+    let vol_base = request.pre_shock.unwrap_or(market_t0);
     let vol_t0 =
-        MarketSnapshot::extract_with_dependencies(market_t0, MarketRestoreFlags::VOL, &market_deps);
+        MarketSnapshot::extract_with_dependencies(vol_base, MarketRestoreFlags::VOL, &market_deps);
     let vol_t1 =
         MarketSnapshot::extract_with_dependencies(market_t1, MarketRestoreFlags::VOL, &market_deps);
     let in_store = |id: &CurveId| {
@@ -511,7 +517,7 @@ pub(super) fn compute_taylor_result(
                 vol_surface_id: id,
                 expiry: *expiry,
                 strike: *strike,
-                market_t0,
+                market_t0: vol_base,
                 market_t1,
                 horizon,
                 config,
@@ -540,7 +546,9 @@ pub(super) fn compute_taylor_result(
             continue;
         }
         if let Some(surface) = surface {
-            let surface = if should_reanchor_vol_clocks(request.instrument.as_ref()) {
+            let surface = if request.pre_shock.is_none()
+                && should_reanchor_vol_clocks(request.instrument.as_ref())
+            {
                 reanchor_surface_clock(surface, request.as_of_t0, request.as_of_t1)?
             } else {
                 Arc::clone(surface)
@@ -683,7 +691,7 @@ pub(super) fn compute_taylor_result(
     let Some(horizon) = horizon else {
         return Ok(acc);
     };
-    match compute_theta_factor(&instrument_t0, market_t0, &horizon, pv_t0) {
+    match compute_theta_factor(&instrument_t0, request, &horizon, pv_t0) {
         Ok(outcome) => {
             let frozen = &horizon.market;
             let ThetaFactorOutcome {
@@ -691,20 +699,22 @@ pub(super) fn compute_taylor_result(
                 coupon_income,
                 cash_paid,
             } = outcome;
-            // The same carry inputs Parallel and Waterfall use, so the credit
-            // carry split sees ΔAccrued and the flat-yield window value.
-            match total_return_carry_inputs(
-                instrument_t0.as_ref(),
-                market_t0,
-                frozen,
-                as_of_t0,
-                as_of_t1,
-                pv_t0.currency(),
-            ) {
-                Ok(inputs) => acc.theta_carry_inputs = Some(inputs),
-                Err(e) => acc.notes.push(format!(
-                    "Taylor carry detail inputs unavailable: {e}; carry split uses cash only"
-                )),
+            if request.settlement.is_none() {
+                // The same carry inputs Parallel and Waterfall use, so the credit
+                // carry split sees ΔAccrued and the flat-yield window value.
+                match total_return_carry_inputs(
+                    instrument_t0.as_ref(),
+                    market_t0,
+                    frozen,
+                    as_of_t0,
+                    as_of_t1,
+                    pv_t0.currency(),
+                ) {
+                    Ok(inputs) => acc.theta_carry_inputs = Some(inputs),
+                    Err(e) => acc.notes.push(format!(
+                        "Taylor carry detail inputs unavailable: {e}; carry split uses cash only"
+                    )),
+                }
             }
 
             if ownership_changed {
@@ -838,6 +848,27 @@ pub(crate) fn attribute_pnl_taylor(
     let mut carry_repricings = 0;
     let mut projected_cash = None;
     for factor in &taylor.factors {
+        if factor.factor == AttributionFactor::Carry
+            && let Some(cash) = request.settlement
+        {
+            // The held mark and signed ledger are already Money. Keep both
+            // exact instead of subtracting and re-adding cash via binary64.
+            let FactorWorking::Repriced { pv } = &factor.working else {
+                return Err(finstack_quant_core::Error::Validation(
+                    "simulated Taylor theta requires its held mark".into(),
+                ));
+            };
+            apply_simulated_carry(&mut attribution, pv.checked_sub(taylor.pv_t0)?, cash.total)?;
+            projected_cash = Some(cash.total);
+            attribution.sensitivity_steps.push(sensitivity_step(
+                &factor.factor_name,
+                factor.working.clone(),
+                attribution.carry,
+                None,
+                &mut attribution.meta.notes,
+            ));
+            continue;
+        }
         let pnl_amount = factor.explained_pnl + factor.gamma_pnl.unwrap_or(0.0);
         let factor_money = factor_money_or_invalid(
             pnl_amount,
@@ -852,7 +883,7 @@ pub(crate) fn attribute_pnl_taylor(
             &factor.factor_name,
             factor.working.clone(),
             money_or_zero(factor.explained_pnl, ccy),
-            factor.gamma_pnl.map(|gamma| money_or_zero(gamma, ccy)),
+            factor.gamma_pnl,
             &mut attribution.meta.notes,
         );
         attribution.sensitivity_steps.push(step);

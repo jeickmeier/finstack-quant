@@ -4,7 +4,8 @@ use crate::bindings::attribution::extract_attribution_method;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::macros::{
-    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::models::factor::risk::PyPositionRiskSource;
 use crate::bindings::portfolio::container::PyPortfolio;
@@ -279,6 +280,15 @@ py_getters!(PyScenarioPnlBatchItem("ScenarioPnlBatchItem", module = "finstack_qu
         inner: s.inner.report.clone(),
     };
 });
+serde_getters!(
+    PyScenarioPnlBatchItem(
+        "ScenarioPnlBatchItem",
+        module = "finstack_quant.portfolio._scenarios"
+    ) | s
+        | {
+            reconciliation = &s.inner.reconciliation;
+        }
+);
 serde_repr!(PyScenarioPnlBatchItem, "ScenarioPnlBatchItem");
 
 impl PyScenarioPnlBatchItem {

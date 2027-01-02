@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **191 review items across 11 source scopes with open items**
+This backlog consolidates **181 review items across 11 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -26,7 +26,7 @@ The labels distinguish the work required:
   study before a defect conclusion.
 - **Decision** (1): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
-- **Reconciliation** (164): implementation and verification work against an
+- **Reconciliation** (154): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
 - **Evidence** (13): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
@@ -70,7 +70,7 @@ product consequences remain in their product scope.
 | [Statements: capital structure](#statements-capital-structure) | 0 |
 | [Statements analytics: valuation, comparisons and templates](#statements-analytics-valuation-comparisons-and-templates) | 0 |
 | [Statements analytics: credit checks and impairment](#statements-analytics-credit-checks-and-impairment) | 0 |
-| [Scenarios](#scenarios) | 17 |
+| [Scenarios](#scenarios) | 7 |
 | [Portfolio execution](#portfolio-execution) | 20 |
 | [Portfolio attribution](#portfolio-attribution) | 19 |
 | [Attribution](#attribution) | 19 |
@@ -429,39 +429,34 @@ for the supported scope and verification.
 
 ## Scenarios
 
-[Scope inventory](scenarios/README.md).
+[Scope inventory and verification evidence](scenarios/README.md).
+
+Ten of the original 17 reconciliation items closed on 2027-01-01.
+The [decision inventory](scenarios/README.md#algorithm-inventory) links
+001–006, 009, 012 and 016–017 to the implementation and independent
+controls. Closure of template execution and replay covers the recorded
+scenario instructions and evidence. Product qualification remains
+separate for the seven items below.
+
+**2027-01-01 valuation deferral.** The owner reserved the product changes
+for a separate PR. Single-name CDS accrual (007), live volatility-index
+futures marks (008), effective deal preparation (010), instrument and
+composite repricing (011), fixing discovery and clock use (013), and
+settlement and holder marks (014–015) still require qualification here.
+The [valuation boundary](scenarios/README.md#valuation-boundary) records
+which results remain unverified.
 
 - **Reconciliation — Checked scenario correlation shocks.** Qualify credit-index dependency rebinding. Reconcile exact top-level structured-credit selection, full-delta rejection at range boundaries, same-delta sector shifts and strict matrix feasibility. The prepay-default shock was removed on 2026-12-22. Qualify zero/empty selection, typed before/after evidence, rollback, host parity and model-owned tranche repricing. [Accepted record 010](scenarios/10-correlation-shocks.md#accepted-decision-for-checked-scenario-correlation-shocks).
 
-- **Reconciliation — Ordered and atomic scenario execution.** Reconcile serial action order and typed first failures, private statement state, checked statement outcomes, complete publication, and advisory or optional carry outcomes. Bind replay to qualified source and current candidate and move financial caching to request-local market states. Qualify rollback after required failures and equivalent direct Rust, Python and WASM boundaries. [Accepted record 002](scenarios/02-execution-and-partial-success.md#accepted-decision-for-ordered-and-atomic-scenario-execution).
-
 - **Reconciliation — Checked scenario roll carry and native aggregation.** Replace direct instrument valuation with shared strict endpoint pricing and a qualified phase-consistent settlement ledger. Retain inventory occurrence and actual portfolio sizing, checked native Money, atomic currency rows and typed coverage. Qualify configuration-sensitive pricing, pending claims, all cash boundary cuts, partial results, rollback and host parity. [Accepted record 014](scenarios/14-carry-aggregation.md#accepted-decision-for-checked-scenario-roll-carry-and-native-aggregation).
-
-- **Reconciliation — Checked scenario forecast shocks and rate bindings.** Reconcile exact eligible typed cells, checked signed and Decimal transforms, explicit dated source and accumulation-preserving quote conversion, ordered configured and inline actions, and atomic publication of the checked evaluation with per-period input effects. Qualify empty or actual-only targets, overflow, cutoff and clock boundaries, rollback, host parity and report linkage. [Accepted record 012](scenarios/12-statement-bindings.md#accepted-decision-for-checked-scenario-forecast-shocks-and-rate-bindings).
 
 - **Reconciliation — Checked scenario instrument overrides.** Reconcile exact selection, signed mark factors, admitted settlement Z-spread dispatch and explicit centers, first-match composite traversal, consistent repeated definitions and matching headline and breakdown bases. Qualify near-wipeout representation, selected pricer consumption, rollback, actual per-occurrence evidence and host parity. [Accepted record 011](scenarios/11-instrument-overrides.md#accepted-decision-for-checked-scenario-instrument-overrides).
 
-- **Reconciliation — Checked scenario reports and replay.** Reconcile exact authored, active, changed and unchanged counts, ordered delivered effects, typed coverage and opening-to-final invalidation. Separate specification, applied snapshot and complete replay identities. Qualify cancellation, FX-dependent repricing, missing or mismatched immutable inputs, bounded restore, atomic wire publication and host parity. [Accepted record 017](scenarios/17-reports-and-replay.md#accepted-decision-for-checked-scenario-reports-and-replay).
-
-- **Reconciliation — Exact scenario node delivery and identified inverse.** Reconcile exact coordinate resolution and collisions. (The evaluated-delivery items — target-centered factor shapes, native free pillars, joint solve, rank and per-row residual gates — are superseded by the [2026-12-20 linear shock curve](scenarios/06-node-delivery-solve.md#amendment-2026-12-20-linear-shock-curve), implemented.) Qualify leap dates, narrow brackets, mixed exact and off-pillar or zero rows, complete evaluator retention, native domains, actual work and host parity. [Accepted record 006](scenarios/06-node-delivery-solve.md#accepted-decision-for-exact-scenario-coordinates-and-checked-node-delivery).
-
-- **Reconciliation — Typed direct rate and CPI parameter shocks.** Reconcile exact source and index bindings, signed bp conversion and original source coordinates, complete rate-factor composition and pinned CPI annual-growth parameters. Retire the unused discount dependency and preserve typed output evidence and applicable construction history. Qualify mixed parallel and bucket effects on nonflat adjusted sources, effective-date and source-clock differences, CPI origin admission and host parity. [Accepted record 005](scenarios/05-direct-rate-shocks.md#accepted-decision-for-typed-direct-rate-and-cpi-parameter-shocks).
-
 - **Reconciliation — Native hazard shocks and exact CDS scenario replay.** Reconcile typed native parameters, exact par-risk bindings, qualified original and staged markets, explicit zero and horizon actions, and admitted fit evidence. Retire off-pillar splitting and the first-order proxy (heuristic discount selection was removed on 2026-12-21: a ParCDS bump requires `discount_curve_id`). Qualify original upfront and recovery bases, mixed rate/credit order, restore and host parity. [Accepted record 007](scenarios/07-hazard-quote-shocks.md#accepted-decision-for-native-hazard-shocks-and-exact-cds-scenario-replay).
-
-- **Reconciliation — Exact scenario volatility grid shocks.** Reconcile exact typed surface and axis binding, admitted source-clock selectors, a single checked native-sigma replacement and before-and-after evidence. Qualify same-ID isolation, exact and empty buckets, zero and range boundaries, separately elected diagnostics, replay and host parity. [Accepted record 009](scenarios/09-volatility-surface-shocks.md#accepted-decision-for-exact-scenario-volatility-grid-shocks).
 
 - **Reconciliation — Checked scenario time rolls and horizon replay.** Reconcile explicit endpoint admission, exact fixing dependencies and retained hypothetical provenance, original-clock curve conditioning, qualified held-FX coverage and expressly elected hazard requotes. Replace the automatic re-anchoring of volatility clocks with an explicitly selected aging contract, as ADR0045 requires. Qualify backward and identity dates, holiday/calendar cases, missing required observations, original-tail use, replay coverage, atomic graph rebinding and host parity. [Accepted record 013](scenarios/13-market-time-roll.md#accepted-decision-for-checked-scenario-time-rolls-and-horizon-replay).
 
 - **Reconciliation — Checked scenario horizon attribution and returns.** Reconcile market-only preflight, shared endpoint pricing, phase-eligible cash, explicit attribution controls and checked residual admission. Publish the complete non-overlapping bucket summary and exact Money provenance. Qualify same-day identity, return-domain and near-wipeout cases, nonlinear factor completeness, restoration and host parity. [Accepted record 015](scenarios/15-horizon-attribution-and-returns.md#accepted-decision-for-checked-scenario-horizon-attribution-and-returns).
-
-- **Reconciliation — Checked event-inspired stress templates.** Reconcile explicit stylized classification, strict exact catalogue admission, canonical ordered composition, owner-qualified rate, credit, FX and instrument bindings, and complete template lineage. Qualify all five assets, explicit component selection, missing targets, SVB inventory admission, atomic failure, restoration and host parity. [Accepted record 016](scenarios/16-historical-template-parameters.md#accepted-decision-for-checked-event-inspired-stress-templates).
-
-- **Reconciliation — Checked scenario specification and composition.** Reconcile explicit composed IDs, complete Rust and host ingress, exact active targets, typed hazard operations, and roll-only validation. Qualify checked restoration, host parity and intentional no-ops. [Accepted record 001](scenarios/01-specification-and-composition.md#accepted-decision-for-checked-scenario-specifications-and-ordered-composition).
-
-- **Reconciliation — Typed scenario hierarchy expansion and overlap.** After [core selection](core-market/hierarchy-selection.md), verify mixed-family filtering, repeated selectors, mixed-mode rejection, deepest-match precedence, ordered state, schema and duplicate-key handling through conditioning. Preserve the exact target through effect dispatch and report each compatible candidate's authored position, selector, matched path and depth, and retained or suppressed outcome. Reconcile checked host ingress and qualify typed execution-stage admission and atomic rollback. [Accepted record 003](scenarios/03-hierarchy-resolution.md#accepted-decision-for-typed-scenario-hierarchy-expansion-and-overlap).
-
-- **Reconciliation — Frozen FX and checked equity scenario shocks.** Reconcile the explicit FX reference policy, common frozen candidate for application and scoped diagnostic, dimensionless advisory outcomes, exact price-qualified equity targets and checked wipeout. Qualify authoritative pins, unavailable comparisons, Money and numeric boundaries, protected fixings, and typed evidence and host parity. [Accepted record 004](scenarios/04-fx-and-equity-shocks.md#accepted-decision-for-frozen-fx-and-checked-equity-scenario-shocks).
 
 - **Reconciliation — Typed commodity and volatility-index scenario shocks.** Reconcile checked signed and zero outcomes, original grid and interpolation, and actual level evidence. Retire near-origin spot synchronization. Qualify exact and evaluated delivery, log-linear boundaries, product quote separation and host parity. [Accepted record 008](scenarios/08-commodity-and-vol-index.md#accepted-decision-for-typed-commodity-and-volatility-index-scenario-shocks).
 

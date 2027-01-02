@@ -1521,7 +1521,7 @@ async function main() {
   });
 
   bench('scenarios', 'composeScenarios', 3000, () => {
-    w.composeScenarios(COMPOSE_SCENARIOS);
+    w.composeScenarios('sc-a+sc-b', COMPOSE_SCENARIOS);
   });
 
   bench('scenarios', 'parseScenarioSpec (object)', 4000, () => {

@@ -1,12 +1,9 @@
 //! Time-roll carry against hand values.
 //!
 //! Carry of one instrument over a roll from `t0` to `t1` is
-//! `PV(t1) - PV(t0) + period cash`, in the instrument's PV currency. PV(t1)
-//! is valued the way theta values it (held observation state, capped at the
-//! last payment), and period cash follows the valuations rule
-//! (`collect_period_cash`). Every curve below has DF = 0.96^(days/365) from
-//! its base date (log-linear, ACT/365F); the roll conditions the base date
-//! onto `t1`, which keeps that shape.
+//! `PV(t1) - PV(t0) + period cash`, with native FX legs. The discount curve helper
+//! uses DF = 0.96^(days/365) through year one and log-linear interpolation
+//! thereafter. Conditioning divides each payment's DF by the horizon DF.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -52,8 +49,15 @@ fn roll_1w(
             period: "1W".into(),
             apply_shocks: false,
             roll_mode: TimeRollMode::CalendarDays,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: true,
+                hazard_rolls: vec![],
+            },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let mut instruments = vec![instrument];
@@ -108,7 +112,8 @@ fn fx_forward_settling_on_the_roll_date_carries_only_its_pv_move() {
     //   PV(t1) = 20,000.00 USD: settlement on the valuation date is in PV.
     // The settlement is in PV(t1), so it is not period cash:
     //   carry = 20,000 * (1 - df(7)) = 15.65 USD
-    // Master reports USD -1,119,984.35 and EUR +1,000,000 (about 20,015.65 USD).
+    // The ordinary clean close instead delivers both native principals.
+    // The USD leg pays 1,120,000 and loses the opening mark 19,984.3483762074.
     let as_of = date!(2025 - 06 - 11);
     let provider = std::sync::Arc::new(SimpleFxProvider::new());
     provider
@@ -120,9 +125,31 @@ fn fx_forward_settling_on_the_roll_date_carries_only_its_pv_move() {
         .insert_fx(FxMatrix::new(provider, None));
     let mut forward = FxForward::example().expect("forward");
     forward.maturity = date!(2025 - 06 - 18);
+    let settled = roll_1w(&mut market.clone(), as_of, Box::new(forward.clone()));
+    assert!(settled.failed_instruments.is_empty());
+    let row = &settled.coverage.rows[0];
+    assert_eq!(row.cash.len(), 2);
+    assert_eq!(
+        row.cash[&Currency::EUR],
+        Money::from((1_000_000_i64, Currency::EUR))
+    );
+    assert_eq!(
+        row.cash[&Currency::USD],
+        Money::from((-1_120_000_i64, Currency::USD))
+    );
+    assert_eq!(row.closing, Some(Money::zero(Currency::USD)));
+    assert_eq!(
+        settled.total_carry[&Currency::EUR],
+        Money::from((1_000_000_i64, Currency::EUR))
+    );
+    assert!((settled.total_carry[&Currency::USD].amount() + 1_139_984.348_376_207_4).abs() < 1e-6);
+
+    forward.payment_status =
+        Some(finstack_quant_valuations::instruments::PaymentDisposition::Pending);
     let report = roll_1w(&mut market, as_of, Box::new(forward));
     let expected = 15.651623792585223;
     assert_carry(&report, "EURUSD-FWD-6M", Currency::USD, expected);
+    assert!(report.coverage.rows[0].cash.is_empty());
 }
 
 #[test]
@@ -334,4 +361,88 @@ fn option_expiring_inside_the_roll_is_valued_at_expiry() {
         "unexpected error: {:?}",
         report.failed_instruments[0]
     );
+}
+
+#[test]
+fn carry_publication_requires_explicit_inventory_and_preserves_occurrences() {
+    use finstack_quant_core::market_data::context::MarketContextState;
+    use finstack_quant_scenarios::{CarryStage, CarryStatus, apply_scenario};
+    use finstack_quant_valuations::pricer::parse_boxed_instruments_from_json;
+    let case: serde_json::Value = serde_json::from_str(include_str!("../data/roll_inventory.json"))
+        .expect("shared carry inputs");
+    let scenario: ScenarioSpec = serde_json::from_value(case["scenario"].clone()).expect("roll");
+    let state: MarketContextState = serde_json::from_value(case["market"].clone()).expect("market");
+    let market = MarketContext::try_from(state).expect("qualified market");
+    let opening =
+        finstack_quant_core::dates::parse_iso_date(case["as_of"].as_str().expect("ISO date"))
+            .expect("opening date");
+    let error = apply_scenario(&scenario, market.clone(), opening, None, None, None, None)
+        .err()
+        .expect("missing inventory");
+    assert!(error.to_string().contains("requires inventory"), "{error}");
+    let empty = apply_scenario(
+        &scenario,
+        market.clone(),
+        opening,
+        None,
+        Some(vec![]),
+        None,
+        None,
+    )
+    .expect("explicit empty inventory")
+    .report
+    .time_roll
+    .expect("roll");
+    assert_eq!(empty.coverage.status, CarryStatus::Complete);
+    assert_eq!(empty.coverage.requested, 0);
+    assert!(empty.coverage.rows.is_empty());
+    let inventory = parse_boxed_instruments_from_json(
+        &serde_json::json!([case["deposit"], case["unpriced"], case["deposit"]]).to_string(),
+    )
+    .expect("embedded deposits");
+    let result = apply_scenario(
+        &scenario,
+        market,
+        opening,
+        None,
+        Some(inventory),
+        None,
+        None,
+    )
+    .expect("optional failure retains the two successful rows");
+    assert!(matches!(
+        result.report.warnings.as_slice(),
+        [finstack_quant_scenarios::Warning::TimeRollInstrumentFailed { instrument_id, .. }]
+            if instrument_id == "DEP-B"
+    ));
+    let mut wire = serde_json::to_value(&result.report).expect("roll report");
+    wire["warnings"][0]["instrument_id"] = serde_json::json!("DEP-A");
+    let error = serde_json::from_value::<finstack_quant_scenarios::ApplicationReport>(wire)
+        .expect_err("a failure cannot be moved to a successful inventory slot");
+    assert!(error.to_string().contains("action evidence"), "{error}");
+    let roll = result.report.time_roll.expect("roll");
+    assert_eq!(roll.coverage.status, CarryStatus::Incomplete);
+    assert_eq!(roll.coverage.requested, 3);
+    assert_eq!(roll.coverage.successful, 2);
+    assert_eq!(roll.coverage.failed, 1);
+    let [first, failed, last] = roll.coverage.rows.as_slice() else {
+        panic!("expected three slots")
+    };
+    assert_eq!((first.slot, failed.slot, last.slot), (0, 1, 2));
+    assert_eq!(failed.failure, Some(CarryStage::OpeningPrice));
+    assert_eq!(failed.instrument_id, "DEP-B");
+    assert!(failed.carry.is_empty());
+    // Deposit control above. 1e-8 USD covers discounting and cancellation on two six-figure lots.
+    for row in [first, last] {
+        assert_eq!(row.instrument_id, "DEP-A");
+        assert_eq!(
+            row.cash[&Currency::USD],
+            Money::from((-100000_i64, Currency::USD))
+        );
+        assert!((row.opening.unwrap().amount() - 113.36415558389296).abs() < 1e-8);
+        assert!((row.closing.unwrap().amount() - 100169.38912060982).abs() < 1e-8);
+        assert!((row.carry[&Currency::USD].amount() - 56.02496502591942).abs() < 1e-8);
+    }
+    assert_eq!(roll.total_carry.len(), 1);
+    assert!((roll.total_carry[&Currency::USD].amount() - 112.04993005183884).abs() < 1e-8);
 }

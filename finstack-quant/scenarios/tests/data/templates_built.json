@@ -38,7 +38,23 @@
           }
         ],
         "priority": 0,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "gfc_2008_rates"
+            ],
+            "content_hash": "sha256:d409b5fdbc6ea8921d9886b8d293fa84d335997b915fbd9013d3df9ed0c7fb83",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "gfc_2008"
+          }
+        ]
       },
       {
         "description": null,
@@ -61,7 +77,25 @@
           }
         ],
         "priority": 1,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-HY": "USD-HY",
+              "USD-IG": "USD-IG",
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "gfc_2008_credit"
+            ],
+            "content_hash": "sha256:d409b5fdbc6ea8921d9886b8d293fa84d335997b915fbd9013d3df9ed0c7fb83",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "gfc_2008"
+          }
+        ]
       },
       {
         "description": null,
@@ -84,7 +118,24 @@
           }
         ],
         "priority": 2,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "RTY": "RTY",
+              "SPX": "SPX"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "gfc_2008_equity"
+            ],
+            "content_hash": "sha256:d409b5fdbc6ea8921d9886b8d293fa84d335997b915fbd9013d3df9ed0c7fb83",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "gfc_2008"
+          }
+        ]
       },
       {
         "description": null,
@@ -98,7 +149,23 @@
           }
         ],
         "priority": 3,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "SPX_VOL": "SPX_VOL"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "gfc_2008_vol"
+            ],
+            "content_hash": "sha256:d409b5fdbc6ea8921d9886b8d293fa84d335997b915fbd9013d3df9ed0c7fb83",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "gfc_2008"
+          }
+        ]
       },
       {
         "description": null,
@@ -109,17 +176,33 @@
             "base": "EUR",
             "kind": "market_fx_pct",
             "pct": -10.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           },
           {
             "base": "GBP",
             "kind": "market_fx_pct",
             "pct": -25.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           }
         ],
         "priority": 4,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {},
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "gfc_2008_fx"
+            ],
+            "content_hash": "sha256:d409b5fdbc6ea8921d9886b8d293fa84d335997b915fbd9013d3df9ed0c7fb83",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "gfc_2008"
+          }
+        ]
       }
     ],
     "metadata": {
@@ -130,6 +213,7 @@
         "volatility",
         "fx"
       ],
+      "classification": "stylized_event_inspired",
       "components": [
         "gfc_2008_rates",
         "gfc_2008_credit",
@@ -221,17 +305,44 @@
           "base": "EUR",
           "kind": "market_fx_pct",
           "pct": -10.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         },
         {
           "base": "GBP",
           "kind": "market_fx_pct",
           "pct": -25.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         }
       ],
       "priority": 0,
-      "resolution_mode": "most_specific_wins"
+      "resolution_mode": "most_specific_wins",
+      "template_lineage": [
+        {
+          "bindings": {
+            "RTY": "RTY",
+            "SPX": "SPX",
+            "SPX_VOL": "SPX_VOL",
+            "USD-HY": "USD-HY",
+            "USD-IG": "USD-IG",
+            "USD-SOFR": "USD-SOFR"
+          },
+          "canonical_version": "c2",
+          "classification": "stylized_event_inspired",
+          "components": [
+            "gfc_2008_rates",
+            "gfc_2008_credit",
+            "gfc_2008_equity",
+            "gfc_2008_vol",
+            "gfc_2008_fx"
+          ],
+          "content_hash": "sha256:d409b5fdbc6ea8921d9886b8d293fa84d335997b915fbd9013d3df9ed0c7fb83",
+          "operation_start": 0,
+          "schema": "finstack_quant.scenario_template/1",
+          "template_id": "gfc_2008"
+        }
+      ]
     }
   },
   {
@@ -269,7 +380,23 @@
           }
         ],
         "priority": 0,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "covid_2020_rates"
+            ],
+            "content_hash": "sha256:d6fc2bbf2f62532ce55f54906dbb86077be787e3660865a8798c994a718bdbf4",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "covid_2020"
+          }
+        ]
       },
       {
         "description": null,
@@ -292,7 +419,25 @@
           }
         ],
         "priority": 1,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-HY": "USD-HY",
+              "USD-IG": "USD-IG",
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "covid_2020_credit"
+            ],
+            "content_hash": "sha256:d6fc2bbf2f62532ce55f54906dbb86077be787e3660865a8798c994a718bdbf4",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "covid_2020"
+          }
+        ]
       },
       {
         "description": null,
@@ -308,7 +453,23 @@
           }
         ],
         "priority": 2,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "SPX": "SPX"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "covid_2020_equity"
+            ],
+            "content_hash": "sha256:d6fc2bbf2f62532ce55f54906dbb86077be787e3660865a8798c994a718bdbf4",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "covid_2020"
+          }
+        ]
       },
       {
         "description": null,
@@ -322,7 +483,23 @@
           }
         ],
         "priority": 3,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "SPX_VOL": "SPX_VOL"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "covid_2020_vol"
+            ],
+            "content_hash": "sha256:d6fc2bbf2f62532ce55f54906dbb86077be787e3660865a8798c994a718bdbf4",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "covid_2020"
+          }
+        ]
       },
       {
         "description": null,
@@ -333,17 +510,33 @@
             "base": "EUR",
             "kind": "market_fx_pct",
             "pct": -5.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           },
           {
             "base": "BRL",
             "kind": "market_fx_pct",
             "pct": -15.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           }
         ],
         "priority": 4,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {},
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "covid_2020_fx"
+            ],
+            "content_hash": "sha256:d6fc2bbf2f62532ce55f54906dbb86077be787e3660865a8798c994a718bdbf4",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "covid_2020"
+          }
+        ]
       }
     ],
     "metadata": {
@@ -354,6 +547,7 @@
         "volatility",
         "fx"
       ],
+      "classification": "stylized_event_inspired",
       "components": [
         "covid_2020_rates",
         "covid_2020_credit",
@@ -434,17 +628,43 @@
           "base": "EUR",
           "kind": "market_fx_pct",
           "pct": -5.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         },
         {
           "base": "BRL",
           "kind": "market_fx_pct",
           "pct": -15.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         }
       ],
       "priority": 0,
-      "resolution_mode": "most_specific_wins"
+      "resolution_mode": "most_specific_wins",
+      "template_lineage": [
+        {
+          "bindings": {
+            "SPX": "SPX",
+            "SPX_VOL": "SPX_VOL",
+            "USD-HY": "USD-HY",
+            "USD-IG": "USD-IG",
+            "USD-SOFR": "USD-SOFR"
+          },
+          "canonical_version": "c2",
+          "classification": "stylized_event_inspired",
+          "components": [
+            "covid_2020_rates",
+            "covid_2020_credit",
+            "covid_2020_equity",
+            "covid_2020_vol",
+            "covid_2020_fx"
+          ],
+          "content_hash": "sha256:d6fc2bbf2f62532ce55f54906dbb86077be787e3660865a8798c994a718bdbf4",
+          "operation_start": 0,
+          "schema": "finstack_quant.scenario_template/1",
+          "template_id": "covid_2020"
+        }
+      ]
     }
   },
   {
@@ -462,7 +682,23 @@
           }
         ],
         "priority": 0,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "rate_shock_2022_rates"
+            ],
+            "content_hash": "sha256:f32fa605b7181fd95cd3f77af954e65b10f8b2f086e2b634a725420c12712656",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "rate_shock_2022"
+          }
+        ]
       },
       {
         "description": null,
@@ -485,7 +721,25 @@
           }
         ],
         "priority": 1,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-HY": "USD-HY",
+              "USD-IG": "USD-IG",
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "rate_shock_2022_credit"
+            ],
+            "content_hash": "sha256:f32fa605b7181fd95cd3f77af954e65b10f8b2f086e2b634a725420c12712656",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "rate_shock_2022"
+          }
+        ]
       },
       {
         "description": null,
@@ -508,7 +762,24 @@
           }
         ],
         "priority": 2,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "NDX": "NDX",
+              "SPX": "SPX"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "rate_shock_2022_equity"
+            ],
+            "content_hash": "sha256:f32fa605b7181fd95cd3f77af954e65b10f8b2f086e2b634a725420c12712656",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "rate_shock_2022"
+          }
+        ]
       },
       {
         "description": null,
@@ -522,7 +793,23 @@
           }
         ],
         "priority": 3,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "SPX_VOL": "SPX_VOL"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "rate_shock_2022_vol"
+            ],
+            "content_hash": "sha256:f32fa605b7181fd95cd3f77af954e65b10f8b2f086e2b634a725420c12712656",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "rate_shock_2022"
+          }
+        ]
       },
       {
         "description": null,
@@ -533,11 +820,26 @@
             "base": "EUR",
             "kind": "market_fx_pct",
             "pct": -15.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           }
         ],
         "priority": 4,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {},
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "rate_shock_2022_fx"
+            ],
+            "content_hash": "sha256:f32fa605b7181fd95cd3f77af954e65b10f8b2f086e2b634a725420c12712656",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "rate_shock_2022"
+          }
+        ]
       }
     ],
     "metadata": {
@@ -548,6 +850,7 @@
         "volatility",
         "fx"
       ],
+      "classification": "stylized_event_inspired",
       "components": [
         "rate_shock_2022_rates",
         "rate_shock_2022_credit",
@@ -615,11 +918,37 @@
           "base": "EUR",
           "kind": "market_fx_pct",
           "pct": -15.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         }
       ],
       "priority": 0,
-      "resolution_mode": "most_specific_wins"
+      "resolution_mode": "most_specific_wins",
+      "template_lineage": [
+        {
+          "bindings": {
+            "NDX": "NDX",
+            "SPX": "SPX",
+            "SPX_VOL": "SPX_VOL",
+            "USD-HY": "USD-HY",
+            "USD-IG": "USD-IG",
+            "USD-SOFR": "USD-SOFR"
+          },
+          "canonical_version": "c2",
+          "classification": "stylized_event_inspired",
+          "components": [
+            "rate_shock_2022_rates",
+            "rate_shock_2022_credit",
+            "rate_shock_2022_equity",
+            "rate_shock_2022_vol",
+            "rate_shock_2022_fx"
+          ],
+          "content_hash": "sha256:f32fa605b7181fd95cd3f77af954e65b10f8b2f086e2b634a725420c12712656",
+          "operation_start": 0,
+          "schema": "finstack_quant.scenario_template/1",
+          "template_id": "rate_shock_2022"
+        }
+      ]
     }
   },
   {
@@ -653,7 +982,23 @@
           }
         ],
         "priority": 0,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "svb_2023_rates"
+            ],
+            "content_hash": "sha256:d43276e46263c3f6f55c0e4735685837d789bd1ef461e0ca19fab2b55ad7ca32",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "svb_2023"
+          }
+        ]
       },
       {
         "description": null,
@@ -669,7 +1014,21 @@
           }
         ],
         "priority": 1,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {},
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "svb_2023_credit"
+            ],
+            "content_hash": "sha256:d43276e46263c3f6f55c0e4735685837d789bd1ef461e0ca19fab2b55ad7ca32",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "svb_2023"
+          }
+        ]
       },
       {
         "description": null,
@@ -692,7 +1051,24 @@
           }
         ],
         "priority": 2,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "KRE": "KRE",
+              "SPX": "SPX"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "svb_2023_equity"
+            ],
+            "content_hash": "sha256:d43276e46263c3f6f55c0e4735685837d789bd1ef461e0ca19fab2b55ad7ca32",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "svb_2023"
+          }
+        ]
       },
       {
         "description": null,
@@ -706,7 +1082,23 @@
           }
         ],
         "priority": 3,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "SPX_VOL": "SPX_VOL"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "svb_2023_vol"
+            ],
+            "content_hash": "sha256:d43276e46263c3f6f55c0e4735685837d789bd1ef461e0ca19fab2b55ad7ca32",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "svb_2023"
+          }
+        ]
       },
       {
         "description": null,
@@ -717,11 +1109,26 @@
             "base": "EUR",
             "kind": "market_fx_pct",
             "pct": -1.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           }
         ],
         "priority": 4,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {},
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "svb_2023_fx"
+            ],
+            "content_hash": "sha256:d43276e46263c3f6f55c0e4735685837d789bd1ef461e0ca19fab2b55ad7ca32",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "svb_2023"
+          }
+        ]
       }
     ],
     "metadata": {
@@ -732,6 +1139,7 @@
         "volatility",
         "fx"
       ],
+      "classification": "stylized_event_inspired",
       "components": [
         "svb_2023_rates",
         "svb_2023_credit",
@@ -808,11 +1216,35 @@
           "base": "EUR",
           "kind": "market_fx_pct",
           "pct": -1.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         }
       ],
       "priority": 0,
-      "resolution_mode": "most_specific_wins"
+      "resolution_mode": "most_specific_wins",
+      "template_lineage": [
+        {
+          "bindings": {
+            "KRE": "KRE",
+            "SPX": "SPX",
+            "SPX_VOL": "SPX_VOL",
+            "USD-SOFR": "USD-SOFR"
+          },
+          "canonical_version": "c2",
+          "classification": "stylized_event_inspired",
+          "components": [
+            "svb_2023_rates",
+            "svb_2023_credit",
+            "svb_2023_equity",
+            "svb_2023_vol",
+            "svb_2023_fx"
+          ],
+          "content_hash": "sha256:d43276e46263c3f6f55c0e4735685837d789bd1ef461e0ca19fab2b55ad7ca32",
+          "operation_start": 0,
+          "schema": "finstack_quant.scenario_template/1",
+          "template_id": "svb_2023"
+        }
+      ]
     }
   },
   {
@@ -846,7 +1278,23 @@
           }
         ],
         "priority": 0,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "ltcm_1998_rates"
+            ],
+            "content_hash": "sha256:9e9b78f3aa0f1a2ac27dd81dc4661426887ee7ab3f42ef25ac77abf865977d1d",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "ltcm_1998"
+          }
+        ]
       },
       {
         "description": null,
@@ -876,7 +1324,26 @@
           }
         ],
         "priority": 1,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "EM-CORPORATE": "EM-CORPORATE",
+              "EM-SOVEREIGN": "EM-SOVEREIGN",
+              "USD-IG": "USD-IG",
+              "USD-SOFR": "USD-SOFR"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "ltcm_1998_credit"
+            ],
+            "content_hash": "sha256:9e9b78f3aa0f1a2ac27dd81dc4661426887ee7ab3f42ef25ac77abf865977d1d",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "ltcm_1998"
+          }
+        ]
       },
       {
         "description": null,
@@ -892,7 +1359,23 @@
           }
         ],
         "priority": 2,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "SPX": "SPX"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "ltcm_1998_equity"
+            ],
+            "content_hash": "sha256:9e9b78f3aa0f1a2ac27dd81dc4661426887ee7ab3f42ef25ac77abf865977d1d",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "ltcm_1998"
+          }
+        ]
       },
       {
         "description": null,
@@ -906,7 +1389,23 @@
           }
         ],
         "priority": 3,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {
+              "SPX_VOL": "SPX_VOL"
+            },
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "ltcm_1998_vol"
+            ],
+            "content_hash": "sha256:9e9b78f3aa0f1a2ac27dd81dc4661426887ee7ab3f42ef25ac77abf865977d1d",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "ltcm_1998"
+          }
+        ]
       },
       {
         "description": null,
@@ -917,17 +1416,33 @@
             "base": "BRL",
             "kind": "market_fx_pct",
             "pct": -30.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           },
           {
             "base": "RUB",
             "kind": "market_fx_pct",
             "pct": -50.0,
+            "policy": "cashflow_date",
             "quote": "USD"
           }
         ],
         "priority": 4,
-        "resolution_mode": "most_specific_wins"
+        "resolution_mode": "most_specific_wins",
+        "template_lineage": [
+          {
+            "bindings": {},
+            "canonical_version": "c2",
+            "classification": "stylized_event_inspired",
+            "components": [
+              "ltcm_1998_fx"
+            ],
+            "content_hash": "sha256:9e9b78f3aa0f1a2ac27dd81dc4661426887ee7ab3f42ef25ac77abf865977d1d",
+            "operation_start": 0,
+            "schema": "finstack_quant.scenario_template/1",
+            "template_id": "ltcm_1998"
+          }
+        ]
       }
     ],
     "metadata": {
@@ -938,6 +1453,7 @@
         "volatility",
         "fx"
       ],
+      "classification": "stylized_event_inspired",
       "components": [
         "ltcm_1998_rates",
         "ltcm_1998_credit",
@@ -1021,17 +1537,44 @@
           "base": "BRL",
           "kind": "market_fx_pct",
           "pct": -30.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         },
         {
           "base": "RUB",
           "kind": "market_fx_pct",
           "pct": -50.0,
+          "policy": "cashflow_date",
           "quote": "USD"
         }
       ],
       "priority": 0,
-      "resolution_mode": "most_specific_wins"
+      "resolution_mode": "most_specific_wins",
+      "template_lineage": [
+        {
+          "bindings": {
+            "EM-CORPORATE": "EM-CORPORATE",
+            "EM-SOVEREIGN": "EM-SOVEREIGN",
+            "SPX": "SPX",
+            "SPX_VOL": "SPX_VOL",
+            "USD-IG": "USD-IG",
+            "USD-SOFR": "USD-SOFR"
+          },
+          "canonical_version": "c2",
+          "classification": "stylized_event_inspired",
+          "components": [
+            "ltcm_1998_rates",
+            "ltcm_1998_credit",
+            "ltcm_1998_equity",
+            "ltcm_1998_vol",
+            "ltcm_1998_fx"
+          ],
+          "content_hash": "sha256:9e9b78f3aa0f1a2ac27dd81dc4661426887ee7ab3f42ef25ac77abf865977d1d",
+          "operation_start": 0,
+          "schema": "finstack_quant.scenario_template/1",
+          "template_id": "ltcm_1998"
+        }
+      ]
     }
   }
 ]

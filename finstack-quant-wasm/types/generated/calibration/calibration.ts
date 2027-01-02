@@ -31,6 +31,7 @@ export type {
   FxConversionPolicy,
   FxDeltaVolSurface,
   FxMatrixState,
+  GeneratedFxQuote,
   HazardCalibrationInput,
   HazardCalibrationOrigin,
   HazardCalibrationRecipe,

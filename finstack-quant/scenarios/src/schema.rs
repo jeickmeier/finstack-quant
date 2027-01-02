@@ -1,13 +1,22 @@
 //! JSON Schema generation helpers for scenario contracts.
 use crate::{
-    ApplicationEnvelope, HorizonBreakeven, HorizonResult, HorizonSummary, ScenarioSpec,
-    ScenarioValidationReport, TemplateMetadata,
+    ApplicationEnvelope, HorizonBreakeven, HorizonControls, HorizonResult, HorizonReturns,
+    HorizonSummary, ScenarioOptions, ScenarioSpec, ScenarioValidationReport, TemplateMetadata,
 };
 
 /// Canonical title of the published scenario specification schema.
 pub const SCENARIO_SCHEMA_TITLE: &str = "Finstack Quant Scenario Specification";
 /// Canonical description of the published scenario specification schema.
 pub const SCENARIO_SCHEMA_DESCRIPTION: &str = "Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it.";
+
+fn example_shift() -> crate::OperationSpec {
+    crate::OperationSpec::CurveParallelBp {
+        curve_kind: crate::CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        discount_curve_id: None,
+        bp: 50.0,
+    }
+}
 
 /// The canonical single-operation scenario every scenario example describes:
 /// a 50 bp parallel shock to the USD discount curve.
@@ -16,13 +25,9 @@ fn example_scenario_spec() -> crate::ScenarioSpec {
         id: "usd_rates_stress".into(),
         name: Some("USD +50bp parallel".into()),
         description: Some("Parallel shock to the USD discount curve.".into()),
-        operations: vec![crate::OperationSpec::CurveParallelBp {
-            curve_kind: crate::CurveKind::Discount,
-            curve_id: "USD-OIS".into(),
-            discount_curve_id: None,
-            bp: 50.0,
-        }],
+        operations: vec![example_shift()],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     }
 }
@@ -50,89 +55,125 @@ fn template_metadata_examples() -> finstack_quant_core::Result<Vec<serde_json::V
     finstack_quant_core::schema::example(metadata)
 }
 
-/// One applied operation against an otherwise empty market.
-///
-/// Small on purpose: it shows the report keys a caller reads back without
-/// carrying a calibrated market snapshot.
+/// A real applied snapshot, including its versioned identities.
 fn application_envelope_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let market = finstack_quant_core::schema::example_value(
-        finstack_quant_core::market_data::context::MarketContextState::try_from(
-            &finstack_quant_core::market_data::context::MarketContext::new(),
-        )?,
-    )
-    .map_err(|error| {
-        finstack_quant_core::Error::Internal(format!("serialize example market: {error}"))
-    })?;
-    finstack_quant_core::schema::example(&crate::ApplicationEnvelope {
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let curve =
+        finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 0.96)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()?;
+    let market = finstack_quant_core::market_data::context::MarketContext::new().insert(curve)?;
+    let result = crate::apply_scenario(
+        &example_scenario_spec(),
         market,
-        model: None,
-        instruments: None,
-        report: crate::ApplicationReport {
-            operations_applied: 1,
-            user_operations: 1,
-            expanded_operations: 1,
-            changes: Default::default(),
-            applied_shocks: Vec::new(),
-            warnings: Vec::new(),
-            meta: Some(finstack_quant_core::config::results_meta()),
-            time_roll: None,
-        },
-    })
+        as_of,
+        None,
+        None,
+        None,
+        None,
+    )?;
+    finstack_quant_core::schema::example(result.to_envelope())
 }
 
-/// A one-month horizon on a deposit whose whole P&L is carry.
-fn horizon_result_example() -> finstack_quant_core::Result<crate::HorizonResult> {
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::money::Money;
-
-    let date = |month, day| {
-        finstack_quant_core::dates::Date::from_calendar_date(2024, month, day).map_err(|error| {
-            finstack_quant_core::Error::Internal(format!("build example date: {error}"))
-        })
+/// A zero-coupon holder's one-month breakeven through the public executor.
+fn horizon_example() -> finstack_quant_core::Result<HorizonBreakeven> {
+    use finstack_quant_core::{
+        currency::Currency,
+        dates::DayCount,
+        market_data::{context::MarketContext, term_structures::DiscountCurve},
+        math::Compounding,
+        money::Money,
     };
-    let pnl = Money::from((12_500_i64, Currency::USD));
-    let mut attribution = finstack_quant_attribution::PnlAttribution::new(
-        pnl,
-        "DEP_3M",
-        date(time::Month::January, 1)?,
-        date(time::Month::February, 1)?,
-        Default::default(),
-    );
-    attribution.carry = pnl;
-    attribution.residual = Money::from((0_i64, Currency::USD));
-    Ok(crate::HorizonResult {
-        attribution,
-        initial_value: Money::from((1_000_000_i64, Currency::USD)),
-        terminal_value: Money::from((1_012_500_i64, Currency::USD)),
-        horizon_days: Some(31),
-        scenario_report: crate::ApplicationReport {
-            operations_applied: 1,
-            user_operations: 1,
-            expanded_operations: 1,
-            changes: Default::default(),
-            applied_shocks: Vec::new(),
-            warnings: Vec::new(),
-            meta: None,
-            time_roll: None,
-        },
-    })
+    use finstack_quant_valuations::instruments::{Instrument, fixed_income::bond::Bond};
+    use std::sync::Arc;
+    use time::macros::date;
+    let start = date!(2025 - 01 - 15);
+    let instrument: Arc<dyn Instrument> = Arc::new(Bond::zero_coupon(
+        "USD-ZERO",
+        Money::from((100_i64, Currency::USD)),
+        start,
+        date!(2026 - 01 - 15),
+        Compounding::Continuous,
+        "USD-OIS",
+    )?);
+    let market = MarketContext::new().insert(DiscountCurve::flat(
+        "USD-OIS",
+        start,
+        0.04,
+        DayCount::Act365F,
+    )?)?;
+    let hold = ScenarioSpec {
+        id: "hold".into(),
+        operations: vec![crate::OperationSpec::time_roll_forward(
+            "1M",
+            true,
+            crate::TimeRollMode::CalendarDays,
+            crate::TimeRollPolicy {
+                fixings: crate::RollFixings::Preserve,
+                volatility: crate::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
+        )],
+        ..Default::default()
+    };
+    let controls = crate::HorizonControls {
+        model: Some(finstack_quant_valuations::pricer::ModelKey::Discounting),
+        method: finstack_quant_attribution::AttributionMethod::Parallel,
+        execution_policy: finstack_quant_attribution::ExecutionPolicy::Parallel,
+        full_cross_attribution: false,
+        residual_abs: 1.0,
+        residual_fraction: 0.001,
+        calendar_id: None,
+    };
+    Ok(crate::horizon_breakeven(
+        &instrument,
+        &market,
+        start,
+        &hold,
+        &example_shift(),
+        controls,
+        None,
+    )?)
+}
+
+fn horizon_controls_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    finstack_quant_core::schema::example(horizon_example()?.get_result().get_controls())
 }
 
 fn horizon_result_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    finstack_quant_core::schema::example(&horizon_result_example()?)
+    finstack_quant_core::schema::example(horizon_example()?.get_result())
 }
 
-/// A breakeven around [`horizon_result_example`].
 fn horizon_breakeven_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    finstack_quant_core::schema::example(&HorizonBreakeven {
-        shift_bp: 35.7,
-        result: horizon_result_example()?,
-    })
+    finstack_quant_core::schema::example(&horizon_example()?)
 }
 
-/// The return summary of [`horizon_result_example`].
 fn horizon_summary_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    finstack_quant_core::schema::example(&horizon_result_example()?.summary())
+    finstack_quant_core::schema::example(horizon_example()?.get_result().summary())
+}
+
+fn horizon_returns_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    use finstack_quant_core::{currency::Currency, money::Money};
+    use time::macros::date;
+    finstack_quant_core::schema::example(&crate::normalize_horizon_return(
+        Money::from((100_i64, Currency::USD)),
+        Money::from((10_i64, Currency::USD)),
+        date!(2024 - 01 - 01),
+        date!(2025 - 01 - 01),
+    )?)
+}
+
+fn scenario_options_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    finstack_quant_core::schema::example(&ScenarioOptions {
+        replay_build_id: None,
+        statements: Some(crate::StatementConfig::full_snapshot()),
+        calendar_id: None,
+    })
 }
 
 /// The crate's complete schema registry.
@@ -150,6 +191,14 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     .with_kind(finstack_quant_core::schema::SchemaKind::Input)
     .with_summary("Ordered shock and roll operations over market, statement and valuation targets.")
     .with_examples(scenario_spec_examples),
+    finstack_quant_core::schema_artifact!(
+        ScenarioOptions,
+        "scenarios",
+        "scenario_options",
+        Input,
+        "Statement evaluation, ordered bindings, check suite, roll calendar and optional replay capture."
+    )
+    .with_examples(scenario_options_examples),
     finstack_quant_core::schema_artifact!(
         ScenarioValidationReport,
         "scenarios",
@@ -175,6 +224,14 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     )
     .with_examples(application_envelope_examples),
     finstack_quant_core::schema_artifact!(
+        HorizonControls,
+        "scenarios",
+        "horizon_controls",
+        Input,
+        "Explicit attribution method, scheduling, cross effects and native and fractional residual limits."
+    )
+    .with_examples(horizon_controls_examples),
+    finstack_quant_core::schema_artifact!(
         HorizonResult,
         "scenarios",
         "horizon_result",
@@ -182,6 +239,14 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Horizon total return: factor-decomposed P&L with scenario context."
     )
     .with_examples(horizon_result_examples),
+    finstack_quant_core::schema_artifact!(
+        HorizonReturns,
+        "scenarios",
+        "horizon_returns",
+        Output,
+        "Holding and annualized decimal returns on positive opening capital."
+    )
+    .with_examples(horizon_returns_examples),
     finstack_quant_core::schema_artifact!(
         HorizonSummary,
         "scenarios",

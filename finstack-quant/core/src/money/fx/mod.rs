@@ -44,6 +44,7 @@ pub use provider::{FxProvider, FxProviderSnapshot, validate_stored_quote};
 pub use providers::SimpleFxProvider;
 pub use types::{
     CurrencyPair, FxConfig, FxConversionPolicy, FxMatrixState, FxPolicyMeta, FxQuery, FxRateResult,
+    GeneratedFxQuote,
 };
 
 #[cfg(test)]

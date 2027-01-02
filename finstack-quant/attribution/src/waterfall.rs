@@ -170,45 +170,12 @@ pub(crate) fn attribute_pnl_waterfall(
         instrument,
         market_t0,
         market_t1,
-        as_of_t0,
-        as_of_t1,
         strict_validation,
         credit_factor_model,
         credit_factor_detail_options,
         ..
     } = *request;
-    if factor_order.is_empty() {
-        return Err(Error::Validation(
-            "Waterfall attribution requires non-empty factor_order".to_string(),
-        ));
-    }
-    // Doctrine: the date-roll Carry — pricing today's position with yesterday's
-    // market — is the foundational first step of every attribution. Reject any
-    // ordering that does not start with `Carry` so the doctrine is enforced
-    // rather than convention-only. (See `default_waterfall_order` doc.)
-    if factor_order[0] != AttributionFactor::Carry {
-        return Err(Error::Validation(format!(
-            "Waterfall attribution requires factor_order[0] == AttributionFactor::Carry \
-             (yesterday's market rolled forward is always the first step); got {:?}",
-            factor_order[0]
-        )));
-    }
-    // Reject duplicate factors: factor P&L is recorded by assignment, so a
-    // repeated factor would find the market already rolled, measure ~0, and
-    // silently overwrite the genuine first-pass P&L (the real move would leak
-    // into the residual); a repeated Carry would additionally double-count
-    // period economic cash into `total_pnl` via `apply_total_return_carry`.
-    {
-        let mut seen = std::collections::HashSet::new();
-        for factor in &factor_order {
-            if !seen.insert(factor) {
-                return Err(Error::Validation(format!(
-                    "Waterfall attribution factor_order contains duplicate factor {factor:?}; \
-                     each factor may appear at most once"
-                )));
-            }
-        }
-    }
+    validate_waterfall_order(&factor_order)?;
 
     let (instrument_t0, val_t0, val_t1) = endpoint_values(request)?;
     let dependencies = attribution_dependencies(instrument_t0.as_ref(), market_t0)?;
@@ -259,7 +226,7 @@ pub(crate) fn attribute_pnl_waterfall(
     let mut credit_step_pnls: Vec<finstack_quant_core::money::Money> = Vec::new();
 
     // Build hybrid market: start with all T₀, progressively apply T₁
-    let frozen = frozen_market_at_horizon(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1)?;
+    let frozen = window.frozen_market(instrument_t0.as_ref())?;
     let local_provider = CachedRecalibrationProvider::default();
     let recalibration_provider: &dyn RecalibrationProvider =
         request.recalibration.unwrap_or(&local_provider);
@@ -331,19 +298,15 @@ pub(crate) fn attribute_pnl_waterfall(
 
         match factor {
             AttributionFactor::Carry => {
-                let theta = factor_pnl;
-                let carry_inputs = total_return_carry_inputs(
+                let (cash, repricings) = apply_window_carry(
+                    &mut attribution,
+                    factor_pnl,
+                    request,
                     ctx.current_instrument.as_ref(),
-                    ctx.window.opening,
                     &ctx.current_market,
-                    ctx.window.as_of_t0,
-                    ctx.window.as_of_t1,
-                    factor_pnl.currency(),
                 )?;
-                projected_cash =
-                    Some((carry_inputs.cash_paid, Arc::clone(&ctx.current_instrument)));
-                ctx.num_repricings +=
-                    apply_total_return_carry(&mut attribution, theta, carry_inputs)?;
+                projected_cash = Some((cash, Arc::clone(&ctx.current_instrument)));
+                ctx.num_repricings += repricings;
             }
             factor => {
                 *attribution.factor_pnl_mut(&factor) = factor_pnl;
@@ -406,6 +369,43 @@ pub(crate) fn attribute_pnl_waterfall(
     Ok(attribution)
 }
 
+pub(crate) fn validate_waterfall_order(factor_order: &[AttributionFactor]) -> Result<()> {
+    if factor_order.is_empty() {
+        return Err(Error::Validation(
+            "Waterfall attribution requires non-empty factor_order".to_string(),
+        ));
+    }
+    // Doctrine: the date-roll Carry — pricing today's position with yesterday's
+    // market — is the foundational first step of every attribution. Reject any
+    // ordering that does not start with `Carry` so the doctrine is enforced
+    // rather than convention-only. (See `default_waterfall_order` doc.)
+    if factor_order[0] != AttributionFactor::Carry {
+        return Err(Error::Validation(format!(
+            "Waterfall attribution requires factor_order[0] == AttributionFactor::Carry \
+             (yesterday's market rolled forward is always the first step); got {:?}",
+            factor_order[0]
+        )));
+    }
+    // Reject duplicate factors: factor P&L is recorded by assignment, so a
+    // repeated factor would find the market already rolled, measure ~0, and
+    // silently overwrite the genuine first-pass P&L (the real move would leak
+    // into the residual); a repeated Carry would additionally double-count
+    // period economic cash into `total_pnl` via `apply_total_return_carry`.
+    {
+        let mut seen = std::collections::HashSet::new();
+        for factor in factor_order {
+            if !seen.insert(factor) {
+                return Err(Error::Validation(format!(
+                    "Waterfall attribution factor_order contains duplicate factor {factor:?}; \
+                     each factor may appear at most once"
+                )));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 struct WaterfallContext<'a> {
     target_instrument: &'a Arc<dyn Instrument>,
     current_instrument: Arc<dyn Instrument>,
@@ -464,7 +464,7 @@ impl<'a> WaterfallContext<'a> {
             &replay_market,
             self.window.as_of_t1,
         )?;
-        self.update_current_value(base_val, replay_effect)?;
+        self.record_reprice(replay_val, replay_effect)?;
         total = total.checked_add(replay_effect)?;
         let first_step = step_pnls.len();
 
@@ -500,7 +500,7 @@ impl<'a> WaterfallContext<'a> {
                 )
             })?;
             self.current_market = new_market;
-            self.update_current_value(prev_val, step_pnl)?;
+            self.record_reprice(new_val, step_pnl)?;
             tracing::trace!(
                 cascade_step = idx,
                 step_label = %step.label,
@@ -568,7 +568,7 @@ impl<'a> WaterfallContext<'a> {
         if let Some(new_market) = new_market {
             self.current_market = new_market;
         }
-        self.update_current_value(prev_val, factor_pnl)?;
+        self.record_reprice(new_val, factor_pnl)?;
         Ok(factor_pnl)
     }
 
@@ -593,7 +593,7 @@ impl<'a> WaterfallContext<'a> {
                     self.window.as_of_t1,
                 )?;
                 self.current_instrument = Arc::clone(self.target_instrument);
-                self.update_current_value(prev_val, factor_pnl)?;
+                self.record_reprice(new_val, factor_pnl)?;
                 Ok(factor_pnl)
             }
             Err(e) => {
@@ -632,6 +632,18 @@ impl<'a> WaterfallContext<'a> {
         let family_t1 =
             MarketSnapshot::extract_with_dependencies(self.market_t1, flags, &dependencies);
         MarketSnapshot::restore_market(&self.current_market, &family_t1, flags)
+    }
+
+    /// Retain the actual native after-mark. A rounded difference added back
+    /// to a large opening amount can lose digits of a much smaller closing
+    /// mark. Only a currency change requires the translated increment.
+    fn record_reprice(&mut self, mark: Money, delta: Money) -> Result<()> {
+        if mark.currency() == self.current_val.currency() {
+            self.current_val = mark;
+            Ok(())
+        } else {
+            self.update_current_value(self.current_val, delta)
+        }
     }
 
     /// Add a factor's P&L delta using `Money`'s decimal arithmetic.

@@ -1216,13 +1216,50 @@ def _scenarios(calls: _Calls) -> None:
     from tests import test_scenarios_engine_parity as s
 
     calls.restore(s.apply_scenario(s._up_25(), s._market(), s.AS_OF).report)
-    result = calls(s.compute_horizon_return, s._deposit_json(), s._market(), s.AS_OF, s._up_25())
+    result = calls(
+        s.compute_horizon_return,
+        s._deposit_json(),
+        s._market(),
+        s.AS_OF,
+        s._up_25(),
+        {
+            "method": "parallel",
+            "execution_policy": "parallel",
+            "full_cross_attribution": False,
+            "residual_abs": 1,
+            "residual_fraction": 0.001,
+        },
+    )
     calls(result.factor_contribution, "rates_curves")
-    hold = s.ScenarioSpec("hold", [s.OperationSpec.time_roll_forward("1M")])
+    hold = s.ScenarioSpec(
+        "hold",
+        [
+            s.OperationSpec.time_roll_forward(
+                "1M",
+                True,
+                "weekends_only_modified_following",
+                {"fixings": "project", "volatility": "preserve", "carry": False, "hazard_rolls": []},
+            )
+        ],
+    )
     shift = s.OperationSpec.curve_parallel_bp("discount", "USD-OIS", 1000.0)
     from finstack_quant.scenarios import horizon_breakeven
 
-    calls(horizon_breakeven, s._deposit_json(), s._market(), s.AS_OF, hold, shift)
+    calls(
+        horizon_breakeven,
+        s._deposit_json(),
+        s._market(),
+        s.AS_OF,
+        hold,
+        shift,
+        {
+            "method": "parallel",
+            "execution_policy": "parallel",
+            "full_cross_attribution": False,
+            "residual_abs": 1,
+            "residual_fraction": 0.001,
+        },
+    )
 
 
 def _valuations(calls: _Calls) -> None:

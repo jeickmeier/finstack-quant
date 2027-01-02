@@ -27,6 +27,7 @@ fn test_empty_operations_list() {
         description: None,
         operations: vec![], // Empty
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -68,6 +69,7 @@ fn test_multiple_operations_same_target_compound() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -101,6 +103,7 @@ fn test_scenario_composition_same_priority() {
             pct: -5.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -113,10 +116,11 @@ fn test_scenario_composition_same_priority() {
             pct: -10.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let composed = compose_scenarios(vec![s1, s2]).expect("compose should succeed");
+    let composed = compose_scenarios("s1+s2", vec![s1, s2]).expect("compose should succeed");
 
     assert_eq!(composed.operations.len(), 2);
     assert_eq!(composed.id, "s1+s2");
@@ -133,6 +137,7 @@ fn test_scenario_composition_different_priorities() {
             pct: -5.0,
         }],
         priority: -10, // Lower value = higher priority
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -145,11 +150,12 @@ fn test_scenario_composition_different_priorities() {
             pct: -10.0,
         }],
         priority: 10,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let composed =
-        compose_scenarios(vec![low_priority, high_priority]).expect("compose should succeed");
+    let composed = compose_scenarios("composed", vec![low_priority, high_priority])
+        .expect("compose should succeed");
 
     // High priority should come first
     assert_eq!(composed.operations.len(), 2);
@@ -170,14 +176,18 @@ fn test_scenario_composition_keeps_priority_and_descriptions() {
         description: description.map(Into::into),
         operations: Vec::new(),
         priority,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let composed = compose_scenarios(vec![
-        spec("credit", Some("Credit spreads widen"), 7),
-        spec("plain", None, 5),
-        spec("rates", Some("Rates up 100bp"), 3),
-    ])
+    let composed = compose_scenarios(
+        "composed",
+        vec![
+            spec("credit", Some("Credit spreads widen"), 7),
+            spec("plain", None, 5),
+            spec("rates", Some("Rates up 100bp"), 3),
+        ],
+    )
     .expect("compose should succeed");
     // The composed spec sorts where its first-running input did, and keeps
     // every present description in execution (priority) order.
@@ -190,18 +200,18 @@ fn test_scenario_composition_keeps_priority_and_descriptions() {
     let json = serde_json::to_string(&spec("a", None, -2)).expect("serialize");
     let parsed = ScenarioSpec::from_json(&json).expect("parse");
     assert_eq!(parsed.id, "a");
-    let undescribed = compose_scenarios(vec![parsed, spec("b", None, 4)]).expect("compose");
+    let undescribed = compose_scenarios("a+b", vec![parsed, spec("b", None, 4)]).expect("compose");
     assert_eq!(undescribed.id, "a+b");
     assert_eq!(undescribed.priority, -2);
     assert_eq!(undescribed.description, None);
 
-    let empty = compose_scenarios(Vec::new()).expect("empty compose");
+    let empty = compose_scenarios("composed", Vec::new()).expect("empty compose");
     assert_eq!(empty.priority, 0);
     assert_eq!(empty.description, None);
 }
 
 #[test]
-fn test_warnings_missing_equity() {
+fn missing_equity_rejects_without_publication() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
 
@@ -214,6 +224,7 @@ fn test_warnings_missing_equity() {
             pct: -10.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -226,10 +237,11 @@ fn test_warnings_missing_equity() {
         as_of: base_date,
     };
 
-    let report = engine.apply(&scenario, &mut ctx).unwrap();
-    assert_eq!(report.operations_applied, 0);
-    assert!(!report.warnings.is_empty());
-    assert!(report.warnings[0].to_string().contains("NONEXISTENT"));
+    let error = engine
+        .apply(&scenario, &mut ctx)
+        .expect_err("required equity target");
+    assert!(error.to_string().contains("NONEXISTENT"));
+    assert!(ctx.market.is_empty());
 }
 
 #[test]
@@ -252,6 +264,7 @@ fn test_attribute_based_operations_without_inventory_are_rejected() {
             OperationSpec::InstrumentSpreadBpByAttr { attrs, bp: 50.0 },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -296,10 +309,12 @@ fn test_stmt_forecast_percent_missing_node_errors() {
             pct: 5.0,
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
@@ -345,17 +360,23 @@ fn test_rate_binding_missing_curve() {
         operations: vec![OperationSpec::RateBinding {
             binding: RateBindingSpec {
                 node_id: "InterestRate".into(),
-                curve_id: "NONEXISTENT_CURVE".into(),
-                tenor: "1Y".to_string(),
+                source: finstack_quant_scenarios::RateSource::Discount {
+                    curve_id: "NONEXISTENT_CURVE".into(),
+                },
+                start: time::macros::date!(2025 - 01 - 01),
+                end: time::macros::date!(2026 - 01 - 01),
                 compounding: Compounding::Continuous,
-                day_count: None,
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                context: Default::default(),
             },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
@@ -403,17 +424,23 @@ fn test_rate_binding_missing_node() {
         operations: vec![OperationSpec::RateBinding {
             binding: RateBindingSpec {
                 node_id: "NONEXISTENT_NODE".into(),
-                curve_id: "USD_SOFR".into(),
-                tenor: "1Y".to_string(),
+                source: finstack_quant_scenarios::RateSource::Discount {
+                    curve_id: "USD_SOFR".into(),
+                },
+                start: time::macros::date!(2025 - 01 - 01),
+                end: time::macros::date!(2026 - 01 - 01),
                 compounding: Compounding::Continuous,
-                day_count: None,
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                context: Default::default(),
             },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
+    let engine = ScenarioEngine::default()
+        .with_statements(finstack_quant_scenarios::StatementConfig::full_snapshot());
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
@@ -445,7 +472,13 @@ fn test_time_roll_with_apply_shocks_false() {
             OperationSpec::TimeRollForward {
                 period: "1M".into(),
                 apply_shocks: false,
-                roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+                roll_mode: finstack_quant_scenarios::TimeRollMode::WeekendsOnlyModifiedFollowing,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
             OperationSpec::EquityPricePct {
                 ids: vec!["SPY".into()],
@@ -453,6 +486,7 @@ fn test_time_roll_with_apply_shocks_false() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
     let engine = ScenarioEngine::default();
@@ -479,9 +513,16 @@ fn test_time_roll_with_apply_shocks_false() {
         operations: vec![OperationSpec::TimeRollForward {
             period: "1M".into(),
             apply_shocks: false,
-            roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+            roll_mode: finstack_quant_scenarios::TimeRollMode::WeekendsOnlyModifiedFollowing,
+            policy: finstack_quant_scenarios::TimeRollPolicy {
+                fixings: finstack_quant_scenarios::RollFixings::Project,
+                volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                carry: false,
+                hazard_rolls: vec![],
+            },
         }],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 
@@ -494,7 +535,7 @@ fn test_time_roll_with_apply_shocks_false() {
     );
 
     // Date should be rolled. 2025-01-01 + 1M is Saturday 2025-02-01, so the
-    // BusinessDays mode carries the target to Monday 2025-02-03 (33 days).
+    // WeekendsOnlyModifiedFollowing mode carries the target to Monday 2025-02-03 (33 days).
     let expected = time::macros::date!(2025 - 02 - 03);
     assert_eq!(ctx.as_of, expected);
 
@@ -522,7 +563,13 @@ fn test_time_roll_with_apply_shocks_true() {
             OperationSpec::TimeRollForward {
                 period: "1W".into(),
                 apply_shocks: true, // Should continue to other ops
-                roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+                roll_mode: finstack_quant_scenarios::TimeRollMode::WeekendsOnlyModifiedFollowing,
+                policy: finstack_quant_scenarios::TimeRollPolicy {
+                    fixings: finstack_quant_scenarios::RollFixings::Project,
+                    volatility: finstack_quant_scenarios::RollVolatility::Preserve,
+                    carry: false,
+                    hazard_rolls: vec![],
+                },
             },
             OperationSpec::EquityPricePct {
                 ids: vec!["SPY".into()],
@@ -530,6 +577,7 @@ fn test_time_roll_with_apply_shocks_true() {
             },
         ],
         priority: 0,
+        template_lineage: Vec::new(),
         resolution_mode: Default::default(),
     };
 

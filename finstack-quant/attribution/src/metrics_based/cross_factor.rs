@@ -1,28 +1,62 @@
-use super::context::MetricsContext;
+use super::context::{MetricsContext, can_measure};
 use crate::pnl_support::factor_money_or_invalid;
-use crate::{CrossFactorDetail, PnlAttribution};
+use crate::{AttributionFactor as Factor, PnlAttribution};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::metrics::MetricId;
 use indexmap::IndexMap;
 
+const RATES_CREDIT: &str = "Rates×Credit";
+const RATES_VOL: &str = "Rates×Vol";
+const SPOT_VOL: &str = "Spot×Vol";
+const SPOT_CREDIT: &str = "Spot×Credit";
+const FX_VOL: &str = "FX×Vol";
+const FX_RATES: &str = "FX×Rates";
+const CREDIT_VOL: &str = "Credit×Vol";
+const CROSS_FACTOR_TOLERANCE: f64 = 1e-12;
+
+pub(crate) fn admits_pair(
+    label: &str,
+    amount: Money,
+    deps: &finstack_quant_valuations::instruments::MarketDependencies,
+) -> bool {
+    // All registered FX cross-gammas use make_fx_bumper, which requires
+    // declared pairs even where the instrument can provide FX delta alone.
+    let active = |factor| match factor {
+        Factor::Fx => deps.fx_pairs.len() == 1,
+        Factor::MarketScalars => deps.market_scalar_ids.len() == 1,
+        _ => can_measure(deps, &factor),
+    };
+    let (first, second) = match label {
+        // The engine also accepts an explicit Rates×Vol request. A checked
+        // scenario uses the default menu and has no explicit metric list.
+        RATES_VOL
+            if crate::default_attribution_metrics().contains(&MetricId::CrossGammaRatesVol) =>
+        {
+            (Factor::RatesCurves, Factor::Volatility)
+        }
+        RATES_CREDIT => (Factor::RatesCurves, Factor::CreditCurves),
+        SPOT_VOL => (Factor::MarketScalars, Factor::Volatility),
+        SPOT_CREDIT => (Factor::MarketScalars, Factor::CreditCurves),
+        FX_VOL => (Factor::Fx, Factor::Volatility),
+        FX_RATES => (Factor::Fx, Factor::RatesCurves),
+        CREDIT_VOL => (Factor::CreditCurves, Factor::Volatility),
+        _ => return false,
+    };
+    amount.amount().abs() >= CROSS_FACTOR_TOLERANCE && active(first) && active(second)
+}
+
 fn add_cross_factor_term(
     by_pair: &mut IndexMap<String, Money>,
-    total: &mut f64,
     label: &str,
     pnl: f64,
     currency: finstack_quant_core::currency::Currency,
     notes: &mut Vec<String>,
     result_invalid: &mut bool,
 ) {
-    if pnl.is_finite() && pnl.abs() < 1e-12 {
+    if pnl.is_finite() && pnl.abs() < CROSS_FACTOR_TOLERANCE {
         return;
     }
     let money = factor_money_or_invalid(pnl, currency, label, notes, result_invalid);
-    // Only accumulate into total if finite; the sentinel zero already keeps the
-    // sum well-behaved when result_invalid is set.
-    if pnl.is_finite() {
-        *total += pnl;
-    }
     by_pair.insert(label.to_string(), money);
 }
 
@@ -91,7 +125,7 @@ pub(super) fn apply(
     inputs: &MetricsContext<'_>,
     attribution: &mut PnlAttribution,
     non_finite_detected: &mut bool,
-) {
+) -> finstack_quant_core::Result<()> {
     // Cross-factor terms (Rec 12 Cl. 8).
     //
     // Supports all seven canonical mixed second-partial families:
@@ -106,7 +140,6 @@ pub(super) fn apply(
     // percentage-point spot moves (matching `avg_spot_shift_pct`), vol points
     // (`avg_vol_shift_abs`), and basis points (`avg_credit_shift_bp`). Never
     // substitute `MetricId::Vanna`, which differs by `S₀ / 100`.
-    let mut cross_total = 0.0;
     let mut cross_by_pair = IndexMap::new();
     let currency = inputs.ccy;
 
@@ -119,7 +152,7 @@ pub(super) fn apply(
     let pairs = [
         (
             MetricId::CrossGammaRatesCredit,
-            "Rates×Credit",
+            RATES_CREDIT,
             inputs.shifts.avg_rate_shift_bp,
             rate_ok,
             inputs.shifts.avg_credit_shift_bp,
@@ -127,7 +160,7 @@ pub(super) fn apply(
         ),
         (
             MetricId::CrossGammaRatesVol,
-            "Rates×Vol",
+            RATES_VOL,
             inputs.shifts.avg_rate_shift_bp,
             rate_ok,
             inputs.shifts.avg_vol_shift_abs,
@@ -135,7 +168,7 @@ pub(super) fn apply(
         ),
         (
             MetricId::CrossGammaSpotVol,
-            "Spot×Vol",
+            SPOT_VOL,
             inputs.shifts.avg_spot_shift_pct,
             spot_ok,
             inputs.shifts.avg_vol_shift_abs,
@@ -143,7 +176,7 @@ pub(super) fn apply(
         ),
         (
             MetricId::CrossGammaSpotCredit,
-            "Spot×Credit",
+            SPOT_CREDIT,
             inputs.shifts.avg_spot_shift_pct,
             spot_ok,
             inputs.shifts.avg_credit_shift_bp,
@@ -151,7 +184,7 @@ pub(super) fn apply(
         ),
         (
             MetricId::CrossGammaFxVol,
-            "FX×Vol",
+            FX_VOL,
             inputs.shifts.fx_shift_pct,
             fx_ok,
             inputs.shifts.avg_vol_shift_abs,
@@ -159,7 +192,7 @@ pub(super) fn apply(
         ),
         (
             MetricId::CrossGammaFxRates,
-            "FX×Rates",
+            FX_RATES,
             inputs.shifts.fx_shift_pct,
             fx_ok,
             inputs.shifts.avg_rate_shift_bp,
@@ -167,7 +200,7 @@ pub(super) fn apply(
         ),
         (
             MetricId::CrossGammaCreditVol,
-            "Credit×Vol",
+            CREDIT_VOL,
             inputs.shifts.avg_credit_shift_bp,
             credit_ok,
             inputs.shifts.avg_vol_shift_abs,
@@ -182,7 +215,6 @@ pub(super) fn apply(
             (Some(first_move), true, Some(second_move), true) => {
                 add_cross_factor_term(
                     &mut cross_by_pair,
-                    &mut cross_total,
                     label,
                     cross_gamma * first_move * second_move,
                     currency,
@@ -199,19 +231,7 @@ pub(super) fn apply(
         }
     }
 
-    if !cross_by_pair.is_empty() {
-        attribution.cross_factor_pnl = factor_money_or_invalid(
-            cross_total,
-            currency,
-            "cross-factor P&L total",
-            &mut attribution.meta.notes,
-            non_finite_detected,
-        );
-        attribution.cross_factor_detail = Some(CrossFactorDetail {
-            total: attribution.cross_factor_pnl,
-            by_pair: cross_by_pair,
-        });
-    }
+    attribution.set_cross_factor_pairs(cross_by_pair)
 }
 
 #[cfg(test)]
@@ -298,7 +318,7 @@ mod tests {
             credit_keyrates,
             shifts,
         };
-        apply(&ctx, &mut attr, &mut non_finite);
+        apply(&ctx, &mut attr, &mut non_finite).expect("checked cross-factor total");
         assert!(!non_finite);
         assert!((attr.cross_factor_pnl.amount() - 0.5).abs() < 1e-12);
         assert_eq!(
@@ -317,7 +337,8 @@ mod tests {
             rate_keyrates: twisted_keyrates,
             ..ctx
         };
-        apply(&twisted_ctx, &mut twisted_attr, &mut non_finite);
+        apply(&twisted_ctx, &mut twisted_attr, &mut non_finite)
+            .expect("checked cross-factor total");
         assert!(!non_finite);
         assert_eq!(twisted_attr.cross_factor_pnl.amount(), 0.0);
         assert!(twisted_attr.cross_factor_detail.is_none());
@@ -344,7 +365,8 @@ mod tests {
             &parallel_only_twisted_ctx,
             &mut parallel_only_twisted_attr,
             &mut non_finite,
-        );
+        )
+        .expect("checked cross-factor total");
         assert_eq!(parallel_only_twisted_attr.cross_factor_pnl.amount(), 0.0);
         assert!(parallel_only_twisted_attr.cross_factor_detail.is_none());
 
@@ -359,7 +381,8 @@ mod tests {
             },
             ..parallel_only_twisted_ctx
         };
-        apply(&skew_vol_ctx, &mut skew_vol_attr, &mut non_finite);
+        apply(&skew_vol_ctx, &mut skew_vol_attr, &mut non_finite)
+            .expect("checked cross-factor total");
         assert_eq!(skew_vol_attr.cross_factor_pnl.amount(), 0.0);
         assert!(skew_vol_attr.cross_factor_detail.is_none());
     }

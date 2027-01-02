@@ -1351,6 +1351,7 @@
     ],
     "getters": [
       "baseDate",
+      "bucketTimes",
       "calendarId",
       "dayCount",
       "dfs",
@@ -1406,6 +1407,7 @@
     ],
     "getters": [
       "baseDate",
+      "bucketTimes",
       "calendarId",
       "dayCount",
       "extrapolation",
@@ -1613,6 +1615,7 @@
       "insertCreditIndex",
       "insertCreditIndexState",
       "insertDiscountWithProjection",
+      "insertEquityQuote",
       "insertFixing",
       "insertFx",
       "insertInflationIndex",
@@ -5509,8 +5512,10 @@
     "keys": [
       "applicationReportEffectiveAsOf",
       "applicationReportWarningCount",
+      "applicationResultReplay",
       "applyMarketScenario",
       "applyScenario",
+      "applyScenarioJson",
       "buildFromTemplate",
       "buildTemplateComponent",
       "composeScenarios",
@@ -5521,16 +5526,19 @@
       "horizonResultFactorContribution",
       "horizonResultTotalReturn",
       "listBuiltinTemplateMetadata",
+      "normalizeHorizonReturn",
       "operationSpecMutatesInstruments",
       "operationSpecRequiresInstruments",
       "operationSpecTimeRollForward",
       "operationSpecValidate",
       "parallelBpMany",
+      "parseApplicationResult",
       "parseScenarioSpec",
       "rateBindingSpecValidate",
       "scenarioSpecMutatesInstruments",
       "scenarioSpecRequiresInstruments",
       "scenarioSpecRetarget",
+      "scenarioSpecSpecificationIdText",
       "schema",
       "validateScenarioSpecJson"
     ]
@@ -5556,10 +5564,25 @@
   "scenarios.applyScenario": {
     "kind": "function"
   },
+  "scenarios.applyScenarioJson": {
+    "kind": "function"
+  },
+  "scenarios.parseApplicationResult": {
+    "kind": "function"
+  },
+  "scenarios.applicationResultReplay": {
+    "kind": "function"
+  },
+  "scenarios.scenarioSpecSpecificationIdText": {
+    "kind": "function"
+  },
   "scenarios.applyMarketScenario": {
     "kind": "function"
   },
   "scenarios.computeHorizonReturn": {
+    "kind": "function"
+  },
+  "scenarios.normalizeHorizonReturn": {
     "kind": "function"
   },
   "scenarios.horizonBreakeven": {

@@ -763,6 +763,56 @@ fn bump_pillar_cpi(
     })
 }
 
+impl InflationCurve {
+    /// Apply independent annual-growth changes on a single original CPI grid.
+    ///
+    /// # Arguments
+    ///
+    /// * `bumps` - Distinct positive original pillar times in source years
+    ///   and signed increments to annual gross growth in basis points. An
+    ///   empty list preserves all levels. The base index is always pinned.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unknown or repeated times, unrepresentable increments, an
+    /// inadmissible gross growth or level, or an invalid rebuilt interpolant.
+    pub fn with_pillar_bumps_bp(&self, bumps: &[(f64, f64)]) -> crate::Result<Self> {
+        let mut levels = self.cpi_levels().to_vec();
+        let mut seen = vec![false; levels.len()];
+        for &(time, bp) in bumps {
+            let index = self
+                .knots()
+                .binary_search_by(|t| t.total_cmp(&time))
+                .map_err(|_| {
+                    crate::Error::Validation(format!(
+                        "Inflation curve '{}' has no pillar at {time}",
+                        self.id
+                    ))
+                })?;
+            if index == 0 || seen[index] {
+                return Err(crate::Error::Validation(format!(
+                    "Inflation curve '{}' requires distinct positive pillars, got {time}",
+                    self.id
+                )));
+            }
+            seen[index] = true;
+            let shift = BumpSpec::parallel_bp(bp).resolve_additive_or_error("InflationCurve")?;
+            levels[index] = bump_pillar_cpi(
+                &self.id,
+                time,
+                levels[index],
+                self.base_cpi(),
+                shift,
+                false,
+                1.0,
+            )?;
+        }
+        self.metadata_builder(self.id.clone())
+            .knots(self.knots().iter().copied().zip(levels))
+            .build()
+    }
+}
+
 impl Bumpable for InflationCurve {
     fn apply_bump(&self, spec: BumpSpec) -> crate::Result<Self> {
         let (shift, is_multiplicative) = spec.resolve_standard_values_or_error(

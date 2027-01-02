@@ -1,8 +1,8 @@
 # SCENARIOS-010: Base-correlation and structured-credit correlation shocks
 
 - Decision status: **Accepted 2026-11-15 — complete exact base-correlation, validated structured-credit dependence and effect publication package.**
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
-- Validation status: **Independent detachment, sector and matrix admissibility calculations verified.** Production execution, pricing, restoration and host qualification remain pending.
+- Implementation status: **Partial.** The scenario owner checks the selected model and live collateral. Valuation-side qualification is deferred.
+- Validation status: **Independent analytical references derived.** The Rust selected-copula and inactive-model controls passed after the valuation deferral. The calibrated 700 bp case passed in 29.945 seconds on its own after a 60 second timeout. Deal preparation remains open.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
@@ -80,15 +80,102 @@
   change has row sum and eigenvalue `−.20`. Every coefficient
   lies in range and the matrix fails exact PSD admission.
 
-## Current bounds and base-correlation contract
+## Implementation evidence
+
+The original source review below remains an account of the audit revision.
+The accepted decision and the December withdrawal govern current behavior.
+
+- [Base correlation](../../../../finstack-quant/scenarios/src/adapters/basecorr.rs)
+  resolves the unique index owner through
+  [market context](../../../../finstack-quant/core/src/market_data/context/getters.rs).
+  The owner supplies the exposure fingerprint, dated series, version, maturity,
+  quote IDs and copula fingerprint. The operation reports every use of a shared
+  numeric source. A calibrated source retains its original fit identity.
+  Rebinding checks the pool and construction evidence. The shock makes no
+  claim that the shifted curve still fits those quotes.
+- [Native selection](../../../../finstack-quant/core/src/market_data/term_structures/base_correlation.rs)
+  uses exact percentage knots, in requested order, for application and evidence.
+  All and empty selectors remain distinct. The full replacement passes through
+  the market's dependency update before publication. An outward shift at one
+  fails even when binary addition would round back to one. Shape observations
+  remain advisory.
+- [Structured-credit routing](../../../../finstack-quant/scenarios/src/adapters/structured_credit.rs)
+  binds each exact ID in authored order, including separate occurrences of
+  the same holding. The operation explicitly targets stochastic default
+  pricing. Selection and restoration check the existing deal validation,
+  [normalized collateral](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/asset_pool.rs),
+  live exposure, distinct name IDs and
+  [default model construction](../../../../finstack-quant/models/src/credit/pool/default/spec.rs).
+  Both per-name and conditional-fraction applications require a granularity.
+  Deterministic notes, composites, missing targets and unconsumed scalars fail
+  even for a zero request. Deterministic portfolio revaluation cannot publish
+  stochastic dependence P&L.
+- **Deferred valuation prerequisite.** The
+  [waterfall preparation](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/pricer.rs)
+  and [stochastic route](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs)
+  own the effective model and contractual simulation periods. Their full
+  preparation checks remain private to valuation. The scenario adapter
+  cannot certify that an otherwise eligible deal has a consumable period
+  under every schedule and model election. Qualification against this
+  preparation at execution and restoration remains open under item 3.
+- [Waterfall decision 15](../valuations-structured-credit/15-stochastic-waterfall.md)
+  separates the default copula from a revolver spread loading and rejects
+  unsupported sector or matrix dependence. The current stochastic waterfall
+  consumes a scalar Gaussian, Student-t or random-factor-loading copula.
+  [Pool dependence](../../../../finstack-quant/models/src/credit/pool/correlation.rs)
+  owns checked sector and labelled matrix shifts, including the caller's PSD
+  tolerance and rejection of the three-name negative-eigenvalue case.
+  No registered waterfall consumes a full matrix or sector pair. Such a
+  scenario fails without scalar projection, partial application or repair.
+  An additional non-scalar pricing route would need its own qualification.
+- [Credit report admission](../../../../finstack-quant/scenarios/src/report/credit.rs)
+  checks the authored amounts, targets, selected knots, parameter transitions
+  and structured-credit model replacements. The application reader checks
+  affected levels against the restored index and instrument inventory.
+  Changed market targets, changed instrument slots and individual effects
+  have distinct counts. A repeated identical assumption replacement has
+  evidence and zero changed effects.
+
+## Production controls and independent references
+
+The [bucket integration tests](../../../../finstack-quant/scenarios/tests/shocks/bucket_filtering_test.rs)
+use the CDX 46 calibration example for provenance and rebinding only. Its
+quotes came from the same pricing library. The independent quoted ladder
+still checks the .005 shift from .210 to .215 at the 700 bp (7%) knot.
+Additional controls exercise production prices at both dependence limits.
+
+- A one-day ACT/365F Gaussian index with two equal names, zero recovery,
+  .0365 annual hazard and no premium or discounting has integrated hazard
+  .0001 per name. Either default exhausts the first-loss half of the pool.
+  The USD 1 million buyer receives expected value
+  `1,000,000 × (1 − exp(−.0002)) = 199.980001333266669333` under independence
+  and `1,000,000 × (1 − exp(−.0001)) = 99.995000166662500083` at perfect
+  dependence. The fixed USD 1e-8 allowance covers binary64 and money conversion.
+- A one-year USD 100,000 zero-coupon collateral pool with zero recovery,
+  no discounting or prepayment and 50% default probability has two equal
+  claims. The conditional-fraction waterfall at zero dependence pays the
+  senior claim USD 50,000 and the residual zero in every path. At perfect
+  dependence, opposite Gaussian draws straddle the median barrier. One
+  path in each pair pays both claims in full and the other pays neither.
+  Each claim therefore has a USD 25,000 mean, independent of sample fitting.
+- In the [inventory regression](../../../../finstack-quant/scenarios/src/engine/tests.rs),
+  the approved active default copula uses .20 plus .05 with the original
+  .25 reference and 1e-12 tolerance, zero shift and .90 rejection. The
+  historical example's separate inactive scalar is retained as a rejection
+  case with unchanged .20. These controls qualify the scenario transition,
+  without claiming full stochastic calibration or convergence validation.
+
+## Historical audit observations
+
+### Bounds and base-correlation contract
 
 Additive decimal correlation changes are applied strictly without silent clipping. Surface base correlations and structured-credit model correlations are separate targets with distinct valid domains (`[0.0, 1.0]` for base correlations; `[0.0, 0.99]` for flat/sectored model correlations and `[-0.99, 0.99]` for nonzero matrix off-diagonal bumps, with zero-delta validation leaving valid structures unchanged). A change of `0.01` is one correlation percentage point; the scenario spec allows finite changes in `[-2, 2]`.
 
-## Base-correlation algorithm
+### Base-correlation algorithm
 
 `BaseCorrParallelPts` passes no detachment filter; `BaseCorrBucketPts` converts each integer `detachment_bp` via `TrancheStrike::from_bp` to percentage of pool notional (`700 bp -> 7.0`), matching core `BaseCorrelationCurve`'s `[0, 100]` detachment coordinate and tranche pricing queries. Core `BaseCorrelationCurve::apply_bucket_bump` rejects unknown detachments, duplicate detachments, non-finite deltas, and resulting correlations outside `[0, 1]`, and `MarketContext` rebinds dependent credit indices atomically. Empty filters select no knots (no-op). Missing surfaces fail with a not-found error rather than falling back to a price scalar.
 
-## Instrument correlation algorithm
+### Instrument correlation algorithm
 
 Scan the supplied top-level inventory and downcast to `StructuredCredit`; ignore other instruments and structures absent from `credit_model.correlation_structure`. Unlike generic price/spread shocks, this path does not descend into composites. Delegate to the model's structure bump:
 
@@ -99,7 +186,7 @@ Scan the supplied top-level inventory and downcast to `StructuredCredit`; ignore
 
 `apply_asset_correlation_shock` is fallible, tracks matched instruments separately from changed indices, and skips updating or counting an instrument when `new_corr == *corr` (zero-delta skip). If no matching instruments exist, emit `CorrelationShockNoMatch`. Applied-shock reports retain requested points.
 
-## Alternatives and evidence
+### Alternatives and evidence
 
 Owning source: [adapters/basecorr.rs](../../../../finstack-quant/scenarios/src/adapters/basecorr.rs), [adapters/structured_credit.rs](../../../../finstack-quant/scenarios/src/adapters/structured_credit.rs). Inspected dependencies: [core base correlation](../../../../finstack-quant/core/src/market_data/term_structures/base_correlation.rs), [model correlation structure](../../../../finstack-quant/models/src/credit/pool/correlation.rs), [tranche query](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/expected_loss.rs). [Core methodology](../core-market/base-correlation.md) states the percentage coordinate. Inspected [bucket fixture](../../../../finstack-quant/scenarios/tests/shocks/bucket_filtering_test.rs) verifies the percentage coordinate; inspected [engine tests](../../../../finstack-quant/scenarios/src/engine/tests.rs) assert strict bounds, PSD rejection, zero-delta skip, and report units.
 
